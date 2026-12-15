@@ -16,6 +16,26 @@ NAME = 'FluxPlaybackQualification'
 BUNDLE_ID = 'com.m4d135.FluxIPTV.PlaybackQualification'
 
 
+def omit_trailer_package(objects, root, target):
+    # The temporary project has no vendor directory and the playback fixture has no trailers.
+    packages = {key for key in root['packageReferences']
+                if objects[key].get('relativePath') == 'vendor/YouTubeKit'}
+    products = {key for key in target['packageProductDependencies'] if objects[key].get('package') in packages}
+    for key in target['buildPhases']:
+        phase = objects[key]
+        if phase['isa'] == 'PBXFrameworksBuildPhase':
+            for link in phase['files'][:]:
+                if objects[link].get('productRef') in products:
+                    phase['files'].remove(link)
+                    del objects[link]
+    for key in products:
+        target['packageProductDependencies'].remove(key)
+        del objects[key]
+    for key in packages:
+        root['packageReferences'].remove(key)
+        del objects[key]
+
+
 def prepare(directory: Path, store_decoder: bool = False, quality_media: Path = None) -> Path:
     source_project = ROOT / ('FluxIPTV-AppStore.xcodeproj' if store_decoder else 'FluxIPTV-AppleTV.xcodeproj')
     project = directory / f'{NAME}.xcodeproj'
@@ -41,6 +61,8 @@ def prepare(directory: Path, store_decoder: bool = False, quality_media: Path = 
             raise SystemExit(f'Décodeur tvOS reconstruit introuvable : {decoder}')
         objects[reference].update(path=str(decoder), sourceTree='<absolute>')
         main_group['children'].append(reference)
+    else:
+        omit_trailer_package(objects, root, target)
 
     sources = sorted((ROOT / 'Sources/FluxIPTVCore').glob('*.swift'))
     sources.extend(ROOT / 'FluxIPTVMac' / f'{stem}.swift' for stem in ('PlaybackController', 'PlayerSurface', 'LiveTransportBuffer'))

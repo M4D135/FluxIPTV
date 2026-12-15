@@ -43,6 +43,22 @@ final class ProgrammeGuideTests: XCTestCase {
         XCTAssertEqual(URLComponents(url: endpoint, resolvingAgainstBaseURL: false)?.queryItems?.last?.value, "p&x")
     }
 
+    func testOutOfRangeXtreamSecondsFallBackToTheCivilTime() throws {
+        for raw: Any in ["1e30", NSNumber(value: 1e30), "1796418000000"] {
+            XCTAssertNil(XtreamGuide.moment(timestamp: raw, text: nil))
+            XCTAssertEqual(XtreamGuide.moment(timestamp: raw, text: "2026-12-04 21:00:00"),
+                           try utc("20261204210000"))
+        }
+        XCTAssertEqual(XtreamGuide.moment(timestamp: "253402300799", text: nil),
+                       try utc("99991231235959"))
+    }
+
+    func testOutOfRangeCachedProgrammeIsIgnoredBeforeBuildingItsID() {
+        let start = Date(timeIntervalSince1970: 1e30), end = Date(timeIntervalSince1970: 2e30)
+        let bad = EPGProgramme(channelID: "1", title: "Test", start: start, end: end)
+        XCTAssertTrue(XtreamGuide.normalize([bad]).isEmpty)
+    }
+
     func testOffsetDSTMidnightAndInvalidDates() throws {
         XCTAssertEqual(try utc("202503300130 +0100"), try utc("20250330003000"))
         XCTAssertEqual(try utc("202510260230 +0200"), try utc("202510260030 Z"))
@@ -95,11 +111,43 @@ final class ProgrammeGuideTests: XCTestCase {
         XCTAssertEqual(restored.programmes(for: item, from: .distantPast), guide.programmes(for: item, from: .distantPast))
     }
 
+    func testXMLFieldLimitsNeverSplitAnAccentedLetterOrEmoji() throws {
+        let title = String(repeating: "a", count: 1023), summary = String(repeating: "b", count: 8190)
+        let xml = """
+        <tv><programme channel="tv.1" start="202612021000" stop="202612021100">
+        <title>\(title)é<![CDATA[x]]></title><desc><![CDATA[\(summary)🎬]]>x</desc>
+        <category>Après</category></programme></tv>
+        """
+        let index = try XMLTVGuide.parse(Data(xml.utf8))
+        let entry = try XCTUnwrap(index.programmes(for: channel(), from: .distantPast).first)
+        XCTAssertEqual(entry.title.utf8.count, title.utf8.count)
+        XCTAssertEqual(entry.summary?.utf8.count, summary.utf8.count)
+        XCTAssertTrue(entry.title == title && entry.summary == summary)
+        XCTAssertEqual(entry.category, "Après")
+    }
+
     func testMalformedAndExcessiveDepthFailWithoutPartialResults() {
         for xml in ["<not-tv/>", "<tv><channel></tv>",
                     "<tv>" + String(repeating: "<a>", count: 70) + String(repeating: "</a>", count: 70) + "</tv>"] {
             XCTAssertThrowsError(try XMLTVGuide.parse(Data(xml.utf8)), xml)
         }
+    }
+
+    func testManyXMLChannelsShareHoursButKeepTheirListings() throws {
+        var xml = "<tv>"
+        for number in 0..<120 {
+            for hour in (0..<23).reversed() {
+                let start = String(format: "20261202%02d0000 +0100", hour)
+                let end = String(format: "20261202%02d0000 +0100", hour + 1)
+                xml += "<programme channel=\"tv.\(number)\" start=\"\(start)\" stop=\"\(end)\"><title>Journal \(number) à \(hour) h</title></programme>"
+            }
+        }
+        xml += "</tv>"
+        let bytes = Data(xml.utf8), start = ContinuousClock.now
+        let guide = try XMLTVGuide.parse(bytes)
+        print("PERF|xmltv-shared-hours|\(ContinuousClock.now - start)")
+        XCTAssertEqual(guide.programmeCount, 120 * 23)
+        XCTAssertEqual(guide.currentProgramme(for: channel(), at: try utc("202612021230"))?.title, "Journal 1 à 13 h")
     }
 
     func testCancelledParsing() async {
@@ -186,6 +234,22 @@ final class ProgrammeGuideTests: XCTestCase {
         XCTAssertTrue(XtreamGuide.isValidResponse(["epg_listings": []]))
         XCTAssertFalse(XtreamGuide.isValidResponse(["error": "forbidden"]))
         XCTAssertFalse(XtreamGuide.isValidResponse(false))
+    }
+
+    func testBrokenRowsAndNullFieldsDoNotHideValidXtreamProgrammes() throws {
+        let json = #"""
+        [null, {"title":"Journal TV", "start_timestamp":1000, "stop_timestamp":null, "end_timestamp":1600,
+                "description":null, "desc":"Le soir", "subtitle":"", "sub_title":"Monde"},
+         {"title":"Suite TV", "start_timestamp":1600, "end":null, "stop":"1970-01-01 01:00:00"}, false]
+        """#
+        for body in [json, "{\"epg_listings\":\(json)}"] {
+            let entries = try XtreamGuide.parse(data: Data(body.utf8), channelID: "tv.1")
+            XCTAssertEqual(entries.map(\.title), ["Journal TV", "Suite TV"])
+            XCTAssertEqual(entries.first?.summary, "Le soir")
+            XCTAssertEqual(entries.first?.subtitle, "Monde")
+            XCTAssertEqual(entries.map { $0.end.timeIntervalSince1970 }, [1600, 3600])
+        }
+        XCTAssertThrowsError(try XtreamGuide.parse(data: Data("[null,false]".utf8), channelID: "tv.1"))
     }
 
     func testXtreamClientFetchesSimpleTableAndFallsBackToShortEPG() async throws {

@@ -46,7 +46,9 @@ enum EpisodeFacts {
     /// The picture of an episode: its own, and not the sleeve of its series
     /// cut to the shape of a screen when the provider gave nothing else.
     static func picture(_ episode: IPTVItem, series: IPTVItem) -> URL? {
-        episode.backdropURL ?? (episode.logoURL != series.logoURL ? episode.logoURL : nil) ?? series.backdropURL
+        if let backdrop = episode.backdropURL { return backdrop }
+        if let logo = episode.logoURL, logo != series.logoURL { return logo }
+        return series.backdropURL
     }
 
     /// Under the name of an episode: its length, and what was watched of it.
@@ -142,11 +144,12 @@ struct EpisodeRailCard: View {
                 HStack(alignment: .firstTextBaseline, spacing: Desk.tv(8)) {
                     // Its number before its name; "Épisode 12" alone when it
                     // has no other name, and not "12 Épisode 12".
-                    if EpisodeFacts.isNamed(episode, number: number) {
+                    let named = EpisodeFacts.isNamed(episode, number: number)
+                    if named {
                         Text("\(number)").font(.system(size: Desk.tv(22), weight: .bold).monospacedDigit())
                             .foregroundStyle(selected || focused ? tint : Color.white.opacity(0.6))
                     }
-                    Text(EpisodeFacts.isNamed(episode, number: number) ? EpisodeFacts.ownName(episode, number: number)
+                    Text(named ? EpisodeFacts.ownName(episode, number: number)
                          : InterfaceLanguage.format("Épisode %lld", number))
                         .font(.system(size: Desk.tv(22), weight: .semibold)).lineLimit(1)
                         .foregroundStyle(.white.opacity(selected || focused ? 1 : 0.9))

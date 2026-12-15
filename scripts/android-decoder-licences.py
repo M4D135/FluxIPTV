@@ -23,7 +23,7 @@ GPL = re.compile(r"GNU General Public License")
 LESSER = re.compile(r"GNU (Lesser|Library) General Public")
 DECLARED = re.compile(r"define\s+VLC_MODULE_LICENSE\s+VLC_LICENSE_GPL")
 INCLUDE = re.compile(r'^\s*#\s*include\s+"([^"]+)"', re.M)
-ASSIGNMENT = re.compile(r"^(lib\w+)_la_(SOURCES|LIBADD)\s*\+?=\s*(.*)$", re.M)
+ASSIGNMENT = re.compile(r"^[ \t]*(lib\w+)_la_(SOURCES|LIBADD)[ \t]*\+?=[ \t]*(.*)$", re.M)
 ENTRY = re.compile(r"\bvlc_entry__(\w+)")
 
 
@@ -109,27 +109,39 @@ def flagged_modules(vlc):
 
 def archive_members(archive):
     """The object names of a static library, in the GNU or the BSD layout."""
-    data = archive.read_bytes()
-    if data[:8] != b"!<arch>\n":
-        raise ValueError(f"Archive inattendue : {archive}")
     names, table, offset = [], b"", 8
-    while offset + 60 <= len(data):
-        head = data[offset:offset + 60]
-        name, size, body = head[:16].decode("latin-1").rstrip(), int(head[48:58]), offset + 60
-        if name == "//":
-            table = data[body:body + size]
-        elif name not in ("/", "/SYM64/", "__.SYMDEF", "__.SYMDEF SORTED"):
+    with archive.open("rb") as data:
+        if data.read(8) != b"!<arch>\n":
+            raise ValueError(f"Archive inattendue : {archive}")
+        end = data.seek(0, 2)
+        while offset < end:
+            data.seek(offset)
+            head = data.read(60)
+            if len(head) != 60 or head[58:] != b"`\n" or not head[48:58].strip().isdigit():
+                raise ValueError(f"En-tête incorrect à {offset} : {archive}")
+            name, size = head[:16].decode("latin-1").rstrip(), int(head[48:58])
+            offset += 60 + size + (size & 1)
+            if offset > end:
+                raise ValueError(f"Membre tronqué : {archive}")
+            if name == "//":
+                table = data.read(size)
+                continue
+            if name in ("/", "/SYM64/"):
+                continue
             if name.startswith("#1/"):
                 length = int(name[3:])
-                name = data[body:body + length].rstrip(b"\0").decode("latin-1")
+                if not 0 < length <= size:
+                    raise ValueError(f"Longueur de nom incorrecte : {archive}")
+                name = data.read(length).rstrip(b"\0").decode("latin-1")
             elif name.startswith("/") and name[1:].isdigit():
                 start = int(name[1:])
                 name = table[start:table.index(b"\n", start)].decode("latin-1").rstrip("/")
             else:
                 name = name.rstrip("/")
+            if not name:
+                raise ValueError(f"Membre sans nom : {archive}")
             if not name.startswith("__.SYMDEF"):
                 names.append(name)
-        offset = body + size + (size & 1)
     return names
 
 
@@ -172,15 +184,18 @@ def verify(vlc, build, evidence=None):
     compiled = compiled_files(build / "modules")
     if not compiled:
         raise ValueError("Aucun fichier de dépendances de make : contrôle impossible")
-    contrib, checked = vlc / "contrib", set()
+    contrib, checked = vlc / "contrib", {}
 
     def check(owner, paths):
         for path in sorted(set(paths)):
-            if vlc not in path.parents or build in path.parents or not path.is_file():
-                continue
-            checked.add(path)
+            if path not in checked:
+                if vlc not in path.parents or build in path.parents or not path.is_file():
+                    continue
+                # Cache the verdict, not the contents of every shared header.
+                with path.open(errors="replace") as source:
+                    checked[path] = gpl_header(source.read(8000))
             read_for.setdefault(owner, set()).add(path.relative_to(vlc).as_posix())
-            if gpl_header(read(path)):
+            if checked[path]:
                 kind = "contrib" if contrib in path.parents else "VLC"
                 problems.append(f"fichier à en-tête GPL compilé ({kind}) dans {owner} : {path.relative_to(vlc)}")
 
@@ -206,6 +221,12 @@ def verify(vlc, build, evidence=None):
                     notes.append(f"objet de même nom dans plusieurs modules, tous contrôlés : {name}/{member}")
             for files in mine:
                 check(name, files)
+        if members and name not in read_for:
+            # Some helper objects have no dependency record. Keep the
+            # Makefile fallback only when it actually names readable files.
+            check(name, own.get(name, ()))
+            if name not in read_for:
+                problems.append(f"aucune source contrôlée pour le module {name}")
     for part in ("src", "lib", "compat"):
         core = compiled_files(build / part)
         if not core:
@@ -213,6 +234,8 @@ def verify(vlc, build, evidence=None):
         for key, objects in core.items():
             for files in objects:
                 check(f"{part}/{key}", files)
+        if core and not any(f"{part}/{key}" in read_for for key in core):
+            problems.append(f"aucune source contrôlée pour {part}")
     notes.append(f"{len(checked)} fichiers sources et en-têtes contrôlés")
     if evidence:
         evidence.write_text(json.dumps({owner: sorted(files) for owner, files in sorted(read_for.items())}, indent=0))

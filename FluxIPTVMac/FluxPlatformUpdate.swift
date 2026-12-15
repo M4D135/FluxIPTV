@@ -5,6 +5,7 @@ struct FluxPlatformRelease: Codable, Equatable {
     let build: Int
 
     private var components: [Int]? {
+        guard version.utf8.count <= 29 else { return nil }
         let parts = version.split(separator: ".", omittingEmptySubsequences: false)
         guard build >= 0, (1...3).contains(parts.count) else { return nil }
         var numbers: [Int] = []
@@ -32,41 +33,51 @@ import SwiftUI
 private enum FluxReleaseCheck {
     static let manifest = URL(string: "https://flux.estrasse.fr/version.json")!
     private static var checkedAtLaunch = false
-    private static var manualRequested = false
+    private static var manualChecks = Set<UUID>()
     private static var pending: Task<FluxPlatformRelease, Error>?
 
     static func offer(manual: Bool) async throws -> FluxPlatformRelease? {
+        try Task.checkCancellation()
+        let id = UUID()
         if manual {
-            manualRequested = true
-        } else {
-            guard !checkedAtLaunch else { return nil }
-            checkedAtLaunch = true
+            manualChecks.insert(id)
+        } else if checkedAtLaunch { return nil }
+        defer {
+            if manual { manualChecks.remove(id) }
+            else if !Task.isCancelled { checkedAtLaunch = true }
         }
         guard let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
               let rawBuild = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String,
               let build = Int(rawBuild) else { throw URLError(.cannotParseResponse) }
         let installed = FluxPlatformRelease(version: version, build: build)
-        let latest = try await latestRelease()
+        let latest = try await withTaskCancellationHandler {
+            try await latestRelease()
+        } onCancel: {
+            if manual {
+                Task { @MainActor in manualChecks.remove(id) }
+            }
+        }
         try Task.checkCancellation()
         guard installed.identifier != nil, let identifier = latest.identifier else { throw URLError(.cannotParseResponse) }
-        // A manual check that joins the launch request owns its result.
-        guard manual || !manualRequested else { return nil }
+        // A remounted view can join the cancelled view's transfer. Only one presents it.
+        guard manual || (!checkedAtLaunch && manualChecks.isEmpty) else { return nil }
         let key = "fluxiptv.lastOfferedRelease"
         let previous = manual ? nil : UserDefaults.standard.string(forKey: key)
         guard latest.shouldOffer(over: installed, lastOffered: previous) else { return nil }
-        UserDefaults.standard.set(identifier, forKey: key)
+        LibraryPreferences.store(identifier, key: key, in: .standard)
         return latest
     }
 
     private static func latestRelease() async throws -> FluxPlatformRelease {
         if let pending { return try await pending.value }
         let task = Task {
-            let session = URLSession(configuration: .ephemeral)
-            defer { session.finishTasksAndInvalidate() }
-            var request = URLRequest(url: manifest, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 7)
-            request.httpShouldHandleCookies = false
-            let (data, response) = try await session.data(for: request)
-            guard let http = response as? HTTPURLResponse, http.url == manifest, http.statusCode == 200 else {
+            let config = URLSessionConfiguration.ephemeral
+            config.timeoutIntervalForRequest = 7
+            config.timeoutIntervalForResource = 15
+            config.httpCookieStorage = nil
+            config.httpShouldSetCookies = false
+            let (data, http) = try await LibraryDownload.data(from: manifest, limit: 64 * 1024, configuration: config)
+            guard http.url == manifest, http.statusCode == 200 else {
                 throw URLError(.badServerResponse)
             }
             return try JSONDecoder().decode(FluxPlatformRelease.self, from: data)

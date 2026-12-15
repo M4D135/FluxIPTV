@@ -117,3 +117,17 @@ test("the form of a source keeps its own rules, and what is not text is left alo
   assert.equal(address.inputMode, "");
   assert.equal(volume.inputMode, "");
 });
+
+test("maintenir OK après ouverture du clavier ne le referme pas et ne valide pas le formulaire", () => {
+  for (const form of [null, {}]) {
+    const p = page(), f = field(p, {form});
+    p.rules.adopt(f);
+    f.focus();
+    p.rules.key(enter(f));
+    f.calls.length = 0;
+    assert.equal(p.rules.key(enter(f, {repeat:true})), true);
+    assert.deepEqual(f.calls, []);
+    assert.equal(p.activeElement, f);
+    assert.equal(f.inputMode, "");
+  }
+});

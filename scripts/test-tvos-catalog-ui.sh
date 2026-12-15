@@ -7,11 +7,44 @@ if [[ $# -gt 1 ]]; then
   printf 'Usage: %s [capture-directory]\n' "$0" >&2
   exit 64
 fi
+repo_root="$(cd "$(dirname "$0")/.." && pwd)"
+selected_flows="${FLUX_TVOS_FLOWS:-}"
+selected_captures="${FLUX_TVOS_CAPTURES:-}"
+# Validate selectors before creating a simulator or deriving any output paths.
+if [[ -n "$selected_flows" && -n "$selected_captures" ]]; then
+  echo 'Choose either remote flows or screen captures.' >&2
+  exit 64
+fi
+if [[ -n "$selected_flows" ]]; then
+  python3 - "$repo_root/Tests/Native/TVRemoteNavigationTests.swift" "$selected_flows" <<'PY'
+from pathlib import Path
+import os, re, sys
+methods = set(re.findall(r"^\s*func\s+(test\w+)\s*\(", Path(sys.argv[1]).read_text(), re.MULTILINE))
+requested = sys.argv[2].split()
+if not requested or not set(requested) <= methods:
+    sys.exit("Expected remote XCTest method names, got: " + sys.argv[2])
+if len(requested) != len(set(requested)):
+    sys.exit("Duplicate remote XCTest method names.")
+# This debug fixture lacks FLUX_DISPLAY_PERFORMANCE. Its other optional
+# checks require explicit XCTest launch settings (TVRemoteNavigationTests).
+skipped = {"testRepeatedFilmDetailOpenings", "testDisplayPacingAtMaximumQuality"}
+if os.getenv("TEST_RUNNER_FLUX_UI_MEASURE") != "1":
+    skipped.update(name for name in methods if name.startswith("testMeasure"))
+if not os.getenv("TEST_RUNNER_FLUX_UI_INSTALLED_APP"):
+    skipped.add("testWalkTheInstalledApplicationAndCaptureIt")
+if set(requested) <= skipped:
+    sys.exit("All selected tests would be skipped. Check the fixture and TEST_RUNNER settings.")
+PY
+fi
+if [[ -n "$selected_captures" && ( ! "$selected_captures" =~ ^[[:alnum:][:space:]_:+-]+$ || ! "$selected_captures" =~ [[:alnum:]] ) ]]; then
+  echo 'Expected screen names.' >&2
+  exit 64
+fi
 if [[ "$(uname -s)" != Darwin ]]; then
   echo 'This native tvOS UI test requires macOS, Xcode and an installed tvOS Simulator runtime.' >&2
   exit 1
 fi
-for executable in xcrun xcodebuild python3 rsync; do
+for executable in xcrun xcodebuild python3; do
   if ! command -v "$executable" >/dev/null 2>&1; then
     printf 'Required executable is missing: %s\n' "$executable" >&2
     exit 1
@@ -22,7 +55,6 @@ if ! xcrun --find simctl >/dev/null 2>&1; then
   exit 1
 fi
 
-repo_root="$(cd "$(dirname "$0")/.." && pwd)"
 capture_root="${1:-$repo_root/build/logs/tvos-catalog-ui}"
 mkdir -p "$capture_root"
 capture_root="$(cd "$capture_root" && pwd)"
@@ -33,30 +65,7 @@ bundle_id='com.m4d135.FluxIPTV.TVCatalogUISmoke'
 # macOS has no built-in `timeout`. Bound simulator operations and terminate
 # only the command's own process group, never another developer's processes.
 run_bounded() {
-  python3 - "$@" <<'PY'
-import os
-import signal
-import subprocess
-import sys
-
-seconds = float(sys.argv[1])
-command = sys.argv[2:]
-process = subprocess.Popen(command, start_new_session=True)
-try:
-    status = process.wait(timeout=seconds)
-except (subprocess.TimeoutExpired, KeyboardInterrupt) as error:
-    print("Timed out or interrupted: " + " ".join(command), file=sys.stderr)
-    try:
-        os.killpg(process.pid, signal.SIGTERM)
-        process.wait(timeout=5)
-    except subprocess.TimeoutExpired:
-        os.killpg(process.pid, signal.SIGKILL)
-        process.wait()
-    except ProcessLookupError:
-        pass
-    status = 124 if isinstance(error, subprocess.TimeoutExpired) else 130
-sys.exit(status if status >= 0 else 128 - status)
-PY
+  python3 "$repo_root/scripts/tvos_bounded.py" "$@"
 }
 
 cleanup() {
@@ -70,6 +79,7 @@ cleanup() {
   rm -rf "$smoke_root"
 }
 trap cleanup EXIT
+trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
@@ -122,21 +132,21 @@ PY
 printf 'Native capture runtime: %s; device: %s\n' "$runtime_name" "$device_name" | tee "$capture_root/simulator.log"
 
 smoke_repo="$smoke_root/repository"
-mkdir -p "$smoke_repo"
-# In a git worktree .git is a file, not a directory: leave both out.
-rsync -a --exclude='.git' --exclude='build/' --exclude='.build/' --exclude='DerivedData/' \
-  "$repo_root/" "$smoke_repo/"
+python3 "$repo_root/scripts/tvos_fixture.py" "$smoke_repo"
+mkdir -p "$smoke_repo/Tests/Native"
+cp "$repo_root/Tests/Native/TVRemoteNavigationTests.swift" "$smoke_repo/Tests/Native/"
 # Only this copy's normal @main file is replaced. All views, styles, project
 # settings and bundled resources are the production ones under review.
 cat "$repo_root/Tests/Native/TVCatalogUISmoke.swift" "$repo_root/Tests/Native/TVDisplayPerformance.swift" > "$smoke_repo/FluxIPTVMac/FluxIPTVApp.swift"
 # The trailer is a generated H.264 test pattern. Only the disposable fixture
 # bundle carries it; no delivered app resource or provider stream is changed.
 cp "$repo_root/Tests/Native/Fixtures/trailer.mp4" "$smoke_repo/FluxIPTVMac/BackdropsTV/Backdrops/fixture-trailer.mp4"
-simulator_id="$(run_bounded 30 xcrun simctl create "Flux TV UI Smoke $$" "$device_type" "$runtime_id")"
-if [[ ! "$simulator_id" =~ ^[0-9A-Fa-f-]{36}$ ]]; then
+created="$(run_bounded 30 xcrun simctl create "Flux TV UI Smoke $$" "$device_type" "$runtime_id")"
+if [[ ! "$created" =~ ^[[:xdigit:]]{8}(-[[:xdigit:]]{4}){3}-[[:xdigit:]]{12}$ ]]; then
   echo 'simctl did not return a valid temporary simulator identifier.' >&2
   exit 1
 fi
+simulator_id="$created"
 printf 'Temporary simulator: %s\n' "$simulator_id" >> "$capture_root/simulator.log"
 
 # Twenty-five minutes: ten were spent here on a hosted machine (6c27b8b on main).
@@ -162,19 +172,14 @@ run_bounded 120 xcrun simctl install "$simulator_id" "$fixture_app" >> "$capture
 data_container="$(run_bounded 15 xcrun simctl get_app_container "$simulator_id" "$bundle_id" data)"
 failed=0
 capture_paths=()
-# Retain every restoration attempt while exposing only the last successful one
-# through the thirty-five canonical gallery paths. Never reuse an older run's pair.
-rm -f "$capture_root/live-restored-ready.json" "$capture_root/live-restored.png" \
-  "$capture_root/live-restored-stdout.log" "$capture_root/live-restored-stderr.log"
+restoration_started=false
 # FLUX_TVOS_FLOWS="testA testB" plays only these remote flows, without the
 # captures: a correction is tried again in minutes. A delivery plays everything.
 # testDockPositionsGiveTheCatalogueItsFullHeight captures each dock placement.
 # testFilmPreservesTheCatalogueUnderItsFicheAndAfterPlayback exercises a local film.
-selected_flows="${FLUX_TVOS_FLOWS:-}"
 # FLUX_TVOS_CAPTURES="settings-graphics-light theme-neon:live folds-column-live:live-many" captures only
 # these screens, without the remote flows: a drawing is looked at again in
 # minutes. A delivery captures everything.
-selected_captures="${FLUX_TVOS_CAPTURES:-}"
 # FLUX_UI_PROFILE=appleCinema draws the captures with an appearance concept
 # of the fixture (its default stays the one of the application).
 ui_profile="${FLUX_UI_PROFILE:-}"
@@ -191,6 +196,12 @@ for capture_case in $capture_cases; do
   capture_label="$scenario"
   scenario_root="$capture_root"
   if [[ "$scenario" == live-restored ]]; then
+    # Clear the canonical pair once, only when we repeat this check.
+    if [[ "$restoration_started" == false ]]; then
+      rm -f "$capture_root/live-restored-ready.json" "$capture_root/live-restored.png" \
+        "$capture_root/live-restored-stdout.log" "$capture_root/live-restored-stderr.log"
+      restoration_started=true
+    fi
     capture_label="live-restored-attempt-${capture_case#*:}"
     scenario_root="$capture_root/repeats/$capture_label"
   fi
@@ -269,6 +280,7 @@ for capture_case in $capture_cases; do
     live-es) filename='live-spain.png' ;;
     country-picker) filename='live-country-picker.png' ;;
     live-restored) filename='live-restored.png' ;;
+    *) printf 'Unknown capture: %s\n' "$capture_case" >&2; exit 64 ;;
   esac
   capture_id="$(uuidgen)"
   ready_file="$data_container/Library/Caches/FluxTVCatalogUI-$capture_id-ready.json"
@@ -450,12 +462,14 @@ PY
   run_bounded 15 xcrun simctl terminate "$simulator_id" "$bundle_id" >> "$capture_root/simulator.log" 2>&1 || true
   if [[ "$scenario_failed" -ne 0 ]]; then
     failed=1
-  elif [[ "$scenario" == live-restored ]]; then
+  elif [[ "$scenario_root" == "$capture_root/repeats/"* ]]; then
     cp "$scenario_root/$filename" "$capture_root/$filename"
     cp "$scenario_root/$scenario-ready.json" "$capture_root/$scenario-ready.json"
     for stream in stdout stderr; do
       if [[ -f "$scenario_root/$scenario-$stream.log" ]]; then
         cp "$scenario_root/$scenario-$stream.log" "$capture_root/$scenario-$stream.log"
+      else
+        rm -f "$capture_root/$scenario-$stream.log"
       fi
     done
   fi
@@ -572,7 +586,7 @@ for line in sys.stdin:
     # stack, while the simulator itself is removed at the end of the run.
     if [[ -n "${GITHUB_ACTIONS:-}" ]] && grep -q 'Lost connection to the application' "$capture_root/remote-navigation.log" \
       && grep -Eq 'test(GuideGridKeepsTheTimeSlotAcrossChannels|LiveProgrammeBannerKeepsChannelPlayingWhileBrowsing).*failed' "$capture_root/remote-navigation.log"; then
-      xcrun simctl terminate "$simulator_id" "$bundle_id" >/dev/null 2>&1 || true
+      run_bounded 15 xcrun simctl terminate "$simulator_id" "$bundle_id" >/dev/null 2>&1 || true
       launch="$(run_bounded 25 env SIMCTL_CHILD_FLUX_UI_REMOTE_TESTING=1 SIMCTL_CHILD_FLUX_UI_SCENARIO=live-guide \
         xcrun simctl launch --wait-for-debugger "$simulator_id" "$bundle_id")" || true
       app_pid="${launch##*: }"
@@ -580,7 +594,7 @@ for line in sys.stdin:
         run_bounded 75 xcrun lldb --batch -o "process attach --pid $app_pid" -o continue \
           -o 'thread backtrace all -c 30' -k 'thread backtrace all -c 30' \
           > "$capture_root/live-guide-startup-debugger.log" 2>&1 || true
-        xcrun simctl terminate "$simulator_id" "$bundle_id" >/dev/null 2>&1 || true
+        run_bounded 15 xcrun simctl terminate "$simulator_id" "$bundle_id" >/dev/null 2>&1 || true
       fi
     fi
   fi

@@ -65,9 +65,9 @@ final class MediaSource extends HttpSource {
     private boolean entryWasPublic;
     // Keep repeated live segments and encryption keys stable between playlist refreshes.
     // Evicted links remain independently readable, including the first segment of a long VOD playlist.
-    private final Map<String,String> recentLinks = new LinkedHashMap<String,String>(100, .75f, true) {
-        @Override protected boolean removeEldestEntry(Map.Entry<String,String> eldest) { return size() > 512; }
-    };
+    private static final int MAX_LINK_CHARS = 2 * 1024 * 1024;
+    private final Map<String,String> recentLinks = new LinkedHashMap<>(100, .75f, true);
+    private int linkChars;
 
     MediaSource(URI entry, boolean interactive, Consent consent, Network network) {
         super(mediaOrigin(entry), UUID.randomUUID().toString().replace("-", ""), SUFFIX);
@@ -83,14 +83,14 @@ final class MediaSource extends HttpSource {
         entryURL = proxy + entryPath;
     }
 
-    @Override boolean readsTitleLists() { return false; }
+    @Override boolean isProvider() { return false; }
 
     static URI mediaOrigin(URI uri) {
         String scheme = uri.getScheme();
         String host = uri.getHost();
         if (!("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme)) || host == null ||
             uri.getRawUserInfo() != null || uri.getPort() == 0 || uri.getPort() > 65535 ||
-            uri.toASCIIString().length() > 32768 || ".".equals(host))
+            uri.toASCIIString().length() > MAX_URL || ".".equals(host))
             throw new IllegalArgumentException("Invalid media URL");
         host = host.toLowerCase(Locale.ROOT);
         String domain = host.endsWith(".") ? host.substring(0, host.length() - 1) : host;
@@ -150,12 +150,14 @@ final class MediaSource extends HttpSource {
         return network.open(url, addresses);
     }
 
-    @Override synchronized String resourceURL(URI base, String value) {
+    @Override String resourceURL(URI base, String value) {
         URI resource = resolve(base, value);
         mediaOrigin(resource);
         String text = ("https".equalsIgnoreCase(base.getScheme()) ? "S" : "C") + resource.toASCIIString();
-        String existing = recentLinks.get(text);
-        if (existing != null) return existing;
+        synchronized (recentLinks) {
+            String existing = recentLinks.get(text);
+            if (existing != null) return existing;
+        }
         try {
             byte[] iv = new byte[12];
             RANDOM.nextBytes(iv);
@@ -165,7 +167,17 @@ final class MediaSource extends HttpSource {
             byte[] packed = Arrays.copyOf(iv, iv.length + ciphertext.length);
             System.arraycopy(ciphertext, 0, packed, iv.length, ciphertext.length);
             String link = proxy + "/r/" + Base64.getUrlEncoder().withoutPadding().encodeToString(packed) + extension(resource);
-            recentLinks.put(text, link);
+            // A signed address and its encrypted link can together exceed 70,000 characters.
+            synchronized (recentLinks) {
+                String existing = recentLinks.get(text);
+                if (existing != null) return existing;
+                recentLinks.put(text, link);
+                linkChars += text.length() + link.length();
+                while (recentLinks.size() > 512 || linkChars > MAX_LINK_CHARS) {
+                    String oldest = recentLinks.keySet().iterator().next();
+                    linkChars -= oldest.length() + recentLinks.remove(oldest).length();
+                }
+            }
             return link;
         } catch (GeneralSecurityException e) { throw new IllegalStateException(e); }
     }
@@ -188,8 +200,16 @@ final class MediaSource extends HttpSource {
         }
         String query = requested.getRawQuery();
         if (query == null) return item;
-        if (!query.matches("(?:_HLS_(?:msn|part|skip)=[a-zA-Z0-9-]+)(?:&_HLS_(?:msn|part|skip)=[a-zA-Z0-9-]+)*"))
-            throw new Forbidden();
-        return new Resource(URI.create(item.url.toASCIIString() + (item.url.getRawQuery() == null ? "?" : "&") + query), item.parentHTTPS);
+        // Two sequence numbers and one skip hint. Do not recurse over an unbounded query.
+        if (query.length() > 128) throw new Forbidden();
+        Set<String> seen = new HashSet<>();
+        for (String part : query.split("&", -1)) {
+            if (!part.matches("_HLS_(?:msn|part|skip)=[a-zA-Z0-9-]+") || !seen.add(part.substring(0, part.indexOf('='))))
+                throw new Forbidden();
+        }
+        String base = item.url.toASCIIString();
+        int fragment = base.indexOf('#');
+        if (fragment >= 0) base = base.substring(0, fragment);
+        return new Resource(URI.create(base + (item.url.getRawQuery() == null ? "?" : "&") + query), item.parentHTTPS);
     }
 }

@@ -4,20 +4,23 @@ import { el, rooms, button, image, safeImage, storeGet, storePut, showDialog } f
 const defaultSection = { id: "shortcuts", name: "Raccourcis", folder: false };
 export function readSections() {
   const saved = storeGet("sections", null);
-  if (Array.isArray(saved) && saved.some((s) => s?.id === defaultSection.id)) {
-    return saved.filter(
+  const sections = Array.isArray(saved) ? saved.filter(
       (s) =>
         s &&
         typeof s.name === "string" &&
         typeof s.id === "string" &&
         Array.isArray(s.keys),
-    );
+    ) : [];
+  for (const section of sections) section.keys = section.keys.filter(key => typeof key === "string" && key);
+  if (!sections.some(s => s.id === defaultSection.id)) {
+    sections.unshift({ ...defaultSection, keys: storeGet("raccourcis", []) });
   }
-  const keys = storeGet("raccourcis", []);
-  return [{ ...defaultSection, keys: Array.isArray(keys) ? keys : [] }];
+  return sections;
 }
-export function saveSections(sections) {
-  return storePut("sections", sections);
+export function saveSections(sections, focus = null) {
+  const saved = storePut("sections", sections);
+  pendingFolder = saved ? focus : null;
+  return saved;
 }
 let pendingFolder = null;
 
@@ -47,7 +50,18 @@ export function dockFit(wanted, slots) {
 }
 
 export function dockSide() {
-  return document.body.matches(".room-home,.is-welcome") ? "bottom" : document.body.dataset.dockPosition || "bottom";
+  const { dock, dockPosition } = document.body.dataset;
+  return dock === "off" || document.body.matches(".room-home,.is-welcome") ? "bottom" : dockPosition || "bottom";
+}
+
+// Keep the anchor alive until the last fan closes (More may open a folder).
+export function deferDockUpdate(redraw, page = document) {
+  const panel = page.querySelector("dialog.dock-fan[open]");
+  if (!panel) return false;
+  panel.addEventListener("close", () => {
+    if (!deferDockUpdate(redraw, page)) redraw();
+  }, { once: true });
+  return true;
 }
 
 function fan(dock, anchor, title, actions) {
@@ -133,7 +147,7 @@ export function keptEntry(section, key, items) {
     return { id: "activity-" + key, place: resume ? "resume" : "recents-" + item.kind, item, ...(resume ? { progress: section.resume.progress } : {}) };
   }
   return { id: section.id + "-" + key, place: "folder-" + section.id, item, section: section.name,
-    items: section.keys.map(key => items.get(key)).filter(Boolean) };
+    items: section.items || section.keys.map(key => items.get(key)).filter(Boolean) };
 }
 /// « Autres » : the titles that found no room in the bar, then the folders.
 export function restEntry(hidden) {
@@ -156,9 +170,12 @@ export function renderSections(dock, roomButtons, sections, items, open, manage,
         fan(dock, anchor, section.name, folderFanActions(section, items, open, manage, openFolder));
       } });
     } else {
+      // All icons of the section lead to the same shelf.
+      const shared = section.id === "activity" ? section
+        : { ...section, items: section.keys.map(key => items.get(key)).filter(Boolean) };
       for (const key of section.keys) {
         const item = items.get(key);
-        if (item) entries.push({ ...shortcutAction(item, open, manage), kept: keptEntry(section, key, items) });
+        if (item) entries.push({ ...shortcutAction(item, open, manage), kept: keptEntry(shared, key, items) });
       }
     }
   }
@@ -237,13 +254,12 @@ export function renderSections(dock, roomButtons, sections, items, open, manage,
   });
   dockSize.observe(dock);
   const prefs = new MutationObserver(fit);
-  prefs.observe(document.body, { attributes: true, attributeFilter: ["data-dock-position", "data-magnify", "data-dock"] });
+  prefs.observe(document.body, { attributes: true, attributeFilter: ["data-dock-position", "data-magnify", "data-dock", "data-quality"] });
   window.addEventListener("resize", fit);
   return () => {
     observer.disconnect();
     dockSize.disconnect();
     prefs.disconnect();
     window.removeEventListener("resize", fit);
-    document.querySelector("dialog.dock-fan[open]")?.close();
   };
 }

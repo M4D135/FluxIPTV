@@ -5,6 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 import plistlib
+import re
 import subprocess
 import sys
 
@@ -43,6 +44,7 @@ def require(condition, message):
 def verify_tvos_decoder(framework, audited_manifest):
     decoder = framework / "VLCKit"
     output = subprocess.check_output(["nm", "-arch", "arm64", "-u", "-j", decoder], text=True)
+    require(output.strip(), "Liste des imports VLCKit vide")
     imports = set(output.splitlines())
     # Keep Objective-C class names intact and also recognise Darwin's versioned
     # C imports, for example _stat$INODE64.
@@ -50,9 +52,13 @@ def verify_tvos_decoder(framework, audited_manifest):
     forbidden = imports & {"_fstatfs", "_statfs"}
     require(not forbidden, f"VLCKit tvOS importe encore {', '.join(sorted(forbidden))}. Voir docs/APP-STORE.md.")
     uuid = subprocess.check_output(["dwarfdump", "--uuid", decoder], text=True)
+    require(re.search(r"^UUID: [a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12} \(arm64\)", uuid, re.M),
+            "UUID arm64 de VLCKit introuvable")
     require("6401751E-DF73-3E2E-9713-8F7E26D09CF2" not in uuid.upper(),
             "VLCKit tvOS officiel non corrigé. Voir docs/APP-STORE.md.")
 
+    notices = framework / "ThirdPartyNotices.txt"
+    require(notices.is_file() and notices.stat().st_size, "Notices du framework VLCKit manquantes")
     manifest = framework / "PrivacyInfo.xcprivacy"
     require(manifest.is_file(), "Manifeste du framework VLCKit manquant")
     privacy = read_plist(manifest)

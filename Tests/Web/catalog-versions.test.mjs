@@ -83,3 +83,39 @@ test("a large catalogue retains every raw version and projects each work once", 
   assert.equal(index.groups.size, 30000);
   assert.equal(groupedItems(items, index).length, 30000);
 });
+
+test("le choix explicite ou automatique ne reparcourt pas toutes les variantes pour chaque titre", () => {
+  const items = Array.from({ length: 2000 }, (_, i) => movie("movie-" + i, "Film (2024) HD"));
+  const index = buildCatalogVersions(items);
+  const preference = setVersionPreference(null, items[0], items.at(-1).id, index);
+  let reads = 0;
+  const variants = index.variants(items[0].id);
+  index.groups.set(items[0].id, new Proxy(variants, {
+    get(target, key) { if (/^\d+$/.test(String(key))) reads++; return target[key]; },
+  }));
+  for (const item of items.slice(0, 10)) {
+    assert.equal(chooseVersion(item, index, preference), items.at(-1));
+    assert.equal(chooseVersion(item, index, null), items[0]);
+  }
+  assert.ok(reads < items.length);
+});
+
+test("les titres sans variantes évitent les tables de conflits par film", () => {
+  const items = Array.from({ length: 3000 }, (_, i) =>
+    movie("movie-" + i, "Titre " + i, { tmdb: String(10000 + i), year: "2025" }));
+  let count = 0, index;
+  const NativeSet = globalThis.Set;
+  try {
+    globalThis.Set = class extends NativeSet {
+      constructor(values) { super(values); if (!values) count++; }
+    };
+    index = buildCatalogVersions(items);
+  } finally { globalThis.Set = NativeSet; }
+  assert.ok(count < 10, String(count));
+  assert.equal(index.groups.size, 0);
+  assert.equal(index.workByID.size, items.length);
+  const extra = movie("movie-a", "Titre 0 HD", { tmdb: "10000" });
+  const next = buildCatalogVersions([extra, ...items]);
+  assert.equal(next.key(extra.id), index.key(items[0].id));
+  assert.equal(next.variants(extra.id).length, 2);
+});

@@ -1,6 +1,8 @@
 package fr.estrasse.flux;
 
 import android.app.Activity;
+import android.os.Handler;
+import android.os.Looper;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Log;
@@ -8,12 +10,16 @@ import android.webkit.JsPromptResult;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.security.GeneralSecurityException;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.KeyStore;
 import java.security.PrivateKey;
 import java.security.SecureRandom;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
@@ -40,125 +46,154 @@ final class SourceVaultAccess {
     private static final String KEYSTORE = "AndroidKeyStore";
     private static final String TAG = "FluxVault";
     private static final int PAYLOAD_CAP = SourceVault.CAP + 4096;
-    private final SourceVault vault;
+    private static final String OK = "{\"ok\":true}", FAILED = "{\"ok\":false}";
+    // Keep writes ordered across activity recreation, without keeping an idle thread.
+    private static final ThreadPoolExecutor IO = new ThreadPoolExecutor(0, 1, 15, TimeUnit.SECONDS,
+        new LinkedBlockingQueue<>(), task -> new Thread(task, "flux-vault"));
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private long document;
+    private final File file, seal;
+    private SourceVault reader, writer;
 
     SourceVaultAccess(Activity activity) {
         File directory = activity.getDir("vault", Activity.MODE_PRIVATE);
-        vault = resolve(directory);
+        file = new File(directory, "source.json");
+        seal = new File(directory, "wrap.bin");
     }
 
-    /** The vault of the application, with the key the device allows it. */
-    private static SourceVault resolve(File directory) {
-        File file = new File(directory, "source.json");
-        File seal = new File(directory, "wrap.bin");
-        if (seal.isFile()) {
+    // Reading must never create a key or replace a seal, even while the keystore is unavailable.
+    private SourceVault resolve(boolean writing) throws IOException, GeneralSecurityException {
+        if (seal.exists()) {
             try {
-                return new SourceVault(file, VaultWrap.open(Files.readAllBytes(seal.toPath()), wrapKey().getPrivate()));
-            } catch (IOException e) {
-                Log.w(TAG, "the sealed vault key cannot be opened", e);
+                if (seal.length() != VaultWrap.SEAL_BYTES) throw new IOException("Invalid vault seal size.");
+                return new SourceVault(file, VaultWrap.open(Files.readAllBytes(seal.toPath()), wrapKey(false).getPrivate()));
+            } catch (IOException unreadable) {
+                if (!writing) throw unreadable;
             }
+        } else {
+            if (!writing) return new SourceVault(file, storedKey(false));
+            SecretKey direct = directKey();
+            if (direct != null) return new SourceVault(file, direct);
         }
-        SecretKey direct = directKey();
-        if (direct != null) return new SourceVault(file, direct);
+        KeyGenerator generator = KeyGenerator.getInstance("AES");
+        generator.init(256, new SecureRandom());
+        SecretKey own = generator.generateKey();
+        byte[] wrapped = VaultWrap.seal(own, wrapKey(true).getPublic());
+        File temp = new File(seal.getParentFile(), "wrap.bin.new");
         try {
-            KeyGenerator generator = KeyGenerator.getInstance("AES");
-            generator.init(256, new SecureRandom());
-            SecretKey own = generator.generateKey();
-            Files.write(seal.toPath(), VaultWrap.seal(own, wrapKey().getPublic()));
-            Log.i(TAG, "the vault keeps its key sealed under the secure storage");
-            return new SourceVault(file, own);
-        } catch (IOException | GeneralSecurityException e) {
-            Log.w(TAG, "the vault key cannot be sealed", e);
-            throw new AssertionError(e);
-        }
+            Files.write(temp.toPath(), wrapped);
+            Files.move(temp.toPath(), seal.toPath(), StandardCopyOption.ATOMIC_MOVE);
+        } finally { temp.delete(); }
+        return new SourceVault(file, own);
     }
 
     /** The AES key of the secure storage, when the build allows its direct use; null otherwise. */
     private static SecretKey directKey() {
         try {
-            SecretKey key = storedKey();
-            byte[] iv = new byte[12];
-            new SecureRandom().nextBytes(iv);
+            SecretKey key = storedKey(true);
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.ENCRYPT_MODE, key, new GCMParameterSpec(128, iv));
+            cipher.init(Cipher.ENCRYPT_MODE, key);
+            byte[] iv = cipher.getIV();
+            if (iv == null || iv.length != 12) return null;
             byte[] probe = cipher.doFinal(new byte[] {1});
             cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, iv));
             cipher.doFinal(probe);
             return key;
-        } catch (GeneralSecurityException e) {
-            Log.w(TAG, "the secure storage refuses the direct vault key", e);
+        } catch (GeneralSecurityException | IOException | java.security.ProviderException e) {
+            Log.w(TAG, "the secure storage refuses the direct vault key");
             return null;
         }
     }
 
-    private static SecretKey storedKey() {
-        try {
-            KeyStore store = KeyStore.getInstance(KEYSTORE);
-            store.load(null);
-            KeyStore.Entry entry = store.getEntry(KEY_ALIAS, null);
-            if (entry instanceof KeyStore.SecretKeyEntry) return ((KeyStore.SecretKeyEntry) entry).getSecretKey();
-            KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE);
-            generator.init(new KeyGenParameterSpec.Builder(KEY_ALIAS, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setKeySize(256)
-                .build());
-            return generator.generateKey();
-        } catch (Exception e) {
-            throw new AssertionError(e);
-        }
+    private static SecretKey storedKey(boolean create) throws IOException, GeneralSecurityException {
+        KeyStore store = KeyStore.getInstance(KEYSTORE);
+        store.load(null);
+        KeyStore.Entry entry = store.getEntry(KEY_ALIAS, null);
+        if (entry instanceof KeyStore.SecretKeyEntry) return ((KeyStore.SecretKeyEntry) entry).getSecretKey();
+        if (!create) throw new IOException("Missing vault key.");
+        KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE);
+        generator.init(new KeyGenParameterSpec.Builder(KEY_ALIAS, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+            .build());
+        return generator.generateKey();
     }
 
-    private static KeyPair wrapKey() {
-        try {
-            KeyStore store = KeyStore.getInstance(KEYSTORE);
-            store.load(null);
-            PrivateKey open = (PrivateKey) store.getKey(WRAP_ALIAS, null);
-            if (open != null) return new KeyPair(store.getCertificate(WRAP_ALIAS).getPublicKey(), open);
-            KeyPairGenerator generator = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_RSA, KEYSTORE);
-            generator.initialize(new KeyGenParameterSpec.Builder(WRAP_ALIAS, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_RSA_PKCS1)
-                .setKeySize(2048)
-                .build());
-            return generator.generateKeyPair();
-        } catch (Exception e) {
-            throw new AssertionError(e);
-        }
+    private static KeyPair wrapKey(boolean create) throws IOException, GeneralSecurityException {
+        KeyStore store = KeyStore.getInstance(KEYSTORE);
+        store.load(null);
+        PrivateKey open = (PrivateKey) store.getKey(WRAP_ALIAS, null);
+        if (open != null) return new KeyPair(store.getCertificate(WRAP_ALIAS).getPublicKey(), open);
+        if (!create) throw new IOException("Missing wrapping key.");
+        KeyPairGenerator generator = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_RSA, KEYSTORE);
+        generator.initialize(new KeyGenParameterSpec.Builder(WRAP_ALIAS, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_RSA_PKCS1)
+            .setKeySize(2048)
+            .build());
+        return generator.generateKeyPair();
     }
 
-    private static void reply(JsPromptResult result, JSONObject source) {
-        // The source, when there is one, is answered to the page that asked: it is its own.
-        result.confirm(source == null ? "{\"ok\":true}" : "{\"ok\":true,\"source\":" + source + "}");
-    }
+    void detach() { document++; }
 
     void command(String payload, JsPromptResult result) {
+        if (payload == null || payload.length() > PAYLOAD_CAP) { result.confirm(FAILED); return; }
+        final long caller = document;
+        IO.execute(() -> {
+            String answer = execute(payload);
+            main.post(() -> {
+                if (caller == document) result.confirm(answer);
+            });
+        });
+    }
+
+    private String execute(String payload) {
         try {
-            if (payload == null || payload.length() > PAYLOAD_CAP) { result.confirm("{\"ok\":false}"); return; }
             JSONObject command = new JSONObject(payload);
             String action = command.getString("action");
             if ("save".equals(action)) {
-                if (!command.has("source") || command.isNull("source")) { result.confirm("{\"ok\":false}"); return; }
-                vault.save(command.getJSONObject("source").toString());
+                if (!command.has("source") || command.isNull("source")) return FAILED;
+                String config = command.getJSONObject("source").toString();
+                if (config.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > SourceVault.CAP)
+                    throw new IOException("Oversized source.");
+                if (writer == null) writer = resolve(true);
+                writer.save(config);
+                reader = writer;
                 Log.i(TAG, "the vault keeps the memorized source");
-                reply(result, null);
-                return;
+                return OK;
             }
             if ("read".equals(action)) {
-                String source = vault.read();
-                reply(result, source == null ? null : new JSONObject(source));
-                return;
+                if (!file.exists()) return OK;
+                // Reuse the key, never the plaintext. Decryption alone does not prove
+                // that the device still allows encryption with its direct key.
+                String source = null;
+                try {
+                    if (reader == null) reader = resolve(false);
+                    source = reader.read();
+                } catch (IOException | GeneralSecurityException | java.security.ProviderException unavailable) {
+                    // The new seal itself may be unreadable after an interrupted migration.
+                    if (!seal.exists()) throw unavailable;
+                }
+                if (source == null) {
+                    reader = writer = null;
+                    // A migration can stop after writing the seal but before replacing
+                    // the ciphertext. Try the original key without creating a new one.
+                    if (seal.exists()) source = new SourceVault(file, storedKey(false)).read();
+                }
+                return source == null ? OK : "{\"ok\":true,\"source\":" + new JSONObject(source) + "}";
             }
             if ("clear".equals(action)) {
-                vault.clear();
+                reader = writer = null;
+                if (!SourceVault.clear(file)) return FAILED;
                 Log.i(TAG, "the vault forgets the memorized source");
-                reply(result, null);
-                return;
+                return OK;
             }
-            result.confirm("{\"ok\":false}");
-        } catch (IOException | org.json.JSONException | IllegalArgumentException e) {
+            return FAILED;
+        } catch (IOException | GeneralSecurityException | org.json.JSONException | RuntimeException e) {
             // Nothing of the payload is told back: it carries the identifiers of the account.
-            Log.w(TAG, "the vault command failed", e);
-            result.confirm("{\"ok\":false}");
+            reader = writer = null;
+            Log.w(TAG, "the vault command failed");
+            return FAILED;
         }
     }
 }

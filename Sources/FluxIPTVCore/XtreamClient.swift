@@ -1,4 +1,5 @@
 import Foundation
+import CoreFoundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
@@ -39,6 +40,7 @@ public struct XtreamClient: Sendable {
         server: URL, username: String, password: String, sourceID: UUID,
         progress: (@Sendable (CatalogProgress) async -> Void)? = nil
     ) async throws -> CatalogResponse {
+        try Task.checkCancellation()
         // The account is verified for the first section: something moves at once.
         #if os(tvOS)
         await progress?(.started(.live))
@@ -73,7 +75,8 @@ public struct XtreamClient: Sendable {
         var parts: [Result<[IPTVItem], Error>] = []
         for kind in IPTVMediaKind.allCases {
             try Task.checkCancellation()
-            await progress?(.started(kind))
+            // The live step already started with the account check.
+            if kind != .live { await progress?(.started(kind)) }
             parts.append(await load(kind))
         }
         #else
@@ -129,7 +132,12 @@ public struct XtreamClient: Sendable {
                 let response = try await request(server: server, username: username, password: password, action: streams)
                 guard let rows = Self.catalogRows(response) else { throw IPTVError.invalidResponse }
                 let names = await groups.flatMap(Self.catalogRows) ?? []
-                return .success(Self.decodeItems(rows, categories: names, sourceID: sourceID, kind: kind, archiveTimeZone: archiveTimeZone))
+                try Task.checkCancellation()
+                let items = Self.decodeItems(rows, categories: names, sourceID: sourceID, kind: kind, archiveTimeZone: archiveTimeZone)
+                try Task.checkCancellation()
+                // Only an explicit empty list may clear a previously loaded section.
+                guard rows.isEmpty || !items.isEmpty else { throw IPTVError.invalidResponse }
+                return .success(items)
             } catch {
                 if Task.isCancelled || attempt == 1 { return .failure(error) }
                 // Asked too often, it answers a little later.
@@ -158,9 +166,22 @@ public struct XtreamClient: Sendable {
         for key in ["data", "streams", "series", "categories"] {
             if let rows = rows(object[key]) { return rows }
         }
-        guard !object.isEmpty, object.keys.allSatisfy({ Int($0) != nil }) else { return nil }
-        let ordered = object.keys.sorted { (Int($0) ?? 0) < (Int($1) ?? 0) }
-        return rows(ordered.map { object[$0] as Any })
+        return indexedRows(object)
+    }
+
+    /// Some providers send an array as an object keyed by decimal positions.
+    static func indexedRows(_ object: [String: Any]) -> [[String: Any]]? {
+        guard !object.isEmpty else { return nil }
+        var keys: [(number: Int, key: String)] = []
+        keys.reserveCapacity(object.count)
+        for key in object.keys {
+            guard let number = Int(key) else { return nil }
+            keys.append((number, key))
+        }
+        // Parse each key once. Resolve "01" and "1" independently of hash order.
+        keys.sort { $0.number != $1.number ? $0.number < $1.number : $0.key < $1.key }
+        let rows = keys.compactMap { object[$0.key] as? [String: Any] }
+        return rows.isEmpty ? nil : rows
     }
 
     public func fetchSeasons(server: URL, username: String, password: String, series: IPTVItem) async throws -> [IPTVSeason] {
@@ -194,8 +215,13 @@ public struct XtreamClient: Sendable {
         let response = try await request(server: server, username: username, password: password, action: item.isSeriesCollection ? "get_series_info" : "get_vod_info", parameters: [URLQueryItem(name: item.isSeriesCollection ? "series_id" : "vod_id", value: id)])
         // An error is no fiche: kept as one, the title stayed without its
         // details until the list was read again.
-        guard let object = response as? [String:Any], !object.isEmpty, object["error"] == nil,
+        guard let object = response as? [String: Any], object["error"] == nil,
               object["user_info"] == nil || object["info"] != nil else { throw IPTVError.invalidResponse }
+        // HTTP 200 can carry only a status or a message. Keep partial fiches.
+        let hasInfo = (object["info"] as? [String: Any])?.isEmpty == false
+        let hasMovie = (object["movie_data"] as? [String: Any])?.isEmpty == false
+        let hasEpisodes = item.isSeriesCollection && (object["episodes"] is [Any] || object["episodes"] is [String: Any])
+        guard hasInfo || hasMovie || hasEpisodes || !Self.credits(object).isEmpty else { throw IPTVError.invalidResponse }
         return object
     }
 
@@ -331,7 +357,7 @@ public struct XtreamClient: Sendable {
         var producers = people(nested["producers"], roleKeys: ["job", "role"])
             + people(info["producers"], roleKeys: ["job", "role"])
             + people(info["producer"], roleKeys: ["job", "role"])
-        for entry in ((nested["crew"] as? [[String: Any]]) ?? []) + ((info["crew"] as? [[String: Any]]) ?? []) {
+        for entry in (rows(nested["crew"]) ?? []) + (rows(info["crew"]) ?? []) {
             guard let job = creditText(entry["job"]) else { continue }
             let normalized = job.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))
             let credit = people(entry, roleKeys: ["job", "role"])
@@ -370,6 +396,7 @@ public struct XtreamClient: Sendable {
     }
 
     private func request(server: URL, username: String, password: String, action: String?, parameters: [URLQueryItem] = []) async throws -> Any {
+        try Task.checkCancellation()
         guard let scheme = server.scheme?.lowercased(), (scheme == "http" || scheme == "https"),
               server.host != nil else { throw IPTVError.invalidURL }
         var components = URLComponents(url: server, resolvingAgainstBaseURL: false)
@@ -397,9 +424,11 @@ public struct XtreamClient: Sendable {
         guard let http = response as? HTTPURLResponse else { throw IPTVError.invalidResponse }
         if action == nil && (http.statusCode == 401 || http.statusCode == 403) { throw IPTVError.authenticationFailed }
         guard (200...299).contains(http.statusCode) else { throw IPTVError.serverError(http.statusCode) }
+        try Task.checkCancellation()
         guard let json = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) else {
             throw IPTVError.invalidResponse
         }
+        try Task.checkCancellation()
         return json
     }
 
@@ -436,7 +465,7 @@ public struct XtreamClient: Sendable {
     static func decodeItems(
         _ object: Any, categories: Any, sourceID: UUID, kind: IPTVMediaKind, archiveTimeZone: String? = nil
     ) -> [IPTVItem] {
-        guard let streams = object as? [[String: Any]] else { return [] }
+        guard !Task.isCancelled, let streams = object as? [[String: Any]] else { return [] }
         var labels: [String: String] = [:]
         for category in (categories as? [[String: Any]]) ?? [] {
             guard let id = string(category["category_id"]),
@@ -445,13 +474,16 @@ public struct XtreamClient: Sendable {
         }
         var seen = Set<String>()
         let idPrefix = "\(sourceID.uuidString):\(kind.rawValue):"
-        return streams.compactMap { stream in
-            guard let streamID = string(stream[kind == .series ? "series_id" : "stream_id"]), !streamID.isEmpty else { return nil }
+        var items: [IPTVItem] = []
+        items.reserveCapacity(min(streams.count, 100_000))
+        for (index, stream) in streams.enumerated() {
+            if index.isMultiple(of: 256), Task.isCancelled { return [] }
+            guard let streamID = identifier(stream[kind == .series ? "series_id" : "stream_id"]) else { continue }
             let title = (stream["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard let title, !title.isEmpty, seen.insert(streamID).inserted else { return nil }
+            guard let title, !title.isEmpty, seen.insert(streamID).inserted else { continue }
             let category = string(stream["category_id"]).flatMap { labels[$0] } ?? "Sans catégorie"
             let fileExtension: String? = kind == .movie ? sanitizedExtension(stream["container_extension"] as? String) : nil
-            return IPTVItem(
+            items.append(IPTVItem(
                 id: idPrefix + streamID,
                 sourceID: sourceID,
                 name: native(title),
@@ -469,8 +501,9 @@ public struct XtreamClient: Sendable {
                 addedOn: Self.addedDay(stream["added"]) ?? Self.addedDay(stream["last_modified"]),
                 catchup: kind == .live && Self.string(stream["tv_archive"]) == "1"
                     ? Self.string(stream["tv_archive_duration"]).flatMap { Int($0) }.flatMap { $0 > 0 ? IPTVCatchup(kind: .xtream, days: $0, timeZoneID: archiveTimeZone) : nil } : nil
-            )
+            ))
         }
+        return Task.isCancelled ? [] : items
     }
 
     /// The day a provider dates a title with «added» or «last_modified»,
@@ -487,7 +520,7 @@ public struct XtreamClient: Sendable {
     /// Some Xtream implementations expose either a single URL or an array.
     static func backdrop(_ value: Any?) -> URL? {
         if let string = value as? String { return IPTVURL.remoteImage(string) }
-        return (value as? [String])?.lazy.compactMap { IPTVURL.remoteImage($0) }.first
+        return (value as? [Any])?.lazy.compactMap { IPTVURL.remoteImage($0 as? String) }.first
     }
 
     /// Providers return episodes either keyed by season or as a flat array.
@@ -518,7 +551,7 @@ public struct XtreamClient: Sendable {
         // The picture and the sound of each episode the provider describes.
         var technical: [Int: [String: [String]]] = [:]
         for (season, entry) in entries {
-            guard let streamID = string(entry["id"]) ?? string(entry["episode_id"]) ?? string(entry["stream_id"]), !streamID.isEmpty else { continue }
+            guard let streamID = identifier(entry["id"]) ?? identifier(entry["episode_id"]) ?? identifier(entry["stream_id"]) else { continue }
             let id = "\(series.id):episode:\(streamID)"
             guard seen.insert(id).inserted else { continue }
             let number = string(entry["episode_num"]).flatMap(Int.init) ?? 0
@@ -674,6 +707,17 @@ public struct XtreamClient: Sendable {
         var copy = text
         copy.makeContiguousUTF8()
         return copy
+    }
+
+    // A JSON boolean must not take the place of stream 0 or 1.
+    private static func identifier(_ raw: Any?) -> String? {
+        if let text = raw as? String {
+            let id = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !id.isEmpty, !isNull(id), !id.utf8.contains(0) else { return nil }
+            return id
+        }
+        guard let number = raw as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
+        return number.stringValue
     }
 
     private static func string(_ any: Any?) -> String? {

@@ -1,3 +1,4 @@
+#if canImport(CryptoKit)
 import CryptoKit
 import Foundation
 
@@ -45,16 +46,16 @@ public final class PortraitMemory: @unchecked Sendable {
     /// Only what was answered: a question without an answer is asked again.
     public func keep(_ address: URL?, of name: String) {
         lock.lock(); defer { lock.unlock() }
-        // What is believed no more leaves the file with the next answer.
-        let now = today()
-        var all = known().filter { isBelieved($0.value, at: now) }
-        if all.count >= Self.limit {
-            // The half that was asked for last stays.
-            let middle = all.values.map(\.asked).sorted()[all.count / 2]
-            all = all.filter { $0.value.asked > middle }
+        let now = today(), key = Self.mark(of: name)
+        if known().count >= Self.limit, entries?[key] == nil {
+            entries = entries?.filter { isBelieved($0.value, at: now) }
+            if known().count >= Self.limit {
+                // Keep half even when a batch arrived at the same time.
+                let newest = known().sorted { $0.value.asked > $1.value.asked }.prefix(Self.limit / 2)
+                entries = Dictionary(uniqueKeysWithValues: newest.map { ($0.key, $0.value) })
+            }
         }
-        all[Self.mark(of: name)] = Entry(address: address?.absoluteString ?? "", asked: now)
-        entries = all
+        entries?[key] = Entry(address: address?.absoluteString ?? "", asked: now)
         guard file != nil, !writing else { return }
         writing = true
         // Once for all those of a page.
@@ -71,7 +72,7 @@ public final class PortraitMemory: @unchecked Sendable {
     }
 
     private static func mark(of name: String) -> String {
-        SHA256.hash(data: Data(name.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()
+        ReserveMark.hex(name, bytes: 12)
     }
     private func known() -> [String: Entry] {
         if let entries { return entries }
@@ -81,6 +82,9 @@ public final class PortraitMemory: @unchecked Sendable {
     }
     private func write() {
         lock.lock()
+        // Prune once per batch instead of copying the table for each portrait.
+        let now = today()
+        entries = entries?.filter { isBelieved($0.value, at: now) }
         let all = entries ?? [:]
         writing = false
         lock.unlock()
@@ -94,3 +98,4 @@ public final class PortraitMemory: @unchecked Sendable {
     /// What is to be written is on the disk: for the tests.
     func settle() { order.sync { write() } }
 }
+#endif

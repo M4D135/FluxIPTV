@@ -26,7 +26,6 @@ struct PersonalLibraryPanel: View {
     @State private var pin = ""
     @State private var duration = ""
     @State private var child = false
-    @State private var editing: String?
     @State private var deleting: String?
     @State private var showBackup = false
     @State private var correctionTitle = ""
@@ -70,6 +69,12 @@ struct PersonalLibraryPanel: View {
             .navigationTitle(item?.name ?? personalText("Ma bibliothèque", "My library"))
             .fluxSheet(isPresented: $showBackup) { PersonalBackupView(library: library) }
         }
+        .id(library.personalSession)
+        .onChange(of: library.personalSession) { _, _ in
+            // A confirmation and the unfinished fields belong to the previous profile.
+            deleting = nil; showBackup = false
+            name = ""; pin = ""; duration = ""; child = false; message = ""
+        }
         .onDisappear { library.personalPanelClosed() }
         .onAppear {
             library.personalPanelOpened()
@@ -93,6 +98,10 @@ struct PersonalLibraryPanel: View {
             ForEach(library.personalDocument.profiles) { candidate in
                 Button((candidate.id == profile.id ? "✓ " : "") + candidate.name) {
                     attempt {
+                        // An imported child has no lock on a new device.
+                        if candidate.isChild, !profile.isChild, !library.hasParentLock {
+                            try library.configureParentLock(pin)
+                        }
                         try library.selectProfile(candidate.id, pin: pin) { playback.stop() }
                         playback.reloadPersonalProfile(); pin = ""
                     }
@@ -103,12 +112,21 @@ struct PersonalLibraryPanel: View {
                 Toggle(personalText("Nouveau profil enfant", "New child profile"), isOn: $child)
                 Button(personalText("Créer le profil", "Create profile")) {
                     attempt {
-                        if child && !library.hasParentLock { try library.configureParentLock(pin); pin = "" }
-                        try library.modifyProfiles { $0.profiles.append(PersonalProfile(name: name, isChild: child)) }
+                        try library.modifyProfiles { draft in
+                            draft.profiles.append(PersonalProfile(name: name, isChild: child))
+                            if child && !library.hasParentLock {
+                                // The lock is stored separately and survives a rejected draft.
+                                _ = try draft.validated()
+                                try library.configureParentLock(pin)
+                                pin = ""
+                            }
+                        }
                         name = ""; child = false
                     }
                 }
-                Button(personalText("Renommer le profil actif", "Rename current profile")) { update { $0.name = name }; name = "" }
+                Button(personalText("Renommer le profil actif", "Rename current profile")) {
+                    attempt { try library.editProfile { $0.name = name }; name = "" }
+                }
                 ForEach(library.personalDocument.profiles.filter { $0.id != profile.id && $0.id != "principal" }) { candidate in
                     Button(personalText("Supprimer ", "Delete ") + candidate.name, role: .destructive) { deleting = candidate.id }
                 }
@@ -158,7 +176,10 @@ struct PersonalLibraryPanel: View {
                 }
                 TextField(personalText("Nouvelle collection", "New collection"), text: $name)
                 Button(personalText("Créer et ajouter le titre", "Create and add title")) {
-                    update { $0.collections.append(PersonalCollection(name: name, itemIDs: [item.id])) }; name = ""
+                    attempt {
+                        try library.editProfile { $0.collections.append(PersonalCollection(name: name, itemIDs: [item.id])) }
+                        name = ""
+                    }
                 }
                 Button(personalText("Masquer ce titre", "Hide this title")) { update { $0.hiddenIDs.insert(item.id) }; if message.isEmpty { dismiss() } }
                 Button(personalText("Masquer cette catégorie", "Hide this category")) {
@@ -177,7 +198,10 @@ struct PersonalLibraryPanel: View {
                     update { $0.overrides.removeAll { $0.id == item.id }; $0.overrides.append(correction) }
                 }
                 Button(personalText("Réinitialiser la correction", "Reset correction")) {
-                    update { $0.overrides.removeAll { $0.id == item.id } }; correctionTitle = ""; synopsis = ""; artwork = ""; tmdb = ""
+                    attempt {
+                        try library.editProfile { $0.overrides.removeAll { $0.id == item.id } }
+                        correctionTitle = ""; synopsis = ""; artwork = ""; tmdb = ""
+                    }
                 }
             }
             Section(personalText("Autoriser pour un profil enfant", "Allow for a child profile")) {

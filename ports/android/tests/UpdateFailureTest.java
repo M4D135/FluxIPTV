@@ -41,6 +41,8 @@ public final class UpdateFailureTest {
         long package77 = 77L * 1024 * 1024;
         assert UpdateFailure.room(package77) == 2 * package77 + 32L * 1024 * 1024;
         assert UpdateFailure.room(0) == 0 && UpdateFailure.room(-1) == 0;
+        assert UpdateFailure.room(package77, 12345) == UpdateFailure.room(package77) - 12345;
+        assert UpdateFailure.room(0, 12345) == 0;
         assert UpdateFailure.noRoom("INSTALL_FAILED_INSUFFICIENT_STORAGE") && UpdateFailure.noRoom("No space left on device");
         assert !UpdateFailure.noRoom(null) && !UpdateFailure.noRoom("INSTALL_FAILED_INVALID_APK");
 

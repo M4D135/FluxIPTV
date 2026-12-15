@@ -1,6 +1,20 @@
 // The dock, the welcome page and the source form have their own remote controls.
 const controls = "button:not(:disabled),a[href],input:not(:disabled),textarea:not(:disabled),select:not(:disabled),summary";
 
+// A modal can outlive the button that opened it. Wait for its native focus
+// restoration, and never move a remote that went elsewhere during the draw.
+export function restoreFocus(page, current, entry, fallback, blocker) {
+  function restore() {
+    if (!current() || page.activeElement !== page.body) return;
+    const focus = key => key?.focus({ preventScroll: key.dataset?.catalogId !== undefined });
+    focus(entry?.());
+    // A hidden or disabled replacement still exists, but cannot take focus.
+    if (page.activeElement === page.body && current()) focus(fallback?.());
+  }
+  if (blocker?.open) blocker.addEventListener("close", restore, { once: true });
+  else restore();
+}
+
 function available(scope) {
   return Array.from(scope?.querySelectorAll(controls) || []).filter(node =>
     !node.closest('[hidden],[aria-hidden="true"]') && node.getClientRects().length &&
@@ -44,6 +58,15 @@ function editingText(node, key) {
     (backwards ? node.selectionStart > 0 : node.selectionEnd < node.value.length);
 }
 
+// Consecutive rows share a column. Only measure at a group boundary.
+export function adjacentSideRow(node, key) {
+  if ((key !== "ArrowUp" && key !== "ArrowDown") || !node.matches(".side-row")) return;
+  const step = key === "ArrowUp" ? "previousElementSibling" : "nextElementSibling";
+  for (let row = node[step]; row?.matches(".side-row"); row = row[step]) {
+    if (!row.hidden && !row.disabled) return row;
+  }
+}
+
 // Use one handler per press. Native controls keep text editing, seeking and activation.
 export function navigateTV(event, {main, dialog, roomEntry, showCategories}) {
   const node = event.target;
@@ -63,7 +86,7 @@ export function navigateTV(event, {main, dialog, roomEntry, showCategories}) {
   const panel = main.querySelector(".settings-panel");
   const top = main.querySelector(".catalog-top");
   const chosenTile = () => grid?.querySelector('[aria-selected="true"]') || available(grid)[0];
-  const chosenCategory = () => side?.querySelector("button.selected") || available(side)[0];
+  const chosenCategory = () => side?.querySelector("button.selected:not([hidden])") || available(side)[0];
   let next;
   if (dialog) {
     const season = node.closest(".series-seasons");
@@ -93,8 +116,9 @@ export function navigateTV(event, {main, dialog, roomEntry, showCategories}) {
       next = tiles[at + step];
     }
   } else if (side?.contains(node)) {
-    next = inDirection(node, available(side), key);
-    if (key === forward && (!node.closest(".side-title") || !next)) {
+    if (key !== forward || node.closest(".side-title"))
+      next = adjacentSideRow(node, key) || inDirection(node, available(side), key);
+    if (key === forward && !next) {
       next = available(panel)[0] || chosenTile() || available(top)[0];
     }
   } else if (panel?.contains(node)) {

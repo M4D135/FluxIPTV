@@ -122,7 +122,7 @@ public struct LiveStreamMemory: Codable, Equatable, Sendable {
         guard let entry else { return false }
         if entry.choice.engine == .native { return true }
         guard let doubted = entry.doubted, (entry.doubts ?? 0) >= doubts else { return false }
-        return abs(Int(now.timeIntervalSince1970) - doubted) < doubtLasts
+        return abs(now.timeIntervalSince1970.rounded(.towardZero) - Double(doubted)) < Double(doubtLasts)
     }
 
     /// True when something was learnt, that is when it has to be written.
@@ -136,6 +136,16 @@ public struct LiveStreamMemory: Codable, Equatable, Sendable {
         let shared = choice.engine == .vlc && (setback == nil && readsHLS || setback == .unreadable) ? nil
             : Self.learnt(choice, after: setback, over: groups[group], limit: Self.groupDoubts, now: now)
         guard own != nil || shared != nil else { return false }
+        if counter == .max {
+            // Recover from a damaged stored counter without forgetting working choices.
+            for (rank, entry) in channels.sorted(by: { $0.value.order < $1.value.order }).enumerated() {
+                channels[entry.key]?.order = rank
+            }
+            for (rank, entry) in groups.sorted(by: { $0.value.order < $1.value.order }).enumerated() {
+                groups[entry.key]?.order = rank
+            }
+            counter = max(channels.count, groups.count)
+        }
         counter += 1
         if var own { own.order = counter; channels[key] = own }
         if var shared { shared.order = counter; groups[group] = shared }
@@ -151,13 +161,15 @@ public struct LiveStreamMemory: Codable, Equatable, Sendable {
         guard let setback else {
             return known?.choice != choice ? Entry(choice: choice, order: 0, doubts: known?.doubts, doubted: known?.doubted) : nil
         }
-        let doubts = min(limit, (known?.doubts ?? 0) + setback.weight)
+        guard let seconds = Int(exactly: now.timeIntervalSince1970.rounded(.towardZero)) else { return nil }
+        let previous = max(0, min(limit, known?.doubts ?? 0))
+        let doubts = min(limit, previous + setback.weight)
         // Until then it keeps opening with what has worked.
         let held = doubts < limit && known?.choice.engine == .native ? known?.choice : nil
-        let entry = Entry(choice: held ?? choice, order: 0, doubts: doubts, doubted: Int(now.timeIntervalSince1970))
+        let entry = Entry(choice: held ?? choice, order: 0, doubts: doubts, doubted: seconds)
         // Told again at each opening, it is written once a day.
         if let known, known.choice == entry.choice, known.doubts == doubts, let doubted = known.doubted,
-           abs(Int(now.timeIntervalSince1970) - doubted) < 24 * 3600 { return nil }
+           abs(Double(seconds) - Double(doubted)) < 24 * 3600 { return nil }
         return entry
     }
 

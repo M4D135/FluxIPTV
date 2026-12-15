@@ -81,3 +81,20 @@ test("the shelf stands between the name and the bar, or not at all", () => {
   const tile = metrics(430, 1);
   assert.equal(tile.screen.height * 2 + 26, 430);
 });
+
+test("un seul parcours des favoris donne les premières tuiles dans l’ordre numérique, par genre", async () => {
+  const { favoritePreviews, limits } = await import("../../web/home-shelf.mjs");
+  const input = Array.from({length:3000}, (_, n) => n % 2 ? film(3000-n) : channel(3000-n));
+  input.push(film("bis","Film 1"));
+  const catalog = new Map(input.map(item=>[item.id,item]));
+  const keys = [...catalog.keys(), "absent"];
+  let reads = 0;
+  const {compare} = new Intl.Collator("fr", {numeric:true});
+  const result = favoritePreviews(keys, {get(key) { reads++; return catalog.get(key); }}, compare);
+  for (const kind of ["movie","live","series"]) {
+    const limit = kind === "live" ? limits.channels : limits.listTitles;
+    assert.deepEqual(result[kind], input.filter(item=>item.kind===kind)
+      .sort((a,b)=>compare(a.title,b.title)).slice(0,limit));
+  }
+  assert.equal(reads, keys.length);
+});

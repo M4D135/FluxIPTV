@@ -69,3 +69,50 @@ test("chaque icône gardée dit ce que l'accueil montre au-dessus d'elle", () =>
   const rest = restEntry([{ label: "TV" }, { kept: keptEntry(activity, "c1", items) }, { kept }]);
   assert.deepEqual([rest.place, rest.count, rest.items.map(item => item.id), rest.inside.map(one => one.name)], ["more", 3, ["b"], ["Soirée"]]);
 });
+
+test("un dessin tardif attend la fermeture d’Autres puis du dossier ouvert depuis Autres", async () => {
+  const { deferDockUpdate } = await import("../../web/dock-sections.mjs");
+  const more = new EventTarget(), folder = new EventTarget();
+  let current = more, paints = 0;
+  const page = { querySelector: () => current };
+  const redraw = () => { paints++; };
+  assert.equal(deferDockUpdate(redraw, page), true);
+  current = folder;
+  more.dispatchEvent(new Event("close"));
+  assert.equal(paints, 0);
+  current = null;
+  folder.dispatchEvent(new Event("close"));
+  assert.equal(paints, 1);
+  folder.dispatchEvent(new Event("close"));
+  assert.equal(deferDockUpdate(redraw, page), false);
+  assert.equal(paints, 1);
+});
+
+test("le dock masqué rappelé par une touche se parcourt en bas, même après un dock latéral", async t => {
+  const { dockSide } = await import("../../web/dock-sections.mjs");
+  const body = {matches: () => false, dataset: {dock: "off", dockPosition: "leading"}};
+  globalThis.document = {body};
+  t.after(() => { delete globalThis.document; });
+  assert.equal(dockSide(), "bottom");
+  body.dataset.dock = "on";
+  assert.equal(dockSide(), "leading");
+});
+
+test("les raccourcis d’une section partagent la même liste de titres", async t => {
+  const {renderSections} = await import("../../web/dock-sections.mjs");
+  const count = 500, keys = Array.from({length:count}, (_, i) => String(i));
+  let reads = 0;
+  const items = new Map(keys.map(id => [id, {id, title:id, kind:"movie"}]));
+  items.get = key => { reads++; return Map.prototype.get.call(items, key); };
+  const page = {body:{matches:()=>false, dataset:{}}, documentElement:{}, querySelectorAll:()=>[]};
+  const win = new EventTarget();
+  class Observer { observe() {} disconnect() {} }
+  Object.assign(globalThis, {document:page, window:win, ResizeObserver:Observer, MutationObserver:Observer});
+  t.after(() => {
+    for (const name of ["document","window","ResizeObserver","MutationObserver"]) delete globalThis[name];
+  });
+  const dock = {style:{removeProperty() {}}, classList:{toggle() {}}, getBoundingClientRect:()=>({width:0})};
+  const dispose = renderSections(dock, [], [{id:"shortcuts",keys}], items);
+  dispose();
+  assert.ok(reads <= count * 3, reads + " lectures pour " + count + " raccourcis");
+});

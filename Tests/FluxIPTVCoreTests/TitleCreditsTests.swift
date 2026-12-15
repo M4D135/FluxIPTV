@@ -7,6 +7,18 @@ final class TitleCreditsTests: XCTestCase {
                  kind: .movie, directURL: nil, xtreamStreamID: "1", fileExtension: "mp4", details: details)
     }
 
+    func testNullPlaceholdersDoNotHideValidBackdropAndCrew() {
+        let response: [String: Any] = ["info": [
+            "backdrop_path": [NSNull(), "/relative.jpg", "https://images.invalid/wide.jpg"] as [Any],
+            "credits": ["crew": [NSNull(), ["job": "Director", "name": "Lou"]] as [Any]],
+            "crew": [false, ["job": "Producer", "name": "Zoé"]] as [Any]
+        ] as [String: Any]]
+        let info = XtreamClient.titleInfo(response, item: item())
+        XCTAssertEqual(info.backdropURL?.absoluteString, "https://images.invalid/wide.jpg")
+        XCTAssertEqual(info.credits.directors.map(\.name), ["Lou"])
+        XCTAssertEqual(info.credits.producers.map(\.name), ["Zoé"])
+    }
+
     func testStructuredProviderCreditsKeepNamesCharactersPortraitsAndExplicitCrewJobs() throws {
         let response: [String: Any] = ["info": ["credits": [
             "cast": [

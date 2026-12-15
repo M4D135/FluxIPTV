@@ -5,22 +5,86 @@
 set -euo pipefail
 repo=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 revision=$(git -C "$repo" rev-parse HEAD)
-git -C "$repo" diff --quiet HEAD -- site web deploy/web
+git -C "$repo" diff --quiet "$revision" -- site web deploy/web
+untracked=$(git -C "$repo" ls-files --others --exclude-standard -- site web deploy/web)
+[[ -z "$untracked" ]] || { echo "Fichiers non suivis dans site, web ou deploy/web." >&2; exit 1; }
+version=$(git -C "$repo" show "$revision:web/version.json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])')
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
 hote=amiga
 racine=/home/ddd/apps/fluxiptv-web
 stage=$(ssh -o BatchMode=yes "$hote" "umask 022; mkdir -p '$racine/releases' && mktemp -d '$racine/releases/.arrivee.XXXXXXXX'")
-trap 'ssh -o BatchMode=yes "$hote" "rmdir -- \"$stage\" 2>/dev/null || true" >/dev/null 2>&1 || true' EXIT
+[[ ${stage##*.} =~ ^[[:alnum:]]{8}$ && "$stage" == "$racine/releases/.arrivee.${stage##*.}" ]] || exit 1
+trap 'ssh -n -o BatchMode=yes "$hote" "rm -rf -- \"$stage\"" || true' EXIT
 git -C "$repo" archive "$revision:site" | ssh -o BatchMode=yes "$hote" "tar -xf - -C '$stage'"
 git -C "$repo" archive "$revision:web" version.json mac-appcast.xml assets/flux.png | ssh -o BatchMode=yes "$hote" "tar -xf - -C '$stage'"
 git -C "$repo" show "$revision:deploy/web/flux.estrasse.fr.Caddyfile" | ssh -o BatchMode=yes "$hote" "cat > '$stage/.vhost'"
-ssh -o BatchMode=yes "$hote" bash -s -- "$racine" "$revision" "$stage" <<'REMOTE'
+ssh -o BatchMode=yes "$hote" bash -s -- "$racine" "$revision" "$stage" "$version" <<'REMOTE'
 set -euo pipefail
-root=$1 rev=$2 tmp=$3
+# Parse the whole transaction before switching anything, even on a truncated SSH stream.
+{
+root=$1 rev=$2 tmp=$3 version=$4
 exec 9>"$root/.publication.lock"
 flock 9
 hostfile="$HOME/apps/caddy-shared/vhosts.d/flux.estrasse.fr.Caddyfile"
+candidate="$hostfile.new-${tmp##*.}"
 release="$root/releases/$rev"
-for file in index.html introuvable.html site.css version.json mac-appcast.xml assets/flux.png assets/app-192.png; do test -s "$tmp/$file"; done
+for file in .vhost index.html introuvable.html site.css version.json mac-appcast.xml assets/flux.png assets/app-192.png; do
+  [[ -f "$tmp/$file" && -s "$tmp/$file" && ! -L "$tmp/$file" ]] || { echo "Fichier absent ou invalide : $file" >&2; exit 1; }
+done
+# The packages arrive separately. Check the exact bytes clients will receive before switching.
+grep -Fq "redir @androidTV /telechargements/$version/FLUX-Android.apk 302" "$tmp/.vhost"
+if ! grep -Fq "<sparkle:shortVersionString>$version</sparkle:shortVersionString>" "$tmp/mac-appcast.xml"; then
+  echo "Attention, l’annonce Sparkle ne propose pas la version $version." >&2
+fi
+(
+  cd "$root/telechargements/$version"
+  check_link() {
+    grep -Fq "href=\"https://flux.estrasse.fr$1\"" "$tmp/index.html" ||
+      { echo "Lien absent ou incorrect : $1" >&2; exit 1; }
+  }
+  check_link "/telechargements/$version/SHA256SUMS"
+  [[ -f SHA256SUMS && -s SHA256SUMS ]]
+  sums=()
+  for package in FLUX-macOS.zip FLUX-Windows-x64.zip "flux-iptv_${version}_amd64.deb" FLUX-Android.apk FLUX-tvOS-non-signe.ipa; do
+    [[ -f "$package" && -s "$package" ]]
+    if [[ $package == FLUX-Android.apk ]]; then
+      check_link "/tv"
+    else
+      check_link "/telechargements/$version/$package"
+    fi
+    check_link "/telechargements/$version/$package.sha256"
+    [[ -f "$package.sha256" && -s "$package.sha256" ]]
+    sha256sum -- "$package" | cmp - "$package.sha256"
+    sums+=("$package.sha256")
+  done
+  cat "${sums[@]}" | cmp - SHA256SUMS
+)
+conf_changed=0
+site_changed=0
+cleanup() {
+  local status=$?
+  trap - EXIT
+  trap '' HUP INT TERM
+  set +e
+  if (( status != 0 )); then
+    if (( site_changed )); then
+      if [[ -L "$tmp.old" ]]; then mv -fT "$tmp.old" "$root/current"; else rm -f -- "$root/current"; fi
+    fi
+    if (( conf_changed )); then
+      if [[ -f "$tmp.previous" ]]; then mv -fT "$tmp.previous" "$hostfile"; else rm -f -- "$hostfile"; fi
+      systemctl --user start caddy-shared-apply
+    fi
+  fi
+  # Keep a backup if restoring it also failed.
+  if (( status == 0 || !site_changed )); then rm -f -- "$tmp.old"; fi
+  if (( status == 0 || !conf_changed )); then rm -f -- "$tmp.previous"; fi
+  rm -f -- "$tmp.config" "$tmp.next" "$candidate"
+  exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 mv -- "$tmp/.vhost" "$tmp.config"
 if [[ -e "$release" ]]; then
   diff -qr "$tmp" "$release" >/dev/null
@@ -29,22 +93,23 @@ else
   chmod 755 "$tmp"
   mv -- "$tmp" "$release"
 fi
-old=$(readlink "$root/current" || true)
-conf_changed=0
-if ! cmp -s "$tmp.config" "$hostfile"; then
-  if [[ -f "$hostfile" ]]; then cp "$hostfile" "$tmp.previous"; fi
-  install -m 644 "$tmp.config" "$hostfile.new"
-  mv -fT "$hostfile.new" "$hostfile"
-  conf_changed=1
-fi
-ln -s "releases/$rev" "$root/.site-$$"
-mv -fT "$root/.site-$$" "$root/current"
-if [[ "$conf_changed" == 1 ]] && ! systemctl --user start caddy-shared-apply; then
-  if [[ -e "$tmp.previous" ]]; then mv -fT "$tmp.previous" "$hostfile"; else rm -- "$hostfile"; fi
-  if [[ -n "$old" ]]; then ln -s "$old" "$root/.retour-$$"; mv -fT "$root/.retour-$$" "$root/current"; else rm -- "$root/current"; fi
-  systemctl --user start caddy-shared-apply
+if [[ -L "$root/current" ]]; then
+  cp -P "$root/current" "$tmp.old"
+elif [[ -e "$root/current" ]]; then
+  echo "Le site courant n’est pas un lien." >&2
   exit 1
 fi
-rm -f -- "$tmp.config" "$tmp.previous"
-printf '%s\n' "$(readlink "$root/current")"
+ln -s "releases/$rev" "$tmp.next"
+if ! cmp -s "$tmp.config" "$hostfile"; then
+  if [[ -f "$hostfile" ]]; then cp -p "$hostfile" "$tmp.previous"; fi
+  install -m 644 "$tmp.config" "$candidate"
+  conf_changed=1
+  mv -fT "$candidate" "$hostfile"
+fi
+site_changed=1
+mv -fT "$tmp.next" "$root/current"
+if (( conf_changed )); then systemctl --user start caddy-shared-apply; fi
+readlink "$root/current"
+}
 REMOTE
+trap - EXIT

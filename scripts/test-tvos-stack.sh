@@ -26,19 +26,28 @@ mkdir -p "$report_root"
 report_root="$(cd "$report_root" && pwd)"
 limit_kb="${FLUX_STACK_LIMIT_KB:-512}"
 scenarios="${FLUX_STACK_SCENARIOS:-home live-many movies-many movie series seasons settings settings-appearance player player-settings zapping search-result dock lists}"
+if [[ ! "$scenarios" =~ ^[[:alnum:][:space:]_-]+$ || ! "$scenarios" =~ [[:alnum:]] || ! "$limit_kb" =~ ^[1-9][0-9]*$ ]]; then
+  echo 'Expected screen names and a positive stack limit in KB.' >&2
+  exit 64
+fi
 bundle_id='com.m4d135.FluxIPTV.TVCatalogUISmoke'
 work="$(mktemp -d "${TMPDIR:-/tmp}/flux-tvos-stack.XXXXXX")"
 simulator_id=""
 
+bounded() {
+  python3 "$repo_root/scripts/tvos_bounded.py" "$@"
+}
+
 cleanup() {
   if [[ -n "$simulator_id" ]]; then
-    xcrun simctl shutdown "$simulator_id" >/dev/null 2>&1 || true
-    xcrun simctl delete "$simulator_id" >/dev/null 2>&1 || true
+    bounded 30 xcrun simctl shutdown "$simulator_id" >/dev/null 2>&1 || true
+    bounded 60 xcrun simctl delete "$simulator_id" >/dev/null 2>&1 || true
   fi
   rm -rf "$work"
 }
 # The status of the script, not that of its cleanup, is what it ends with.
 trap 'status=$?; cleanup; exit $status' EXIT
+trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
@@ -68,12 +77,13 @@ cat > "$work/read.py" <<'PY'
 import json, sys
 report, scenario, limit = json.load(open(sys.argv[1])), sys.argv[2], int(sys.argv[3])
 peak, painted = report.get("mainStackPeakKB", -1), report.get("mainStackPaintedKB", 0)
-fine = report.get("status") == "ready" and 0 <= peak <= limit
+fine = (report.get("status") == "ready" and report.get("scenario") == scenario
+        and 0 <= peak <= limit and peak < painted)
 seen = "" if peak < painted else " (all the paint overwritten: deeper still)"
 print(f"{scenario}: {report.get('status')}, main thread stack {peak} KB{seen}{'' if fine else ' - OVER THE LIMIT OR NOT READY'}")
 sys.exit(0 if fine else 1)
 PY
-xcrun simctl list -j > "$work/simulators.json"
+bounded 60 xcrun simctl list -j > "$work/simulators.json"
 python3 "$work/select.py" "$work/simulators.json" > "$work/selection.txt"
 {
   IFS= read -r runtime_id
@@ -82,13 +92,15 @@ python3 "$work/select.py" "$work/simulators.json" > "$work/selection.txt"
 printf 'Runtime %s, device %s, limit %s KB\n' "$runtime_id" "$device_type" "$limit_kb" | tee "$report_root/summary.txt"
 
 repository="$work/repository"
-mkdir -p "$repository"
-rsync -a --exclude='.git' --exclude='build/' --exclude='.build/' --exclude='DerivedData/' "$repo_root/" "$repository/"
+python3 "$repo_root/scripts/tvos_fixture.py" "$repository"
 cat "$repo_root/Tests/Native/TVCatalogUISmoke.swift" "$repo_root/Tests/Native/TVDisplayPerformance.swift" > "$repository/FluxIPTVMac/FluxIPTVApp.swift"
-simulator_id="$(xcrun simctl create "Flux TV Stack $$" "$device_type" "$runtime_id")"
+cp "$repo_root/Tests/Native/Fixtures/trailer.mp4" "$repository/FluxIPTVMac/BackdropsTV/Backdrops/fixture-trailer.mp4"
+created="$(bounded 60 xcrun simctl create "Flux TV Stack $$" "$device_type" "$runtime_id")"
+[[ "$created" =~ ^[[:xdigit:]]{8}(-[[:xdigit:]]{4}){3}-[[:xdigit:]]{12}$ ]] || { echo 'simctl returned no simulator identifier.' >&2; exit 1; }
+simulator_id="$created"
 
 # Release, as on the television; DEBUG only lets the fixture build.
-if ! xcodebuild -project "$repository/FluxIPTV-AppleTV.xcodeproj" -scheme FluxIPTVTV -configuration Release \
+if ! bounded 1800 xcodebuild -project "$repository/FluxIPTV-AppleTV.xcodeproj" -scheme FluxIPTVTV -configuration Release \
   -destination "platform=tvOS Simulator,id=$simulator_id" -derivedDataPath "$work/DerivedData" \
   'SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG FLUX_CATALOG_UI_TESTING' \
   "PRODUCT_BUNDLE_IDENTIFIER=$bundle_id" CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=YES build \
@@ -98,24 +110,29 @@ if ! xcodebuild -project "$repository/FluxIPTV-AppleTV.xcodeproj" -scheme FluxIP
   exit 1
 fi
 
-xcrun simctl boot "$simulator_id" >/dev/null 2>&1 || true
-xcrun simctl bootstatus "$simulator_id" -b >/dev/null 2>&1
-xcrun simctl install "$simulator_id" "$work/DerivedData/Build/Products/Release-appletvsimulator/FluxIPTVTV.app"
-data_container="$(xcrun simctl get_app_container "$simulator_id" "$bundle_id" data)"
-ready_file="$data_container/Library/Caches/FluxTVCatalogUI-ready.json"
+bounded 60 xcrun simctl boot "$simulator_id" >/dev/null 2>&1 || true
+bounded 300 xcrun simctl bootstatus "$simulator_id" -b >/dev/null 2>&1
+bounded 300 xcrun simctl install "$simulator_id" "$work/DerivedData/Build/Products/Release-appletvsimulator/FluxIPTVTV.app"
+data_container="$(bounded 30 xcrun simctl get_app_container "$simulator_id" "$bundle_id" data)"
 
 failed=0
 for scenario in $scenarios; do
-  rm -f "$ready_file"
+  capture_id="$(uuidgen)"
+  ready_file="$data_container/Library/Caches/FluxTVCatalogUI-$capture_id-ready.json"
   # The film fiche has its own SwiftUI hierarchy, separate from the catalogue
   # and the series detail. Exercise its existing local credits, portrait and
   # long-synopsis fixtures as well, without opening a trailer or a network URL.
   film_details=0
   if [[ "$scenario" == movie ]]; then film_details=1; fi
-  launched="$(env SIMCTL_CHILD_FLUX_UI_MEASURE_STACK=1 "SIMCTL_CHILD_FLUX_UI_SCENARIO=$scenario" \
+  if ! launched="$(bounded 120 env SIMCTL_CHILD_FLUX_UI_MEASURE_STACK=1 "SIMCTL_CHILD_FLUX_UI_SCENARIO=$scenario" \
+    "SIMCTL_CHILD_FLUX_UI_CAPTURE_ID=$capture_id" \
     "SIMCTL_CHILD_FLUX_UI_CREDITS=$film_details" "SIMCTL_CHILD_FLUX_UI_LONG_SYNOPSIS=$film_details" \
     xcrun simctl launch --terminate-running-process \
-    "$simulator_id" "$bundle_id" 2>&1)" || true
+    "$simulator_id" "$bundle_id" 2>&1)"; then
+    printf '%s: launch failed (%s)\n' "$scenario" "$launched" | tee -a "$report_root/summary.txt" >&2
+    failed=1
+    continue
+  fi
   pid="${launched##*: }"
   state=waiting
   for ((second = 0; second < 90; second++)); do
@@ -131,7 +148,7 @@ for scenario in $scenarios; do
     failed=1
     printf '%s: no report (%s), the application may have stopped\n' "$scenario" "$state" | tee -a "$report_root/summary.txt"
   fi
-  xcrun simctl terminate "$simulator_id" "$bundle_id" >/dev/null 2>&1 || true
+  bounded 30 xcrun simctl terminate "$simulator_id" "$bundle_id" >/dev/null 2>&1 || true
 done
 
 if [[ "$failed" != 0 ]]; then

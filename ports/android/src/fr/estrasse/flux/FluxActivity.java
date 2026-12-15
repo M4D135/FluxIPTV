@@ -18,15 +18,16 @@ import java.util.*;
 public final class FluxActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
     private static final String START = "https://" + HOST + "/index.html";
-    private static final int PICK_LIST = 42;
     /** When Android last took the page back, in the time since the device started. */
     private static long pageLost = -60000;
     private WebView web;
     private FrameLayout frame;
     private View fullscreen;
     private WebChromeClient.CustomViewCallback exitFullscreen;
-    private ValueCallback<Uri[]> files;
+    private final FilePicker files = new FilePicker();
     private boolean shown;
+    private long inputGeneration;
+    private boolean backPending;
     private HttpSourceAccess httpSources;
     private MediaAccess media;
     private UpdateAccess updates;
@@ -70,17 +71,31 @@ public final class FluxActivity extends Activity {
         settings.setMediaPlaybackRequiresUserGesture(false);
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
         web.setWebViewClient(new WebViewClient() {
+            @Override public void onPageStarted(WebView view, String url, Bitmap icon) {
+                invalidateInput();
+                sourceVault.detach();
+                // A reload replaces the document, including its profile and all its JS owners.
+                // A room change within the same document never reaches this callback.
+                files.finish(null);
+                leaveFullscreen();
+                nativePlayer.close();
+                media.close();
+                httpSources.close();
+            }
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
                 if (!req.isForMainFrame()) return false;
                 Uri url = req.getUrl();
-                if ("https".equals(url.getScheme()) && HOST.equals(url.getEncodedAuthority())) return false;
-                if (req.hasGesture() && "https".equals(url.getScheme()) && "flux.estrasse.fr".equals(url.getEncodedAuthority())) {
-                    try { startActivity(new Intent(Intent.ACTION_VIEW, url)); } catch (ActivityNotFoundException ignored) {}
+                if (localIndex(url.toString())) return false;
+                if (req.hasGesture() && ("https://flux.estrasse.fr/tv".equals(url.toString()) ||
+                    "https://flux.estrasse.fr/applications.html".equals(url.toString()))) {
+                    try { startActivity(new Intent(Intent.ACTION_VIEW, url)); }
+                    catch (ActivityNotFoundException | SecurityException ignored) {}
                 }
                 return true;
             }
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
                 Uri url = req.getUrl();
+                if (req.isForMainFrame() && !localIndex(url.toString())) return missing();
                 if ("http".equalsIgnoreCase(url.getScheme())) return missing();
                 if (url.getHost() != null && url.getHost().toLowerCase(Locale.ROOT).endsWith(MediaSource.SUFFIX))
                     return media.intercept(req);
@@ -90,7 +105,8 @@ public final class FluxActivity extends Activity {
                 if (!"https".equals(url.getScheme()) || !HOST.equals(url.getEncodedAuthority()) || !"GET".equals(req.getMethod()))
                     return missing();
                 String path = url.getPath();
-                if (path == null || !path.startsWith("/") || path.contains("\\") || Arrays.asList(path.split("/")).contains("..")) return missing();
+                if (path == null || !path.startsWith("/") || path.contains("//") || path.contains("\\") ||
+                    path.indexOf('\0') >= 0 || Arrays.asList(path.split("/")).contains("..")) return missing();
                 String name = path.equals("/") ? "index.html" : path.substring(1);
                 try {
                     InputStream input = getAssets().open(name);
@@ -113,8 +129,14 @@ public final class FluxActivity extends Activity {
                 long now = SystemClock.elapsedRealtime();
                 if (web == null || now - pageLost < 60000) return false;
                 pageLost = now;
-                nativePlayer.close();
+                invalidateInput();
+                sourceVault.detach();
+                nativePlayer.destroy();
+                media.close();
+                httpSources.close();
+                files.abandon();
                 fullscreen = null;
+                exitFullscreen = null;
                 frame.removeAllViews();
                 web.destroy();
                 web = null;
@@ -146,19 +168,26 @@ public final class FluxActivity extends Activity {
                 return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888);
             }
             @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
-                if (files != null) files.onReceiveValue(null);
-                files = callback;
+                // A second press must not give the first picker's result to a new request.
+                if (view != web || !localIndex(view.getUrl())) {
+                    callback.onReceiveValue(null);
+                    return true;
+                }
+                int request = files.begin(callback);
+                if (request < 0) return true;
                 Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
-                try { startActivityForResult(pick, PICK_LIST); }
-                catch (ActivityNotFoundException e) { files.onReceiveValue(null); files = null; }
+                try { startActivityForResult(pick, request); }
+                catch (ActivityNotFoundException | SecurityException e) { files.finish(null); }
                 return true;
             }
             @Override public void onShowCustomView(View view, CustomViewCallback callback) {
-                if (fullscreen != null) { callback.onCustomViewHidden(); return; }
+                if (fullscreen != null || web == null) { callback.onCustomViewHidden(); return; }
+                invalidateInput();
                 fullscreen = view;
                 exitFullscreen = callback;
                 web.setVisibility(View.GONE);
                 frame.addView(view, new FrameLayout.LayoutParams(-1, -1));
+                view.requestFocus();
             }
             @Override public void onHideCustomView() { leaveFullscreen(); }
         });
@@ -176,26 +205,61 @@ public final class FluxActivity extends Activity {
     }
     private void leaveFullscreen() {
         if (fullscreen == null) return;
-        frame.removeView(fullscreen);
+        View old = fullscreen;
+        WebChromeClient.CustomViewCallback callback = exitFullscreen;
         fullscreen = null;
-        web.setVisibility(View.VISIBLE);
-        exitFullscreen.onCustomViewHidden();
         exitFullscreen = null;
+        frame.removeView(old);
+        web.setVisibility(View.VISIBLE);
+        web.requestFocus();
+        callback.onCustomViewHidden();
+    }
+    // A system picker may outlive its document or activity. Request codes use the low 16 bits.
+    static final class FilePicker {
+        private static int next = 42;
+        private int request;
+        private ValueCallback<Uri[]> callback;
+
+        int begin(ValueCallback<Uri[]> result) {
+            if (callback != null) { result.onReceiveValue(null); return -1; }
+            callback = result;
+            return request = next++ & 0xffff;
+        }
+
+        boolean pending(int code) { return callback != null && code == request; }
+        void abandon() { callback = null; }
+        void finish(Uri uri) {
+            ValueCallback<Uri[]> result = callback;
+            abandon();
+            if (result != null) result.onReceiveValue(uri != null && "content".equals(uri.getScheme()) &&
+                uri.getAuthority() != null && !uri.getAuthority().isEmpty() ? new Uri[]{uri} : null);
+        }
     }
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (request == PICK_LIST && files != null) {
+        if (files.pending(request)) {
             Uri uri = result == RESULT_OK && data != null ? data.getData() : null;
-            files.onReceiveValue(uri != null && "content".equals(uri.getScheme()) ? new Uri[]{uri} : null);
-            files = null;
+            files.finish(uri);
         }
+    }
+    private void invalidateInput() {
+        inputGeneration++;
+        backPending = false;
     }
     @Override public void onBackPressed() {
         if (fullscreen != null) { leaveFullscreen(); return; }
         if (web == null) { finish(); return; }
-        web.evaluateJavascript("(()=>{if(!document.dispatchEvent(new Event('flux-remote-back',{cancelable:true})))return true;const d=[...document.querySelectorAll('dialog[open]')].pop();if(d){d.close();return true}return false})()", closed -> {
-            if ("true".equals(closed)) return;
-            if (web != null && web.canGoBack()) web.goBack();
+        if (backPending || !shown || isFinishing()) return;
+        backPending = true;
+        final long sent = inputGeneration;
+        final String address = web.getUrl();
+        web.evaluateJavascript("(function(){if(!document.dispatchEvent(new Event('flux-remote-back',{cancelable:true})))return true;" +
+            "var dialogs=document.querySelectorAll('dialog[open]'),d=dialogs[dialogs.length-1];" +
+            "if(d){if(d.dispatchEvent(new Event('cancel',{cancelable:true})))d.close();return true}return false})()", closed -> {
+            if (sent != inputGeneration) return;
+            backPending = false;
+            if ("true".equals(closed) || web == null || isFinishing() || !Objects.equals(address, web.getUrl())) return;
+            if (web.canGoBack()) web.goBack();
             else finish();
         });
     }
@@ -207,12 +271,14 @@ public final class FluxActivity extends Activity {
             (event.getAction() == KeyEvent.ACTION_DOWN || event.getAction() == KeyEvent.ACTION_UP) &&
             !event.isCtrlPressed() && !event.isAltPressed() && !event.isMetaPressed() && !event.isShiftPressed()) {
             final KeyEvent original = new KeyEvent(event);
+            final long sent = inputGeneration;
             String kind = event.getAction() == KeyEvent.ACTION_DOWN ? "keydown" : "keyup";
             String script = "(()=>{const t=document.activeElement||document.body;return !t.dispatchEvent(new KeyboardEvent('" + kind +
                 "',{key:'" + remoteKey + "',bubbles:true,cancelable:true,repeat:" + (event.getRepeatCount() > 0) + "}))})()";
             web.evaluateJavascript(script, consumed -> {
                 // An unassigned key keeps its original WebView/system behavior.
-                if (!"true".equals(consumed)) dispatchUnmappedRemoteKey(original);
+                if (sent == inputGeneration && web != null && shown && !isFinishing() && !"true".equals(consumed))
+                    dispatchUnmappedRemoteKey(original);
             });
             return true;
         }
@@ -248,6 +314,7 @@ public final class FluxActivity extends Activity {
     @Override protected void onPause() {
         super.onPause();
         shown = false;
+        invalidateInput();
         nativePlayer.leave();
         if (web != null) web.onPause();
     }
@@ -256,19 +323,24 @@ public final class FluxActivity extends Activity {
         shown = true;
         // Its page was taken back while another application was on the screen.
         if (web == null) { frame.post(this::recreate); return; }
+        nativePlayer.resume();
         web.onResume();
+        if (fullscreen == null && !web.hasFocus()) web.requestFocus();
         // A television leaves its applications open: coming back to Dock IPTV checks the kept
         // list of its source, as the page does for a return to the front (David, 7/12).
         if (localIndex(web.getUrl()))
             web.evaluateJavascript("document.dispatchEvent(new Event('visibilitychange'))", null);
     }
     @Override protected void onDestroy() {
+        invalidateInput();
+        sourceVault.detach();
         nativePlayer.destroy();
         media.close();
         httpSources.close();
-        if (files != null) files.onReceiveValue(null);
+        files.finish(null);
+        leaveFullscreen();
         frame.removeAllViews();
-        if (web != null) web.destroy();
+        if (web != null) { web.destroy(); web = null; }
         super.onDestroy();
     }
 }

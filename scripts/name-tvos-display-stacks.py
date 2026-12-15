@@ -9,7 +9,7 @@ XCTest turns accessibility on: frames of SwiftUI's accessibility graph in these 
 work a viewer without VoiceOver does not pay for.
 """
 import argparse
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
 import json
 from pathlib import Path
@@ -62,11 +62,15 @@ def main():
         return [re.sub(r" \+ \d+$", "", names[a if depth == 0 else a - 1]) for depth, a in enumerate(sample[3:])]
 
     for phase, report in reports.items():
-        stacks = report.get("stacks", [])
+        stacks = sorted(report.get("stacks", []), key=lambda sample: sample[0])
+        times = [sample[0] for sample in stacks]
         print(f"\n=== {phase}: {len(report.get('hitches', []))} pauses, {len(stacks)} sampled stacks, counters {report.get('probes', {})}")
         for offset, duration, spent in report.get("hitches", []):
-            inside = [s for s in stacks if offset <= s[0] <= offset + duration]
-            print(f"\n--- pause at {offset:8.1f} ms, {duration:7.1f} ms, main-thread processor {spent:7.1f} ms, {len(inside)} stacks")
+            samples = stacks[bisect_left(times, offset):bisect_right(times, offset + duration)]
+            # A failed thread_get_state still yields the three timing/state fields.
+            inside = [sample for sample in samples if len(sample) > 3]
+            print(f"\n--- pause at {offset:8.1f} ms, {duration:7.1f} ms, main-thread processor {spent:7.1f} ms, "
+                  f"{len(samples)} stacks, {len(samples) - len(inside)} without frames")
             if not inside:
                 continue
             own, inclusive = Counter(), Counter()

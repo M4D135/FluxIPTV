@@ -1,3 +1,5 @@
+import { namesStream } from "./stream-policy.mjs";
+
 // The logo of a channel its provider gave no picture to: one image, computed from the name of the
 // channel and its country, in the public repository of logos tv-logo/tv-logos (« trouve vraiment
 // des sources fiables pour jaquettes et bandes annonces … il faut faire du fiable », David, 10/12).
@@ -76,6 +78,8 @@ function glued(word) {
     country writes it (« chasse-et-peche », « a-and-e »), else it is dropped. Null when nothing
     safe comes of it. */
 export function channelSlug(name, amp = "") {
+  // A playlist may use the stream address as a display name or guide ID.
+  if (namesStream(name)) return null;
   const text = unaccent(String(name ?? "")).replace(/\+/g, " plus ").replace(/&/g, amp ? " " + amp + " " : " ");
   const words = [];
   for (const token of text.split(/[^a-zA-Z0-9]+/)) {
@@ -129,6 +133,7 @@ export function logoAddress(item, countryOfCategory, ignoreArt = false) {
   const guide = /^([^\s.]{1,40})\.([A-Za-z]{2})$/.exec(String(item.guide ?? "").trim());
   if (guide) { code = guide[2].toLowerCase(); name = guide[1]; }
   if (!code) {
+    if (namesStream(item.title)) return null;
     const said = countryInName(item.title);
     if (said) { code = said.code; name = said.rest; }
     else name = String(item.title ?? "");
@@ -148,7 +153,9 @@ export function logoAddress(item, countryOfCategory, ignoreArt = false) {
 /** The channels whose logo was asked for and never came, kept so a scroll does not ask again:
     the oldest go first, the list never grows past `limit` (a bounded cache, like the others). */
 export function rememberMiss(kept, address, limit = 300) {
-  const list = Array.isArray(kept) ? kept.filter(entry => typeof entry === "string") : [];
-  list.push(address);
-  return list.length > limit ? list.slice(list.length - limit) : list;
+  if (limit <= 0) return [];
+  const recent = new Set([address]);
+  if (Array.isArray(kept)) for (let n = kept.length-1; n >= 0 && recent.size < limit; n--)
+    if (typeof kept[n] === "string") recent.add(kept[n]);
+  return [...recent].reverse();
 }

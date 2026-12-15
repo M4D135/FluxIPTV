@@ -1,3 +1,4 @@
+#if canImport(CryptoKit)
 import XCTest
 @testable import FluxIPTVCore
 
@@ -40,6 +41,17 @@ final class ArtworkMissesTests: XCTestCase {
         XCTAssertFalse(misses.holds(logo))
         misses.forget()
         XCTAssertFalse(misses.holds(other))
+    }
+
+    func testDistinctUnreachableServersCannotGrowWithoutBound() {
+        let clock = Clock(), misses = ArtworkMisses(now: { clock.time })
+        for n in 0..<1200 {
+            let item = URL(string: "https://host-\(n).invalid/image")!
+            for _ in 1...ArtworkMisses.silences { misses.record(.unreachable, for: item) }
+        }
+        let held = (0..<1200).filter { misses.holds(URL(string: "https://host-\($0).invalid/other")!) }
+        XCTAssertLessThanOrEqual(held.count, 500)
+        XCTAssertTrue(held.contains(1199))
     }
 
     func testWhatIsRememberedStaysBounded() {
@@ -95,6 +107,31 @@ final class ArtworkMissesTests: XCTestCase {
         XCTAssertTrue(misses.holds(logo))
     }
 
+    func testForgettingAbsentPicturesSurvivesImmediateRelaunch() {
+        let file = place(), days = Days()
+        defer { try? FileManager.default.removeItem(at: file) }
+        let first = ArtworkMisses(file: file, today: { days.day })
+        first.record(.gone, for: logo)
+        first.settle()
+        let next = ArtworkMisses(file: file, today: { days.day })
+        next.forget()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        XCTAssertFalse(ArtworkMisses(file: file, today: { days.day }).holds(logo))
+    }
+
+    func testMissingPicturesWithTheSameDeadlineKeepHalfTheirMarks() throws {
+        let file = place(), days = Days()
+        defer { try? FileManager.default.removeItem(at: file) }
+        let misses = ArtworkMisses(file: file, today: { days.day })
+        for n in 0..<ArtworkMisses.limit {
+            misses.record(.gone, for: URL(string: "https://logos.invalid/\(n).png")!)
+        }
+        misses.record(.gone, for: logo)
+        misses.settle()
+        XCTAssertEqual(try Data(contentsOf: file).count, 4 + 13 * (ArtworkMisses.limit / 2 + 1))
+        XCTAssertTrue(misses.holds(logo))
+    }
+
     func testAClockSetBackHidesNothing() {
         let file = place(), days = Days()
         defer { try? FileManager.default.removeItem(at: file) }
@@ -125,3 +162,4 @@ final class ArtworkMissesTests: XCTestCase {
         XCTAssertTrue(ArtworkMisses(file: file, today: { days.day }).holds(URL(string: "https://logos.example/\(ArtworkMisses.limit * 2 + 9).png")!))
     }
 }
+#endif

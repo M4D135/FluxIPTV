@@ -37,7 +37,7 @@ export function remoteSettings(remote) {
     dialog.addEventListener("close", () => {
       remote.cancelCapture();
       dialog.remove();
-      if (launcher?.isConnected) launcher.focus();
+      if (launcher?.isConnected && doc().activeElement === doc().body) launcher.focus();
     }, {once:true});
     dialog.addEventListener("cancel", () => remote.cancelCapture());
     return {dialog, heading, body, actions};

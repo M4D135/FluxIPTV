@@ -2527,7 +2527,8 @@ body:is([data-theme="neon"], [data-theme="neon90"]) :is(.catalog-top .catalog-se
 .catalog-zones { display: none; }
 body[data-dock="on"]:not([data-dock-position="bottom"]) .catalog-zones { display: inline-flex; flex: none; margin-inline-start: auto; }
 body:not([data-dock-position="bottom"]) #zones { display: none; }
-body[data-dock="off"]:not(.room-home) #desk-bar { display: none; }
+body[data-dock="off"]:not(.room-home):not(.remote-dock-open) #desk-bar,
+body[data-dock="off"] #zones { display: none; }
 body[data-dock="off"] .workbench { bottom: var(--pad); }
 .screen-navigation button { padding: .35em; border-radius: 50%; }
 body[data-dock="on"]:not(.room-home)[data-dock-position="top"] #dock { position: fixed; top: var(--pad); bottom: auto; }
@@ -2709,7 +2710,7 @@ body:not(.room-home):not(.is-welcome):is([data-dock-position="leading"],[data-do
 .dock-fan-item + .dock-fan-item { margin-block-start: 7px; }
 .dock-fan-item span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dock-fan-item img { width: 2.4em; height: 2.4em; object-fit: cover; border-radius: .4em; }
-.dock-fan-item:has(img) > i { display: none; }
+.dock-fan-item > img + i { display: none; }
 .dock-folder-row { flex-wrap: wrap; scroll-margin-block: 2em; }
 .dock-fan-item { width: fit-content; max-width: 100%; direction: ltr; }
 .dock-fan[data-align="end"] .dock-fan-item { margin-left: auto; flex-direction: row-reverse; }
@@ -2763,7 +2764,11 @@ body[data-quality="fluid"] * {
   backdrop-filter: none !important;
   text-shadow: none !important;
 }
-body[data-quality="fluid"] dialog:not(.dock-fan)::backdrop { background: #000000b8; }
+body[data-quality="fluid"] dialog:not(.dock-fan)::backdrop {
+  background: #000000b8;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
 body[data-quality="fluid"] #shade { display: none; }
 body[data-quality="fluid"] :is(#dock, .glass, .pill, .list-panel, .next-episode, .episode-offer, .episode-panel, .detail-poster > span, .player-head .play-names) {
   background-image: none !important;
@@ -2857,7 +2862,8 @@ body[data-quality="quality"][data-glass="on"][data-theme="glass"][data-motion="o
   to { background-position: -60% 0, 0 0; }
 }
 @media (prefers-reduced-motion: reduce) {
-  body[data-quality="quality"] :is(#dock, .sidebar, .grid-stage, .settings-panel, .series-preview, .episode-panel):focus-within { animation: none; }
+  body[data-quality="quality"] :is(#dock, .sidebar, .grid-stage, .settings-panel, .series-preview, .episode-panel):focus-within,
+  .list-panel i, .trailer-key.is-searching::before { animation: none !important; }
 }
 
 .personal-dialog { width:min(42rem,92vw); max-height:84vh; overflow:auto; padding:1.4em; color:white; }
@@ -2888,7 +2894,10 @@ body.profile-contrast dialog::backdrop {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
 }
-body.profile-reduce-motion *,body.profile-reduce-motion *::before,body.profile-reduce-motion *::after { animation-duration:.001ms!important; transition-duration:.001ms!important; scroll-behavior:auto!important; }
+body.profile-reduce-motion *,body.profile-reduce-motion *::before,body.profile-reduce-motion *::after {
+  animation-duration:.001ms!important; animation-iteration-count:1!important; transition-duration:.001ms!important; scroll-behavior:auto!important;
+}
+body[data-quality="fluid"] .trailer-key.is-searching::before { animation:none!important; }
 body { font-size:calc(1rem * var(--profile-text,1)); }
 .media-item[aria-pressed=true] { outline:3px solid var(--selection); outline-offset:-3px; }
 @media (prefers-reduced-motion:reduce) { .personal-dialog *, .home-strip, .dock-fan { transition:none; animation:none; scroll-behavior:auto; } }

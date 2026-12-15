@@ -45,6 +45,24 @@ final class CatalogSearchTests: XCTestCase {
         }
     }
 
+    func testInterleavedMatchingCategoriesKeepProviderOrderWithoutDuplicates() throws {
+        var items: [IPTVItem] = [], expected: [String] = []
+        for i in 0..<12_000 {
+            let group = (i % 3 == 0 ? "Autre " : "Été ") + String(i % 60)
+            items.append(item("m\(i)", i % 7 == 0 ? "Été \(i)" : "Film \(i)", group: group))
+            if i % 3 != 0 || i % 7 == 0 { expected.append("m\(i)") }
+        }
+        let index = CatalogIndex(items)
+        let start = ContinuousClock.now
+        for _ in 0..<4 {
+            XCTAssertEqual(try index.count(kind: .movie, search: "ete"), expected.count)
+        }
+        print("PERF|broad-group-count|\(ContinuousClock.now - start)")
+        XCTAssertEqual(try index.matching(kind: .movie, search: "ete").all.items.map(\.id), expected)
+        XCTAssertEqual(try index.matching(kind: .movie, search: "été 59").all.items.map(\.id),
+                       items.filter { $0.group == "Été 59" || $0.name.hasPrefix("Été 59") }.map(\.id))
+    }
+
     func testSearchResultsKeepTheirCategoriesAndPositions() throws {
         let index = CatalogIndex(catalogue)
         let found = try index.matching(kind: .movie, search: "e")

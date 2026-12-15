@@ -33,6 +33,7 @@ export function normalizeCatalogQuery(raw = {}) {
   if (!watches.has(result.watched)) return null;
   for (const key of ["minYear", "maxYear", "minMinutes", "maxMinutes"]) {
     if (raw[key] == null || raw[key] === "") continue;
+    if (typeof raw[key] !== "string" && typeof raw[key] !== "number") return null;
     const value = Number(raw[key]), year = key.endsWith("Year");
     if (!Number.isInteger(value) || value < (year ? 1800 : 1) || value > (year ? 2199 : 1440)) return null;
     result[key] = value;
@@ -51,27 +52,44 @@ function viewedState(entry) {
 function people(raw) {
   return Array.isArray(raw) ? raw.map(person => typeof person === "string" ? person : person?.name ?? "").join(" ") : String(raw ?? "");
 }
+// The grid calls matchesCatalogQuery once per title with the same criteria.
+const preparedQueries = new WeakMap();
+function preparedQuery(raw) {
+  const saved = preparedQueries.get(raw);
+  if (saved && saved.text === raw.text && saved.genre === raw.genre && saved.person === raw.person &&
+      saved.watched === raw.watched && saved.minYear === raw.minYear && saved.maxYear === raw.maxYear &&
+      saved.minMinutes === raw.minMinutes && saved.maxMinutes === raw.maxMinutes) return saved.query;
+  const query = normalizeCatalogQuery(raw);
+  if (!query) return null;
+  query.text = fold(query.text);
+  query.genre = fold(query.genre);
+  query.person = fold(query.person);
+  preparedQueries.set(raw, { text: raw.text, genre: raw.genre, person: raw.person, watched: raw.watched,
+    minYear: raw.minYear, maxYear: raw.maxYear, minMinutes: raw.minMinutes, maxMinutes: raw.maxMinutes, query });
+  return query;
+}
 function queryKeeps(item, query, entry, detail) {
   const facts = detail ? { ...item, ...detail } : item;
-  const needle = fold(query.text);
+  const needle = query.text;
   if (needle && !fold(item.title ?? item.name).includes(needle) && !fold(item.group).includes(needle)) return false;
-  if (query.genre && !fold(facts.genre).includes(fold(query.genre))) return false;
-  if (query.person && !fold(people(facts.cast) + " " + people(facts.director)).includes(fold(query.person))) return false;
+  if (query.genre && !fold(facts.genre).includes(query.genre)) return false;
+  if (query.person && !fold(people(facts.cast) + " " + people(facts.director) + " " + (item.people || "")).includes(query.person)) return false;
   if (query.minYear != null || query.maxYear != null) {
     const year = /^(18|19|20|21)\d{2}(?:$|-)/.test(String(facts.year ?? "")) ? Number(String(facts.year).slice(0, 4)) : null;
     if (year == null || (query.minYear != null && year < query.minYear) || (query.maxYear != null && year > query.maxYear)) return false;
   }
   if (query.minMinutes != null || query.maxMinutes != null) {
-    const minutes = durationMinutes(facts.duration);
+    const minutes = durationMinutes(facts.duration) ?? durationMinutes(item.minutes);
     if (minutes == null || (query.minMinutes != null && minutes < query.minMinutes) || (query.maxMinutes != null && minutes > query.maxMinutes)) return false;
   }
+  if (query.watched === "any") return true;
   const state = viewedState(entry);
-  return query.watched === "any" || (query.watched === "seen" && state.seen) ||
+  return (query.watched === "seen" && state.seen) ||
     (query.watched === "unseen" && !state.seen) || (query.watched === "progress" && state.progress);
 }
 
 export function matchesCatalogQuery(item, raw = {}, history, details) {
-  const query = normalizeCatalogQuery(raw);
+  const query = preparedQuery(raw);
   return !!query && !!item && queryKeeps(item, query, history, details);
 }
 
@@ -88,8 +106,17 @@ export function naturalKey(value) {
 export function compareNaturalKeys(a, b) { return a < b ? -1 : a > b ? 1 : 0; }
 export function naturalCompare(left, right) { return compareNaturalKeys(naturalKey(left), naturalKey(right)); }
 
+// Older WebViews can shuffle equal rows outside the small-array sort.
+const stableNativeSort = Array.from({ length: 32 }, (_, i) => i).sort(() => 0).every((n, i) => n === i);
+export function sortCatalogPart(rows, compare) {
+  if (stableNativeSort) return rows.sort(compare);
+  const indices = rows.map((_, i) => i);
+  indices.sort((a, b) => compare(rows[a], rows[b]) || a - b);
+  return indices.map(i => rows[i]);
+}
+
 export function filterCatalog(items, raw = {}, { history = {}, details = {}, order = "provider", kind, sourceID, signal } = {}) {
-  const query = normalizeCatalogQuery(raw);
+  const query = preparedQuery(raw);
   if (!query || !orders.has(order)) return [];
   const value = (map, id) => map instanceof Map ? map.get(id) : map?.[id];
   const found = [];
@@ -104,7 +131,7 @@ export function filterCatalog(items, raw = {}, { history = {}, details = {}, ord
     prepared.sort((a, b) => compareNaturalKeys(a.key, b.key) || a.index - b.index);
     return prepared.map(row => row.item);
   }
-  if (order === "recent") found.sort((a, b) => (Number.isFinite(b.added) ? b.added : 0) - (Number.isFinite(a.added) ? a.added : 0));
+  if (order === "recent") return sortCatalogPart(found, (a, b) => (Number.isFinite(b.added) ? b.added : 0) - (Number.isFinite(a.added) ? a.added : 0));
   return found;
 }
 

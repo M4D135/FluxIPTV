@@ -294,8 +294,10 @@ public struct CatalogVersions: Sendable {
     }
     public func equivalentIDs(to id: String) -> Set<String> {
         let representative = representativeID(for: id)
-        var ids = Set(variants(for: id).map(\.id))
-        ids.insert(id); ids.insert(representative)
+        var ids: Set<String> = [id, representative]
+        if let positions = members[representative] {
+            for position in positions { ids.insert(items[Int(position)].id) }
+        }
         return ids
     }
     /// Membership is expanded before applying language/text filters, so an old
@@ -303,7 +305,16 @@ public struct CatalogVersions: Sendable {
     public func expanding(_ ids: Set<String>) -> Set<String> {
         guard hasGroups || !aliases.isEmpty else { return ids }
         var result = ids
-        for id in ids { result.formUnion(equivalentIDs(to: id)) }
+        var expanded = Set<String>()
+        for id in ids {
+            let representative = representativeID(for: id)
+            guard let positions = members[representative] else {
+                if id != representative { result.insert(representative) }
+                continue
+            }
+            guard expanded.insert(representative).inserted else { continue }
+            for position in positions { result.insert(items[Int(position)].id) }
+        }
         return result
     }
     public func choice(for item: IPTVItem, preferences: CatalogVersionPreferences, languages: Set<String> = []) -> IPTVItem {

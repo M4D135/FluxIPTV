@@ -1,3 +1,4 @@
+#if canImport(CryptoKit)
 import CryptoKit
 import Foundation
 
@@ -80,7 +81,15 @@ public final class ArtworkMisses: @unchecked Sendable {
         }
         guard let host = url.host else { return }
         if case .unreachable = miss {
-            if hosts.count >= 500 { hosts = hosts.filter { time < $0.value.until } }
+            if hosts.count >= 500, hosts[host] == nil {
+                hosts = hosts.filter { time < $0.value.until }
+                // A burst of distinct hosts can fill the table before any expire.
+                if hosts.count >= 500 {
+                    for entry in hosts.sorted(by: { $0.value.until < $1.value.until }).prefix(250) {
+                        hosts.removeValue(forKey: entry.key)
+                    }
+                }
+            }
             hosts[host] = ((hosts[host]?.silences ?? 0) + 1, time + Self.failedFor)
         } else { hosts.removeValue(forKey: host) }
     }
@@ -95,9 +104,14 @@ public final class ArtworkMisses: @unchecked Sendable {
 
     /// Asked for by the user: everything may be tried again.
     public func forget() {
-        lock.lock(); defer { lock.unlock() }
-        until.removeAll(); hosts.removeAll()
-        if !known().isEmpty { gone = [:]; keep() }
+        // Wait for a write already in progress, without reading the file to discard it.
+        order.sync {
+            lock.lock()
+            until.removeAll(); hosts.removeAll(); gone = [:]
+            writing = false
+            lock.unlock()
+            if let file, (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true { try? FileManager.default.removeItem(at: file) }
+        }
     }
 
     // MARK: Those without a picture, under the lock
@@ -121,8 +135,8 @@ public final class ArtworkMisses: @unchecked Sendable {
             // Full of addresses that still count: the half that is asked for
             // again last stays.
             if known().count >= Self.limit {
-                let middle = known().values.map(\.until).sorted()[Self.limit / 2]
-                gone = known().filter { $0.value.until > middle }
+                let last = known().sorted { $0.value.until > $1.value.until }.prefix(Self.limit / 2)
+                gone = Dictionary(uniqueKeysWithValues: last.map { ($0.key, $0.value) })
             }
         }
         let times = known()[mark]?.times ?? 0
@@ -159,6 +173,7 @@ public final class ArtworkMisses: @unchecked Sendable {
     private func write() {
         guard let file else { return }
         lock.lock()
+        guard writing else { lock.unlock(); return }
         // Those that no longer count for anything go with what is written.
         let day = today().timeIntervalSince1970
         gone = gone?.filter { day < TimeInterval($0.value.until) + Self.goneMemory }
@@ -182,3 +197,4 @@ public final class ArtworkMisses: @unchecked Sendable {
     /// What is to be written is on the disk: for the tests.
     func settle() { order.sync { write() } }
 }
+#endif

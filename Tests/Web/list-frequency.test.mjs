@@ -42,3 +42,9 @@ test("« À chaque démarrage » is due at each launch, never while the page is 
   assert.equal(isDueWhileOpen(now - 73 * hour, "3", now), true);
   assert.equal(isDueWhileOpen(now - 400 * day, "manual", now), false);
 });
+test("un léger recul de l’horloge ne saute pas la relecture à chaque lancement", () => {
+  const saved = now + 30000;
+  assert.equal(isDue(saved, "launch", now), true);
+  assert.equal(isDueWhileOpen(saved, "launch", now), false);
+  for (const choice of ["1", "3", "manual"]) assert.equal(isDue(saved, choice, now), false);
+});

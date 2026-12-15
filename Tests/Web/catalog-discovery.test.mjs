@@ -40,3 +40,41 @@ test("cancelled discovery never returns a partial catalogue", () => {
   const controller = new AbortController(); controller.abort();
   assert.throws(() => filterCatalog([{ id: "a", title: "A" }], {}, { signal: controller.signal }), { name: "AbortError" });
 });
+
+test("une même recherche prépare ses critères une fois et tient compte des modifications", t => {
+  const criteria = { genre: "Épique", person: "André", minYear: "2020" };
+  const film = { genre: "Epique", cast: "Andre", year: 2020 };
+  const normalize = t.mock.method(String.prototype, "normalize");
+  for (let n = 0; n < 100; n++) assert.ok(matchesCatalogQuery(film, criteria));
+  assert.equal(normalize.mock.calls.filter(call => String(call.this) === "Épique").length, 1);
+  criteria.minYear = 2021;
+  assert.equal(matchesCatalogQuery(film, criteria), false);
+  criteria.minYear = "2020";
+  criteria.person = "Luc";
+  assert.equal(matchesCatalogQuery(film, criteria), false);
+  criteria.person = "";
+  assert.ok(matchesCatalogQuery(film, criteria));
+});
+
+test("les critères déjà fournis par Xtream fonctionnent avant l’ouverture des fiches", async t => {
+  const { loadXtream } = await import("../../web/catalogue.mjs");
+  const calls = t.mock.method(globalThis, "fetch", async url => {
+    const action = url.searchParams.get("action");
+    if (!action) return Response.json({ user_info: { auth: 1 } });
+    if (action === "get_vod_streams") return Response.json([
+      { stream_id: 1, name: "Film", genre: "Comédie", duration: "01:40:00", cast: "Adèle", director: "René" },
+      { stream_id: 2, name: "Court", genre: "Documentaire", duration_secs: 1800, actors: "Léon" },
+    ]);
+    if (action === "get_series") return Response.json([
+      { series_id: 1, name: "Série", genre: "Drame", cast: "Inès" },
+    ]);
+    return Response.json([]);
+  });
+  const result = await loadXtream({ server: "https://fixture.invalid/", username: "test", password: "test" });
+  const find = query => filterCatalog(result.items, query).map(item => item.title);
+  assert.deepEqual(find({ genre: "comedie", minMinutes: 100, person: "adele" }), ["Film"]);
+  assert.deepEqual(find({ person: "rene" }), ["Film"]);
+  assert.deepEqual(find({ person: "leon", maxMinutes: 30 }), ["Court"]);
+  assert.deepEqual(find({ person: "ines", genre: "drame" }), ["Série"]);
+  assert.equal(calls.mock.callCount(), 7);
+});

@@ -1,6 +1,6 @@
 import { chooseTrack, recoveryDelay } from "./playback-experience.mjs";
 import { isPackagedAsset } from "./desktop.mjs";
-import { choiceOf, formOf, isRadio, liveFailure, liveOrder, picturePatience, silencePatience, soundOnlyNote, startPatience,
+import { choiceOf, digest, formOf, isRadio, liveFailure, liveOrder, picturePatience, silencePatience, soundOnlyNote, startPatience,
   toldAfter, waitingNote } from "./live-opening.mjs";
 import { languageDisplay } from "./locale-names.mjs";
 import { interfaceLocale } from "./interface-language.mjs";
@@ -18,13 +18,16 @@ function loadLibrary(name, file) {
       new Promise((resolve, reject) => {
         const script = document.createElement("script");
         script.src = new URL("./vendor/" + file, import.meta.url).href;
-        script.onload = () => resolve(window[name]);
-        script.onerror = () => {
-          libraries.delete(name);
+        const unavailable = () => {
           script.remove();
           reject(new Error("Module vidéo indisponible."));
         };
+        script.onload = () => window[name] ? resolve(window[name]) : unavailable();
+        script.onerror = unavailable;
         document.head.append(script);
+      }).catch(error => {
+        libraries.delete(name);
+        throw error;
       }),
     );
   }
@@ -51,7 +54,8 @@ function androidMedia(command) {
 // bien", David, 3/12), and the one Android is delivered with.
 function deviceCommand(command) {
   try {
-    return JSON.parse(window.prompt("flux-android-player-v1", JSON.stringify(command)) || "{}");
+    const reply = JSON.parse(window.prompt("flux-android-player-v1", JSON.stringify(command)) || "{}");
+    return reply && typeof reply === "object" ? reply : {};
   } catch { return {}; }
 }
 
@@ -105,16 +109,30 @@ function deviceSession(video, url, { engine, autoplay, startAt, live, timeout, s
   const under = Array.from(globalThis.document?.querySelectorAll?.("dialog[open]") || []).filter(dialog => !dialog.contains(video));
   let report = {}, wanted = autoplay, prepared = false, shown = false, settled = false, closed = false;
   let seen = false, received = false, moves = false, target = null, origin = null, position = 0, movedAt = 0, reopened = 0;
-  let timer, deadline, steady, again;
+  let timer, deadline, steadySince, again, missingSince, deferredSeek, resuming = false;
   const emit = name => video.dispatchEvent(new Event(name));
-  const paused = () => report.state === "playing" ? false : !report.state || report.state === "preparing" ? !wanted : true;
+  const states = new Set(["idle","preparing","playing","paused","ended","failed"]);
+  const paused = () => !wanted || (!again && !resuming && !!report.state && report.state !== "preparing" && report.state !== "playing");
   const volume = () => { deviceCommand({ action: "mute", muted: !!video.muted }); };
   const speed = () => { deviceCommand({ action: "rate", rate: Number(video.playbackRate) || 1 }); };
   function seek(value) {
     if (!Number.isFinite(value)) return;
     target = Math.max(0, value);
+    movedAt = performance.now();
     emit("seeking");
-    take(deviceCommand({ action: "seek", position: target }));
+    // VLC discards seeks while reopening a suspended film.
+    if (closed || again) return;
+    if (engine === "vlc" && (report.state === "preparing" || deferredSeek)) deferredSeek = movedAt + timeout;
+    else take(deviceCommand({ action: "seek", position: target }));
+  }
+  function transport(play) {
+    const before = paused();
+    wanted = play;
+    resuming = play && report.state === "paused";
+    if (!play) missingSince = null;
+    // VLC can acknowledge pause on a later poll.
+    if (paused() !== before) emit(play ? "play" : "pause");
+    if (!closed && !again) take(deviceCommand({ action: play ? "play" : "pause" }));
   }
   const shadow = {
     currentTime: { get: () => target ?? position, set: value => seek(Number(value)) },
@@ -126,8 +144,8 @@ function deviceSession(video, url, { engine, autoplay, startAt, live, timeout, s
     videoWidth: { get: () => report.width || 0 },
     videoHeight: { get: () => report.height || 0 },
     currentSrc: { get: () => url.href },
-    play: { value() { wanted = true; take(deviceCommand({ action: "play" })); return Promise.resolve(); } },
-    pause: { value() { wanted = false; take(deviceCommand({ action: "pause" })); } },
+    play: { value() { transport(true); return Promise.resolve(); } },
+    pause: { value() { transport(false); } },
   };
   // A channel whose provider hangs up, freezes or ends too early is asked for again, and a film
   // takes up where it stopped: at once, then ever more spaced, one connection at a time for a
@@ -141,19 +159,42 @@ function deviceSession(video, url, { engine, autoplay, startAt, live, timeout, s
       cut();
       loading();
       reopened++;
-      again = setTimeout(() => { again = null; open(live ? 0 : position); }, delay);
+      again = setTimeout(() => { again = null; open(live ? 0 : target ?? position); }, delay);
       return;
     }
-    failed(deviceFailure(next), live ? 0 : position,
+    failed(deviceFailure(next), live ? 0 : target ?? position,
       { silent: !received && next.state === "silent", pictureless: received && !seen, seen,
         unanswered: next.state === "silent" && report.received === false });
   }
   function take(next) {
-    if (closed || again || next?.ok !== true) return;
+    if (closed || again) return;
+    // The old paused state does not acknowledge a new play command.
+    if (next?.ok !== true || !states.has(next.state) || (resuming && next.state === "paused")) {
+      if (settled && wanted && !paused()) {
+        missingSince ??= performance.now();
+        if (performance.now() - missingSince >= timeout) lost({ state:"stalled" });
+      }
+      return;
+    }
+    missingSince = null;
+    // VLC cannot pause until it leaves preparation. Repeat that command once.
+    if (!wanted && report.state === "preparing" && next.state === "playing") {
+      const answer = deviceCommand({ action: "pause" });
+      if (answer.ok === true && answer.state === "paused") next = answer;
+    }
+    if (deferredSeek && next.state !== "preparing") {
+      if (next.state === "ended" || performance.now() >= deferredSeek) deferredSeek = null;
+      else if (next.seekable !== false && (next.state === "playing" || next.state === "paused")) {
+        deferredSeek = null;
+        const answer = deviceCommand({ action: "seek", position: target });
+        if (answer.ok === true && states.has(answer.state)) next = answer;
+      }
+    }
     // A channel has no length: VLC gives one to the few seconds its provider lists of it.
     if (live && next.duration !== undefined) next = { ...next, duration: undefined };
     if (next.state === "failed" || next.state === "idle" || (live && next.state === "ended")) { lost(next); return; }
     const wasPaused = paused(), wasEnded = report.state === "ended", duration = report.duration;
+    resuming = false;
     // Played again after the sleep of the device, or from its end, the stream is opened anew: it is
     // waited for as the first time. A server that had gone left a black screen and not a word.
     if (settled && wanted && next.state === "preparing") {
@@ -161,7 +202,13 @@ function deviceSession(video, url, { engine, autoplay, startAt, live, timeout, s
       origin = null;
       movedAt = performance.now();
       wait(silence);
+    } else if (settled && wanted && !shown && next.state === "playing") {
+      // Prepared on pause: the first frame is due only once playback starts.
+      settled = false;
+      wait(start || timeout);
     }
+    if (next.state !== "playing" || report.state !== "playing" || (next.buffering && !report.buffering) ||
+        (next.seeking && !report.seeking)) movedAt = performance.now();
     report = next;
     // Its server answers: the stream has a little longer to show something.
     if (!received && (next.received || next.state !== "preparing")) {
@@ -170,8 +217,11 @@ function deviceSession(video, url, { engine, autoplay, startAt, live, timeout, s
     }
     // A film that has ended is at its end, whatever Android then says of its place.
     const place = next.state === "ended" && next.duration > 0 ? next.duration : next.position;
-    if (target !== null && !next.seeking) {
+    // A native reopen can report zero until preparation and the initial seek finish.
+    const positioned = next.state !== "preparing" && !next.seeking && !deferredSeek;
+    if (target !== null && positioned) {
       target = null;
+      movedAt = performance.now();
       if (Number.isFinite(place)) position = place;
       emit("seeked");
     }
@@ -180,11 +230,17 @@ function deviceSession(video, url, { engine, autoplay, startAt, live, timeout, s
       emit("loadedmetadata");
       emit("durationchange");
     } else if (prepared && next.duration !== duration) emit("durationchange");
-    if (next.state !== "playing") movedAt = performance.now();
-    if (target === null && Number.isFinite(place) && place !== position) {
+    if (next.state !== "playing" || next.seeking || next.buffering) steadySince = null;
+    if (positioned && Number.isFinite(place) && place !== position) {
       position = place;
       movedAt = performance.now();
-      if (shown) moves = true;
+      if (shown && next.state === "playing") {
+        moves = true;
+        if (!next.buffering) {
+          steadySince ??= movedAt;
+          if (movedAt - steadySince >= 30000) reopened = 0;
+        }
+      }
       emit("timeupdate");
     }
     if (next.state === "playing" && origin === null) origin = position;
@@ -192,11 +248,11 @@ function deviceSession(video, url, { engine, autoplay, startAt, live, timeout, s
     // runs. VLC says whether the stream has a picture: one that has and shows none is not shown.
     if (!shown && (next.rendered || (!next.picture && origin !== null && position - origin >= 1))) {
       shown = seen = true;
+      movedAt = performance.now();
       emit("loadeddata");
-      emit("playing");
-      steady = setTimeout(() => { reopened = 0; }, 30000);
+      if (wanted && next.state === "playing") emit("playing");
     }
-    if (!settled && prepared && !next.seeking && (shown || next.state === "paused")) {
+    if (!settled && prepared && !next.seeking && (shown || next.state === "paused" || next.state === "ended")) {
       settled = true;
       clearTimeout(deadline);
       ready();
@@ -204,19 +260,26 @@ function deviceSession(video, url, { engine, autoplay, startAt, live, timeout, s
     const isPaused = paused();
     if (isPaused !== wasPaused) emit(isPaused ? "pause" : "play");
     if (next.state === "ended" && !wasEnded) emit("ended");
-    // A channel that ran and no longer moves has lost its provider without a word of it.
-    if (live && settled && moves && next.state === "playing" && performance.now() - movedAt > timeout)
+    // A decoder may freeze without reporting buffering, including during a seek.
+    if (wanted && settled && (moves || next.buffering || next.seeking || (!live && next.duration > 0 && Number.isFinite(place))) &&
+        next.state === "playing" && performance.now() - movedAt > timeout)
       lost({ state: "stalled" });
   }
   function wait(milliseconds) {
     clearTimeout(deadline);
     deadline = setTimeout(() => { if (!settled) lost({ state: "silent" }); }, milliseconds);
   }
+  function poll() {
+    if (closed || again) return;
+    take(deviceCommand({ action: "state" }));
+  }
   function open(at) {
-    clearTimeout(steady);
+    resuming = false;
+    steadySince = null;
+    missingSince = null;
     report = {};
     prepared = shown = settled = moves = received = false;
-    target = origin = null;
+    target = origin = deferredSeek = null;
     position = at;
     movedAt = performance.now();
     emit("loadstart");
@@ -236,7 +299,7 @@ function deviceSession(video, url, { engine, autoplay, startAt, live, timeout, s
       video.addEventListener("ratechange", speed);
       page?.classList.add("device-video");
       for (const dialog of under) dialog.classList.add("under-video");
-      timer = setInterval(() => take(deviceCommand({ action: "state" })), 250);
+      timer = setInterval(poll, 250);
       // The commands of the page go away from a picture that plays: they are told it does.
       if (wanted) emit("play");
       open(startAt);
@@ -246,7 +309,6 @@ function deviceSession(video, url, { engine, autoplay, startAt, live, timeout, s
       closed = true;
       clearInterval(timer);
       clearTimeout(deadline);
-      clearTimeout(steady);
       clearTimeout(again);
       video.removeEventListener("volumechange", volume);
       video.removeEventListener("ratechange", speed);
@@ -262,10 +324,13 @@ function deviceSession(video, url, { engine, autoplay, startAt, live, timeout, s
         const language = languageName(track.language);
         return (language && language !== track.language ? language : track.name || language) || "Piste " + (index + 1);
       };
-      const list = tracks => (tracks || []).map((track, index) => ({
-        id: track.id, label: named(track, index), selected: track.selected === true,
-        ...(rich ? {language:track.language,forced:track.forced===true,description:track.description===true} : {}),
-      }));
+      const list = tracks => (Array.isArray(tracks) ? tracks : []).filter(track => Number.isInteger(track?.id) && track.id >= 0).map((track, index) => {
+        const display = named(track, index);
+        // Keep VLC's own name for matching even when the menu displays only the language.
+        const name = rich && typeof track.name === "string" && track.name.trim();
+        return {id:track.id, label:name || display, selected:track.selected === true,
+          ...(rich ? {display,language:track.language,forced:track.forced===true,description:track.description===true} : {})};
+      });
       const subtitles = list(answer.subtitles);
       if (subtitles.length)
         subtitles.unshift({ id: -1, label: "Désactivés", selected: !subtitles.some(track => track.selected) });
@@ -366,20 +431,29 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
   }
   function applyPolicy() {
     if (!policy) return;
+    if (!policy.manual?.audio && !policy.manual?.subtitles &&
+        (!policy.audioLanguage || policy.audioLanguage === "auto") &&
+        (!policy.subtitleLanguage || policy.subtitleLanguage === "auto") &&
+        (!policy.subtitleMode || policy.subtitleMode === "auto")) return;
     const available=tracks(true);
     for(const kind of ["audio","subtitles"]) {
       const id=chooseTrack(available[kind],{kind,manual:policy.manual?.[kind],preference:kind==="audio" ? policy.audioLanguage : policy.subtitleLanguage,mode:policy.subtitleMode});
-      if (id!=null) selectTrack(kind,id);
+      if (id == null) continue;
+      const active = available[kind].every(t => !!t.selected === (t.id === id));
+      if (!active || (kind === "subtitles" && id >= 0 && engine?.subtitleDisplay === false)) selectTrack(kind,id);
     }
   }
   // The cuts of each stream while the application runs: its buffer grows after repeated ones and
   // comes back once it holds (stream-policy.mjs).
   const cuts = new Map();
   const noteCut = address => {
-    const now = Date.now();
-    cuts.set(address, keptCuts([...(cuts.get(address) || []), now], now));
+    const now = Date.now(), key = digest(address);
+    const recent = keptCuts([...(cuts.get(key) || []), now], now);
+    cuts.delete(key);
+    cuts.set(key, recent);
+    if (cuts.size > 500) cuts.delete(cuts.keys().next().value);
   };
-  const bufferOf = (address, live) => streamBuffer(cuts.get(address), Date.now(), live);
+  const bufferOf = (address, live) => streamBuffer(cuts.get(digest(address)), Date.now(), live);
   function liveRange() {
     // The player of the device keeps nothing of what a channel has shown.
     if (session) return null;
@@ -403,12 +477,17 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
     }
     return null;
   }
-  const initialRemotePlayback = video.disableRemotePlayback;
+  const initialRemotePlayback = video.disableRemotePlayback, initialPreload = video.preload;
+  let resumeFrame;
+  function clearFrames() {
+    if(frameHandle!=null) video.cancelVideoFrameCallback?.(frameHandle);
+    if(resumeFrame!=null) video.cancelVideoFrameCallback?.(resumeFrame);
+    frameHandle=resumeFrame=null;
+  }
   function reset() {
     generation++;
     stopListeners?.();stopListeners=null;
-    if(frameHandle!=null) video.cancelVideoFrameCallback?.(frameHandle);
-    frameHandle=null;
+    clearFrames();
     clearTimeout(timer);
     clearInterval(watch);
     video.onerror = video.onloadeddata = video.onseeked = null;
@@ -419,7 +498,8 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
     if (engine) {
       const old = engine;
       engine = null;
-      old.destroy();
+      // Even a partially attached engine must leave the element reusable.
+      try { old.destroy(); } catch {}
     }
     if (session) {
       const old = session;
@@ -428,6 +508,7 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
     }
     video.pause();
     video.removeAttribute("src");
+    if (video.preload !== initialPreload) video.preload = initialPreload;
     video.load();
     video.disableRemotePlayback = initialRemotePlayback;
   }
@@ -445,25 +526,28 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
     video.hidden = true;
   }
   function play(address, autoplay = true, alternatives = [], startAt = 0, interactive = true, channel = null, options={}) {
-    audioChosen = false;
     stop();
+    const live = video.dataset.kind === "live";
+    if (live || !Number.isFinite(startAt) || startAt < 0) startAt = 0;
     policy=options.policy;lastPosition=startAt;interrupted=false;
     experience={id:++play.serial,opened:performance.now(),engine:null,state:"opening",firstFrameMs:null,bitrateKbps:null,interruptions:0,reconnections:0};
     video.hidden = false;
     retention = liveBufferMinutes() === 0 ? Infinity : 900;
     const asked = devicePlayer(), named = asked === true ? ["device"] : Array.isArray(asked) ? asked : [];
     const there = named.length ? devicePlayers() : [];
-    const live = video.dataset.kind === "live";
-    let queue = attempts(video, [address, ...alternatives], named.filter(name => there.includes(name)));
+    const addresses = Array.isArray(alternatives) ? [address, ...alternatives] : [address];
+    const devices = named.filter(name => there.includes(name));
+    let queue = attempts(video, addresses, devices);
     if (live) queue = liveOrder(queue, autoplay ? memory?.choice(channel) : null);
-    let vodReady=false, recoveryCount=0, wasWanted=autoplay;
+    let pageVodReady=false, recoveryCount=0, wasWanted=autoplay;
     const failures = new Map(), outcomes = [], opened = performance.now();
     // What gave its sound only is played again when nothing gives a picture.
     let audible = null, resigned = false, opening = autoplay, shownOnce = false, last = false, rounds = 0, roundAt = performance.now();
     const note = () => live && opening && performance.now() - opened >= toldAfter * 1000 ? waitingNote(last) : "";
     if (live && autoplay) told = setTimeout(() => { if (opening) message(note()); }, toldAfter * 1000);
-    function next() {
-      reset();
+    function next(first = false) {
+      if (!first) reset();
+      audioChosen = false;
       const current = generation;
       if (!queue.length && audible && !resigned) { resigned = true; queue.push(audible); }
       const attempt = queue.shift();
@@ -475,15 +559,17 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
         // A channel that played and then lost every way in is asked for again from the start, ever
         // more spaced, as long as its viewer stays on it; the screen stays usable meanwhile
         // (« pallier à certains defauts du flux ou bug temporaires », David, 10/12).
-        if (live && shownOnce && !denied) {
+        if (live && interactive && wasWanted && shownOnce && !denied) {
           if (performance.now() - roundAt > 60000) rounds = 0;
           const wait = reconnectDelay(rounds++, true);
+          experience.state = "reconnecting";
+          experience.reconnections++;
           message("Reconnexion…");
           told = setTimeout(() => {
             if (current !== generation) return;
             roundAt = performance.now();
             failures.clear();
-            queue = attempts(video, [address, ...alternatives], named.filter(name => there.includes(name)));
+            queue = attempts(video, addresses, devices);
             queue = liveOrder(queue, memory?.choice(channel));
             next();
           }, wait);
@@ -505,43 +591,119 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
       if (live) joinedAt = performance.now();
       if (startAt > 0) video.dataset.positioning = "true";
       const { url, method, player } = attempt;
+      const radio = live && isRadio(url);
       experience.engine=method==="device" ? (player==="vlc" ? "android-vlc" : "android-device") : method;
       const reading=experience;
       const holdPosition=()=>{
-        if (reading!==experience || video.seeking || video.dataset.positioning==="true" || !Number.isFinite(video.currentTime) || !video.readyState) return;
+        if (live || reading!==experience || video.seeking || video.dataset.positioning==="true" || !Number.isFinite(video.currentTime) || !video.readyState) return;
         lastPosition=Math.max(0,video.currentTime);
       };
-      const playing=()=>{wasWanted=true;interrupted=false;reading.state="playing";holdPosition();};
-      const paused=()=>{if(!video.error && !video.ended){wasWanted=false;reading.state="paused";} holdPosition();};
-      const waiting=()=>{if(vodReady && wasWanted && !video.seeking && !interrupted){reading.interruptions++;interrupted=true;}};
+      let settled = false, stall, resumeAt, pendingSeek, earlySeek = false;
+      const clearStall = () => { clearTimeout(stall); stall = null; };
+      const playing=event=>{
+        clearStall();
+        if (!wasWanted && !settled && resumeAt == null && method !== "device" && video.readyState < 2) {
+          clearTimeout(timer);
+          timer = setTimeout(lost, timeout);
+        }
+        if (!wasWanted && settled && live && (method !== "device" || video.readyState >= 2)) observePicture();
+        wasWanted=true;interrupted=false;reading.state="playing";holdPosition();
+        if (event.type === "play" && (video.seeking || video.readyState < 3)) monitorStall();
+      };
+      const paused=()=>{
+        if (video.paused && !video.error && !video.ended) {
+          clearStall();
+          clearInterval(watch);
+          if (!settled && method !== "device" && resumeAt == null) {
+            clearTimeout(timer);
+            clearTimeout(told);
+            if (live && opening) message("");
+            opening = false;
+          }
+          wasWanted=false;reading.state="paused";
+          // A paused decoder owes us no further frame after a successful seek.
+          if (resumeFrame != null && !video.seeking && video.readyState >= 2) {
+            video.cancelVideoFrameCallback?.(resumeFrame);
+            resumeFrame = null;
+            ready();
+          }
+        }
+        holdPosition();
+      };
+      // Some providers stop sending bytes without ending the stream or raising an error.
+      function monitorStall(event) {
+        if (!settled || method === "device" || !wasWanted || video.paused || video.ended) return;
+        if (event?.type === "waiting" && !video.seeking && !interrupted) { reading.interruptions++; interrupted=true; }
+        if (stall != null) return;
+        const at = video.currentTime;
+        stall = setTimeout(() => {
+          stall = null;
+          if (current !== generation || !wasWanted || video.paused || video.ended) return;
+          if (video.currentTime !== at) {
+            if (video.seeking || video.readyState < 3) monitorStall();
+            return;
+          }
+          failed("La connexion au serveur vidéo a été interrompue.", undefined, {network:true});
+        }, timeout);
+      }
       const ended=()=>{
+        clearStall();
         // A channel has no end: its server hung up, and its last picture stayed there for good.
         if (live && method!=="device" && !video.error) {failed("La connexion au serveur vidéo a été interrompue.",undefined,{network:true});return;}
+        if (!live && method !== "device") {
+          clearFrames();
+          video.onseeked = video.onloadeddata = null;
+          if (!settled) ready();
+          else holdPosition();
+        }
         reading.state="ended";wasWanted=false;
       };
-      const listeners={timeupdate:holdPosition,playing,play:playing,pause:paused,waiting,ended};
-      for (const [name,fn] of Object.entries(listeners)) video.addEventListener?.(name,fn);
-      stopListeners=()=>{for(const [name,fn] of Object.entries(listeners)) video.removeEventListener?.(name,fn);};
-      if(method!=="device" && video.requestVideoFrameCallback && reading.firstFrameMs===null)
+      const seeking = () => {
+        clearStall();
+        if (video.seeking) monitorStall();
+        // A remote seek can supersede the bookmark before its first frame.
+        if (live || method === "device" || !video.seeking || !video.readyState || !Number.isFinite(video.currentTime)) return;
+        if (settled) { pendingSeek = video.currentTime; return; }
+        startAt = video.currentTime;
+        if (resumeAt != null) {
+          if (startAt !== resumeAt) waitForSeek(startAt);
+        } else earlySeek = true;
+      };
+      const seeked = () => {
+        if (video.seeking) return;
+        pendingSeek = undefined;
+        clearStall();
+        holdPosition();
+        if (video.readyState < 3) monitorStall();
+      };
+      const listeners={timeupdate:holdPosition,seeked,playing,play:playing,pause:paused,waiting:monitorStall,seeking,ended};
+      // Finish a pending seek before the page records the end of the episode.
+      const capture = name => name === "ended" && !live && method !== "device";
+      for (const [name,fn] of Object.entries(listeners)) video.addEventListener?.(name,fn,{capture:capture(name)});
+      stopListeners=()=>{clearStall();for(const [name,fn] of Object.entries(listeners)) video.removeEventListener?.(name,fn,{capture:capture(name)});};
+      if(method!=="device" && !radio && video.requestVideoFrameCallback && reading.firstFrameMs===null)
         frameHandle=video.requestVideoFrameCallback(()=>{if(current===generation && reading===experience) reading.firstFrameMs=Math.round(performance.now()-reading.opened);});
       bufferedLive = method === "hls" || method === "ts";
       let received = false;
       function failed(reason, status, outcome = {}) {
         if (current !== generation) return;
-        if (!live && vodReady && method!=="device" && interactive) {
+        if (settled && outcome.network) noteCut(url.href);
+        if (pageVodReady && interactive) {
           holdPosition();
-          const transient=outcome.network===true && ![401,403,404,410,451,511].includes(Number(status));
-          const delay=recoveryDelay(recoveryCount,{transient,status,wanted:wasWanted,ended:video.ended,remaining:Number.isFinite(video.duration) ? video.duration-lastPosition : null});
+          const transient=outcome.network===true;
+          // A pending seek is a retry target, not a confirmed bookmark.
+          const retryAt = settled ? pendingSeek ?? lastPosition : startAt;
+          const delay=recoveryDelay(recoveryCount,{transient,status,wanted:wasWanted,ended:video.ended,remaining:Number.isFinite(video.duration) ? video.duration-retryAt : null});
           queue=[];
           if (delay!=null) {
-            startAt=lastPosition;recoveryCount++;reading.reconnections++;if(!interrupted) reading.interruptions++;
+            startAt=retryAt;recoveryCount++;reading.reconnections++;if(!interrupted) reading.interruptions++;
             reading.state="reconnecting";reset();closeMediaSession();const retryGeneration=generation;
             message("Reconnexion…");
             told=setTimeout(()=>{if(retryGeneration!==generation || reading!==experience) return;queue=[attempt];next();},delay);
             return;
           }
         }
-        outcomes.push({ status: Number(status), silent: !received, ...outcome });
+        if (live && !shownOnce) outcomes.push({ status: Number(status), silent: !received, ...outcome });
         // An address that sent nothing at all says nothing more to another player.
         if (outcome.unanswered) queue = queue.filter(other => other.url.href !== url.href);
         const ext = url.pathname.split(".").pop().toLowerCase();
@@ -550,38 +712,47 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
         const http = Number.isInteger(status) && status >= 400 && status <= 599;
         // A failure the page can name better than a bare status says itself (the relay's 421,
         // audit of 0.9.61, finding 3); any other failure keeps the form it had.
-        if (http || !failures.get(format)?.http)
+        if (failures.get(format)?.status !== 511 && (http || !failures.get(format)?.http))
           failures.set(format, { http, status, text: format + " — " + (outcome.told || (http ? "HTTP " + status : reason)) });
         next();
       }
       const patience = Math.min(90, Math.max(5, Number(timeoutSeconds()) || 20)), timeout = 1000 * patience;
       // A player of the device opens on its own time: what it is given at the least is longer.
-      const silence = live && autoplay ? 1000 * silencePatience(patience, formOf(url), last, method === "device" ? 8 : 4) : timeout;
-      const start = live && autoplay ? 1000 * startPatience(patience, queue.length > 0) : 0;
+      const silence = live && wasWanted ? 1000 * silencePatience(patience, formOf(url), last, method === "device" ? 8 : 4) : timeout;
+      const start = live && wasWanted ? 1000 * startPatience(patience, queue.length > 0) : 0;
       /** The opening is over: a channel still has its picture to show. */
       function settle() {
+        settled = true;
         opening = false;
         clearTimeout(told);
         delete video.dataset.positioning;
         message("");
-        vodReady=!live;reading.state=video.paused ? "paused" : "playing";
+        pageVodReady = !live && method !== "device";
+        if (!live) failures.clear();
+        reading.state=video.paused ? "paused" : "playing";
         if(method==="device" && session?.rendered() && reading.firstFrameMs===null) reading.firstFrameMs=Math.round(performance.now()-reading.opened);
         applyPolicy();holdPosition();
+        // waiting can precede loadeddata and never fire a second time.
+        if (video.readyState < 3) monitorStall();
+        if (live && wasWanted) observePicture();
+      }
+      function observePicture() {
         clearInterval(watch);
-        if (!live || !autoplay) return;
         const since = performance.now();
         let said = false;
         const look = () => {
           if (current !== generation) return;
           const picture = session ? session.picture() : video.videoWidth === undefined ? undefined : video.videoWidth > 0;
-          if (picture) {
+          if (radio || picture) {
             clearInterval(watch);
+            failures.clear();
+            outcomes.length = 0;
             shownOnce = true;
             if (said) message("");
             memory?.remember(channel, choiceOf(attempt));
             return;
           }
-          if (picture === undefined || video.paused || isRadio(url)) return;
+          if (picture === undefined || video.paused) return;
           const waited = (performance.now() - since) / 1000;
           if (!resigned && queue.length && waited >= picturePatience(false, true)) {
             audible ||= attempt;
@@ -592,17 +763,18 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
             message(soundOnlyNote);
           }
         };
-        watch = setInterval(look, 1000);
+        if (!radio) watch = setInterval(look, 1000);
         look();
       }
       if (method === "device") {
+        closeMediaSession();
         session = deviceSession(video, url, {
-          engine: player, autoplay, startAt, timeout, silence, start, live,
+          engine: player, autoplay: wasWanted, startAt, timeout, silence, start, live,
           ready() { if (current === generation) settle(); },
           // What follows takes a film up where the player of the device left it.
           failed(reason, position, outcome) {
             if (current !== generation) return;
-            if (position > 0) startAt = position;
+            if (Number.isFinite(position) && position >= 0) startAt = position;
             if (outcome?.seen) shownOnce = true;
             failed(reason, undefined, outcome);
           },
@@ -626,12 +798,14 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
         playbackURL = mediaSession.url;
       }
       const begin = () => {
-        if (!autoplay || current !== generation) return;
+        if (!wasWanted || current !== generation) return;
         video.play().catch((error) => {
           if (current !== generation || error.name === "AbortError") return;
           if (error.name === "NotAllowedError") {
-            clearTimeout(timer);
+            if (resumeAt == null) clearTimeout(timer);
             clearTimeout(told);
+            wasWanted = false;
+            reading.state = "paused";
             opening = false;
             message("Appuyez sur Lecture dans le lecteur.");
           } else failed("Ce format vidéo ne démarre pas dans le navigateur.");
@@ -650,30 +824,44 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
       };
       const ready = () => {
         if (current !== generation) return;
+        resumeAt = undefined;
         clearTimeout(timer);
         settle();
       };
+      function waitForSeek(target) {
+        resumeAt = target;
+        if (resumeFrame != null) video.cancelVideoFrameCallback?.(resumeFrame);
+        resumeFrame = null;
+        clearTimeout(timer);
+        timer = setTimeout(() => failed("Aucune image après la reprise."), timeout);
+        video.onseeked = () => {
+          if (current !== generation || video.seeking || resumeAt !== target || Math.abs(video.currentTime - target) > 2 || !video.videoWidth) return;
+          video.onseeked = null;
+          if (wasWanted && !video.paused && video.requestVideoFrameCallback) {
+            const confirmFrame = (_now, frame) => {
+              if (current !== generation || resumeAt !== target) return;
+              resumeFrame = null;
+              if (!video.seeking && frame.mediaTime >= target - 2) ready();
+              else resumeFrame = video.requestVideoFrameCallback(confirmFrame);
+            };
+            resumeFrame = video.requestVideoFrameCallback(confirmFrame);
+          } else ready();
+        };
+      }
       video.onloadeddata = () => {
         if (current !== generation) return;
+        if (earlySeek) {
+          video.onloadeddata = null;
+          if (video.seeking) waitForSeek(startAt);
+          else ready();
+          return;
+        }
         if (!(startAt > 0) || !Number.isFinite(video.duration) || startAt >= video.duration - 1) {
           ready();
           return;
         }
         video.onloadeddata = null;
-        clearTimeout(timer);
-        timer = setTimeout(() => failed("Aucune image après la reprise."), timeout);
-        video.onseeked = () => {
-          if (current !== generation || Math.abs(video.currentTime - startAt) > 2 || !video.videoWidth) return;
-          video.onseeked = null;
-          if (autoplay && !video.paused && video.requestVideoFrameCallback) {
-            const confirmFrame = (_now, frame) => {
-              if (current !== generation) return;
-              if (frame.mediaTime >= startAt - 2) ready();
-              else video.requestVideoFrameCallback(confirmFrame);
-            };
-            video.requestVideoFrameCallback(confirmFrame);
-          } else ready();
-        };
+        waitForSeek(startAt);
         try { video.currentTime = startAt; }
         catch { failed("La position de reprise est indisponible."); }
       };
@@ -681,7 +869,7 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
         if (current === generation && video.readyState < 2)
           failed("Le serveur vidéo ne fournit aucune image.", undefined, { network:true,silent: !received && !(video.readyState > 0), pictureless: received || video.readyState > 0 });
       };
-      if (autoplay) timer = setTimeout(() => {
+      if (wasWanted) timer = setTimeout(() => {
         if (start && (received || video.readyState === 1)) timer = setTimeout(lost, start);
         else lost();
       }, silence);
@@ -716,6 +904,7 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
           );
           if (ts.Events.MEDIA_INFO) engine.on(ts.Events.MEDIA_INFO, () => { received = true; });
           engine.attachMediaElement(video);
+          if (current !== generation) return;
           engine.load();
           begin();
         } else {
@@ -742,12 +931,14 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
           }
           const streaming = video.dataset.kind === "live";
           engine = new Hls({ ...hlsSettings(streaming, bufferOf(url.href, streaming)), backBufferLength: streaming ? retention : 90, loader: ProviderLoader });
-          // The richest sound in the language of the interface, unless its viewer chose one: the most
+          // The richest sound in the preferred language, unless its viewer chose one: the most
           // channels, then the format that carries the most (Atmos, TrueHD, E-AC-3, DTS…).
           engine.on(Hls.Events.MANIFEST_PARSED, () => {
+            if (current !== generation) return;
             const list = engine.audioTracks || [];
             const best = bestAudio(list.map(track => ({ language: track.lang, codec: track.audioCodec, name: track.name,
-              channels: Number(String(track.attrs?.CHANNELS || "").split("/")[0]) || undefined })), [String(interfaceLocale).slice(0, 2)]);
+              description: track.audioDescription, channels: Number(String(track.attrs?.CHANNELS || "").split("/")[0]) || undefined })),
+              [policy?.audioLanguage, interfaceLocale]);
             if (best >= 0 && best !== engine.audioTrack && !audioChosen) engine.audioTrack = best;
           });
           engine.on(Hls.Events.ERROR, (_event, error) => {
@@ -774,6 +965,7 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
           if (Hls.Events.MANIFEST_LOADED) engine.on(Hls.Events.MANIFEST_LOADED, () => { received = true; });
           engine.on(Hls.Events.MANIFEST_PARSED, begin);
           engine.loadSource(playbackURL);
+          if (current !== generation) return;
           engine.attachMedia(video);
         }
       }
@@ -781,9 +973,11 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
         failed("Le module de lecture n’a pas pu ouvrir cette vidéo."),
       );
     }
-    next();
+    next(true); // stop() already released the previous stream.
   }
   play.serial=0;
+  const nativeSubtitles = () => Array.from(video.textTracks || [])
+    .filter(t => t.kind === "captions" || t.kind === "subtitles" || t.kind === "forced");
   function tracks(rich=false) {
     if (session) return session.tracks(rich);
     const audio = engine?.audioTracks
@@ -797,7 +991,7 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
           label: t.label || t.language || "Piste " + (id + 1),
           selected: t.enabled, ...(rich ? {language:t.language,description:t.kind==="descriptions",commentary:t.kind==="commentary"} : {}),
         }));
-    const subtitles = engine?.subtitleTracks?.length ? engine.subtitleTracks.map((t,id)=>({id,label:t.name || t.lang || "Piste "+(id+1),selected:engine.subtitleTrack===id,...(rich ? {language:t.lang,forced:t.forced===true} : {})})) : Array.from(video.textTracks || [], (t, id) => ({
+    const subtitles = engine?.subtitleTracks?.length ? engine.subtitleTracks.map((t,id)=>({id,label:t.name || t.lang || "Piste "+(id+1),selected:engine.subtitleTrack===id,...(rich ? {language:t.lang,forced:t.forced===true} : {})})) : nativeSubtitles().map((t, id) => ({
       id,
       label: t.label || t.language || "Piste " + (id + 1),
       selected: t.mode === "showing", ...(rich ? {language:t.language,forced:t.kind==="forced"} : {}),
@@ -823,7 +1017,7 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
           (t, n) => (t.enabled = n === id),
         );
     } else if (engine?.subtitleTracks?.length) { engine.subtitleTrack=id; engine.subtitleDisplay=id>=0; } else
-      Array.from(video.textTracks || []).forEach(
+      nativeSubtitles().forEach(
         (t, n) => (t.mode = n === id ? "showing" : "disabled"),
       );
   }

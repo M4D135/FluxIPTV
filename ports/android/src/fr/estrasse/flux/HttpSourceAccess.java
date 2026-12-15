@@ -49,12 +49,20 @@ final class HttpSourceAccess {
     }
 
     boolean authorized(URI origin) {
-        return matches(active, origin) || matches(candidate, origin);
+        return matches(candidate, origin) || matches(active, origin);
+    }
+
+    // Commit publishes active before clearing candidate. Read the volatile slots in reverse
+    // order so that a request crossing that handoff always sees the promoted source.
+    private HttpSource sourceFor(URI requested) {
+        HttpSource staged = candidate;
+        if (staged != null && staged.accepts(requested)) return staged;
+        HttpSource current = active;
+        return current != null && current.accepts(requested) ? current : null;
     }
 
     URI mediaURL(URI requested) {
-        HttpSource first = active, second = candidate;
-        HttpSource source = first != null && first.accepts(requested) ? first : second != null && second.accepts(requested) ? second : null;
+        HttpSource source = sourceFor(requested);
         return source == null ? requested : URI.create(source.origin + HttpSource.pathAndQuery(requested));
     }
 
@@ -88,30 +96,28 @@ final class HttpSourceAccess {
                 return;
             }
             if (origin == null) { reply(result, false, null); return; }
-            HttpSource known = matches(active, origin) ? active : matches(candidate, origin) ? candidate : null;
-            String saved = remembered(origin);
             switch (action) {
                 case "authorize":
-                    if (known != null) reply(result, true, known);
-                    else if (saved != null) reply(result, true, stage(origin, saved));
-                    else reply(result, true, stage(origin, UUID.randomUUID().toString().replace("-", "")));
+                    // A second account can use the same host and port. Its requests
+                    // must be revocable independently until the page commits it.
+                    reply(result, true, stage(origin, UUID.randomUUID().toString().replace("-", "")));
                     return;
                 case "restore":
+                    String saved = remembered(origin);
                     if (saved == null) { reply(result, false, null); return; }
-                    if (known == null) {
-                        if (active == null) known = active = new HttpSource(origin, saved);
-                        else known = stage(origin, saved);
-                    }
-                    reply(result, true, known);
+                    if (active == null) active = new HttpSource(origin, saved);
+                    if (matches(active, origin)) reply(result, true, active);
+                    else if (matches(candidate, origin) && saved.equals(candidate.token)) reply(result, true, candidate);
+                    else reply(result, true, stage(origin, saved));
                     return;
                 case "commit":
-                    if (known == null) { reply(result, false, null); return; }
+                    HttpSource known = candidate;
+                    if (!matches(known, origin)) { reply(result, false, null); return; }
                     SharedPreferences.Editor edit = grants.edit();
                     if (command.optBoolean("remember")) edit.putString("last", hash(origin) + "/" + known.token);
                     else edit.remove("last");
                     if (!edit.commit()) { reply(result, false, null); return; }
-                    if (active != null && active != known) active.close();
-                    if (candidate != null && candidate != known) candidate.close();
+                    if (active != null) active.close();
                     active = known;
                     candidate = null;
                     reply(result, true, known);
@@ -132,14 +138,14 @@ final class HttpSourceAccess {
 
     WebResourceResponse intercept(WebResourceRequest request) {
         Uri address = request.getUrl();
-        HttpSource first = active, second = candidate;
-        HttpSource.Response response = new HttpSource.Response(403, "text/plain");
+        HttpSource.Response response = null;
         try {
             URI url = URI.create(address.toString());
-            HttpSource source = first != null && first.accepts(url) ? first : second != null && second.accepts(url) ? second : null;
+            HttpSource source = sourceFor(url);
             if (source != null && !request.isForMainFrame())
                 response = source.fetch(url, request.getMethod(), request.getRequestHeaders());
         } catch (IllegalArgumentException ignored) {}
+        if (response == null) response = new HttpSource.Response(403, "text/plain");
         return new WebResourceResponse(response.type, null, response.code, "Provider response", response.headers, response.webViewBody());
     }
 

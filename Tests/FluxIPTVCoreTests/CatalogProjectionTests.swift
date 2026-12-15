@@ -10,6 +10,18 @@ final class CatalogProjectionTests: XCTestCase {
                  details: IPTVDetails(year: year, duration: "1h28", genre: "Comédie", director: director, tmdbID: tmdb))
     }
 
+    func testExpandingManyFavouritesOfOneWorkIncludesEachVersionOnce() {
+        let titles = (0..<500).map { movie(String($0), "Film HD") }
+        let versions = CatalogIndex(titles).versions
+        let ids = Set(titles.map(\.id)).union(["unknown"])
+        let start = ContinuousClock.now
+        let all = versions.expanding(ids)
+        print("PERF|expand-versions|\(ContinuousClock.now - start)")
+        XCTAssertEqual(all, ids)
+        XCTAssertEqual(versions.expanding(["3", "7", "unknown"]), ids)
+        XCTAssertEqual(versions.equivalentIDs(to: "2"), Set(titles.map(\.id)))
+    }
+
     func testProfileCorrectionsKeepProviderIdentitiesWithoutLeakingHiddenTitles() {
         let hd = movie("b","Film HD"), uhd = movie("a","Film 4K"), other = movie("c","Other",tmdb:"9")
         let provider = CatalogIndex([hd, uhd, other]).versions
@@ -107,6 +119,38 @@ final class CatalogProjectionTests: XCTestCase {
         XCTAssertEqual(index.versions.choice(for: titles[1], preferences: CatalogVersionPreferences()).id, "b")
         // What was begun in HD is found in the category of the 4K ones.
         XCTAssertEqual(base.slice(group: "4K").retaining(ids: index.versions.expanding(["a"])).items.map(\.id), ["b"])
+    }
+
+    func testRestoringTheVersionShownInACategoryOrFavourite() throws {
+        let hd = titled("a", "Film HD", in: "Nouveautés", tmdb: "41")
+        let uhd = titled("b", "Film 4K", in: "4K", tmdb: "41")
+        let index = CatalogIndex([hd, uhd])
+        let category = CatalogBrowsingState(group: "4K", catalogPage: 3, browseItemID: uhd.id)
+        XCTAssertEqual(category.validated(kind: .movie, index: index, presets: FavoritePresets()), category)
+        let filtered = CatalogBrowsingState(search: "4k", browseItemID: uhd.id)
+        XCTAssertEqual(filtered.validated(kind: .movie, index: index, presets: FavoritePresets()), filtered)
+        var presets = FavoritePresets()
+        let id = FavoritePresets.defaultID(for: .movie)
+        XCTAssertTrue(presets.toggle(hd, in: id))
+        let favourite = CatalogBrowsingState(group: "4K", presetID: id, browseItemID: uhd.id)
+        XCTAssertEqual(favourite.validated(kind: .movie, index: index, presets: presets), favourite)
+        XCTAssertNil(category.validated(kind: .series, index: index, presets: presets).browseItemID)
+    }
+
+    func testRestoringFavouritesAndResumeIgnoresTheCatalogueLanguage() {
+        let titles = (1...3).flatMap { n in
+            [titled("a\(n)", "EN - One \(n)", in: "Films", tmdb: "\(n)"),
+             titled("b\(n)", "FR - Deux \(n)", in: "Films", tmdb: "\(n + 10)")]
+        }
+        let index = CatalogIndex(titles)
+        XCTAssertFalse(index.includes(titles[0], codes: ["fr"]))
+        var presets = FavoritePresets()
+        let id = FavoritePresets.defaultID(for: .movie)
+        XCTAssertTrue(presets.toggle(titles[0], in: id))
+        for state in [CatalogBrowsingState(countryCode: "fr", presetID: id, browseItemID: "a1"),
+                      CatalogBrowsingState(countryCode: "fr", continueOnly: true, browseItemID: "a1")] {
+            XCTAssertEqual(state.validated(kind: .movie, index: index, presets: presets), state)
+        }
     }
 
     func testLanguagesCountWorksAndNotTheirVersions() throws {

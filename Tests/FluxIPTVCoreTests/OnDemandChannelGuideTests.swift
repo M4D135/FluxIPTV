@@ -25,6 +25,32 @@ final class OnDemandChannelGuideTests: XCTestCase {
         XCTFail("Timed out waiting for: \(description)")
     }
 
+    func testLeavingBeforeTheFetchStartsNeverAsksTheProvider() async throws {
+        var calls: [String] = []
+        let guide = OnDemandChannelGuide { item in
+            calls.append(item.id)
+            return []
+        }
+        guide.want([channel(1)])
+        guide.clear()
+        guide.warm([channel(2)])
+        guide.cancelWarm()
+        guide.want([channel(3)])
+        try await waitUntil("last request finished") { !guide.hasInFlight }
+        XCTAssertEqual(calls, [channel(3).id])
+    }
+
+    func testCancelledWarmTaskNeverEnqueuesChannels() async throws {
+        var calls = 0
+        let guide = OnDemandChannelGuide { _ in calls += 1; return [] }
+        let one = channel(1)
+        let task = Task { @MainActor in guide.warm([one]) }
+        task.cancel()
+        await task.value
+        try await waitUntil("no warm request") { !guide.hasInFlight }
+        XCTAssertEqual(calls, 0)
+    }
+
     func testFetchesOnlyAskedChannelsAndIsolatesSources() async throws {
         let base = Date(timeIntervalSince1970: 1_800_000_000)
         var fetched: [String] = []
@@ -358,6 +384,37 @@ final class OnDemandChannelGuideTests: XCTestCase {
         try await waitUntil("all read") { !guide.hasInFlight }
     }
 
+    func testAVisibleChannelKeepsItsRetryWhenItStartedAsAWarmRequest() async throws {
+        var attempts = 0
+        var gate: CheckedContinuation<Void, Never>?
+        var resting = false
+        let guide = OnDemandChannelGuide(pause: { _ in resting = true }) { _ in
+            attempts += 1
+            if attempts == 1 {
+                await withCheckedContinuation { gate = $0 }
+                throw IPTVError.serverError(429)
+            }
+            return []
+        }
+        let visible = channel(1)
+        guide.warm([visible])
+        try await waitUntil("warm request") { gate != nil }
+        guide.want([visible])
+        gate?.resume()
+        try await waitUntil("rest finished") { resting && !guide.hasInFlight }
+        XCTAssertEqual(attempts, 2)
+        XCTAssertEqual(guide.cachedChannelCount, 1)
+    }
+
+    func testAWarmingChannelOnlyWaitsOnceWhenItComesOnScreen() async throws {
+        let guide = OnDemandChannelGuide(policy: .init(maxConcurrent: 1, maxWarmConcurrent: 1)) { _ in [] }
+        guide.want([channel(1)])
+        guide.warm([channel(2)])
+        guide.want([channel(1), channel(2)])
+        XCTAssertEqual(guide.pendingCount, 1)
+        guide.clear()
+    }
+
     func testAServerAskedTooOftenRestsAndThenAnswers() async throws {
         let base = Date(timeIntervalSince1970: 1_800_000_000)
         var asked: [String] = [], busy = true
@@ -429,6 +486,28 @@ final class OnDemandChannelGuideTests: XCTestCase {
         gate?.resume()
         try await waitUntil("answered") { !guide.hasInFlight }
         XCTAssertEqual(title(), "Tour 1"); XCTAssertEqual(turns, 1)
+    }
+
+    func testEvictedChannelCanUseAnEntryKeptAfterItsFailure() async throws {
+        let base = Date(timeIntervalSince1970: 1_800_000_000)
+        var available = false, calls = 0
+        let guide = OnDemandChannelGuide(policy: .init(maxCachedChannels: 1), now: { base }, kept: { _ in
+            available ? .init(self.shows("Sur disque", base), asked: base) : nil
+        }) { _ in
+            calls += 1
+            throw IPTVError.serverError(500)
+        }
+        let one = channel(1), two = channel(2)
+        guide.want([one])
+        try await waitUntil("first request failed") { guide.failed(one) }
+        available = true
+        guide.want([two])
+        try await waitUntil("second channel from disk") { !guide.isLoading(two) }
+        XCTAssertFalse(guide.failed(one))
+        guide.want([one])
+        try await waitUntil("first channel reloaded") { !guide.isLoading(one) }
+        XCTAssertEqual(guide.currentProgramme(for: one, at: base)?.title, "Sur disque")
+        XCTAssertEqual(calls, 1)
     }
 
     /// The next morning, those of the day before show at once, whatever time

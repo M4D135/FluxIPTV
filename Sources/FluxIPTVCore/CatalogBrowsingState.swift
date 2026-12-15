@@ -49,35 +49,45 @@ public struct CatalogBrowsingState: Codable, Equatable, Sendable {
         result.catalogPage = max(0, result.catalogPage)
         let available = kind == .live ? index.liveCountries.map(\.code) : index.languages(for: kind).map(\.code)
         result.countryCodes.formIntersection(available)
-        let complete = index.unfiltered(kind)
+        if let id = result.presetID, list(id)?.kind != kind { result.presetID = nil }
+        if kind != .movie || result.presetID != nil { result.continueOnly = false }
+        // Favourites and resume show all their titles, whatever the catalogue language.
+        let codes: Set<String> = result.presetID != nil || result.continueOnly ? [] : result.countryCodes
         let gathered = grouping != .provider && kind != .live
+        let table = table.flatMap { index.owns($0, kind: kind) && $0.grouping == grouping ? $0 : nil }
         // A group of another way of gathering is left, whatever its name.
         let way = gathered ? grouping : .provider
         if result.group != nil, result.gathering != way { result.group = nil }
         result.gathering = way
         if let group = result.group {
             if !gathered {
-                if index.facetCount(kind, group: group, codes: result.countryCodes) == 0 { result.group = nil }
-            } else if let table, table.grouping == grouping, !table.names.contains(group) {
+                if index.facetCount(kind, group: group, codes: codes) == 0 { result.group = nil }
+            } else if let table, !table.names.contains(group) {
                 result.group = nil
             }
         }
         /// Whether `item` stands in the group kept.
         func holds(_ item: IPTVItem, _ group: String) -> Bool {
             guard gathered else { return item.group == group }
-            guard let table, table.grouping == grouping else { return true }
+            guard let table else { return true }
             return index.group(of: item.id, in: table) == group
         }
-        if let id = result.presetID, list(id)?.kind != kind { result.presetID = nil }
-        if kind != .movie || result.presetID != nil { result.continueOnly = false }
         if let id = result.browseItemID {
-            let item = complete.all.item(id: id)
+            // The category or filter may show a version hidden in the whole list.
             let term = result.search.trimmingCharacters(in: .whitespacesAndNewlines)
+            let unfiltered = term.isEmpty && codes.isEmpty && result.presetID == nil
+            let item = unfiltered ? index.unfiltered(kind).slice(group: gathered ? nil : result.group).item(id: id)
+                                  : index.item(id: id)
+            func belongs(_ preset: FavoritePreset) -> Bool {
+                if preset.itemIDs.contains(id) { return true }
+                let work = index.versions.representativeID(for: id)
+                return preset.itemIDs.contains { index.versions.representativeID(for: $0) == work }
+            }
             let matches = item.map { item in
-                (result.group.map { group in holds(item, group) } ?? true)
-                    && index.includes(item, codes: result.countryCodes)
+                item.kind == kind && (result.group.map { group in holds(item, group) } ?? true)
+                    && index.includes(item, codes: codes)
                     && (term.isEmpty || CatalogSearch.matches(item.name, term: term) || CatalogSearch.matches(item.group, term: term))
-                    && (result.presetID.flatMap(list)?.itemIDs.contains(item.id) ?? true)
+                    && (result.presetID.flatMap(list).map(belongs) ?? true)
             } ?? false
             if !matches { result.browseItemID = nil; result.catalogPage = 0 }
         }

@@ -1,5 +1,10 @@
 Dock IPTV (anciennement FLUX IPTV) - Installation sur votre Mac
 
+Si vous avez téléchargé le ZIP macOS sur flux.estrasse.fr, décompressez-le
+et placez l’application dans Applications.
+
+Pour compiler à partir du pack des sources avec Xcode, suivez ces étapes.
+
 1. Quittez Dock IPTV et arrêtez le projet s'il tourne dans Xcode.
 2. Décompressez l'archive et double-cliquez sur « Installer Dock IPTV.command ».
 3. L'installateur compile la version Debug autonome, vérifie la signature et la présence du décodeur macOS, puis la copie
@@ -9,12 +14,13 @@ Dock IPTV (anciennement FLUX IPTV) - Installation sur votre Mac
    L'installateur contrôle que le processus reste actif et restaure l'ancien
    bundle en cas d'échec du démarrage. Ce contrôle ne valide pas la lecture.
 4. Ensuite ouvrez uniquement FluxIPTV.app depuis le Finder ou le Dock.
-   Ne relancez pas l'installateur à chaque utilisation. Vérifiez « Dock IPTV 0.9 ·
-   build 59 » en bas de la colonne de Réglages, et la page Graphismes.
+   Ne relancez pas l'installateur à chaque utilisation. Vérifiez la version et le
+   numéro de build en bas de la colonne de Réglages. La mention « Dock IPTV 0.9 ·
+   build 59 » correspond à une ancienne livraison.
 
 La compilation Mac télécharge le décodeur stable auprès de VideoLAN et vérifie son empreinte. AVPlayer et VLC intégré lisent les médias dans Dock IPTV.
 
-Prérequis : macOS 14+, Xcode complet déjà installé, Internet si Xcode résout les dépendances tvOS du projet partagé. Aucune utilisation de sudo ni suppression
+Prérequis : macOS 14+, Xcode 26 ou ultérieur installé, connexion Internet pour les dépendances manquantes de Xcode et le premier téléchargement de VLCKit. Aucune utilisation de sudo ni suppression
 volontaire des données utilisateur ou des entrées du Trousseau.
 
 Signature : un certificat Apple existant est utilisé si possible. Sans certificat,
@@ -30,8 +36,7 @@ espace, glissez le fichier « Installer Dock IPTV.command » dans la fenêtre du
 Terminal puis validez. N'affaiblissez pas les réglages de sécurité de macOS.
 
 Journal : ~/Library/Logs/FluxIPTV/installation-*.log
-La compilation est effectuée sur votre Mac. Cette archive ne contient pas un
-binaire macOS précompilé ; l'installateur n'a pas été exécuté sous macOS ici.
+La compilation est effectuée sur votre Mac. Le pack des sources contient le projet Xcode et l’installateur.
 
 Réglages > Sources > Modifier permet de choisir « Sur ce Mac, sans Trousseau ». Les identifiants sont alors dans un fichier privé non chiffré (permissions 600) ; le Trousseau demeure plus sûr. Les favoris sont conservés.
 
@@ -235,14 +240,15 @@ L'Apple TV reprend la même interface : accueil, dock, colonnes, fiches en
 verre, favoris et listes d'un titre, lecture, zapping. Menu y est Retour, et
 chaque destination s'ouvre avec la télécommande dans son contenu.
 Films et séries : filtre par langue reconnue dans les titres et catégories.
-Fiche d'un film : panneau de verre sur le catalogue flouté, boîtier à gauche.
+La fiche d’un film occupe tout l’écran.
 Fiche d'une série : saisons, épisodes en liste, visuel de l'épisode.
 
 FICHES
 La fiche film/série présente la description et une unique grande boîte du
 titre sélectionné, avec sa jaquette VHS/DVD. Lecture, Description complète,
-Favoris, Retour et les épisodes restent disponibles. Aucune bande-annonce
-n’est chargée ni proposée dans la fiche.
+Favoris, Retour et les épisodes restent disponibles. Si le titre a une
+bande-annonce compatible, la fiche peut la lire. Réglages > Apparence
+permet de choisir si Dock IPTV en cherche aussi en ligne.
 
 PAYS ET MÉMOIRE DE NAVIGATION 0.8.9
 TV : menu pays détectés dans les catégories (FR, ES, UK, noms ou drapeaux),
@@ -260,10 +266,10 @@ Retour remonte au niveau précédent. Les directions déplacent le focus,
 Entrée valide et Espace lit le film ou l’épisode choisi.
 
 Les animations de focus et de transition sont conservées.
-Sur Apple TV, catégories horizontales et grandes vignettes 16:9 ; la seule
-vignette sélectionnée contient l’aperçu. Le Liquid Glass s'active ou se
-désactive dans Réglages > Graphismes.
-Délai de l’aperçu TV : 1/3/5/10 s (1 s par défaut partout depuis la 0.9.4).
+Sur Apple TV, la vignette sélectionnée peut afficher l’aperçu de la chaîne.
+Le Liquid Glass s'active ou se désactive dans Réglages > Graphismes.
+L’aperçu automatique démarre après 1, 3, 5 ou 10 secondes selon le réglage.
+Le préréglage Fluide le désactive sur Apple TV HD.
 Réglages > Apparence conserve les couleurs propres à chaque écran.
 
 La lecture principale garde ses commandes flottantes.

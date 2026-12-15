@@ -58,6 +58,8 @@ struct ProgrammeGuideRequest: Identifiable {
 @MainActor private final class GuideViewportState {
     var visibleIndices: Set<Int> = []
     var fetchTask: Task<Void, Never>?
+    var appeared = false
+    var request: Int?
     /// The last claim of the focus: an older one stops claiming again.
     var focusClaim = 0
     /// The remote has moved since the guide was entered: programmes that
@@ -71,6 +73,7 @@ struct ProgrammeGuideRequest: Identifiable {
     struct DaysKey: Equatable {
         let channels: [String]
         let revision: Int
+        let list: UUID?
         let today: Date
     }
 }
@@ -169,9 +172,42 @@ struct ProgrammeGuideView: View {
         }
     }
 
-    private struct SearchEntry: Sendable {
-        let listing: Listing
-        let text: String
+    private actor ProgrammeSearch {
+        private let rows: [(IPTVItem, [EPGProgramme])]
+        private var folded: [String] = []
+        private var room = 4 * 1024 * 1024
+
+        init(_ rows: [(IPTVItem, [EPGProgramme])]) { self.rows = rows }
+
+        func matches(_ query: String) throws -> [Listing] {
+            let terms = String(decoding: CatalogSearch.fold(query), as: UTF8.self).split(separator: " ").map(String.init)
+            guard !terms.isEmpty else { return [] }
+            var matches: [Listing] = []
+            var index = 0
+            for (channel, shows) in rows {
+                for show in shows {
+                    try Task.checkCancellation()
+                    let text: String
+                    if index < folded.count {
+                        text = folded[index]
+                    } else {
+                        let fields = [show.title, show.subtitle, show.summary, show.category, channel.name]
+                        let bytes = CatalogSearch.fold(fields.compactMap { $0 }.joined(separator: " "))
+                        text = String(decoding: bytes, as: UTF8.self)
+                        if index == folded.count, bytes.count <= room {
+                            folded.append(text)
+                            room -= bytes.count
+                        }
+                    }
+                    index += 1
+                    if terms.allSatisfy(text.contains) {
+                        matches.append(Listing(channel: channel, programme: show))
+                        if matches.count == 101 { return matches }
+                    }
+                }
+            }
+            return matches
+        }
     }
 
     private enum Target: Hashable {
@@ -193,7 +229,7 @@ struct ProgrammeGuideView: View {
     @State private var pastGuideDays: Set<Int> = []
     @State private var searchingGuide = false
     @State private var guideQuery = ""
-    @State private var searchSnapshot: [SearchEntry] = []
+    @State private var searchSnapshot: ProgrammeSearch?
     @State private var searchMatches: [Listing] = []
     @State private var searchChannelCount = 0
     @State private var searchSelection: Listing?
@@ -240,20 +276,20 @@ struct ProgrammeGuideView: View {
     }
 
     private func time(_ date: Date) -> String {
-        date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: locale, calendar: calendar))
+        date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: locale, calendar: calendar, timeZone: calendar.timeZone))
     }
 
     private func dayLabel(_ date: Date) -> String {
         if calendar.isDateInToday(date) { return InterfaceLanguage.text("Aujourd’hui") }
         if calendar.isDateInTomorrow(date) { return InterfaceLanguage.text("Demain") }
-        let formatted = date.formatted(Date.FormatStyle(locale: locale, calendar: calendar).weekday(.wide))
+        let formatted = date.formatted(Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone).weekday(.wide))
         return formatted.prefix(1).uppercased(with: locale) + formatted.dropFirst()
     }
 
     private func detailDayLabel(_ date: Date) -> String {
         if calendar.isDateInToday(date) { return InterfaceLanguage.text("Aujourd’hui") }
         if calendar.isDateInTomorrow(date) { return InterfaceLanguage.text("Demain") }
-        let formatted = date.formatted(Date.FormatStyle(locale: locale, calendar: calendar).weekday(.wide).day().month(.wide))
+        let formatted = date.formatted(Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone).weekday(.wide).day().month(.wide))
         return formatted.prefix(1).uppercased(with: locale) + formatted.dropFirst()
     }
 
@@ -269,7 +305,6 @@ struct ProgrammeGuideView: View {
         var days: Set<Int> = [0]
         let now = Date()
         let todayStart = calendar.startOfDay(for: now)
-        let horizonEnd = calendar.date(byAdding: .day, value: 7, to: todayStart) ?? todayStart.addingTimeInterval(7 * 86400)
         var sample: [IPTVItem] = []
         if let heldChannel { sample.append(heldChannel) }
         for index in viewport.visibleIndices.sorted().prefix(16) where channels.items.indices.contains(index) {
@@ -281,13 +316,15 @@ struct ProgrammeGuideView: View {
         }
         // Read again when other rows show, or when programmes came: a press
         // of the remote went through a thousand of them each time.
-        let key = GuideViewportState.DaysKey(channels: sample.map(\.id), revision: library.guideRevision, today: todayStart)
+        let key = GuideViewportState.DaysKey(channels: sample.map(\.id), revision: library.guideRevision, list: listRevision, today: todayStart)
         if viewport.days?.key != key {
             var found: Set<Int> = []
-            for channel in sample {
-                for show in library.programmes(for: channel, from: todayStart, before: horizonEnd, limit: 64) {
-                    let offset = calendar.dateComponents([.day], from: todayStart, to: calendar.startOfDay(for: show.start)).day ?? 0
-                    if (0...6).contains(offset) { found.insert(offset) }
+            // A busy schedule can fill the first 64 entries in less than a day.
+            for offset in 1...6 {
+                guard let start = calendar.date(byAdding: .day, value: offset, to: todayStart),
+                      let day = calendar.dateInterval(of: .day, for: start) else { continue }
+                if sample.contains(where: { !library.programmes(for: $0, from: day.start, before: day.end, limit: 1).isEmpty }) {
+                    found.insert(offset)
                 }
             }
             viewport.days = (key, found)
@@ -400,9 +437,12 @@ struct ProgrammeGuideView: View {
         }
         #endif
         .onAppear {
+            viewport.appeared = true
             syncSelectionKey()
             if channels.items.isEmpty {
                 if mode == .playerOverlay { focus = .close }
+            } else {
+                scheduleVisibleProgrammesFetch(priority: heldChannel ?? initial, immediate: true)
             }
         }
         #if os(macOS)
@@ -414,8 +454,10 @@ struct ProgrammeGuideView: View {
         .onKeyPress(.tab) { keyboardFocusPath.removeAll(); return .ignored }
         #endif
         .onDisappear {
-            viewport.fetchTask?.cancel()
-            viewport.fetchTask = nil
+            viewport.appeared = false
+            viewport.focusClaim &+= 1
+            viewport.visibleIndices.removeAll()
+            stopVisibleProgrammes()
             controller?.actionHandler = nil
             #if os(macOS)
             controller?.returningDirection = nil
@@ -439,10 +481,6 @@ struct ProgrammeGuideView: View {
                 }
                 highlighted = value
             }
-        }
-        .onChange(of: controller?.enterNonce ?? 0) { _, _ in
-            guard mode == .embedded else { return }
-            enterInitialFocus(now: Date())
         }
         .onChange(of: sliceToken) { _, _ in
             handleChannelsChanged()
@@ -507,7 +545,7 @@ struct ProgrammeGuideView: View {
             #endif
         }
         .fluxSheet(isPresented: $searchingGuide, onDismiss: {
-            searchSnapshot = []; searchMatches = []
+            searchSnapshot = nil; searchMatches = []
             // Found in what the guide had when it was asked: the programme may have gone since.
             if let selected = searchSelection, channels.item(id: selected.channel.id) == selected.channel, let now = present(selected) {
                 searchSelection = nil
@@ -520,7 +558,7 @@ struct ProgrammeGuideView: View {
         .onChange(of: library.personalSession) { _, _ in
             searchSelection = nil
             searchingGuide = false
-            searchSnapshot = []; searchMatches = []; detail = nil
+            searchSnapshot = nil; searchMatches = []; detail = nil
         }
     }
 
@@ -608,13 +646,10 @@ struct ProgrammeGuideView: View {
         searchMatches = []
         let indices = rowWindowRange
         searchChannelCount = indices.count
-        searchSnapshot = indices.flatMap { index in
+        searchSnapshot = ProgrammeSearch(indices.map { index in
             let channel = channels.items[index]
-            return library.programmes(for: channel, from: windowStart, before: windowEnd, limit: 128).map { show in
-                let text = [show.title, show.subtitle, show.summary, show.category, channel.name].compactMap { $0 }.joined(separator: " ")
-                return SearchEntry(listing: Listing(channel: channel, programme: show), text: String(decoding: CatalogSearch.fold(text), as: UTF8.self))
-            }
-        }
+            return (channel, Array(visibleProgrammes(channel).prefix(128)))
+        })
         searchingGuide = true
     }
 
@@ -650,19 +685,13 @@ struct ProgrammeGuideView: View {
         .padding(Desk.tv(24))
         .fluxWindow(radius: Desk.tv(26))
         .task(id: guideQuery) {
-            let terms = String(decoding: CatalogSearch.fold(guideQuery), as: UTF8.self).split(separator: " ").map(String.init)
+            let query = guideQuery
             searchMatches = []
-            guard !terms.isEmpty else { return }
+            guard !query.isEmpty, let snapshot = searchSnapshot else { return }
             do { try await Task.sleep(nanoseconds: 120_000_000) } catch { return }
-            var matches: [Listing] = []
-            for (index, entry) in searchSnapshot.enumerated() {
-                if index.isMultiple(of: 64) { await Task.yield(); if Task.isCancelled { return } }
-                if terms.allSatisfy(entry.text.contains) {
-                    matches.append(entry.listing)
-                    if matches.count == 101 { break }
-                }
-            }
-            if !Task.isCancelled { searchMatches = matches }
+            guard let matches = try? await snapshot.matches(query), !Task.isCancelled,
+                  searchingGuide, searchSnapshot === snapshot, guideQuery == query else { return }
+            searchMatches = matches
         }
     }
 
@@ -828,7 +857,7 @@ struct ProgrammeGuideView: View {
         let guideRevision: Int
         let guideStatus: EPGGuideStatus
         let minuteBucket: Int
-        let favoriteCount: Int
+        let favoriteRevision: Int
         let accent: Color
         let active: Bool
     }
@@ -861,7 +890,7 @@ struct ProgrammeGuideView: View {
             guideRevision: library.guideRevision,
             guideStatus: library.guideStatus,
             minuteBucket: minute,
-            favoriteCount: library.presets.lists(for: .live).compactMap { library.favoriteCount($0) }.reduce(0, +),
+            favoriteRevision: library.favoriteRevision,
             accent: themeAccent,
             active: isActive
         )
@@ -949,13 +978,13 @@ struct ProgrammeGuideView: View {
                     }
                 }
                 .onChange(of: highlighted?.channel.id) { _, id in
-                    if let id {
-                        if let idx = channels.index(of: id), !viewport.visibleIndices.contains(idx) {
-                            reader.scrollTo(idx)
-                        }
-                        scheduleVisibleProgrammesFetch(priority: highlighted?.channel, immediate: true)
-                    }
+                    guard id != nil else { return }
+                    scrollToHeld(reader)
+                    scheduleVisibleProgrammesFetch(priority: highlighted?.channel, immediate: true)
                 }
+                .onChange(of: rows) { _, _ in scrollToHeld(reader) }
+                .onChange(of: listRevision) { _, _ in scrollToHeld(reader) }
+                .onChange(of: sliceToken) { _, _ in scrollToHeld(reader) }
                 .onChange(of: windowStart) { _, _ in
                     guard let channel = heldChannel ?? channels.items.first else { return }
                     let shows = visibleProgrammes(channel)
@@ -964,7 +993,7 @@ struct ProgrammeGuideView: View {
                     if staysOnChannel {
                         chosen = nil
                     } else if windowEdgePreferLast {
-                        chosen = shows.last
+                        chosen = shows.last { $0.start < cursorTime }
                     } else {
                         cursorTime = max(windowStart, min(cursorTime, windowEnd.addingTimeInterval(-1)))
                         chosen = programme(on: channel, at: cursorTime)
@@ -986,6 +1015,12 @@ struct ProgrammeGuideView: View {
         }
     }
 
+    private func scrollToHeld(_ reader: ScrollViewProxy) {
+        guard let index = channels.index(of: highlighted?.channel.id), rowWindowRange.contains(index),
+              !viewport.visibleIndices.contains(index) else { return }
+        reader.scrollTo(index)
+    }
+
     private func ensureRowWindowCovers(_ index: Int) {
         let total = channels.items.count
         guard total > Self.rowWindowSize else {
@@ -999,11 +1034,11 @@ struct ProgrammeGuideView: View {
             || !range.contains(index)
         if needsShift {
             rowWindowStart = max(0, min(total - Self.rowWindowSize, index - 24))
-            viewport.visibleIndices.removeAll()
+            viewport.visibleIndices.formIntersection(rowWindowRange)
         }
     }
 
-    private func enterInitialFocus(now: Date, reader: ScrollViewProxy? = nil) {
+    private func enterInitialFocus(now: Date, reader: ScrollViewProxy) {
         viewport.remoteMoved = false
         viewport.followsProgrammes = false
         let asked = controller?.takeAsked().flatMap { channels.item(id: $0) }
@@ -1013,7 +1048,7 @@ struct ProgrammeGuideView: View {
         if let idx = channels.index(of: channel.id) {
             ensureRowWindowCovers(idx)
             if idx > rowWindowRange.lowerBound && !viewport.visibleIndices.contains(idx) {
-                reader?.scrollTo(idx, anchor: .center)
+                reader.scrollTo(idx, anchor: .center)
             }
         }
         scheduleVisibleProgrammesFetch(priority: channel, immediate: true)
@@ -1145,7 +1180,7 @@ struct ProgrammeGuideView: View {
     private func present(_ listing: Listing) -> Listing? {
         guard let programme = listing.programme else { return listing }
         // Its hours say its place, and its title that it is still the same one there.
-        let now = library.programmes(for: listing.channel, from: programme.start, before: programme.end, limit: 16)
+        let now = visibleProgrammes(listing.channel)
             .first { $0.id == programme.id && $0.end == programme.end && $0.title == programme.title }
         return now.map { Listing(channel: listing.channel, programme: $0) }
     }
@@ -1164,19 +1199,21 @@ struct ProgrammeGuideView: View {
         if listing != held { highlighted = listing }
         // The remote that went to the days, or to the search, stays there.
         let onGrid = if case .listing = navigationFocus { true } else { false }
-        if isActive, listing.selectionKey != held.selectionKey && onGrid || closed { claimFocus(.listing(listing)) }
+        if isActive, listing != held && onGrid || closed { claimFocus(.listing(listing)) }
     }
 
     private func handleChannelsChanged() {
-        viewport.visibleIndices.removeAll()
-        rowWindowStart = 0
+        viewport.visibleIndices = viewport.visibleIndices.filter { channels.items.indices.contains($0) }
         detail = nil
         returnToListing = nil
         guard let first = channels.items.first else {
+            rowWindowStart = 0
+            stopVisibleProgrammes()
             highlighted = nil
             return
         }
         let target = heldChannel ?? initial.flatMap { channels.item(id: $0.id) } ?? first
+        if let index = channels.index(of: target.id) { ensureRowWindowCovers(index) }
         scheduleVisibleProgrammesFetch(priority: target, immediate: true)
         preferCurrent(on: target, now: Date(), claimFocus: isActive)
     }
@@ -1242,7 +1279,7 @@ struct ProgrammeGuideView: View {
                             let left = geo.size.width * start.timeIntervalSince(windowStart) / Self.span
                             let width = geo.size.width * end.timeIntervalSince(start) / Self.span
                             let listing = Listing(channel: channel, programme: programme)
-                            let current = programme.start <= now && now < programme.end
+                            let current = start <= now && now < end
                             let elapsedFraction: CGFloat = current
                                 ? CGFloat(max(0, min(1, now.timeIntervalSince(start) / max(1, end.timeIntervalSince(start)))))
                                 : 0
@@ -1671,15 +1708,20 @@ struct ProgrammeGuideView: View {
                 cursorTime = max(windowStart, next.start)
                 destination = Listing(channel: listing.channel, programme: next)
             } else if key == .leftArrow {
-                if windowStart > anchorWindowStart || listing.channel.catchup != nil && windowStart > calendar.startOfDay(for: windowStart) {
-                    shiftWindow(by: -Self.span, preferLast: true)
+                let earliest = listing.channel.catchup == nil ? anchorWindowStart
+                    : min(anchorWindowStart, calendar.startOfDay(for: windowStart))
+                if windowStart > earliest {
+                    // A short final step overlaps the old window. Stop before its first cell.
+                    cursorTime = windowStart
+                    shiftWindow(by: max(-Self.span, earliest.timeIntervalSince(windowStart)), preferLast: true)
                     return
                 }
                 viewport.followsProgrammes = false
                 destination = Listing(channel: listing.channel, programme: nil)
             } else {
                 // Over the hours without any programme, straight to the next one.
-                if let later = laterProgramme(on: listing.channel), later.start >= windowEnd.addingTimeInterval(Self.span) {
+                guard let later = laterProgramme(on: listing.channel) else { return }
+                if later.start >= windowEnd.addingTimeInterval(Self.span) {
                     goTo(later, on: listing.channel)
                 } else {
                     shiftWindow(by: Self.span, preferLast: false)
@@ -1722,6 +1764,10 @@ struct ProgrammeGuideView: View {
     }
 
     private func openDetail(_ listing: Listing) {
+        // A search result or a click may be far from the remote's last time slot.
+        if let show = listing.programme, cursorTime < show.start || cursorTime >= show.end {
+            cursorTime = max(windowStart, show.start)
+        }
         replayAvailable = replayItem(listing) != nil
         highlighted = listing
         detail = listing
@@ -1738,7 +1784,8 @@ struct ProgrammeGuideView: View {
     private func programme(on channel: IPTVItem, at time: Date) -> EPGProgramme? {
         let shows = visibleProgrammes(channel)
         // Two that overlap: the one that began last, as the timetable draws them.
-        return shows.last { $0.start <= time && time < $0.end } ?? shows.first { $0.start > time } ?? shows.last
+        if let latest = shows.last(where: { $0.start <= time }), time < latest.end { return latest }
+        return shows.first { $0.start > time } ?? shows.last
     }
 
     /// The first programme of a channel after the hours on screen.
@@ -1761,7 +1808,11 @@ struct ProgrammeGuideView: View {
     }
 
     private func visibleProgrammes(_ item: IPTVItem) -> [EPGProgramme] {
-        library.programmes(for: item, from: windowStart, before: windowEnd, limit: 256)
+        let shows = library.programmes(for: item, from: windowStart, before: windowEnd, limit: 256)
+        // A later start clips the previous cell. Never focus a cell with no width.
+        guard shows.count > 1, shows[1].start <= windowStart,
+              let first = shows.lastIndex(where: { $0.start <= windowStart }) else { return shows }
+        return Array(shows[first...])
     }
 
     private func channelRowVisibilityChanged(_ index: Int, visible: Bool) {
@@ -1769,8 +1820,19 @@ struct ProgrammeGuideView: View {
         scheduleVisibleProgrammesFetch(priority: highlighted?.channel ?? initial, immediate: false)
     }
 
-    private func scheduleVisibleProgrammesFetch(priority: IPTVItem? = nil, immediate: Bool) {
+    private func stopVisibleProgrammes() {
         viewport.fetchTask?.cancel()
+        viewport.fetchTask = nil
+        if let request = viewport.request {
+            viewport.request = nil
+            library.endProgrammes(request)
+        }
+    }
+
+    private func scheduleVisibleProgrammesFetch(priority: IPTVItem? = nil, immediate: Bool) {
+        guard viewport.appeared else { return }
+        viewport.fetchTask?.cancel()
+        viewport.fetchTask = nil
         if immediate {
             requestVisibleProgrammes(priority: priority)
             return
@@ -1778,6 +1840,7 @@ struct ProgrammeGuideView: View {
         viewport.fetchTask = Task { @MainActor in
             do { try await Task.sleep(nanoseconds: 70_000_000) } catch { return }
             guard !Task.isCancelled else { return }
+            viewport.fetchTask = nil
             requestVisibleProgrammes(priority: priority)
         }
     }
@@ -1793,14 +1856,17 @@ struct ProgrammeGuideView: View {
             guard wished.count < 32, seen.insert(item.id).inserted else { return }
             wished.append(item)
         }
-        if let priority, channels.item(id: priority.id) != nil { append(priority) }
+        if let priority, let current = channels.item(id: priority.id) { append(current) }
         if !viewport.visibleIndices.isEmpty {
             let sorted = viewport.visibleIndices.sorted()
             for idx in sorted where items.indices.contains(idx) { append(items[idx]) }
             let low = max(0, (sorted.first ?? 0) - 4)
             let high = min(items.count - 1, (sorted.last ?? 0) + 6)
             if low <= high {
-                for idx in low...high { append(items[idx]) }
+                for idx in low...high {
+                    if wished.count == 32 { break }
+                    append(items[idx])
+                }
             }
         } else {
             let start = priority.flatMap { channels.index(of: $0.id) } ?? 0
@@ -1810,7 +1876,7 @@ struct ProgrammeGuideView: View {
                 for idx in low...high { append(items[idx]) }
             }
         }
-        library.wantProgrammes(for: wished)
+        viewport.request = library.wantProgrammes(for: wished)
     }
 }
 

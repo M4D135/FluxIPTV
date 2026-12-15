@@ -124,10 +124,16 @@ struct DeskToggle: View {
 
     func register(_ id: String, follows: Bool, action: @escaping () -> Void) {
         actions[id] = action
-        if follows { followers.insert(id) }
+        if follows { followers.insert(id) } else { followers.remove(id) }
     }
 
     func update(_ frames: [String: CGRect]) {
+        // Registrations for an incoming page can precede its first layout.
+        // Only release targets that were mounted and have since gone.
+        for id in self.frames.keys where frames[id] == nil {
+            actions[id] = nil
+            followers.remove(id)
+        }
         self.frames = frames
         if let focus, let frame = frames[focus] { lastFrame = frame }
     }
@@ -306,13 +312,12 @@ struct DeskPointerScope<Content: View>: View {
     var body: some View {
         content.environment(\.deskPointerFocus, $focus)
             .onChange(of: focus) { _, id in if let id, !suspended { last = id } }
-            .onChange(of: suspended) { _, now in
-                guard !now, let last else { return }
-                Task { @MainActor in
-                    // Once the screen has given the remote to the row of its page.
-                    try? await Task.sleep(nanoseconds: 150_000_000)
-                    focus = last
-                }
+            .task(id: suspended) {
+                guard !suspended, let last else { return }
+                // Once the screen has given the remote to the row of its page.
+                do { try await Task.sleep(nanoseconds: 150_000_000) } catch { return }
+                guard !Task.isCancelled else { return }
+                focus = last
             }
     }
 }

@@ -25,6 +25,12 @@ public final class UpdatePackageTest {
         // A release is named as the manifest names it, and its package has one place.
         UpdatePackage update = UpdatePackage.announced("0.9.42", 84);
         assert update != null && update.build == 84;
+        assert update.matches("0.9.42", 84, 83);
+        assert !update.matches("0.9.41", 84, 83);
+        assert !update.matches(null, 84, 83);
+        assert !update.matches("0.9.42", (1L << 32) + 84, 83);
+        assert !update.matches("0.9.42", 84, (1L << 32) + 83);
+        assert !update.matches("0.9.42", 84, 84);
         assert update.address().toString().equals("https://flux.estrasse.fr/telechargements/0.9.42/FLUX-Android.apk");
         assert update.proof().toString().equals("https://flux.estrasse.fr/telechargements/0.9.42/FLUX-Android.apk.sha256");
         assert UpdatePackage.announced("1", 1) != null && UpdatePackage.announced("12.3", 7) != null;
@@ -71,12 +77,31 @@ public final class UpdatePackageTest {
         // A download picks up again where a former one stopped (audit of 0.9.61, finding 1):
         // the bytes already on the device are hashed with what follows, never written again.
         byte[] first = java.util.Arrays.copyOf(apk, 9);
+        assert UpdatePackage.resumedSize("bytes 9-21/22", 9, 13) == 22;
+        assert UpdatePackage.resumedSize("bytes 9-18/22", 9, -1) == 22;
+        for (String invalid : new String[]{null, "", "bytes 8-20/22", "bytes 9-22/22", "bytes 9-19/22",
+                "bytes 9-21/999999999999999999999999", "bytes 9-21/999999999", "bytes */22"})
+            assert UpdatePackage.resumedSize(invalid, 9, 13) == -1;
+        ByteArrayOutputStream partial = new ByteArrayOutputStream();
+        try {
+            UpdatePackage.copy(new ByteArrayInputStream(first), new ByteArrayInputStream(apk, 9, 2),
+                partial, digest, null, apk.length);
+            assert false : "A short answer is a network failure, not a bad proof";
+        } catch (java.io.EOFException expected) { assert partial.size() == 2; }
         byte[] rest = java.util.Arrays.copyOfRange(apk, 9, apk.length);
         ByteArrayOutputStream resumed = new ByteArrayOutputStream();
         long[] counted = {0};
         assert UpdatePackage.copy(new ByteArrayInputStream(first), new ByteArrayInputStream(rest), resumed, digest, bytes -> counted[0] = bytes);
         assert java.util.Arrays.equals(rest, resumed.toByteArray()) : "only what is missing is written";
         assert counted[0] == apk.length;
+        // While the saved prefix is being hashed the download must not appear to go backwards.
+        byte[] prefix = new byte[128 * 1024];
+        long[] last = {prefix.length};
+        assert UpdatePackage.copy(new ByteArrayInputStream(prefix), new ByteArrayInputStream(new byte[0]),
+            new ByteArrayOutputStream(), sha256(prefix), bytes -> {
+                assert bytes >= last[0] : "resume progress went backwards";
+                last[0] = bytes;
+            });
         // A partial file that is not the beginning of the package fails: the caller starts over.
         byte[] wrong = first.clone();
         wrong[2] ^= 1;

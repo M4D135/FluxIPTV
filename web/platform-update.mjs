@@ -1,5 +1,6 @@
 import { button, el, storeGet, storePut } from "./desktop.mjs";
 import { interfaceLocale, t } from "./interface-language.mjs";
+import { actionForKey, keyToken, normalizeRemoteState } from "./remote-controls.mjs";
 
 const releaseURL = "https://flux.estrasse.fr/version.json";
 const downloadPage = "https://flux.estrasse.fr/applications.html";
@@ -38,7 +39,9 @@ async function readRelease(url) {
     const response = await fetch(url, { cache: "no-store", credentials: "omit",
       redirect: "error", signal: controller.signal });
     if (!response.ok) throw new Error("release");
-    return await response.json();
+    const release = await response.json();
+    if (!versionParts(release)) throw new Error("release");
+    return release;
   } finally { clearTimeout(timeout); }
 }
 
@@ -125,7 +128,7 @@ export function updateStatusText(status, asked = false) {
   }
 }
 
-let installed;
+let installed, checking;
 export function installedRelease() {
   if (!installed) installed = readRelease("./version.json").catch(error => {
     installed = undefined;
@@ -137,7 +140,7 @@ export function installedRelease() {
 // A version put off is offered again each time the application is opened: on a television a
 // stray Back closes the offer, and a box then kept an old version for half a day (3/12). While
 // the application stays open, the same offer does not come back before twelve hours.
-let opening = true;
+let opening = true, pendingOffer, visibleOffer, revision = 0;
 export async function checkPlatformUpdate({ manual = false } = {}) {
   const desktop = location.protocol === "flux:" && location.hostname === "app";
   const android = location.origin === "https://appassets.androidplatform.net";
@@ -148,12 +151,15 @@ export async function checkPlatformUpdate({ manual = false } = {}) {
   }
   const insist = manual || opening;
   if (!manual) {
-    if (Date.now() - checkedAt < checkEvery) return;
+    const elapsed = Date.now() - checkedAt;
+    if (elapsed >= 0 && elapsed < checkEvery) return;
     checkedAt = Date.now();
   }
   let current, latest;
   try {
-    [current, latest] = await Promise.all([installedRelease(), readRelease(releaseURL)]);
+    const local = installedRelease();
+    checking ||= readRelease(releaseURL).finally(() => { checking = null; });
+    [current, latest] = await Promise.all([local, checking]);
   } catch (error) {
     // A box that starts before its network asks again as soon as Dock IPTV is looked at.
     checkedAt = -Infinity;
@@ -161,19 +167,36 @@ export async function checkPlatformUpdate({ manual = false } = {}) {
   }
   // The site has answered: what follows in this opening of the application is a return to it.
   if (!manual) opening = false;
-  if (!versionParts(current) || !versionParts(latest)) throw new Error("release");
-  if (!shouldOfferRelease(current, latest)) return t("Dock IPTV est à jour.");
+  const currentCheck = ++revision;
+  const insistAgain = insist || pendingOffer?.insist;
+  pendingOffer?.cancel();
   const versionID = versionParts(latest).join(".");
+  if (visibleOffer?.dialog.open) {
+    visibleOffer.stale = visibleOffer.versionID !== versionID;
+    if (!visibleOffer.stale) return;
+    if (!visibleOffer.busy) visibleOffer.dialog.close();
+  }
+  if (!shouldOfferRelease(current, latest)) return t("Dock IPTV est à jour.");
   const offered = () => offeredLately(versionID, storeGet(lastOffer, ""), Number(storeGet(lastOfferTime, NaN)));
-  if (!insist && offered()) return;
+  if (!insistAgain && offered()) return;
 
   // A source picker or a player may have opened while the manifest was loading.
   for (let opened; (opened = document.querySelector("dialog[open]"));) {
     if (opened.querySelector("#platform-update-title")) return;
-    await new Promise(resolve => opened.addEventListener("close", resolve, { once: true }));
+    await new Promise(resolve => {
+      function release() {
+        opened.removeEventListener("close", release);
+        pendingOffer = null;
+        resolve();
+      }
+      pendingOffer = { insist:insistAgain, cancel:release };
+      opened.addEventListener("close", release, {once:true});
+    });
+    if (revision !== currentCheck) return;
   }
-  if (!insist && offered()) return;
+  if (!insistAgain && offered()) return;
   const dialog = el("dialog", "", "sheet compact");
+  const offer = { dialog, versionID, busy:false, stale:false };
   dialog.setAttribute("aria-labelledby", "platform-update-title");
   const title = el("h2", t("Mise à jour disponible"));
   title.id = "platform-update-title";
@@ -191,14 +214,15 @@ export async function checkPlatformUpdate({ manual = false } = {}) {
       // The link stays hidden unless the application cannot update itself.
       const status = el("p", "");
       status.setAttribute("role", "status");
-      let busy = false, asked = false, watch;
+      let asked = false, watch;
       const show = waiting => {
-        busy = waiting;
+        offer.busy = waiting;
         update.hidden = later.hidden = waiting;
         address.hidden = download.hidden = waiting || !status.textContent;
       };
       const failed = last => {
         clearInterval(watch);
+        if (offer.stale) return dialog.close();
         status.textContent = updateStatusText(last?.state === "failed" ? last : null, asked);
         asked = false;
         show(false);
@@ -207,7 +231,7 @@ export async function checkPlatformUpdate({ manual = false } = {}) {
         update.focus();
       };
       const update = button(t("Mettre à jour"), () => {
-        if (busy) return;
+        if (offer.busy || offer.stale || !dialog.open) return;
         const started = direct({ action: "start", version: latest.version, build: latest.build });
         // Another version already on its way: it installs first, and this key says so (audit of 0.9.61, finding 2).
         if (started?.busy) { status.textContent = t("Une autre mise à jour se télécharge déjà : elle s’installe d’abord."); return; }
@@ -216,16 +240,30 @@ export async function checkPlatformUpdate({ manual = false } = {}) {
         show(true);
         watch = setInterval(() => {
           const now = direct({ action: "status" });
-          if (now?.ok !== true || now.state === "failed" || now.state === "idle") failed(now);
+          if (now?.ok !== true || !["downloading","installing","confirming"].includes(now.state)) failed(now);
           else {
             if (now.state === "confirming") asked = true;
-            status.textContent = updateStatusText(now);
+            const text = updateStatusText(now);
+            if (status.textContent !== text) status.textContent = text;
           }
         }, 500);
       }, "refresh", "action");
-      // Back does not close what is being installed.
-      dialog.addEventListener("cancel", event => { if (busy) event.preventDefault(); });
-      dialog.addEventListener("close", () => clearInterval(watch), { once: true });
+      // The remote closes dialogs directly, before a native cancel can fire.
+      const bindings = normalizeRemoteState(storeGet("remote-controls", null), "android-basic");
+      function back(event) {
+        if (!offer.busy || !dialog.open) return;
+        if (event.type === "keydown" && actionForKey(bindings, keyToken(event)) !== "back") return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+      window.addEventListener("keydown", back, {capture:true});
+      window.addEventListener("flux-remote-back", back, {capture:true});
+      dialog.addEventListener("cancel", event => { if (offer.busy) event.preventDefault(); });
+      dialog.addEventListener("close", () => {
+        clearInterval(watch);
+        window.removeEventListener("keydown", back, {capture:true});
+        window.removeEventListener("flux-remote-back", back, {capture:true});
+      }, { once: true });
       address.hidden = download.hidden = true;
       // The two keys on one line; the link, when it is needed, under them.
       const keys = el("div", null, "inline");
@@ -236,9 +274,13 @@ export async function checkPlatformUpdate({ manual = false } = {}) {
     }
   }
   if (!later.parentNode) dialog.append(later);
-  dialog.addEventListener("close", () => dialog.remove(), { once: true });
+  dialog.addEventListener("close", () => {
+    if (visibleOffer === offer) visibleOffer = null;
+    dialog.remove();
+  }, { once: true });
   document.body.append(dialog);
   dialog.showModal();
+  visibleOffer = offer;
   storePut(lastOffer, versionID);
   storePut(lastOfferTime, Date.now());
 }

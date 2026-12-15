@@ -17,6 +17,29 @@ final class CatalogGroupingTests: XCTestCase {
 
     // MARK: - The facts of a title
 
+    func testLargeNumericOrdersKeepTiesAndPutMissingValuesAfterDayZero() throws {
+        let days: [Int?] = [nil, 0, 65_535, 0, 1, nil, 12_345]
+        let titles = (0..<8_200).map { n in
+            item(n, "Titre \(n)", group: n.isMultiple(of: 3) ? "A" : "B",
+                 year: n.isMultiple(of: 4) ? nil : String(1950 + n % 50),
+                 rating: n.isMultiple(of: 5) ? nil : "7.00\(n % 10)", added: days[n % days.count])
+        }
+        let index = CatalogIndex(titles)
+        for order in [CatalogOrder.recent, .year, .rating] {
+            let facts = titles.indices.map { n -> Int in
+                if order == .recent { return days[n % days.count] ?? -1 }
+                if order == .year { return n.isMultiple(of: 4) ? -1 : 1950 + n % 50 }
+                return n.isMultiple(of: 5) ? -1 : 7_000 + n % 10
+            }
+            let expected = titles.indices.sorted { facts[$0] > facts[$1] }
+            let start = ContinuousClock.now
+            let result = try index.unfiltered(.movie, order: order)
+            print("PERF|numeric-\(order.rawValue)|\(ContinuousClock.now - start)")
+            XCTAssertEqual(result.all.items.map(\.id), expected.map { titles[$0].id })
+            XCTAssertEqual(result.slice(group: "A").items.map(\.id), expected.filter { $0.isMultiple(of: 3) }.map { titles[$0].id })
+        }
+    }
+
     func testTheYearOfItsFactsThenTheOneItsNameGives() {
         XCTAssertEqual(CatalogGrouping.year(of: "2021", name: "Dune"), 2021)
         XCTAssertEqual(CatalogGrouping.year(of: "2021-10-22", name: "Dune"), 2021)
@@ -194,6 +217,19 @@ final class CatalogGroupingTests: XCTestCase {
         let index = CatalogIndex([item(1, "TF1", group: "FR | GÉNÉRALISTES", kind: .live), item(2, "Dune", year: "2021")])
         XCTAssertNil(try index.groupingTable(.year, kind: .live))
         XCTAssertNil(try index.groupingTable(.provider, kind: .movie))
+    }
+
+    func testResultsFromAnotherListNeverUseTheCurrentTable() throws {
+        let current = CatalogIndex([item(1, "Un", year: "2001")])
+        let table = try XCTUnwrap(current.groupingTable(.year, kind: .movie))
+        let previous = CatalogIndex([item(2, "Deux", year: "2002")])
+        let results = try previous.unfiltered(.movie, order: .name)
+        XCTAssertEqual(try current.regrouped(results, by: table).revision, results.revision)
+        let longer = CatalogIndex([item(2, "Deux"), item(3, "Trois")]).unfiltered(.movie)
+        XCTAssertEqual(try current.regrouped(longer, by: table).revision, longer.revision)
+        let state = CatalogBrowsingState(group: "2002", browseItemID: "movie-2", gathering: .year)
+        XCTAssertEqual(state.validated(kind: .movie, index: previous, presets: FavoritePresets(),
+                                       grouping: .year, table: table), state)
     }
 
     func testATableOfAnotherListLeavesTheResultsAsTheyAre() throws {

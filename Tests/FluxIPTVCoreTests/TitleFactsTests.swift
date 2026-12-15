@@ -12,6 +12,13 @@ final class TitleFactsTests: XCTestCase {
         XCTAssertNil(TitleFacts.year(nil))
     }
 
+    func testInvalidClockFieldsKeepTheProviderText() {
+        for text in ["1:75:03", "-1:82:10", "90:65", "1:15:-1", "\(Int.max):00:00", "1:\(Int.max):00"] {
+            XCTAssertEqual(TitleFacts.duration(text), text)
+        }
+        XCTAssertEqual(TitleFacts.duration("90:55"), "1 h 30")
+    }
+
     func testDurationsReadAsHoursAndMinutes() {
         XCTAssertEqual(TitleFacts.duration("01:48:00"), "1 h 48")
         XCTAssertEqual(TitleFacts.duration("00:42:10"), "42 min")

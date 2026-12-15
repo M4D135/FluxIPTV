@@ -129,3 +129,12 @@ test("the slips of the protocol are read as the address they mean", () => {
   assert.throws(() => usableURL("http/http"));
   assert.throws(() => usableURL("ftp://example.org"));
 });
+
+test("une playlist tronquée après une chaîne complète ne remplace pas la liste", async t => {
+  android(t);
+  const fragment = new Response(list.slice(0, list.lastIndexOf("#EXTINF")), { status: 206 });
+  t.mock.method(globalThis, "fetch", async () => fragment);
+  await assert.rejects(openPlaylist({ format: "url", name: "", address: provider + "/tv.m3u" },
+    new AbortController().signal), /HTTP 206/);
+  assert.equal(fragment.bodyUsed, true);
+});

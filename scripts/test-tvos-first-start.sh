@@ -33,9 +33,7 @@ simulator=""
 
 # macOS has no `timeout`: bound each simulator step, and only its own process.
 bounded() {
-  python3 -c 'import subprocess, sys
-try: sys.exit(subprocess.run(sys.argv[2:], timeout=float(sys.argv[1])).returncode)
-except subprocess.TimeoutExpired: print("timed out:", " ".join(sys.argv[2:]), file=sys.stderr); sys.exit(124)' "$@"
+  python3 "$repo_root/scripts/tvos_bounded.py" "$@"
 }
 
 cleanup() {
@@ -47,28 +45,31 @@ cleanup() {
   rm -rf "$work"
 }
 trap cleanup EXIT
+trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
 # The newest installed tvOS runtime and an Apple TV it supports.
-xcrun simctl list -j runtimes devicetypes > "$work/simulators.json"
+bounded 60 xcrun simctl list -j > "$work/simulators.json"
 python3 - "$work/simulators.json" > "$work/selection.txt" <<'PY'
 import json, re, sys
 def version(value):
     return tuple((list(map(int, re.findall(r"\d+", str(value)))) + [0, 0, 0])[:3])
 inventory = json.load(open(sys.argv[1]))
 runtimes = [r for r in inventory.get("runtimes", []) if ".tvOS-" in r.get("identifier", "") and r.get("isAvailable")]
+types = [d["identifier"] for d in inventory.get("devicetypes", []) if d.get("productFamily") == "Apple TV"]
 for runtime in sorted(runtimes, key=lambda r: version(r.get("version", "0")), reverse=True):
     supported = [d.get("identifier") for d in runtime.get("supportedDeviceTypes", []) if isinstance(d, dict)]
-    tvs = sorted((d for d in supported if d and "Apple-TV" in d), key=lambda d: ("1080p" in d, "4K" in d), reverse=True)
+    tvs = sorted((d for d in supported or types if d and "Apple-TV" in d), key=lambda d: ("1080p" in d, "4K" in d), reverse=True)
     if tvs:
         print(runtime["identifier"]); print(tvs[0]); break
 else:
     sys.exit("No installed tvOS Simulator runtime: install one in Xcode Settings > Components. Nothing was checked.")
 PY
 { IFS= read -r runtime; IFS= read -r device_type; } < "$work/selection.txt"
-simulator="$(bounded 60 xcrun simctl create "Dock IPTV first start $$" "$device_type" "$runtime")"
-[[ "$simulator" =~ ^[0-9A-Fa-f-]{36}$ ]] || { echo 'simctl returned no simulator identifier.' >&2; exit 1; }
+created="$(bounded 60 xcrun simctl create "Dock IPTV first start $$" "$device_type" "$runtime")"
+[[ "$created" =~ ^[[:xdigit:]]{8}(-[[:xdigit:]]{4}){3}-[[:xdigit:]]{12}$ ]] || { echo 'simctl returned no simulator identifier.' >&2; exit 1; }
+simulator="$created"
 printf 'Runtime %s, %s, temporary simulator %s\n' "$runtime" "$device_type" "$simulator" | tee "$output/simulator.log"
 
 if [[ -z "$app" ]]; then
@@ -93,16 +94,30 @@ version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/
 bounded 60 xcrun simctl boot "$simulator" >> "$output/simulator.log" 2>&1
 bounded 300 xcrun simctl bootstatus "$simulator" -b >> "$output/simulator.log" 2>&1
 bounded 300 xcrun simctl install "$simulator" "$app"
-data="$(xcrun simctl get_app_container "$simulator" "$bundle" data)"
+data="$(bounded 30 xcrun simctl get_app_container "$simulator" "$bundle" data)"
+[[ "$data" == /* && "$data" != / && -d "$data/Library" ]] || { echo 'No app container.' >&2; exit 1; }
 locked="$data/Library/Application Support"
 mkdir -p "$locked"
 chmod 555 "$locked"
 
 launched="$(bounded 120 xcrun simctl launch "$simulator" "$bundle")"
 pid="${launched##*: }"
+[[ "$pid" =~ ^[1-9][0-9]*$ ]] || { echo 'No app process identifier.' >&2; exit 1; }
 library="$data/Library/Preferences/$bundle.personal-library.plist"
+has_profiles() {
+  python3 - "$library" <<'PY'
+import plistlib, sys
+try:
+    with open(sys.argv[1], "rb") as file:
+        profiles = plistlib.load(file).get("dockiptv.library/profiles.json")
+except (OSError, ValueError, plistlib.InvalidFileException):
+    sys.exit(1)
+sys.exit(0 if isinstance(profiles, bytes) and profiles else 1)
+PY
+}
 for _ in $(seq 1 90); do
-  [[ -f "$library" ]] && break
+  kill -0 "$pid" 2>/dev/null || break
+  if [[ -s "$library" ]] && has_profiles; then break; fi
   sleep 1
 done
 sleep 3
@@ -110,7 +125,7 @@ bounded 60 xcrun simctl io "$simulator" screenshot "$output/first-start.png" >/d
 
 failures=()
 kill -0 "$pid" 2>/dev/null || failures+=("the app stopped")
-[[ -f "$library" ]] || failures+=("no personal library in the preferences ($bundle.personal-library)")
+has_profiles || failures+=("no personal library in the preferences ($bundle.personal-library)")
 written="$(ls -A "$locked")"
 [[ -z "$written" ]] || failures+=("it wrote in Application Support: $written")
 chmod 755 "$locked"

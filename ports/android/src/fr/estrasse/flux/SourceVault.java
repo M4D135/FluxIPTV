@@ -9,7 +9,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
-import java.security.SecureRandom;
 import javax.crypto.Cipher;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
@@ -36,12 +35,14 @@ final class SourceVault {
     void save(String source) throws IOException {
         byte[] data = source.getBytes(StandardCharsets.UTF_8);
         if (data.length > CAP) throw new IOException("The source of the vault is too large.");
-        byte[] iv = new byte[IV_LENGTH];
-        new SecureRandom().nextBytes(iv);
+        byte[] iv;
         byte[] ciphertext;
         try {
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.ENCRYPT_MODE, key, new GCMParameterSpec(TAG_LENGTH, iv));
+            // AndroidKeyStore normally requires the provider to generate the nonce.
+            cipher.init(Cipher.ENCRYPT_MODE, key);
+            iv = cipher.getIV();
+            if (iv == null || iv.length != IV_LENGTH) throw new IOException("Invalid vault nonce.");
             ciphertext = cipher.doFinal(data);
         } catch (java.security.GeneralSecurityException e) {
             throw new IOException("The vault of the application cannot be written.");
@@ -71,9 +72,12 @@ final class SourceVault {
             ByteArrayOutputStream whole = new ByteArrayOutputStream();
             byte[] block = new byte[4096];
             int read;
-            while ((read = input.read(block)) > 0) whole.write(block, 0, read);
+            while ((read = input.read(block)) > 0) {
+                if (whole.size() + read > 1 + IV_LENGTH + CAP + TAG_LENGTH / 8) return null;
+                whole.write(block, 0, read);
+            }
             byte[] stored = whole.toByteArray();
-            if (stored.length < 1 + IV_LENGTH) return null;
+            if (stored.length < 1 + IV_LENGTH + TAG_LENGTH / 8) return null;
             if (stored[0] != VERSION) return null;
             byte[] iv = new byte[IV_LENGTH];
             System.arraycopy(stored, 1, iv, 0, IV_LENGTH);
@@ -93,10 +97,13 @@ final class SourceVault {
 
     /** Empties the vault: « Déconnecter la source » empties both the page and the application. */
     boolean clear() {
+        return clear(file);
+    }
+
+    static boolean clear(File file) {
         File temp = new File(file.getParentFile(), file.getName() + ".new");
-        boolean cleared = file.delete();
-        temp.delete();
-        return cleared;
+        boolean cleared = file.delete() || !file.exists();
+        return (temp.delete() || !temp.exists()) && cleared;
     }
 
     private static void move(File from, File to) throws IOException {

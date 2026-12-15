@@ -1,9 +1,12 @@
+#if canImport(CryptoKit) && canImport(SQLite3) && canImport(Darwin)
 import SQLite3
+#endif
 import XCTest
 @testable import FluxIPTVCore
 
 /// What the device keeps of a library: its fiches, its seasons, its pictures.
 final class ReserveTests: XCTestCase {
+    #if canImport(CryptoKit) && canImport(SQLite3) && canImport(Darwin)
     private var directory: URL!
     private let source = UUID(), other = UUID()
 
@@ -120,6 +123,18 @@ final class ReserveTests: XCTestCase {
         await reserve.removeAll()
         let empty = await reserve.count()
         XCTAssertEqual(empty, 0)
+    }
+
+    func testPreparingAgainAfterAClockRollbackKeepsTheOfflineCopy() async {
+        let reserve = TitleReserve(directory: directory), now = Date()
+        let ahead = now.addingTimeInterval(86_400)
+        await reserve.write(fiche("Demain"), .info, of: key(1), secret: "clé", at: ahead, now: ahead)
+        await reserve.write([String](), .silence, of: key(2), secret: "clé", at: ahead, now: ahead)
+        await reserve.write(fiche("Maintenant"), .info, of: key(3), secret: "clé", at: now.addingTimeInterval(30), now: now)
+        let fresh = await reserve.fresh(of: source, now: now)
+        XCTAssertEqual(Set(fresh.keys), ["movie-3"])
+        let kept = await story(reserve, key(1))
+        XCTAssertEqual(kept, "Demain")
     }
 
     func testAnOldFicheIsAskedAgain() async {
@@ -241,6 +256,21 @@ final class ReserveTests: XCTestCase {
         XCTAssertNil(before); XCTAssertEqual(after, "Du compte d’après")
     }
 
+    func testTheReserveUsesTheSameBytesBeforeAndAfterRelaunch() async {
+        let first = TitleReserve(directory: directory)
+        let composed = "clé", decomposed = "cle\u{301}"
+        await first.write(fiche("Avant"), .info, of: key(1), secret: composed)
+        let wrong = await story(first, key(1), decomposed)
+        XCTAssertNil(wrong)
+        await first.remove(source: source, opening: decomposed)
+        await first.write(fiche("Après"), .info, of: key(1), secret: decomposed)
+        let later = TitleReserve(directory: directory)
+        let found = await story(later, key(1), decomposed)
+        XCTAssertEqual(found, "Après")
+        let former = await story(later, key(1), composed)
+        XCTAssertNil(former)
+    }
+
     func testTheProgrammesOfASourceAreForgottenOnRequest() async {
         let reserve = TitleReserve(directory: directory)
         for source in [source, other] {
@@ -302,6 +332,23 @@ final class ReserveTests: XCTestCase {
 
     private func address(_ n: Int) -> URL { URL(string: "https://images.invalid/\(n).jpg")! }
 
+    func testReserveNamesKeepTheirExistingLowercaseDigestPrefixes() {
+        XCTAssertEqual(TitleReserve.mark(of: "Titre étendu 🎬"), "f3a288def279d8c2")
+        XCTAssertEqual(ArtworkReserve.name(of: address(0).absoluteString), "560ce366030fd7f831922ec0a5a05d5297738d76")
+        XCTAssertEqual(TitleReserve.mark(of: ""), "e3b0c44298fc1c14")
+    }
+
+    func testInvalidPictureTalliesAreRecountedBeforeWriting() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let tally = directory.appendingPathComponent("compte")
+        for record in ["42 broken 123", "42 1", "1 \(Int64.max)", "\(Int.max) 45"] {
+            try (record + " 1800000000").write(to: tally, atomically: true, encoding: .utf8)
+            let reserve = ArtworkReserve(directory: directory, today: { now })
+            XCTAssertEqual(reserve.census().count, 0)
+            XCTAssertEqual(reserve.census().bytes, 0)
+        }
+    }
+
     func testAPictureIsFoundAgainAtTheNextLaunch() {
         let first = ArtworkReserve(directory: directory)
         XCTAssertTrue(first.write(Data([1, 2, 3]), for: address(1), grain: .whole))
@@ -350,6 +397,18 @@ final class ReserveTests: XCTestCase {
         XCTAssertEqual(launch().census().count, 5)
         launch().removeAll()
         XCTAssertEqual(launch().census().count, 0)
+    }
+
+    func testConcurrentCopiesOfTheSamePictureCountOnce() throws {
+        let reserve = ArtworkReserve(directory: directory), url = address(1)
+        XCTAssertEqual(reserve.census().count, 0)
+        DispatchQueue.concurrentPerform(iterations: 24) { n in
+            XCTAssertTrue(reserve.write(Data(repeating: 1, count: n + 1), for: url, grain: .whole))
+        }
+        reserve.settle()
+        let final = try XCTUnwrap(reserve.read(url, pixels: 512))
+        XCTAssertEqual(reserve.census().count, 1)
+        XCTAssertEqual(reserve.census().bytes, Int64(final.count))
     }
 
     func testPicturesThatComeWhileTheyAreCountedAreCounted() async {
@@ -488,6 +547,7 @@ final class ReserveTests: XCTestCase {
         XCTAssertEqual(ArtworkReserve.room(0), 0); XCTAssertEqual(ArtworkReserve.room(123), ArtworkReserve.roomDefault)
         XCTAssertTrue(ArtworkReserve.rooms.contains(ArtworkReserve.roomDefault))
     }
+    #endif
 }
 
 // MARK: What is prepared

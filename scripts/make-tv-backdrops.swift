@@ -16,13 +16,11 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-let source = "FluxIPTVMac/Backdrops", target = "FluxIPTVMac/BackdropsTV/Backdrops"
+let source = "FluxIPTVMac/Backdrops"
+let target = URL(fileURLWithPath: "FluxIPTVMac/BackdropsTV/Backdrops", isDirectory: true)
 let quality = 0.9, maxPixels = 1920
 let files = FileManager.default
-guard files.fileExists(atPath: source) else { fatalError("Run from the root of the repository: \(source) is missing.") }
-try? files.removeItem(atPath: target)
-try files.createDirectory(atPath: target, withIntermediateDirectories: true)
-for name in try files.contentsOfDirectory(atPath: source).filter({ $0.hasSuffix(".jpg") }).sorted() {
+func resize(_ name: String, into folder: URL) throws {
     let input = URL(fileURLWithPath: source).appendingPathComponent(name)
     guard let picture = CGImageSourceCreateWithURL(input as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
           let image = CGImageSourceCreateThumbnailAtIndex(picture, 0, [
@@ -30,13 +28,37 @@ for name in try files.contentsOfDirectory(atPath: source).filter({ $0.hasSuffix(
               kCGImageSourceCreateThumbnailWithTransform: true,
               kCGImageSourceThumbnailMaxPixelSize: maxPixels,
               kCGImageSourceShouldCacheImmediately: true,
-          ] as CFDictionary) else { fatalError("\(name) cannot be read.") }
-    let output = URL(fileURLWithPath: target).appendingPathComponent(name)
+          ] as CFDictionary) else { throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: input.path]) }
+    let output = folder.appendingPathComponent(name)
     guard let destination = CGImageDestinationCreateWithURL(output as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else {
-        fatalError("\(output.path) cannot be written.")
+        throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: output.path])
     }
     CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
-    guard CGImageDestinationFinalize(destination) else { fatalError("\(output.path) cannot be written.") }
+    guard CGImageDestinationFinalize(destination) else {
+        throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: output.path])
+    }
     let size = (try? files.attributesOfItem(atPath: output.path)[.size] as? Int) ?? 0
     print("\(name): \(image.width) × \(image.height), \(size / 1024) KB")
+}
+
+do {
+    let names = try files.contentsOfDirectory(atPath: source).filter { $0.hasSuffix(".jpg") }.sorted()
+    guard !names.isEmpty else {
+        fputs("No JPEG in \(source).\n", stderr)
+        exit(1)
+    }
+    let stage = target.deletingLastPathComponent().appendingPathComponent(".backdrops-\(UUID())")
+    try files.createDirectory(at: stage, withIntermediateDirectories: true)
+    defer { try? files.removeItem(at: stage) }
+    for name in names {
+        try autoreleasepool { try resize(name, into: stage) }
+    }
+    if files.fileExists(atPath: target.path) {
+        _ = try files.replaceItemAt(target, withItemAt: stage)
+    } else {
+        try files.moveItem(at: stage, to: target)
+    }
+} catch {
+    fputs("Cannot generate Apple TV backdrops: \(error)\n", stderr)
+    exit(1)
 }

@@ -149,6 +149,24 @@ final class PlaybackExperienceTests: XCTestCase {
         report.engine = .apple; report.appleSoundOnly = true
         XCTAssertEqual(report.findings, [])
     }
+    func testFrameLossHandlesOutOfRangeMeasurements() {
+        var report = PlaybackReport()
+        report.droppedFrames = 20
+        report.openSeconds = 600
+        for rate in [Double.nan, .infinity, Double.greatestFiniteMagnitude] {
+            report.frameRate = rate
+            XCTAssertEqual(report.findings, [])
+        }
+        report.displayedFrames = Int.max
+        report.droppedFrames = Int.max
+        XCTAssertEqual(report.findings, [.behind])
+        report.displayedFrames = 490
+        report.droppedFrames = 10
+        XCTAssertEqual(report.findings, [.behind])
+        report.droppedFrames = 9
+        XCTAssertEqual(report.findings, [])
+    }
+
     func testReportTellsAServerThatCutsFromADeviceOrAScreenThatDoesNotFollow() {
         var report = PlaybackReport()
         report.openSeconds = 600; report.firstPictureMS = 900; report.displayedFrames = 14_900

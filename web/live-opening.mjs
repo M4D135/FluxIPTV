@@ -78,7 +78,17 @@ export function digest(text) {
 /** What each channel, and its category, was last seen with. `keep` and `read` are the storage. */
 export function liveMemory(read = () => null, keep = () => {}, limit = 500) {
   const kept = read();
-  const tables = { channels: new Map(kept?.channels || []), groups: new Map(kept?.groups || []) };
+  if (!Number.isInteger(limit) || limit < 0) limit = 500;
+  const restore = entries => {
+    const table = new Map();
+    if (Array.isArray(entries)) for (let n = Math.max(0, entries.length - limit); n < entries.length; n++) {
+      const pair = entries[n];
+      if (Array.isArray(pair) && typeof pair[0] === "string" && typeof pair[1] === "string")
+        table.set(pair[0], pair[1]);
+    }
+    return table;
+  };
+  const tables = { channels: restore(kept?.channels), groups: restore(kept?.groups) };
   const put = (table, key, choice) => {
     table.delete(key);
     table.set(key, choice);

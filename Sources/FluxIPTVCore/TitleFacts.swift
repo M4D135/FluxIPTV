@@ -22,11 +22,8 @@ public enum TitleFacts {
     /// own wording, such as "1 h 58 min", is kept as written.
     public static func duration(_ value: String?) -> String? {
         guard let text = clean(value) else { return nil }
-        let fields = text.split(separator: ":", omittingEmptySubsequences: false)
-        let parts = fields.compactMap { Int($0) }
         var minutes: Int?
-        if fields.count == 3, parts.count == 3 { minutes = parts[0] * 60 + parts[1] }
-        else if fields.count == 2, parts.count == 2 { minutes = parts[0] }
+        if text.contains(":") { minutes = CatalogQuery.minutes(text) }
         else if let plain = Int(text), plain > 0, plain < 1000 { minutes = plain }
         else if let range = text.range(of: #"^[0-9]{1,3} ?(min|mn|mins|minutes)\.?$"#, options: [.regularExpression, .caseInsensitive]),
                 range == text.startIndex..<text.endIndex {

@@ -124,3 +124,141 @@ test("a release put off is offered again half a day later", () => {
   for (const unknown of [NaN, undefined, null, "", at + hour])
     assert.equal(offeredLately("0.9.44.86", "0.9.44.86", Number(unknown === null || unknown === "" ? NaN : unknown), at), false, String(unknown));
 });
+
+test("un manifeste installé invalide ne reste pas en cache", async t => {
+  const { installedRelease } = await import("../../web/platform-update.mjs?installed");
+  let manifest={version:"bad"};
+  const fetch=t.mock.method(globalThis,"fetch",async () => Response.json(manifest));
+  await assert.rejects(installedRelease(),/release/);
+  manifest={version:"1",build:1};
+  assert.deepEqual(await installedRelease(),manifest);
+  assert.deepEqual(await installedRelease(),manifest);
+  assert.equal(fetch.mock.callCount(),2);
+});
+
+test("une vérification interrompue repart au retour et partage la lecture manuelle", async t => {
+  const { checkPlatformUpdate } = await import("../../web/platform-update.mjs?return");
+  globalThis.location=new URL("flux://app/index.html");
+  t.after(()=>delete globalThis.location);
+  let latest=null;
+  const current={version:"1",build:1};
+  const calls=[];
+  t.mock.method(globalThis,"fetch",async url => {
+    calls.push(url);
+    return Response.json(url === "./version.json" ? current : latest);
+  });
+  await assert.rejects(checkPlatformUpdate(),/release/);
+  latest=current;
+  assert.equal(await checkPlatformUpdate(),"Dock IPTV est à jour.");
+  assert.deepEqual(calls,["./version.json","https://flux.estrasse.fr/version.json","https://flux.estrasse.fr/version.json"]);
+  await Promise.all([checkPlatformUpdate({manual:true}),checkPlatformUpdate({manual:true})]);
+  assert.equal(calls.length,4);
+});
+
+test("une mise à jour retirée pendant la lecture ne réapparaît pas à la fermeture", async t => {
+  const { getEventListeners } = await import("node:events");
+  const { checkPlatformUpdate } = await import("../../web/platform-update.mjs?waiting");
+  const player=Object.assign(new EventTarget(),{querySelector:()=>null});
+  globalThis.location=new URL("flux://app/index.html");
+  globalThis.document={querySelector:()=>player};
+  t.after(()=>{delete globalThis.location;delete globalThis.document;});
+  let build=2;
+  t.mock.method(globalThis,"fetch",async url=>Response.json({version:"1",build:url==="./version.json"?1:build}));
+  const first=checkPlatformUpdate();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(getEventListeners(player,"close").length,1);
+  build=1;
+  assert.equal(await checkPlatformUpdate({manual:true}),"Dock IPTV est à jour.");
+  assert.equal(getEventListeners(player,"close").length,0);
+  assert.equal(await first,undefined);
+});
+
+test("une réponse d’installation Android incomplète rend les boutons et arrête le suivi", async t => {
+  const {checkPlatformUpdate}=await import("../../web/platform-update.mjs?bridge");
+  t.mock.timers.enable({apis:["setInterval"]});
+  class Element extends EventTarget {
+    children=[];
+    append(...nodes){for(const node of nodes) {node.parentNode=this;this.children.push(node);}}
+    setAttribute(k,v){this[k]=v;}
+    showModal(){this.open=true;}
+    focus(){document.activeElement=this;}
+    remove(){this.open=false;}
+    close(){this.dispatchEvent(new Event("close"));}
+  }
+  let started=false, polls=0;
+  globalThis.location=new URL("https://appassets.androidplatform.net/index.html");
+  globalThis.document={body:new Element(),querySelector:()=>null,createElement:()=>new Element(),createTextNode:textContent=>({textContent})};
+  globalThis.window=Object.assign(new EventTarget(),{prompt:(_name,value)=>{
+    const {action}=JSON.parse(value);
+    if(action==="start") {started=true;return '{"ok":true}';}
+    if(!started) return '{"ok":true,"state":"idle"}';
+    polls++;
+    return '{"ok":true}';
+  }});
+  t.after(()=>{delete globalThis.window;delete globalThis.location;delete globalThis.document;});
+  let published=2;
+  t.mock.method(globalThis,"fetch",async url=>Response.json({version:"1",build:url==="./version.json"?1:published}));
+  await checkPlatformUpdate();
+  const dialog=document.body.children[0], [update,later]=dialog.children[3].children;
+  const back=(key,keyCode)=>window.dispatchEvent(Object.assign(
+    new Event(key ? "keydown" : "flux-remote-back",{cancelable:true}),{key,keyCode}));
+  assert.ok(back());
+  assert.equal(dialog.children[5].href,"https://flux.estrasse.fr/tv");
+  update.onclick();
+  assert.ok(update.hidden && later.hidden);
+  assert.equal(back(),false);
+  for (const key of ["BrowserBack","GoBack","Escape"]) assert.equal(back(key),false);
+  assert.equal(back("Unidentified",461),false);
+  assert.ok(back("ArrowDown"));
+  assert.equal(dialog.dispatchEvent(new Event("cancel",{cancelable:true})),false);
+  t.mock.timers.tick(2000);
+  assert.equal(polls,1);
+  assert.equal(update.hidden,false);
+  assert.equal(later.hidden,false);
+  assert.equal(document.activeElement,update);
+  assert.ok(back() && back("BrowserBack"));
+  dialog.close();
+  const {getEventListeners}=await import("node:events");
+  for(const name of ["keydown","flux-remote-back"]) assert.equal(getEventListeners(window,name).length,0);
+  started=false;
+  await checkPlatformUpdate({manual:true});
+  const installing=document.body.children[1];
+  installing.children[3].children[0].onclick();
+  published=1;
+  await checkPlatformUpdate({manual:true});
+  assert.ok(installing.open);
+  t.mock.timers.tick(1000);
+  assert.equal(installing.open,false);
+  assert.equal(polls,2);
+  for(const name of ["keydown","flux-remote-back"]) assert.equal(getEventListeners(window,name).length,0);
+});
+
+test("le retour au premier plan remplace une offre affichée et ferme une version retirée",async t=>{
+  const {checkPlatformUpdate}=await import("../../web/platform-update.mjs?visible");
+  let active,build=2;
+  class Element extends EventTarget {
+    children=[];
+    append(...nodes){for(const node of nodes) {node.parentNode=this;this.children.push(node);}}
+    setAttribute(k,v){this[k]=v;}
+    showModal(){this.open=true;active=this;}
+    querySelector(){return this.children.find(n=>n.id==="platform-update-title");}
+    remove(){this.removed=true;}
+    close(){this.open=false;active=null;this.dispatchEvent(new Event("close"));}
+  }
+  globalThis.location=new URL("flux://app/index.html");
+  globalThis.document={body:new Element(),querySelector:()=>active,createElement:()=>new Element(),createTextNode:textContent=>({textContent})};
+  t.after(()=>{delete globalThis.location;delete globalThis.document;});
+  t.mock.method(globalThis,"fetch",async url=>Response.json({version:"1",build:url==="./version.json"?1:build}));
+  await checkPlatformUpdate();
+  const first=active;
+  assert.equal(first.children[3].href,"https://flux.estrasse.fr/applications.html");
+  await checkPlatformUpdate({manual:true});
+  assert.equal(active,first);
+  build=3;
+  await checkPlatformUpdate({manual:true});
+  assert.ok(first.removed && active.open);
+  assert.equal(active.children[1].textContent,"Dock IPTV 1 (3)");
+  build=1;
+  assert.equal(await checkPlatformUpdate({manual:true}),"Dock IPTV est à jour.");
+  assert.equal(active,null);
+});

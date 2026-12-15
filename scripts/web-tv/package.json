@@ -9,6 +9,6 @@
   "name": "flux-web-tv",
   "private": true,
   "scripts": {
-    "build": "node build.mjs"
+    "build": "node rebuild.mjs"
   }
 }

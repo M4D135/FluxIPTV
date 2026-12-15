@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.graphics.Color;
 import android.media.MediaPlayer;
 import android.net.Uri;
+import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -14,8 +15,10 @@ import java.io.IOException;
 import java.net.InetAddress;
 import java.net.URI;
 import java.util.HashMap;
-import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -37,19 +40,27 @@ final class NativePlayer {
     private final HttpSourceAccess providers;
     private final VlcPlayer vlc;
     private final boolean hasVlc;
-    private boolean usingVlc, vlcOpened;
+    private boolean usingVlc, vlcOpened, foreground;
+    private URI address;
     private VideoView view;
     private MediaPlayer player;
     private String state = "idle";
-    private boolean wanted, muted, buffering, rendered, seekable, seeking, refused;
+    private boolean wanted, muted, buffering, rendered, seekable, seeking, refused, hasPicture;
     private int startAt, what, extra, width, height, duration;
+    private long seekAt;
+    private int seekSent;
     /** The buffer the page asks of VLC for this stream, in milliseconds: it grows after repeated cuts. */
     private int caching = 1500;
     private float rate = 1;
-    private long serial;
+    private volatile long serial;
+    // DNS may outlive a channel change. Keep only the newest waiting lookup.
+    private final ThreadPoolExecutor hosts = new ThreadPoolExecutor(2, 2, 30, TimeUnit.SECONDS,
+        new ArrayBlockingQueue<>(1), task -> new Thread(task, "flux-player-host"),
+        new ThreadPoolExecutor.DiscardOldestPolicy());
 
     NativePlayer(Activity activity, FrameLayout stage, View page, HttpSourceAccess providers) {
         this.activity = activity; this.stage = stage; this.page = page; this.providers = providers;
+        hosts.allowCoreThreadTimeOut(true);
         vlc = new VlcPlayer(activity, stage);
         hasVlc = VlcPlayer.present(activity);
         // The bars around a picture that is not the shape of the screen.
@@ -69,12 +80,11 @@ final class NativePlayer {
                     open(request.getString("url"), request.optDouble("position", 0), request.optBoolean("autoplay", true),
                          request.optBoolean("muted"), "vlc".equals(request.optString("engine")));
                     break;
-                case "play": if (vlcOpened) vlc.play(); else if (!usingVlc) play(); else wanted = true; break;
-                case "pause": if (vlcOpened) vlc.pause(); else if (!usingVlc) pause(); else wanted = false; break;
+                case "play": if (foreground) { if (vlcOpened) vlc.play(); else play(); } break;
+                case "pause": if (vlcOpened) vlc.pause(); else pause(); break;
                 case "seek":
                     if (vlcOpened) vlc.seek(milliseconds(request.getDouble("position")));
-                    else if (!usingVlc) seek(request.getDouble("position"));
-                    else startAt = milliseconds(request.getDouble("position"));
+                    else seek(request.getDouble("position"));
                     break;
                 case "mute":
                     muted = request.getBoolean("muted");
@@ -97,7 +107,7 @@ final class NativePlayer {
                 default: result.confirm("{\"ok\":false}"); return;
             }
             result.confirm(report(request.optBoolean("tracks")).toString());
-        } catch (JSONException | IllegalArgumentException | IllegalStateException failed) {
+        } catch (JSONException | RuntimeException failed) {
             result.confirm("{\"ok\":false}");
         }
     }
@@ -110,35 +120,50 @@ final class NativePlayer {
         close();
         usingVlc = withVlc && hasVlc && !vlc.distrusted();
         final URI url = providers.mediaURL(URI.create(address));
-        String scheme = url.getScheme() == null ? "" : url.getScheme().toLowerCase(Locale.ROOT);
-        if (!(scheme.equals("http") || scheme.equals("https")) || url.getHost() == null || url.getRawUserInfo() != null)
-            throw new IllegalArgumentException("Invalid media URL");
+        MediaSource.mediaOrigin(url);
+        this.address = url;
+        muted = silent;
+        startAt = milliseconds(position);
+        state = "paused";
+        stage.setVisibility(View.VISIBLE);
+        if (autoplay && foreground) play();
+    }
+
+    private void begin(final URI url) {
         // A list may not point the player of the device at the local network: only the provider
         // its user typed lives there. Elsewhere the page keeps its own player, which asks.
-        final boolean own = scheme.equals("http") && providers.authorized(HttpSource.originOf(url));
+        final boolean own = "http".equalsIgnoreCase(url.getScheme()) && providers.authorized(HttpSource.originOf(url));
         final long opened = serial;
-        wanted = autoplay; muted = silent;
-        startAt = milliseconds(position);
         state = "preparing";
-        stage.setVisibility(View.VISIBLE);
-        new Thread(() -> {
+        if (own) { resolved(url, opened, true); return; }
+        hosts.execute(() -> {
+            if (opened != serial) return;
             boolean local = false;
-            if (!own) {
-                try { for (InetAddress ip : InetAddress.getAllByName(url.getHost())) local |= MediaSource.privateAddress(ip); }
-                catch (IOException | SecurityException unknown) { /* No address: the player says so itself. */ }
-            }
+            try { for (InetAddress ip : InetAddress.getAllByName(url.getHost())) local |= MediaSource.privateAddress(ip); }
+            catch (IOException | SecurityException unknown) { local = true; }
             final boolean allowed = !local;
-            activity.runOnUiThread(() -> {
-                if (opened != serial) return;
-                if (!allowed) { refused = true; state = "failed"; }
-                else if (usingVlc) {
-                    vlcOpened = true;
-                    vlc.open(url, startAt, wanted, muted, caching);
-                    if (rate != 1) vlc.rate(rate);
-                }
-                else show(url, opened);
-            });
-        }, "flux-player-host").start();
+            if (opened == serial) activity.runOnUiThread(() -> resolved(url, opened, allowed));
+        });
+    }
+
+    private void resolved(URI url, long opened, boolean allowed) {
+        if (opened != serial) return;
+        if (!allowed) { refused = true; state = "failed"; return; }
+        vlc.afterStop(() -> startResolved(url, opened));
+    }
+
+    private void startResolved(URI url, long opened) {
+        if (opened != serial) return;
+        try {
+            if (usingVlc) {
+                vlcOpened = true;
+                vlc.open(url, startAt, wanted, muted, caching);
+                if (rate != 1) vlc.rate(rate);
+            } else show(url, opened);
+        } catch (RuntimeException unavailable) {
+            close();
+            state = "failed";
+        }
     }
 
     private void show(URI url, final long opened) {
@@ -150,24 +175,43 @@ final class NativePlayer {
         video.setFocusable(false);
         video.setFocusableInTouchMode(false);
         video.setOnPreparedListener(prepared -> {
-            if (opened != serial) return;
-            player = prepared;
-            width = prepared.getVideoWidth(); height = prepared.getVideoHeight();
-            // Asked once: a channel has no length, and Android writes a line of its journal each time it says so.
-            duration = Math.max(0, video.getDuration());
-            prepared.setOnVideoSizeChangedListener((p, w, h) -> { if (opened == serial) { width = w; height = h; } });
-            prepared.setOnSeekCompleteListener(p -> { if (opened == serial) seeking = false; });
-            volume();
-            seekable = video.canSeekBackward() || video.canSeekForward();
-            if (startAt > 0 && seekable) { seeking = true; video.seekTo(startAt); }
-            startAt = 0;
-            if (wanted) { video.start(); state = "playing"; speed(); } else state = "paused";
+            if (opened != serial || state.equals("failed")) return;
+            try {
+                player = prepared;
+                inspectVideo(prepared);
+                // Ask once: Android logs each request for a channel's unknown duration.
+                duration = Math.max(0, video.getDuration());
+                prepared.setOnSeekCompleteListener(p -> {
+                    if (opened == serial && p == player && seeking) finishSeek();
+                });
+                volume();
+                seekable = video.canSeekBackward() || video.canSeekForward();
+                if (startAt > 0 && seekable) seekTo(startAt);
+                else startAt = 0;
+                if (wanted) { video.start(); state = "playing"; speed(); } else state = "paused";
+            } catch (RuntimeException unavailable) {
+                // VideoView still uses the player after this callback returns.
+                serial++;
+                state = "failed";
+                seeking = false;
+                player = null;
+                stage.post(() -> { if (view == video) removeVideo(); });
+            }
         });
         video.setOnInfoListener((p, event, detail) -> {
             if (opened != serial) return false;
             if (event == MediaPlayer.MEDIA_INFO_BUFFERING_START) buffering = true;
             else if (event == MediaPlayer.MEDIA_INFO_BUFFERING_END) buffering = false;
-            else if (event == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) { rendered = true; buffering = false; }
+            else if (event == MediaPlayer.MEDIA_INFO_METADATA_UPDATE) inspectVideo(p);
+            else if (event == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) {
+                rendered = hasPicture = true;
+                buffering = false;
+                inspectVideo(p);
+            } else if (event == MediaPlayer.MEDIA_INFO_VIDEO_NOT_PLAYING) {
+                state = "failed";
+                seeking = false;
+                extra = MediaPlayer.MEDIA_ERROR_UNSUPPORTED;
+            }
             return false;
         });
         video.setOnErrorListener((p, code, detail) -> {
@@ -187,37 +231,75 @@ final class NativePlayer {
         if (!page.isFocused()) page.requestFocus();
     }
 
+    // Keep VideoView's own size listener: it resizes the surface on a change of rendition.
+    // Once a video track is known, the audio clock alone must never count as a picture.
+    private void inspectVideo(MediaPlayer media) {
+        try {
+            width = media.getVideoWidth();
+            height = media.getVideoHeight();
+            if (width > 0 && height > 0) hasPicture = true;
+            if (!hasPicture) for (MediaPlayer.TrackInfo track : media.getTrackInfo())
+                if (track.getTrackType() == MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_VIDEO) { hasPicture = true; break; }
+        } catch (RuntimeException unavailable) { /* Metadata may arrive later. */ }
+    }
+
     private void play() {
         wanted = true;
+        if (address != null && view == null && (state.equals("paused") || state.equals("ended"))) { begin(address); return; }
         if (view != null && player != null && !state.equals("failed")) { view.start(); state = "playing"; speed(); }
     }
 
     private void pause() {
         wanted = false;
-        if (view != null && player != null && state.equals("playing")) { if (view.canPause()) view.pause(); state = "paused"; }
+        if (state.equals("preparing") || (state.equals("playing") && !view.canPause())) { suspend(); return; }
+        if (view != null && player != null && state.equals("playing")) { view.pause(); state = "paused"; }
     }
 
     private void seek(double position) {
-        if (view == null && !state.equals("preparing")) return;
-        if (player == null) startAt = milliseconds(position);
-        else if (seekable) {
-            seeking = true;
-            view.seekTo(milliseconds(position));
-            if (state.equals("ended")) state = wanted ? "playing" : "paused";
+        if (address == null || state.equals("failed")) return;
+        if (player == null) {
+            startAt = milliseconds(position);
+            if (state.equals("ended")) state = "paused";
+        } else if (seekable) {
+            seekTo(milliseconds(position));
+            if (state.equals("ended")) {
+                // Seeking a completed VideoView does not restart playback.
+                state = "paused";
+                if (wanted) play();
+            }
         }
+    }
+
+    private void seekTo(int target) {
+        startAt = target;
+        // Android does not say which seek completed. Keep only the latest pending target.
+        if (seeking) return;
+        seekSent = target;
+        seekAt = SystemClock.elapsedRealtime();
+        seeking = true;
+        view.seekTo(target);
+    }
+
+    private void finishSeek() {
+        seeking = false;
+        if (startAt == seekSent) { startAt = 0; return; }
+        try { seekTo(startAt); }
+        catch (RuntimeException unavailable) { seeking = false; state = "failed"; }
     }
 
     private void volume() {
         if (player == null) return;
-        try { player.setVolume(muted ? 0 : 1, muted ? 0 : 1); } catch (IllegalStateException ignored) {}
+        try { player.setVolume(muted ? 0 : 1, muted ? 0 : 1); }
+        catch (IllegalStateException | UnsupportedOperationException ignored) {}
     }
 
     /** Android starts a player whose speed is set: the speed is given to a player that plays. */
     private void speed() {
         if (player == null || !state.equals("playing")) return;
         try {
-            if (player.getPlaybackParams().getSpeed() != rate) player.setPlaybackParams(player.getPlaybackParams().setSpeed(rate));
-        } catch (IllegalStateException | IllegalArgumentException unsupported) { /* The stream keeps its own pace. */ }
+            android.media.PlaybackParams params = player.getPlaybackParams();
+            if (params.getSpeed() != rate) player.setPlaybackParams(params.setSpeed(rate));
+        } catch (RuntimeException unsupported) { /* The stream keeps its own pace. */ }
     }
 
     private void select(int track) {
@@ -228,37 +310,54 @@ final class NativePlayer {
     }
 
     /** The activity ends. */
-    void destroy() { close(); vlc.destroy(); }
+    void destroy() { close(); hosts.shutdownNow(); vlc.destroy(); }
 
     void close() {
         serial++;
+        hosts.getQueue().clear();
         vlc.close();
         usingVlc = vlcOpened = false;
+        address = null;
+        removeVideo();
+        stage.setVisibility(View.GONE);
+        state = "idle";
+        wanted = buffering = rendered = seekable = seeking = refused = hasPicture = false;
+        startAt = what = extra = width = height = duration = 0;
+        rate = 1;
+    }
+
+    private void removeVideo() {
         if (view != null) {
             try { view.stopPlayback(); } catch (IllegalStateException ignored) {}
             stage.removeView(view);
         }
-        stage.setVisibility(View.GONE);
         view = null; player = null;
-        state = "idle";
-        wanted = buffering = rendered = seekable = seeking = refused = false;
-        startAt = what = extra = width = height = duration = 0;
-        rate = 1;
     }
+
+    void resume() { foreground = true; }
 
     /**
      * The application leaves the screen, and Android takes the picture back with it: a film waits
      * where it was, a channel is asked for again by whoever comes back to it.
      */
     void leave() {
-        if (vlcOpened) { vlc.leave(); return; }
-        if (view == null || player == null || state.equals("failed")) return;
+        foreground = false;
+        if (vlcOpened) vlc.leave();
+        else suspend();
+    }
+
+    private void suspend() {
+        if (address == null) return;
+        // Invalidate both a pending host lookup and callbacks from the old surface.
+        serial++;
+        hosts.getQueue().clear();
+        if (state.equals("failed") || state.equals("ended")) { removeVideo(); return; }
         try {
-            if (duration > 0) startAt = view.getCurrentPosition();
-            if (state.equals("playing") && view.canPause()) view.pause();
+            if (player != null && duration > 0 && !seeking) startAt = Math.max(0, view.getCurrentPosition());
         } catch (IllegalStateException ignored) {}
-        if (state.equals("playing")) state = "paused";
-        wanted = false;
+        removeVideo();
+        state = "paused";
+        wanted = buffering = rendered = seeking = false;
     }
 
     private JSONObject report(boolean tracks) throws JSONException {
@@ -271,11 +370,17 @@ final class NativePlayer {
             vlc.report(report, tracks);
             return report;
         }
+        // A missing seek callback must not pin the page to the requested position.
+        if (seeking && SystemClock.elapsedRealtime() - seekAt >= 4000) finishSeek();
         JSONObject report = new JSONObject().put("ok", true).put("serial", serial).put("engines", engines)
             .put("guarded", hasVlc && vlc.distrusted()).put("state", state)
             .put("buffering", buffering).put("rendered", rendered).put("seekable", seekable).put("seeking", seeking)
-            .put("width", width).put("height", height).put("muted", muted);
+            .put("width", width).put("height", height).put("muted", muted).put("picture", hasPicture);
         if (state.equals("failed")) report.put("what", what).put("extra", extra).put("refused", refused);
+        if (view == null && (state.equals("paused") || state.equals("ended"))) {
+            report.put("position", startAt / 1000.0);
+            if (duration > 0) report.put("duration", duration / 1000.0);
+        }
         if (view != null && player != null && !state.equals("failed")) {
             try {
                 report.put("position", view.getCurrentPosition() / 1000.0);

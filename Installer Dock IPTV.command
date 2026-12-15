@@ -17,24 +17,28 @@ fi
 CACHE="$HOME/Library/Caches/FluxIPTV-Installer"
 LOGDIR="$HOME/Library/Logs/FluxIPTV"
 mkdir -p "$CACHE" "$LOGDIR"
+# Hold the lock through the launch check and any rollback, including on a double click.
+exec 9>>"$CACHE/installation.lock"
+/usr/bin/lockf -t 0 9
 LOG="$LOGDIR/installation-$(date +%Y%m%d-%H%M%S).log"
 exec > >(tee "$LOG") 2>&1
 STAGE=""
 BACKUP=""
 DEST=""
-SWAPPED=0
+SWAPPING=0
 VERIFIED=0
 cleanup() {
   local rc=$?
   trap - EXIT
-  if [[ "$VERIFIED" == 0 && "$SWAPPED" == 1 && -n "$STAGE" && -e "$DEST" ]]; then
+  trap '' HUP INT TERM
+  if [[ "$VERIFIED" == 0 && "$SWAPPING" == 1 && ! -e "$STAGE/FluxIPTV.app" && -e "$DEST" ]]; then
     if ! mv "$DEST" "$STAGE/failed.app"; then
       printf 'Impossible de déplacer le candidat. Sauvegarde conservée : %s\n' "$BACKUP"
       STAGE=""
     fi
   fi
-  if [[ "$VERIFIED" == 0 && -n "$BACKUP" && -e "$BACKUP" && ! -e "$DEST" ]]; then
-    if ! mv "$BACKUP" "$DEST"; then
+  if [[ "$VERIFIED" == 0 && -n "$STAGE" && -n "$BACKUP" && ( -e "$BACKUP" || -L "$BACKUP" ) ]]; then
+    if [[ -e "$DEST" || -L "$DEST" ]] || ! mv "$BACKUP" "$DEST"; then
       printf 'Impossible de restaurer l’ancienne application. Sauvegarde conservée : %s\n' "$BACKUP"
       STAGE=""
     fi
@@ -46,6 +50,9 @@ cleanup() {
   exit "$rc"
 }
 trap cleanup EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 if pgrep -x FluxIPTV >/dev/null 2>&1; then
   printf 'Fermez Dock IPTV (et arrêtez son exécution dans Xcode), puis relancez cet installateur.\n'
   exit 1
@@ -99,12 +106,19 @@ if pgrep -x FluxIPTV >/dev/null 2>&1; then
   printf 'Dock IPTV a été relancé durant la compilation : fermez-le et réessayez.\n'
   exit 1
 fi
-if [[ -e "$DEST" ]]; then
+if [[ -e "$DEST" || -L "$DEST" ]]; then
+  # A successful install deletes the backup. Never move an unrelated item there.
+  if [[ -L "$DEST" || ! -d "$DEST" ]] ||
+     ! previous_id=$(plutil -extract CFBundleIdentifier raw -o - "$DEST/Contents/Info.plist") ||
+     [[ "$previous_id" != com.m4d135.FluxIPTV ]]; then
+    printf 'Destination non reconnue, aucun remplacement : %s\n' "$DEST" >&2
+    exit 1
+  fi
   BACKUP="$STAGE/previous.app"
   mv "$DEST" "$BACKUP"
 fi
+SWAPPING=1
 mv "$STAGE/FluxIPTV.app" "$DEST"
-SWAPPED=1
 codesign --verify --deep --strict --verbose=2 "$DEST"
 printf '\nTest de démarrage de la version installée…\n'
 open "$DEST"

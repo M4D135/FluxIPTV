@@ -11,7 +11,11 @@ ROOT = Path(__file__).resolve().parent.parent
 CORE = sorted((ROOT / 'Sources' / 'FluxIPTVCore').glob('*.swift'))
 MAC = sorted((ROOT / 'FluxIPTVMac').glob('*.swift'))
 COMPAT = sorted((ROOT / 'FluxIPTVMac' / 'Compatibility').glob('*.[ch]'))
-assert CORE and MAC and len(COMPAT) == 2
+if not CORE or not MAC or not all(path.is_file() for path in CORE + MAC):
+    raise SystemExit('Missing Swift sources in Sources/FluxIPTVCore or FluxIPTVMac')
+if ([path.name for path in COMPAT] != ['LegacyKeychainInteraction.c', 'LegacyKeychainInteraction.h']
+        or not all(path.is_file() for path in COMPAT)):
+    raise SystemExit('Expected LegacyKeychainInteraction.c and .h in FluxIPTVMac/Compatibility')
 # The Apple TV has the pictures behind the screens at the size it decodes
 # them, 1920 pixels (scripts/make-tv-backdrops.swift); the Mac uses the
 # Full HD or 4K originals.

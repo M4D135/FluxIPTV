@@ -58,8 +58,12 @@ for (const code of regions) {
 // de Node : les deux CLDR diffèrent (« China mainland » sur macOS contre « China » dans Node),
 // et la page web doit rendre les mêmes pays que LiveCountry.detectCode(in:).
 import { execFileSync } from "node:child_process";
-const swiftNames = execFileSync("swift", [new URL("./web-locaux-noms.swift", import.meta.url).pathname],
-  { input: regions.join("\n") + "\n", encoding: "utf8" }).trim().split("\n");
+import { fileURLToPath } from "node:url";
+const swiftNames = execFileSync("swift", [fileURLToPath(new URL("./web-locaux-noms.swift", import.meta.url))],
+  { input: regions.join("\n") + "\n", encoding: "utf8" }).replace(/\r?\n$/, "").split(/\r?\n/);
+if (swiftNames.length !== regions.length || swiftNames.some(line => !line.includes("\t"))) {
+  throw new Error("Incomplete region list from Foundation");
+}
 const countryNames = new Map();
 regions.forEach((code, index) => {
   const [frName, enName] = (swiftNames[index] || "").split("\t");

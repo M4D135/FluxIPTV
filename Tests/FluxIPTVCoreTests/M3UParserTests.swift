@@ -46,6 +46,20 @@ final class M3UParserTests: XCTestCase {
         XCTAssertEqual(M3UParser().parse(text, sourceID: id).map(\.group), ["Généralistes", "Sport", "Musique", "Sans catégorie"])
     }
 
+    func testReplayHeaderUsesTheSameSeparatorsAsTheGuide() throws {
+        for gap in ["\t", "\u{A0}", " \t", " "] {
+            let text = """
+            \u{FEFF}#extm3u\(gap)timeshift="3" url-tvg="https://guide.invalid/tv.xml"\u{2003}
+            #EXTINF:-1,Journal
+            https://media.invalid/1.ts
+            """
+            XCTAssertEqual(M3UParser.guideURL(in: text)?.host, "guide.invalid")
+            let channel = try XCTUnwrap(M3UParser().parse(text, sourceID: id).first)
+            XCTAssertEqual(channel.catchupDays, 3)
+            XCTAssertEqual(channel.catchup?.mode, "shift")
+        }
+    }
+
     func testTheReplayOfTheHeaderIsForTheChannelsThatSayNothingOfIt() {
         let text = """
         #EXTM3U catchup="append" catchup-days="5" catchup-source="?start={utc}" catchup-correction="-1"

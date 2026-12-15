@@ -20,15 +20,22 @@ public final class UpdateReceiver extends BroadcastReceiver {
             return;
         }
         if (!UpdateAccess.STATUS.equals(action)) return;
+        int id = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1);
+        if (!UpdateAccess.currentSession(context, id)) return;
         int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
         if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
             // Android asks its owner: an application that was never allowed
             // to install packages, or an Android older than the 12.
             Intent confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT);
-            if (confirm == null) { UpdateAccess.fail(UpdateFailure.UNKNOWN, "no confirmation to show"); return; }
+            if (confirm == null) {
+                UpdateAccess.cancelConfirmation(context, id, UpdateFailure.UNKNOWN, "no confirmation to show");
+                return;
+            }
             UpdateAccess.report("confirming");
             try { context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
-            catch (RuntimeException refused) { UpdateAccess.fail(UpdateFailure.BLOCKED, refused.getClass().getSimpleName()); }
+            catch (RuntimeException refused) {
+                UpdateAccess.cancelConfirmation(context, id, UpdateFailure.BLOCKED, refused.getClass().getSimpleName());
+            }
         } else if (status != PackageInstaller.STATUS_SUCCESS) {
             UpdateAccess.wasReplacingItself(context);
             // What Android says of its refusal is kept: the page tells it ("maj sur android probleme", David, 9/12).

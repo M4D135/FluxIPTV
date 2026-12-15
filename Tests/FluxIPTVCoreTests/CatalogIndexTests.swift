@@ -70,6 +70,14 @@ final class CatalogIndexTests: XCTestCase {
         XCTAssertEqual(only["series", default: 0], 0)
         XCTAssertEqual(IPTVMediaKind.allCases.first(where: { only[$0.rawValue, default: 0] > 0 }), .movie)
     }
+    func testUnlimitedPageSizeAndExtremePageNumbersAreClamped() {
+        let slice = CatalogSlice([item(0), item(1)])
+        XCTAssertEqual(slice.pageCount(size: .max), 1)
+        XCTAssertEqual(slice.window(page: .max, size: .max).map(\.id), ["movie-0", "movie-1"])
+        XCTAssertEqual(slice.window(page: .min, size: .min).map(\.id), ["movie-0"])
+        XCTAssertTrue(CatalogSlice().window(page: .max, size: .max).isEmpty)
+    }
+
     func testPagingAndHistoryKeepOrder() {
         let slice = CatalogSlice((0..<145).map { item($0) })
         XCTAssertEqual(slice.pageCount(size:64),3)

@@ -9,6 +9,8 @@ from pathlib import Path
 import re
 import xml.etree.ElementTree as ET
 
+from tvos_fixture import check_private_outputs
+
 
 def uid(key: str) -> str:
     return hashlib.sha1(key.encode()).hexdigest()[:24].upper()
@@ -32,8 +34,11 @@ def configure(smoke_repo: Path, bundle_id: str,
     source = smoke_repo / "Tests/Native/TVRemoteNavigationTests.swift"
     project = smoke_repo / "FluxIPTV-AppleTV.xcodeproj"
     project_file = project / "project.pbxproj"
+    schemes = project / "xcshareddata/xcschemes"
+    scheme_path = schemes / "FluxIPTVTVRemoteNavigation.xcscheme"
     if (smoke_repo / ".git").exists() or smoke_repo == Path(__file__).resolve().parent.parent:
         raise ValueError("Refusing to modify the working repository; use its disposable smoke copy.")
+    check_private_outputs(smoke_repo, [project_file, scheme_path])
     if "@main @MainActor private struct TVCatalogUISmoke" not in fixture.read_text():
         raise ValueError("The temporary app entry point must already be the TV catalogue fixture.")
     if not source.is_file() or not project_file.is_file() or project_file.is_symlink():
@@ -114,7 +119,6 @@ def configure(smoke_repo: Path, bundle_id: str,
     text = replace_once(r"\n    \};\n    rootObject = ",
                         lambda _: "\n" + "\n".join(objects) + "\n    };\n    rootObject = ", text)
 
-    schemes = project / "xcshareddata/xcschemes"
     scheme = ET.parse(schemes / "FluxIPTVTV.xcscheme")
     entries = scheme.find("BuildAction/BuildActionEntries")
     action = scheme.find("TestAction")
@@ -139,7 +143,6 @@ def configure(smoke_repo: Path, bundle_id: str,
     ET.SubElement(testable, "BuildableReference", reference)
     ET.SubElement(action, "MacroExpansion").append(copy.deepcopy(app_reference))
     project_file.write_text(text)
-    scheme_path = schemes / "FluxIPTVTVRemoteNavigation.xcscheme"
     scheme.write(scheme_path, encoding="UTF-8", xml_declaration=True)
     print(f"Configured temporary XCUIRemote target: {scheme_path}")
 

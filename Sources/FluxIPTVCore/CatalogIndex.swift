@@ -231,7 +231,7 @@ public struct CatalogSlice: Sendable {
         if fallback.index(of:item.id) != nil { return fallback }
         return CatalogSlice([item])
     }
-    public func pageCount(size: Int) -> Int { max(1, (items.count + max(1,size) - 1) / max(1,size)) }
+    public func pageCount(size: Int) -> Int { 1 + max(0, items.count - 1) / max(1, size) }
     public func page(for id: String, size: Int) -> Int? { index(of: id).map { $0 / max(1,size) } }
     public func window(page: Int, size: Int) -> CatalogItems {
         let n = max(1,size)
@@ -277,6 +277,7 @@ public struct CatalogSlice: Sendable {
 /// The categories of the titles of a kind, each one numbered once: the
 /// titles are sorted into them by number, without hashing their names again.
 struct CatalogGroups: Sendable {
+    let source = UUID()
     /// Each category once, as the provider writes it.
     let names: [String]
     /// The number of the category of each title, by its position in the kind.
@@ -308,6 +309,8 @@ struct CatalogGroups: Sendable {
 
 public struct CatalogResults: Sendable {
     public let revision = UUID()
+    /// Shared by every projection of the same kind in this index.
+    fileprivate let source: UUID
     public let kind: IPTVMediaKind
     public let all: CatalogSlice
     public let groups: [String]
@@ -327,6 +330,7 @@ public struct CatalogResults: Sendable {
     /// Sorted from `all`, a category lost the titles whose other version is
     /// listed elsewhere, and one that held nothing else left the menu.
     fileprivate init(kind: IPTVMediaKind, all: CatalogSlice, groups: CatalogGroups, positions: [Int]?, listed: CatalogItems? = nil) {
+        self.source = groups.source
         self.kind = kind
         self.all = all
         let items = listed ?? all.items
@@ -369,7 +373,7 @@ public struct CatalogGroupingTable: Sendable {
     public let kind: IPTVMediaKind
     /// Each group once, in the order of the column.
     public let names: [String]
-    /// The titles of the kind it was built from (`CatalogResults.revision`).
+    /// The titles of the kind it was built from.
     fileprivate let source: UUID
     /// The number in `names` of the group of each place of the catalogue;
     /// `none` for a place of another kind. Two bytes a title.
@@ -384,6 +388,7 @@ extension CatalogResults {
     /// the categories of the provider; each one once, in the group of the
     /// version that stands for its work.
     fileprivate init(kind: IPTVMediaKind, all: CatalogSlice, table: CatalogGroupingTable) throws {
+        self.source = table.source
         self.kind = kind
         self.all = all
         let items = all.items
@@ -600,7 +605,7 @@ struct CatalogSearchKeys: Sendable {
             let pair = Int(needle[0]) << 8 | Int(needle[1])
             return (pairs[pair].count, [])
         }
-        let matches = candidates(needle, groupHolds: holds)
+        let matches = try candidates(needle, groupHolds: holds, groupOfTitle: groupOfTitle)
         try Task.checkCancellation()
         return (matches.count, matches)
     }
@@ -612,7 +617,7 @@ struct CatalogSearchKeys: Sendable {
     /// among them, so a search over them finds exactly what a search over the
     /// whole catalogue finds, and each of them already answers the name and
     /// the categories.
-    func candidates(_ needle: [UInt8], groupHolds: [Bool]) -> [Int] {
+    func candidates(_ needle: [UInt8], groupHolds: [Bool], groupOfTitle: [Int32]) throws -> [Int] {
         var names: [Int] = []
         if needle.count == 2 {
             // The query is one pair: its positions are the answer, and testing
@@ -649,14 +654,33 @@ struct CatalogSearchKeys: Sendable {
                 }
             }
         }
-        var groups: [Int] = []
+        try Task.checkCancellation()
+        var matches: [Int] = [], count = 0
         for (number, holds) in groupHolds.enumerated() where holds {
-            groups.append(contentsOf: byGroup[number].map { Int($0) })
+            matches.append(number)
+            count += byGroup[number].count
         }
-        // Each run ascends on its own; one run per category interleaves, so
-        // several of them are sorted, then merged in a single pass: the press
-        // costs its results, not a sort of the catalogue (lot P2).
-        if groups.count > 1 { groups.sort() }
+        guard !matches.isEmpty else { return names }
+        // For broad matches, walk the category numbers in provider order
+        // instead of sorting thousands of interleaved positions.
+        if matches.count > 1, count > groupOfTitle.count / 8 {
+            var found: [Int] = [], next = 0
+            found.reserveCapacity(min(groupOfTitle.count, count + names.count))
+            for position in groupOfTitle.indices {
+                if position.isMultiple(of: 4096) { try Task.checkCancellation() }
+                if next < names.count && names[next] == position { next += 1 }
+                else if !groupHolds[Int(groupOfTitle[position])] { continue }
+                found.append(position)
+            }
+            return found
+        }
+        var groups: [Int] = []
+        groups.reserveCapacity(count)
+        for number in matches {
+            for position in byGroup[number] { groups.append(Int(position)) }
+        }
+        if matches.count > 1 { groups.sort() }
+        if names.isEmpty { return groups }
         var found: [Int] = []
         found.reserveCapacity(names.count + groups.count)
         var i = 0, j = 0
@@ -997,29 +1021,40 @@ public struct CatalogIndex: Sendable {
                 let verdict = keys.compare(a, b)
                 return verdict == .orderedAscending || (verdict == .orderedSame && a < b)
             }
-        case .recent:
-            return try sortedPositions(positions) { a, b in
-                let left = items[a].addedOn, right = items[b].addedOn
-                if let left, let right { return left != right ? left > right : a < b }
-                if left != nil { return true }
-                if right != nil { return false }
-                return a < b
-            }
-        case .year, .rating:
-            // The fact of each title read once, then compared as numbers:
-            // the latest years or the best ratings first, those without one
-            // last, and the ties in the order of the list.
-            var facts = [Int16](repeating: -1, count: items.count)
+        case .recent, .year, .rating:
+            // Read only the selected titles. Day zero is distinct from a missing date.
+            var facts = [Int32]()
+            facts.reserveCapacity(positions.count)
+            var highest: Int32 = -1
             for (n, position) in positions.enumerated() {
                 if n.isMultiple(of: 4096) { try Task.checkCancellation() }
-                if let fact = order == .year ? items.releaseYear(at: position) : items.ratingThousandths(at: position) {
-                    facts[position] = Int16(fact)
-                }
+                let fact: Int32
+                if order == .recent { fact = items.addedOn(at: position).map(Int32.init) ?? -1 }
+                else if order == .year { fact = Int32(items.releaseYear(at: position) ?? -1) }
+                else { fact = Int32(items.ratingThousandths(at: position) ?? -1) }
+                highest = max(highest, fact)
+                facts.append(fact)
             }
-            return try sortedPositions(positions) { a, b in
-                let left = facts[a], right = facts[b]
-                return left != right ? left > right : a < b
+            guard highest >= 0 else { return positions }
+            if positions.count < 4096 {
+                return try sortedPositions(Array(positions.indices)) { a, b in
+                    facts[a] != facts[b] ? facts[a] > facts[b] : a < b
+                }.map { positions[$0] }
             }
+            // At most 65,536 days, 10,000 ratings or four-digit years.
+            // Scatter in provider order so ties stay together without another sort.
+            var starts = [Int](repeating: 0, count: Int(highest) + 3)
+            for fact in facts { starts[Int(highest - fact) + 1] += 1 }
+            for i in 1..<starts.count { starts[i] += starts[i - 1] }
+            var ordered = [Int](repeating: 0, count: positions.count)
+            for (n, position) in positions.enumerated() {
+                if n.isMultiple(of: 4096) { try Task.checkCancellation() }
+                let key = Int(highest - facts[n])
+                ordered[starts[key]] = position
+                starts[key] += 1
+            }
+            try Task.checkCancellation()
+            return ordered
         case .provider:
             return positions
         }
@@ -1104,19 +1139,23 @@ public struct CatalogIndex: Sendable {
             ofPlace[place] = rank[Int(ofPlace[place])]
         }
         return CatalogGroupingTable(grouping: grouping, kind: kind, names: order.map { names[$0] },
-                                    source: base.revision, ofPlace: ofPlace)
+                                    source: base.source, ofPlace: ofPlace)
+    }
+
+    func owns(_ table: CatalogGroupingTable, kind: IPTVMediaKind) -> Bool {
+        table.kind == kind && groups[kind]?.source == table.source
     }
 
     /// The titles of `results`, in their order, gathered by `table`: one
     /// pass over them. A table of another list leaves them as they are.
     public func regrouped(_ results: CatalogResults, by table: CatalogGroupingTable) throws -> CatalogResults {
-        guard results.kind == table.kind, kinds[table.kind]?.revision == table.source else { return results }
+        guard results.source == table.source, owns(table, kind: results.kind) else { return results }
         return try CatalogResults(kind: results.kind, all: results.all, table: table)
     }
 
     /// The group of `table` that holds the title `id`.
     public func group(of id: String, in table: CatalogGroupingTable) -> String? {
-        guard kinds[table.kind]?.revision == table.source, let place = all.places[id] else { return nil }
+        guard owns(table, kind: table.kind), let place = all.places[id] else { return nil }
         let number = table.ofPlace[Int(place)]
         return number == CatalogGroupingTable.none ? nil : table.names[Int(number)]
     }
@@ -1300,7 +1339,7 @@ public struct CatalogIndex: Sendable {
                 // set is the one the whole scan found. A query of one byte goes
                 // to the whole scan below: it finds nearly the whole catalogue,
                 // and the scan is the cheapest way to say so.
-                let candidates = keys.candidates(needle, groupHolds: groupHolds ?? [])
+                let candidates = try keys.candidates(needle, groupHolds: groupHolds ?? [], groupOfTitle: numbered.ofTitle)
                 for (n, position) in candidates.enumerated() {
                     if n.isMultiple(of: 256) { try Task.checkCancellation() }
                     let group = Int(numbered.ofTitle[position])

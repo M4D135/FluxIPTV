@@ -25,6 +25,18 @@ export function adjacentChannel(visible, all, id, step) {
   return list[next];
 }
 
+function write(node, key, value) {
+  if (node[key] !== value) node[key] = value;
+}
+let formatter, locale;
+export function clockText(time) {
+  if (!formatter || locale !== interfaceLocale) {
+    locale = interfaceLocale;
+    formatter = new Intl.DateTimeFormat(locale, {hour:"2-digit", minute:"2-digit"});
+  }
+  return formatter.format(time);
+}
+
 export function mountControls(
   dialog,
   video,
@@ -56,7 +68,7 @@ export function mountControls(
   scrub.max = "1000";
   scrub.value = "0";
   scrub.setAttribute("aria-label", uiText("Position de lecture"));
-  let dragRange, pendingSeek, previewHideTimer;
+  let dragRange, pendingSeek, previewHideTimer, shownMinute, shownLocale;
   function clock() { return pendingSeek?.time ?? video.currentTime; }
   function applySeek(target, range) {
     if (!range) return;
@@ -82,29 +94,41 @@ export function mountControls(
     const live = video.dataset.kind === "live";
     const range = dragRange || seekRange();
     const shown = dragRange ? dragRange[0] + Number(scrub.value) * (dragRange[1] - dragRange[0]) / 1000 : clock();
-    progress.hidden = live && !range;
-    channelList.hidden = !live;
-    episodeList.hidden = live || !hasEpisodes();
-    previous.hidden = next.hidden = !live;
-    rewind.hidden = forward.hidden = live && !range;
-    direct.hidden = !live || !range;
-    archiveButton.hidden=!canArchive?.();fallbackButton.hidden=!failedVersion();
-    if(timerButton && timerLabel) {const label=timerLabel();timerButton.lastChild.textContent=label;timerButton.setAttribute("aria-label",label);}
-    rewind.lastChild.textContent = "−" + skipSeconds() + " s";
-    forward.lastChild.textContent = "+" + skipSeconds() + " s";
-    first.textContent = live && range ? "−" + playbackTime(range[1] - range[0]) : playbackTime(shown);
+    // Attribute and text mutations also wake the page's focus observer.
+    write(progress, "hidden", live && !range);
+    write(channelList, "hidden", !live);
+    write(episodeList, "hidden", live || !hasEpisodes());
+    write(previous, "hidden", !live);
+    write(next, "hidden", !live);
+    write(rewind, "hidden", live && !range);
+    write(forward, "hidden", live && !range);
+    write(direct, "hidden", !live || !range);
+    write(archiveButton, "hidden", !canArchive?.());
+    write(fallbackButton, "hidden", !failedVersion());
+    if (timerButton && timerLabel) {
+      const label = timerLabel();
+      write(timerButton.lastChild, "textContent", label);
+      if (timerButton.getAttribute("aria-label") !== label) timerButton.setAttribute("aria-label", label);
+    }
+    const skip = skipSeconds() + " s";
+    write(rewind.lastChild, "textContent", "−" + skip);
+    write(forward.lastChild, "textContent", "+" + skip);
+    write(first, "textContent", live && range ? "−" + playbackTime(range[1] - range[0]) : playbackTime(shown));
     const lag = range ? range[1] - shown : 0;
-    end.textContent = live && lag > 2 ? "−" + playbackTime(lag) + " · " + uiText("Direct") : live || !range ? uiText("Direct") : playbackTime(range[1]);
-    scrub.disabled = !range;
-    if (range && !dragRange) scrub.value = String(Math.round(1000 * (shown - range[0]) / (range[1] - range[0])));
+    write(end, "textContent", live && lag > 2 ? "−" + playbackTime(lag) + " · " + uiText("Direct") : live || !range ? uiText("Direct") : playbackTime(range[1]));
+    write(scrub, "disabled", !range);
+    if (range && !dragRange && range[1] > range[0])
+      write(scrub, "value", String(Math.max(0, Math.min(1000, Math.round(1000 * (shown - range[0]) / (range[1] - range[0]))))));
     const failed = video.dataset.failed === "true";
-    playback.lastChild.textContent = failed ? uiText("Réessayer") : video.paused ? uiText("Lecture") : uiText("Pause");
-    playback.firstChild.textContent = failed ? "↻" : video.paused ? "▶" : "Ⅱ";
-    sound.lastChild.textContent = video.muted ? uiText("Muet") : uiText("Son");
-    time.textContent = new Intl.DateTimeFormat(interfaceLocale, {
-      hour: "2-digit",
-      minute: "2-digit",
-    }).format(new Date());
+    write(playback.lastChild, "textContent", failed ? uiText("Réessayer") : video.paused ? uiText("Lecture") : uiText("Pause"));
+    write(playback.firstChild, "textContent", failed ? "↻" : video.paused ? "▶" : "Ⅱ");
+    write(sound.lastChild, "textContent", video.muted ? uiText("Muet") : uiText("Son"));
+    const now = Date.now(), minute = Math.floor(now / 60000);
+    if (minute !== shownMinute || shownLocale !== interfaceLocale) {
+      write(time, "textContent", clockText(now));
+      shownMinute = minute;
+      shownLocale = interfaceLocale;
+    }
   }
   function seek(delta) {
     const range = seekRange();

@@ -261,8 +261,6 @@ final class PlaybackController: ObservableObject {
     private func persistHistory() {
         tellStanding()
         guard let data = try? JSONEncoder().encode(history) else { return }
-        // A position still being written there is older than this one.
-        Self.historyWriting.sync {}
         PersonalProfileStorage.defaults.set(data, forKey: Self.historyKey)
     }
     /// Told once, whatever was still to be told of it before.
@@ -312,16 +310,28 @@ final class PlaybackController: ObservableObject {
         lastHistoryWrite = ProcessInfo.processInfo.systemUptime
         ahead.record(id: standing.id, seconds: standing.seconds, duration: standing.duration, over: history)
         toldStanding = nil
-        let known = history, ahead = ahead, defaults = PersonalProfileStorage.defaults, key = Self.historyKey
+        let known = history, ahead = ahead, revision = historyRevision
+        // A migration, profile switch or explicit save can supersede
+        // this snapshot while it is being encoded.
+        let save: @MainActor @Sendable (Data) -> Void = { [weak self, defaults = PersonalProfileStorage.defaults] data in
+            guard let self, self.historyRevision == revision, self.ahead.entry == ahead.entry else { return }
+            defaults.set(data, forKey: Self.historyKey)
+        }
         Self.historyWriting.async {
             guard let data = try? JSONEncoder().encode(known.taking(ahead)) else { return }
-            defaults.set(data, forKey: key)
+            DispatchQueue.main.async { save(data) }
         }
     }
     var elapsed: String { progress.elapsed }
     var duration: String { progress.duration }
     @Published private(set) var attemptLabel = ""
-    @Published private(set) var playbackError: String?
+    @Published private(set) var playbackError: String? {
+        didSet {
+            #if os(tvOS)
+            if playbackError != nil { releaseDisplay() }
+            #endif
+        }
+    }
     @Published var preferredEngine: PlaybackEngine? = nil
     /// The engine its viewer has asked for this stream, where the other one
     /// showed nothing (`tryOtherEngine`): it goes first until another stream.
@@ -336,6 +346,8 @@ final class PlaybackController: ObservableObject {
     private var recentReconnects = 0
     private static let steadyTime: TimeInterval = 60
     private var activeSettings = PlaybackSettings()
+    // The decoder can use a larger cache without a change in preferences.
+    private var requestedCacheMS = PlaybackSettings().cacheMS
     @Published private var userPaused = false { didSet { nap?.cancel() } }
     /// The long rest of the monitor, while a film stands still: cut short by
     /// whatever moves it again.
@@ -371,6 +383,7 @@ final class PlaybackController: ObservableObject {
     private var heldVLC = false
     #if !os(macOS)
     private var soundObservations: [AnyCancellable] = []
+    private var audioInterrupted = false
     /// It played when the system stopped it, or when the application left the
     /// front: it goes on by itself afterwards.
     private var leftPlaying = false
@@ -458,7 +471,19 @@ final class PlaybackController: ObservableObject {
     }
 
     private func finishNaturally() {
-        guard !userPaused, let item = playingItem, item.kind != .live, endedItemID == nil else { return }
+        guard !userPaused, let item = playingItem, endedItemID == nil else { return }
+        // AVPlayer pauses at the end of a closed live playlist. Only the
+        // end notification distinguishes this from a system pause.
+        if item.kind == .live {
+            fail(token: generation, reason: "Flux direct interrompu.", transient: true)
+            return
+        }
+        // A truncated or audio-only response can end before the first
+        // picture, with or without a bookmark. Try the remaining routes.
+        if opening {
+            fail(token: generation, reason: "Lecture interrompue", transient: true)
+            return
+        }
         if let time = lastReliableTime {
             record(time.duration, of: time.duration, for: item)
             // Taken back from its end, it stands somewhere anew, wherever it had paused.
@@ -478,6 +503,7 @@ final class PlaybackController: ObservableObject {
     var restartPending: Bool {
         guard playingItem != nil else { return false }
         var active = activeSettings, saved = settings
+        active.cacheMS = requestedCacheMS
         // The length of a jump is read at each jump.
         active.skipSeconds = 0; saved.skipSeconds = 0
         return active != saved
@@ -485,6 +511,9 @@ final class PlaybackController: ObservableObject {
     func saveSettings(_ value: PlaybackSettings, restart: Bool) {
         if value.engine != settings.engine { askedEngine = nil }
         settings = value.normalized
+        #if os(tvOS)
+        if !settings.displayMatching { releaseDisplay() }
+        #endif
         if let data = try? JSONEncoder().encode(settings) { PersonalProfileStorage.defaults.set(data, forKey: "fluxiptv.playback.settings.v1") }
         if restart, playingItem != nil { retry(preferred: nil) }
     }
@@ -515,6 +544,15 @@ final class PlaybackController: ObservableObject {
     /// The series of the episode that plays: its sound is kept apart.
     private var trackCollection: String?
     private var audioMemoryApplied = false
+    private var manualAudioID: String?
+    private struct ManualSubtitle {
+        let id: String?
+        let title: String?
+        var saved = false
+    }
+    private var manualSubtitle: ManualSubtitle?
+    private var pendingAudioID: String?
+    private var audioSelectionDeadline: TimeInterval = 0
     private var subtitleMemoryApplied = false
 
     private func keepTrackMemory() {
@@ -530,16 +568,24 @@ final class PlaybackController: ObservableObject {
         let policy = settings.languagePolicy
         if !audioMemoryApplied, !audioTracks.isEmpty {
             audioMemoryApplied = true
+            pendingAudioID = nil
             let titles = audioTracks.map(\.rememberedTitle)
             let remembered = trackMemory.audioChoice(collection: trackCollection)?.bestIndex(among: titles)
             let ranked = audioTracks.indices.filter { audioTracks[$0].auxiliary != true }
             let labels = ranked.map { (audioTracks[$0].language ?? "") + " " + audioTracks[$0].title }
             let preferred = policy.audioIndex(titles: labels).map { ranked[$0] }
             if let index = remembered ?? preferred, !audioTracks[index].selected {
+                pendingAudioID = audioTracks[index].id
+                audioSelectionDeadline = ProcessInfo.processInfo.systemUptime + 2
                 selectAudioTrack(audioTracks[index].id, remembered: true)
             }
         }
         // The subtitles follow the sound that plays: after it is settled.
+        if let pendingAudioID {
+            if audioTracks.contains(where: { $0.id == pendingAudioID && !$0.selected }) { return }
+            self.pendingAudioID = nil
+        }
+        saveManualSubtitleIfReady()
         if audioMemoryApplied, !subtitleMemoryApplied, !subtitleTracks.isEmpty {
             subtitleMemoryApplied = true
             let sound = audioTracks.first(where: \.selected)?.rememberedTitle
@@ -565,13 +611,32 @@ final class PlaybackController: ObservableObject {
         }
     }
 
+    // A manual subtitle choice can arrive before the new sound is confirmed.
+    private func saveManualSubtitleIfReady() {
+        guard pendingAudioID == nil, let choice = manualSubtitle, !choice.saved else { return }
+        trackMemory.rememberSubtitles(title: choice.title, underAudio: audioTracks.first(where: \.selected)?.rememberedTitle)
+        manualSubtitle?.saved = true
+        keepTrackMemory()
+    }
+
+    // A decoder may refuse a track without notifying the player.
+    private func settleAudioSelection(at uptime: TimeInterval) {
+        guard pendingAudioID != nil, uptime >= audioSelectionDeadline else { return }
+        pendingAudioID = nil
+        applyTrackMemory()
+    }
+
     /// `remembered`: the choice comes from the memory, and is not written back to it.
     func selectAudioTrack(_ id: String, remembered: Bool = false) {
         #if FLUX_CATALOG_UI_TESTING
         if fixtureTracks { fixtureSelect(audio: id); return }
         #endif
-        if !remembered, playingItem?.kind != .live, let title = audioTracks.first(where: { $0.id == id })?.rememberedTitle {
-            trackMemory.rememberAudio(title: title, collection: trackCollection)
+        guard let playingItem, let track = audioTracks.first(where: { $0.id == id }) else { return }
+        if !remembered, playingItem.kind != .live {
+            manualAudioID = id
+            pendingAudioID = track.selected ? nil : id
+            audioSelectionDeadline = ProcessInfo.processInfo.systemUptime + 2
+            trackMemory.rememberAudio(title: track.rememberedTitle, collection: trackCollection)
             keepTrackMemory()
         }
         if engine == .native {
@@ -593,12 +658,14 @@ final class PlaybackController: ObservableObject {
         #if FLUX_CATALOG_UI_TESTING
         if fixtureTracks { fixtureSelect(subtitle: id); return }
         #endif
-        if !remembered, playingItem?.kind != .live {
-            let title = id.flatMap { wanted in subtitleTracks.first(where: { $0.id == wanted })?.rememberedTitle }
-            if id == nil || title != nil {
-                trackMemory.rememberSubtitles(title: title, underAudio: audioTracks.first(where: \.selected)?.rememberedTitle)
-                keepTrackMemory()
-            }
+        // A late key press can outlive the tracks offered by the menu.
+        guard let playingItem, !subtitleTracks.isEmpty else { return }
+        let title = id.flatMap { wanted in subtitleTracks.first(where: { $0.id == wanted })?.rememberedTitle }
+        guard id == nil ? subtitlesCanBeOff : title != nil else { return }
+        if !remembered, playingItem.kind != .live {
+            manualSubtitle = ManualSubtitle(id: id, title: title)
+            subtitleMemoryApplied = true
+            saveManualSubtitleIfReady()
         }
         if engine == .native {
             if let id {
@@ -652,13 +719,18 @@ final class PlaybackController: ObservableObject {
             }
             #endif
         }
-        // VLC tells its tracks one after the other: the one that was chosen
-        // before may be the last to come. What the viewer changes by hand is
-        // in the memory too, and is given back, not undone.
-        if Self.hasNewTrack(audio, after: audioTracks) { audioMemoryApplied = false; subtitleMemoryApplied = false }
-        else if Self.hasNewTrack(subtitles, after: subtitleTracks) { subtitleMemoryApplied = false }
-        if audioTracks != audio { audioTracks = audio }
-        if subtitleTracks != subtitles { subtitleTracks = subtitles }
+        // A late track may be the preferred one. A manual choice, however,
+        // identifies an exact track even when two have the same title.
+        let changedAudio = audioTracks != audio, changedSubtitles = subtitleTracks != subtitles
+        let newAudio = changedAudio && Self.hasNewTrack(audio, after: audioTracks)
+        if changedAudio, let manualAudioID, !audio.contains(where: { $0.id == manualAudioID }) { self.manualAudioID = nil }
+        if changedSubtitles, let id = manualSubtitle?.id, !subtitles.contains(where: { $0.id == id }) { manualSubtitle = nil }
+        if newAudio, manualAudioID == nil { audioMemoryApplied = false }
+        if manualSubtitle == nil, newAudio || (changedSubtitles && Self.hasNewTrack(subtitles, after: subtitleTracks)) {
+            subtitleMemoryApplied = false
+        }
+        if changedAudio { audioTracks = audio }
+        if changedSubtitles { subtitleTracks = subtitles }
         if subtitlesCanBeOff != canBeOff { subtitlesCanBeOff = canBeOff }
         applyTrackMemory()
     }
@@ -753,6 +825,9 @@ final class PlaybackController: ObservableObject {
     private var nativeSubtitleGroup: AVMediaSelectionGroup?
     private weak var nativeSelectionItem: AVPlayerItem?
     private var nativeSelectionLoad: Task<Void, Never>?
+    private var nativeFormatLoad: Task<Void, Never>?
+    private var inspectedVideos: [AVAssetTrack] = []
+    private var nativeH264 = false
     private var nativeSelectionChanges: AnyCancellable?
     private func nativeGroup(_ characteristic: AVMediaCharacteristic) -> AVMediaSelectionGroup? {
         guard engine == .native, let media = nativeSelectionItem, player.currentItem === media else { return nil }
@@ -811,13 +886,17 @@ final class PlaybackController: ObservableObject {
     }
     private func cancelNativeSelection() {
         nativeSelectionChanges = nil
-        if nativeSelectionLoad != nil {
+        if nativeSelectionLoad != nil || nativeFormatLoad != nil {
             nativeSelectionLoad?.cancel()
+            nativeFormatLoad?.cancel()
             // This helper runs when the old playback attempt is being stopped;
             // cancelling its asset cannot interrupt the replacement item.
             nativeSelectionItem?.asset.cancelLoading()
         }
         nativeSelectionLoad = nil
+        nativeFormatLoad = nil
+        inspectedVideos = []
+        nativeH264 = false
         nativeSelectionItem = nil
         if nativeAudioGroup != nil { nativeAudioGroup = nil }
         if nativeSubtitleGroup != nil { nativeSubtitleGroup = nil }
@@ -829,7 +908,7 @@ final class PlaybackController: ObservableObject {
     private var attempts: [PlaybackAttempt] = []
     private var urls: [URL] = []
     private var index = 0
-    private var generation = UUID()
+    private(set) var generation = UUID()
     private var previewGeneration = UUID()
     private var previewTask: Task<Void, Never>?
     private var previewDismiss: Task<Void, Never>?
@@ -995,13 +1074,16 @@ final class PlaybackController: ObservableObject {
         guard playingItem != nil else { return }
         #if FLUX_CATALOG_UI_TESTING
         // The fixture has no stream to open again: it only takes the settings.
-        if fixtureTracks { objectWillChange.send(); activeSettings = settings; return }
+        if fixtureTracks { objectWillChange.send(); activeSettings = settings; requestedCacheMS = settings.cacheMS; return }
         #endif
         saveProgress()
         if pendingResume == nil, endedItemID == nil, let item = playingItem, item.kind != .live {
             // Where it was cut, even in its last minutes: the history calls
             // them seen, and the film began again.
-            if let time = lastReliableTime, time.position >= 5 { pendingResume = time.position }
+            // A seek during pause changes the saved position without
+            // advancing the last clock sampled during playback.
+            if let standing, standing.seconds < standing.duration { pendingResume = standing.seconds }
+            else if let time = lastReliableTime, time.position >= 5 { pendingResume = time.position }
             else if resumeEnabled { pendingResume = history.resumeSeconds(for: progressID(for: item)) }
         }
         endedItemID = nil
@@ -1039,6 +1121,7 @@ final class PlaybackController: ObservableObject {
 
     private func startPlan(preview: AVPlayer? = nil) {
         activeSettings = settings
+        requestedCacheMS = settings.cacheMS
         reconnectCount = 0; recentReconnects = 0
         recoveringVOD = false
         #if !os(macOS)
@@ -1104,6 +1187,7 @@ final class PlaybackController: ObservableObject {
             attemptLabel = PlaybackPlan.variantTitle(url: asset.url, index: playing)
             player = preview
             adopted = media.presentationSize.width > 0
+            adjustOpeningCache()
             media.preferredMaximumResolution = .zero
             player.preventsDisplaySleepDuringVideoPlayback = true
             configureNative(media, url: asset.url, token: generation)
@@ -1188,15 +1272,19 @@ final class PlaybackController: ObservableObject {
         return streamHeard ? .other : .silent
     }
 
+    // Both a new decoder and an adopted preview use the channel's recent cuts.
+    private func adjustOpeningCache() {
+        if let id = playingItem?.id {
+            activeSettings.cacheMS = StreamPolicy.cacheMS(settings: openingCacheMS, cuts: streamCuts[id] ?? [], now: Date(), live: playsLive)
+        }
+    }
+
     private func startAttempt() {
         cancelEngine()
         adopted = false
         pictureWatch = PictureWatch()
         playbackError = nil
-        // The cache of Réglages › Lecture, raised while this stream falters.
-        if let id = playingItem?.id {
-            activeSettings.cacheMS = StreamPolicy.cacheMS(settings: openingCacheMS, cuts: streamCuts[id] ?? [], now: Date(), live: playsLive)
-        }
+        adjustOpeningCache()
         if playsLive {
             // A form that gave one engine nothing at all gives the other one nothing either.
             while attempts.indices.contains(index), !lastChance, silentURLs.contains(attempts[index].url) { index += 1 }
@@ -1349,7 +1437,7 @@ final class PlaybackController: ObservableObject {
         guard playsLive || !mayBeHDR, let fps = streamRate,
               let rate = StreamPolicy.refreshRate(fps: fps, declared: engine == .vlc) else {
             // This episode does not go by the one before it.
-            if !playsLive, displayRate != nil { displayRate = nil; releaseDisplay() }
+            if !playsLive, displayMatched { releaseDisplay() }
             return
         }
         let count = rateSeen?.hertz == rate ? (rateSeen?.count ?? 0) + 1 : 1
@@ -1378,12 +1466,14 @@ final class PlaybackController: ObservableObject {
     /// stops: an episode that follows another keeps the mode they share.
     private func releaseDisplay() {
         displayMatch?.cancel()
-        guard displayMatched else { return }
-        displayRelease?.cancel()
+        displayMatch = nil
+        // Repeated samples without a usable rate must not defer the release.
+        guard displayMatched, displayRelease == nil || displayRelease?.isCancelled == true else { return }
         displayRelease = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 1_500_000_000)
             guard let self, !Task.isCancelled else { return }
             Self.displayManager?.preferredDisplayCriteria = nil
+            self.displayRelease = nil
             self.displayMatched = false
             self.displayRate = nil
         }
@@ -1610,15 +1700,16 @@ final class PlaybackController: ObservableObject {
     /// The incoming HTTP body keeps filling the same ring while paused or delayed.
     private func seekTransport(to target: Double, catchUp: Bool = false, retry: Bool = false) {
         transportSeekTask?.cancel()
+        if transportCatchUpUntil != nil { vlcPlayer?.rate = 1 }
         transportCatchUpUntil = nil
         let token = generation
         transportSeekTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 160_000_000)
-            guard !Task.isCancelled, let self, self.generation == token, let buffer = self.transportBuffer,
-                  self.surface?.window != nil else { return }
+            guard !Task.isCancelled, let self, self.generation == token, let buffer = self.transportBuffer else { return }
+            guard self.surface?.window != nil else { self.abandonTransportSeek(token: token); return }
             let reader = buffer.reader(at: target)
             let media: VLCMedia? = VLCMedia(stream: reader)
-            guard let media else { return }
+            guard let media else { reader.close(); self.abandonTransportSeek(token: token); return }
             self.openingTransportReader = true
             self.transportReader?.close()
             // Both VLCKit versions stop asynchronously. A fresh decoder cannot
@@ -1655,9 +1746,19 @@ final class PlaybackController: ObservableObject {
                     return
                 }
             }
-            self.openingTransportReader = false
             if retry { self.fail(token: token, reason: "L’image du direct différé ne s’affiche pas.") }
             else { self.seekTransport(to: target, catchUp: catchUp, retry: true) }
+        }
+    }
+
+    private func abandonTransportSeek(token: UUID) {
+        requestedLiveTime = nil
+        // A superseded seek may already have retired the previous decoder.
+        if openingTransportReader {
+            openingTransportReader = false
+            fail(token: token, reason: "VLC : impossible de rétablir l’image du direct différé.")
+        } else {
+            publishLivePosition()
         }
     }
     #endif
@@ -1670,6 +1771,7 @@ final class PlaybackController: ObservableObject {
             var lastPlaying = startedAt
             var round = 0, playedRounds = 0
             var audioWithoutPictureSince: Date?
+            var firstMissingPicture: TimeInterval?
             // By the clock of the player of Apple: what it has played without
             // a picture, and all it has played while its sound was held.
             var alone = SoundAlone(), held = SoundAlone(), seenHere = 0
@@ -1684,6 +1786,8 @@ final class PlaybackController: ObservableObject {
                 self.updateTime(current: self.player.currentTime().seconds, total: self.player.currentItem?.duration.seconds ?? 0, playing: playing)
                 #else
                 if self.engine == .vlc { self.startVLCIfReady() }
+                // The replacement reader has its own picture deadline.
+                if self.openingTransportReader { lastPlaying = Date() }
                 let playing: Bool
                 if self.engine == .native {
                     playing = self.player.timeControlStatus == .playing && self.player.rate != 0
@@ -1704,7 +1808,14 @@ final class PlaybackController: ObservableObject {
                     let stopped = self.vlcActive && !self.openingTransportReader && Self.hasStopped(state)
                         && (started || vlcSince.map { Date().timeIntervalSince($0) > 2 } ?? false)
                     // VLC may forget its time once it stops: the end is the stop that came near it.
-                    if stopped && started && nearEnd { vlcEnded = true }
+                    if stopped, started, !self.playsLive {
+                        // A seek can close VLC before the next clock sample.
+                        if let sought = self.vlcSought, ProcessInfo.processInfo.systemUptime < sought.until {
+                            vlcEnded = self.durationSeconds <= 5 || OnDemandRecovery.ends(at: sought.seconds, of: self.durationSeconds)
+                        } else {
+                            vlcEnded = nearEnd
+                        }
+                    }
                     // Reconnecting, a film is given all its tries.
                     if self.vlcActive && state == .error && !self.openingTransportReader {
                         self.fail(token: token, reason: "VLC : ouverture ou décodage impossible.", transient: started || self.recoveringVOD); return
@@ -1733,9 +1844,8 @@ final class PlaybackController: ObservableObject {
                         }
                         self.updateTime(current: current, total: total, canSeek: vlcPlayer.isSeekable, playing: playing)
                         // Without a length, nothing tells a cut from the end.
-                        let sought = self.vlcSought.flatMap { ProcessInfo.processInfo.systemUptime < $0.until ? $0.seconds : nil }
                         if !self.playsLive, self.currentSeconds > 0 {
-                            nearEnd = self.durationSeconds <= 5 || OnDemandRecovery.ends(at: sought ?? self.currentSeconds, of: self.durationSeconds)
+                            nearEnd = self.durationSeconds <= 5 || OnDemandRecovery.ends(at: self.currentSeconds, of: self.durationSeconds)
                         }
                     }
                 } else {
@@ -1760,6 +1870,7 @@ final class PlaybackController: ObservableObject {
                 if !live, started, !playing, !self.userPaused, let item = self.playingItem, self.endedItemID != item.id,
                    vlcEnded {
                     self.finishNaturally()
+                    guard self.generation == token else { return }
                 }
                 if live {
                     if self.opening && !self.usingAudioOnlyFallback { self.tellOpening() }
@@ -1782,7 +1893,12 @@ final class PlaybackController: ObservableObject {
                     let since = audioWithoutPictureSince ?? Date()
                     audioWithoutPictureSince = since
                     let waited = Date().timeIntervalSince(since), delay = self.missingPictureDelay
-                    if self.engine == .native ? self.soundAlone(&alone) >= delay || waited >= Self.longestWithoutPicture : waited >= delay {
+                    // Brief stalls reset the sound measurement, but cannot
+                    // keep a channel waiting forever for its first picture.
+                    let uptime = ProcessInfo.processInfo.systemUptime
+                    if live, self.opening, firstMissingPicture == nil { firstMissingPicture = uptime }
+                    let expired = live && self.opening && uptime - (firstMissingPicture ?? uptime) >= Self.longestWithoutPicture
+                    if expired || (self.engine == .native ? self.soundAlone(&alone) >= delay || waited >= Self.longestWithoutPicture : waited >= delay) {
                         if self.recoverMissingPicture() { return }
                         audioWithoutPictureSince = nil; alone = SoundAlone()
                     }
@@ -1813,17 +1929,20 @@ final class PlaybackController: ObservableObject {
                 }
                 let signs = self.signs
                 let runs = started && !self.opening && !self.userPaused && !rests && self.endedItemID == nil && !vlcEnded && !signs.isEmpty
-                let still = picture.read(Array(signs.prefix(2)), expected: runs, at: uptime) >= Standstill.told
+                let output = Array(signs.prefix(2))
+                let still = picture.read(output, expected: runs, at: uptime) >= Standstill.told
+                let shown = runs && signs.first != 0 && (self.engine == .native || self.visible)
                 // Told by Réglages › Diagnostic. The wait after an advance is its viewer's own.
-                _ = self.stops.read(Array(signs.prefix(1)), expected: runs && signs.first != 0 && uptime - self.soughtAt > 4
-                                    && (self.engine == .native || self.visible), at: uptime)
+                _ = self.stops.read(Array(signs.prefix(1)), expected: shown && uptime - self.soughtAt > 4, at: uptime)
                 if self.starves != still {
                     self.starves = still
                     // The next opening of this channel takes more ahead.
                     if still, live, let id = self.playingItem?.id { self.noteCut(id) }
                 }
-                // VLC waits without end for a server that neither sends nor closes.
-                if stream.read(signs, expected: runs, at: uptime) > Double(self.activeSettings.stallTimeout) {
+                // Bytes can keep arriving after both decoders freeze. Rely on
+                // their counters only after both have worked, while visible.
+                let watchesOutput = shown && signs.count == 3 && output[0] > 0 && output[1] > 0
+                if stream.read(watchesOutput ? output : signs, expected: runs, at: uptime) > Double(self.activeSettings.stallTimeout) {
                     self.fail(token: token, reason: live ? "Flux direct interrompu." : "Lecture interrompue", transient: true); return
                 }
                 // AVPlayer notifies us about track and media selection changes.
@@ -1831,6 +1950,7 @@ final class PlaybackController: ObservableObject {
                 if self.engine == .vlc && (!started || (playing && playedRounds < 20) || round % 5 == 0) {
                     self.refreshTracks()
                 }
+                if self.pendingAudioID != nil { self.settleAudioSelection(at: uptime) }
                 round &+= 1
                 if playing {
                     playedRounds &+= 1
@@ -1946,7 +2066,7 @@ final class PlaybackController: ObservableObject {
     }
     /// Back to it: what was playing goes on.
     func appCameBack() {
-        guard leftPlaying else { return }
+        guard leftPlaying, !audioInterrupted else { return }
         leftPlaying = false
         guard playingItem != nil, playbackError == nil, endedItemID == nil, !userPaused, !opening, systemPaused else { return }
         heldVLC = false
@@ -1958,17 +2078,23 @@ final class PlaybackController: ObservableObject {
     private func followSound() {
         guard soundObservations.isEmpty else { return }
         let center = NotificationCenter.default
+        let session = sessionID
         center.publisher(for: AVAudioSession.interruptionNotification).receive(on: DispatchQueue.main)
             .sink { [weak self] note in
-                guard let self, let type = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt else { return }
+                guard let self, self.sessionID == session,
+                      let type = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt else { return }
                 if type == AVAudioSession.InterruptionType.began.rawValue {
+                    self.audioInterrupted = true
                     self.appLeft()
                     if self.engine == .vlc, self.isPlaying, !self.userPaused, !self.opening, !self.openingTransportReader {
                         self.heldVLC = true
                         self.vlcPlayer?.pause()
                     }
-                } else if AVAudioSession.InterruptionOptions(rawValue: note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0).contains(.shouldResume) {
-                    self.appCameBack()
+                } else if type == AVAudioSession.InterruptionType.ended.rawValue, self.audioInterrupted {
+                    self.audioInterrupted = false
+                    let options = AVAudioSession.InterruptionOptions(rawValue: note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
+                    if !options.contains(.shouldResume) { self.leftPlaying = false }
+                    else if UIApplication.shared.applicationState == .active { self.appCameBack() }
                 }
             }
             .store(in: &soundObservations)
@@ -1980,7 +2106,8 @@ final class PlaybackController: ObservableObject {
     private var signs: [Int] {
         if engine == .native {
             let time = player.currentTime().seconds
-            return time.isFinite ? [Int(time * 100)] : []
+            guard let stamp = Int(exactly: (time * 100).rounded(.towardZero)) else { return [] }
+            return [stamp]
         }
         #if !os(macOS) || FLUX_MAC_VLC
         guard vlcActive, !openingTransportReader, let counts = vlcPlayer?.media?.statistics else { return [] }
@@ -2077,9 +2204,9 @@ final class PlaybackController: ObservableObject {
 
     private var openingCacheMS: Int {
         #if os(tvOS)
-        if playsLive { return StreamPolicy.televisionLiveCache(settings: settings.cacheMS) }
+        if playsLive { return StreamPolicy.televisionLiveCache(settings: requestedCacheMS) }
         #endif
-        return settings.cacheMS
+        return requestedCacheMS
     }
 
     private var hasVideoTrack: Bool {
@@ -2096,7 +2223,8 @@ final class PlaybackController: ObservableObject {
         if adopted { return LivePatience.picture(announced: false, by: .native, anotherAttempt: true) }
         // A picture already seen, and lost since, may come back.
         guard playsLive ? !pictureSeen : opening else { return Self.longestWithoutPicture }
-        return LivePatience.picture(announced: pictureAnnounced, by: engine, anotherAttempt: attempts.indices.contains(index + 1))
+        let next = attempts.indices.contains(index + 1)
+        return LivePatience.picture(announced: next && pictureAnnounced, by: engine, anotherAttempt: next)
     }
     private static let longestWithoutPicture: TimeInterval = 12
 
@@ -2105,9 +2233,33 @@ final class PlaybackController: ObservableObject {
     private var pictureAnnounced: Bool {
         guard engine == .native else { return hasVideoTrack }
         guard let media = player.currentItem else { return false }
-        return media.presentationSize.width > 0 || media.tracks.contains { track in
-            guard let video = track.assetTrack, video.mediaType == .video, let format = video.formatDescriptions.first else { return false }
-            return CMFormatDescriptionGetMediaSubType(format as! CMFormatDescription) == kCMVideoCodecType_H264
+        if media.presentationSize.width > 0 { return true }
+        let videos = media.tracks.compactMap(\.assetTrack).filter { $0.mediaType == .video }
+        if videos != inspectedVideos { inspectFormats(videos, of: media) }
+        // Give a declared video the normal grace period while AVFoundation reads its format.
+        return nativeH264 || nativeFormatLoad != nil
+    }
+
+    private func inspectFormats(_ videos: [AVAssetTrack], of media: AVPlayerItem) {
+        nativeFormatLoad?.cancel()
+        nativeFormatLoad = nil
+        inspectedVideos = videos
+        nativeH264 = false
+        guard !videos.isEmpty else { return }
+        let token = generation
+        nativeFormatLoad = Task { @MainActor [weak self, weak media] in
+            var h264 = false
+            for video in videos {
+                guard !Task.isCancelled else { return }
+                if let format = try? await video.load(.formatDescriptions).first,
+                   CMFormatDescriptionGetMediaSubType(format) == kCMVideoCodecType_H264 {
+                    h264 = true
+                    break
+                }
+            }
+            guard !Task.isCancelled, let self, let media, self.nativeSelectionIsCurrent(media, token: token) else { return }
+            self.nativeH264 = h264
+            self.nativeFormatLoad = nil
         }
     }
 
@@ -2140,7 +2292,7 @@ final class PlaybackController: ObservableObject {
         guard let item = playingItem else { return false }
         if engine == .native { guard player.currentItem != nil else { return false } }
         #if !os(macOS) || FLUX_MAC_VLC
-        if engine == .vlc { guard vlcPlayer != nil, vlcActive else { return false } }
+        if engine == .vlc { guard vlcPlayer != nil, vlcActive, !openingTransportReader else { return false } }
         #endif
         if pictureShown {
             if item.kind == .live, !pictureSeen { pictureSeen = true; rememberChannel(item) }
@@ -2214,7 +2366,8 @@ final class PlaybackController: ObservableObject {
             versionReferenceDuration = nil
             // Provider metadata can group the same film with a different cut. Never apply
             // a bookmark to that timeline; keep the work's existing history untouched.
-            if !OnDemandRecovery.compatibleDuration(reference, durationSeconds) {
+            // Marking an unseen film as watched gives it a placeholder length of one second.
+            if reference != 1, !OnDemandRecovery.compatibleDuration(reference, durationSeconds) {
                 history.record(id: "version:" + item.id, seconds: 0, duration: durationSeconds)
                 persistHistory()
                 pendingResume = nil
@@ -2244,9 +2397,8 @@ final class PlaybackController: ObservableObject {
         if pendingResume != nil { lastHistoryWrite = ProcessInfo.processInfo.systemUptime }
         pendingResume = nil
         pictureDeadline = nil
-        // The item releases its output on replacement. Removing it while
-        // video is rendering makes AVFoundation rebuild the active compositor.
-        nativeResumeOutput = nil
+        // Keep the output for remote previews. Removing it during playback
+        // makes AVFoundation rebuild the active compositor.
         opening = false
     }
 
@@ -2414,7 +2566,10 @@ final class PlaybackController: ObservableObject {
         leftPlaying = false
         #endif
         // Read to its end, it begins again.
-        if endedItemID != nil { seek(0); return }
+        if endedItemID != nil {
+            if seekable { seek(0) } else { retry() }
+            return
+        }
         if engine == .native {
             // The system pauses a film by itself — a call, headphones taken
             // out, the app left for another: the first press starts it again.
@@ -2422,12 +2577,12 @@ final class PlaybackController: ObservableObject {
             if !stands { userPaused = true; player.pause() } else { userPaused = false; player.play() }
         }
         #if !os(macOS) || FLUX_MAC_VLC
+        if engine == .vlc, openingTransportReader {
+            userPaused.toggle()
+            pauseAfterTransportSeek = userPaused
+            return
+        }
         if engine == .vlc, vlcActive, let vlcPlayer {
-            if openingTransportReader {
-                userPaused.toggle()
-                pauseAfterTransportSeek = userPaused
-                return
-            }
             if !userPaused, !heldVLC { userPaused = true; vlcPlayer.pause() }
             else {
                 userPaused = false; heldVLC = false
@@ -2463,7 +2618,9 @@ final class PlaybackController: ObservableObject {
         guard engine == .native, let media = player.currentItem, matching == nil else { return }
         guard let asset = media.asset as? AVURLAsset, asset.url.isFileURL else {
             // Remote media only contributes pictures already decoded by the active player.
-            if previewOutput == nil {
+            if let nativeResumeOutput {
+                previewOutput = nativeResumeOutput
+            } else if previewOutput == nil {
                 let output = AVPlayerItemVideoOutput(pixelBufferAttributes: nil)
                 media.add(output)
                 previewOutput = output
@@ -2494,7 +2651,7 @@ final class PlaybackController: ObservableObject {
     }
 
     private func samplePlayingFrame(token: UUID) {
-        guard let output = previewOutput, thumbnailTask == nil else { return }
+        guard !opening, let output = previewOutput, thumbnailTask == nil else { return }
         let uptime = ProcessInfo.processInfo.systemUptime
         // Pictures for who goes back and forth: nobody seeks any more after
         // that, and one was drawn every eight seconds until the end of the film.
@@ -2536,6 +2693,8 @@ final class PlaybackController: ObservableObject {
             return
         }
         let f = min(1, max(0, fraction))
+        // A closed decoder cannot resume at the duration itself.
+        if endedItemID != nil, f == 1 { return }
         soughtAt = ProcessInfo.processInfo.systemUptime
         previewSeek(f, briefly: true)
         progress.position = f
@@ -2620,6 +2779,10 @@ final class PlaybackController: ObservableObject {
             audio.isMuted = muted
         }
         #endif
+    }
+
+    var diagnosticOpenedAt: Date? {
+        playingItem == nil ? diagnosticReport().openedAt : sessionOpened
     }
 
     /// Sample expensive decoder counters only while a report is requested, or before teardown.
@@ -2794,6 +2957,8 @@ final class PlaybackController: ObservableObject {
         // Another engine, or the same one again, publishes its tracks anew:
         // it is given what was chosen before, the choice of a moment ago included.
         audioMemoryApplied = false; subtitleMemoryApplied = false
+        manualAudioID = nil; manualSubtitle = nil
+        pendingAudioID = nil
         #if os(macOS)
         diagnosticTask?.cancel()
         diagnosticTask = nil
@@ -2802,6 +2967,7 @@ final class PlaybackController: ObservableObject {
         dismissSeekPreview()
         thumbnailTask?.cancel(); thumbnailTask = nil
         previewOutput = nil
+        lastSampleUptime = 0
         samples.removeAll(keepingCapacity: true)
         monitor?.cancel(); monitor = nil
         transition?.cancel(); transition = nil
@@ -2809,6 +2975,10 @@ final class PlaybackController: ObservableObject {
         endObservation = nil; failureObservation = nil; stallObservation = nil; nativeStall = nil
         playerObservation = nil
         pictureCheck?.cancel(); pictureCheck = nil
+        #if os(tvOS)
+        displayMatch?.cancel(); displayMatch = nil
+        rateSeen = nil
+        #endif
         cancelNativeSelection()
         nativeResumeOutput = nil
         resumeSeekIssued = false
@@ -2824,7 +2994,7 @@ final class PlaybackController: ObservableObject {
         if progress.liveWindowSeconds != 0 { progress.liveWindowSeconds = 0 }
         if progress.secondsBehindLive != 0 { progress.secondsBehindLive = 0 }
         pendingVLCURL = nil
-        player.pause(); player.replaceCurrentItem(with: nil)
+        if player.currentItem != nil { player.pause(); player.replaceCurrentItem(with: nil) }
         // Not before: what it was held for would be heard for an instant.
         holdsSound = false
         #if !os(macOS)
@@ -2847,8 +3017,14 @@ final class PlaybackController: ObservableObject {
         retireVLC()
         if cleanVLCStop && !recoveryMode { UserDefaults.standard.removeObject(forKey: Self.recoveryKey) }
         #endif
-        opening = false; isPlaying = false; seekable = false; progress.position = 0
-        progress.elapsed = "0:00"; progress.duration = "–:––"; durationSeconds = 0; currentSeconds = 0; hasPlayed = false
+        // A zap closes the previous title and also resets the next attempt.
+        if opening { opening = false }
+        if isPlaying { isPlaying = false }
+        if seekable { seekable = false }
+        if progress.position != 0 { progress.position = 0 }
+        if progress.elapsed != "0:00" { progress.elapsed = "0:00" }
+        if progress.duration != "–:––" { progress.duration = "–:––" }
+        durationSeconds = 0; currentSeconds = 0; hasPlayed = false
         if !audioTracks.isEmpty { audioTracks = [] }
         if !subtitleTracks.isEmpty { subtitleTracks = [] }
         if !subtitlesCanBeOff { subtitlesCanBeOff = true }
@@ -2892,14 +3068,22 @@ final class PlaybackController: ObservableObject {
         #endif
         saveProgress()
         pendingResume = nil
-        endedItemID = nil
+        if endedItemID != nil { endedItemID = nil }
         cancelEngine()
         #if os(tvOS)
+        soundObservations.removeAll()
+        audioInterrupted = false
+        leftPlaying = false
         releaseDisplay()
         #endif
         liveWindow = LivePlaybackWindow()
-        playingItem = nil; playbackError = nil; attemptLabel = ""
-        urls = []; attempts = []; index = 0; userPaused = false; preferredEngine = nil; askedEngine = nil; reconnectCount = 0; recentReconnects = 0
+        if playingItem != nil { playingItem = nil }
+        if playbackError != nil { playbackError = nil }
+        if !attemptLabel.isEmpty { attemptLabel = "" }
+        if userPaused { userPaused = false }
+        if preferredEngine != nil { preferredEngine = nil }
+        if reconnectCount != 0 { reconnectCount = 0 }
+        urls = []; attempts = []; index = 0; askedEngine = nil; recentReconnects = 0
         blindURLs = []; silentURLs = []
         if openingNote != nil { openingNote = nil }
         trackCollection = nil; audioMemoryApplied = false; subtitleMemoryApplied = false

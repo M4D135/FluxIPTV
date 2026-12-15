@@ -1,3 +1,4 @@
+#if canImport(CryptoKit) && canImport(SQLite3) && canImport(Darwin)
 import CryptoKit
 import Foundation
 
@@ -33,6 +34,8 @@ public final class ArtworkReserve: @unchecked Sendable {
 
     private let directory: URL
     private let lock = NSLock()
+    // Keep a replacement and its size change together. Reads and scans stay independent.
+    private let mutation = NSRecursiveLock()
     /// Where the files are counted and the oldest let go, apart from what draws.
     private let order = DispatchQueue(label: "flux.artwork.reserve", qos: .background)
     private var limit: Int64
@@ -44,11 +47,8 @@ public final class ArtworkReserve: @unchecked Sendable {
     /// says what `total` does.
     private var counted = Date.distantPast, tallied = false, tallyRead = false, tallying = false
     /// What is written while they are being gone through, by the name of its
-    /// file, and what it weighs.
+    /// file, and what it weighs (-1 for a removal).
     private var meanwhile: [String: Int64]?
-    /// What is being written, by the name of its file, and what a count that
-    /// ended since saw there: its weight, or -1 for nothing.
-    private var flying: [String: Int64?] = [:]
     private let today: @Sendable () -> Date
     private let old: @Sendable (URL, Date) -> Void
 
@@ -78,18 +78,18 @@ public final class ArtworkReserve: @unchecked Sendable {
     }
 
     static func name(of address: String) -> String {
-        SHA256.hash(data: Data(address.utf8)).prefix(20).map { String(format: "%02x", $0) }.joined()
+        ReserveMark.hex(address, bytes: 20)
     }
-    private func file(_ url: URL, _ grain: Grain) -> URL {
-        let name = Self.name(of: url.absoluteString)
+    private func file(_ name: String, _ grain: Grain) -> URL {
         return directory.appendingPathComponent(String(name.prefix(2)), isDirectory: true).appendingPathComponent(name.dropFirst(2) + ".\(grain.rawValue)")
     }
 
     /// The picture kept of an address, large enough to be drawn over so many pixels.
     public func read(_ url: URL, pixels: Int, now: Date = Date()) -> Data? {
         guard isOpen else { return nil }
+        let name = Self.name(of: url.absoluteString)
         for grain in Grain.copy(for: pixels).serving {
-            let path = file(url, grain)
+            let path = file(name, grain)
             guard let data = try? Data(contentsOf: path), !data.isEmpty else { continue }
             // What is looked at stays: its date says when, to the day. That of
             // its making says when it came.
@@ -107,13 +107,17 @@ public final class ArtworkReserve: @unchecked Sendable {
     /// address since. It shows meanwhile.
     public static let freshness = TitleReserve.freshness
     /// The copies kept of an address.
-    public func grains(of url: URL) -> [Grain] { Grain.allCases.filter { FileManager.default.fileExists(atPath: file(url, $0).path) } }
+    public func grains(of url: URL) -> [Grain] {
+        let name = Self.name(of: url.absoluteString)
+        return Grain.allCases.filter { FileManager.default.fileExists(atPath: file(name, $0).path) }
+    }
     /// Its server has had nothing newer to give since the copy that came at
     /// `since`. One that came before that may be of another picture: it is
     /// asked about in its turn.
     public func confirm(_ url: URL, since: Date, now: Date = Date()) {
-        for grain in grains(of: url) {
-            let path = file(url, grain)
+        let name = Self.name(of: url.absoluteString)
+        for grain in Grain.allCases {
+            let path = file(name, grain)
             guard let came = try? path.resourceValues(forKeys: [.creationDateKey]).creationDate, came >= since.addingTimeInterval(-1) else { continue }
             try? FileManager.default.setAttributes([.creationDate: now], ofItemAtPath: path.path)
         }
@@ -122,7 +126,8 @@ public final class ArtworkReserve: @unchecked Sendable {
     /// copy kept of it. Those stay when it cannot be written.
     /// - Returns: whether another picture than one that may show from memory is kept.
     public func renew(_ url: URL, with data: Data, grain: Grain, now: Date = Date()) -> Bool {
-        let path = file(url, grain), isSame = (try? Data(contentsOf: path)) == data
+        mutation.lock(); defer { mutation.unlock() }
+        let path = file(Self.name(of: url.absoluteString), grain), isSame = (try? Data(contentsOf: path)) == data
         guard isSame || write(data, for: url, grain: grain) else { return false }
         // The same bytes tell nothing of the copies made from others: one of those may show.
         let others = remove(url, except: grain)
@@ -131,21 +136,21 @@ public final class ArtworkReserve: @unchecked Sendable {
     }
 
     public func holds(_ url: URL, pixels: Int = 512) -> Bool {
-        isOpen && Grain.copy(for: pixels).serving.contains { FileManager.default.fileExists(atPath: file(url, $0).path) }
+        guard isOpen else { return false }
+        let name = Self.name(of: url.absoluteString)
+        return Grain.copy(for: pixels).serving.contains { FileManager.default.fileExists(atPath: file(name, $0).path) }
     }
 
     @discardableResult
     public func write(_ data: Data, for url: URL, grain: Grain) -> Bool {
+        mutation.lock(); defer { mutation.unlock() }
         guard isOpen, !data.isEmpty else { return false }
-        let path = file(url, grain)
+        let path = file(Self.name(of: url.absoluteString), grain)
         try? FileManager.default.createDirectory(at: path.deletingLastPathComponent(), withIntermediateDirectories: true)
         let name = path.lastPathComponent
-        lock.lock(); flying[name] = .some(nil); lock.unlock()
-        var before = (try? path.resourceValues(forKeys: [.fileSizeKey]).fileSize).map { Int64($0) }
-        let isWritten = (try? data.write(to: path, options: .atomic)) != nil
+        let before = (try? path.resourceValues(forKeys: [.fileSizeKey]).fileSize).map { Int64($0) }
+        guard (try? data.write(to: path, options: .atomic)) != nil else { return false }
         lock.lock()
-        if let seen = flying.removeValue(forKey: name) ?? nil { before = seen < 0 ? nil : seen }
-        guard isWritten else { lock.unlock(); return false }
         meanwhile?[name] = Int64(data.count)
         if let known = known() { total = (known.count + (before == nil ? 1 : 0), known.bytes + Int64(data.count) - (before ?? 0)) }
         let due = total.map { $0.bytes > limit } ?? true
@@ -159,13 +164,15 @@ public final class ArtworkReserve: @unchecked Sendable {
     /// - Returns: whether a copy went.
     @discardableResult
     public func remove(_ url: URL, except kept: Grain? = nil) -> Bool {
+        mutation.lock(); defer { mutation.unlock() }
         var removed = false
+        let name = Self.name(of: url.absoluteString)
         for grain in Grain.allCases where grain != kept {
-            let path = file(url, grain)
+            let path = file(name, grain)
             guard let size = try? path.resourceValues(forKeys: [.fileSizeKey]).fileSize, (try? FileManager.default.removeItem(at: path)) != nil else { continue }
             removed = true
             lock.lock()
-            meanwhile?[path.lastPathComponent] = nil
+            meanwhile?[path.lastPathComponent] = -1
             if let known = known() { total = (max(0, known.count - 1), max(0, known.bytes - Int64(size))) }
             moved()
             lock.unlock()
@@ -188,10 +195,14 @@ public final class ArtworkReserve: @unchecked Sendable {
     private func known() -> (count: Int, bytes: Int64)? {
         if total == nil, !tallyRead {
             tallyRead = true
-            let told = (try? String(contentsOf: tally, encoding: .utf8))?.split(separator: " ").compactMap { Int64($0) } ?? []
-            if told.count == 3, told[0] >= 0, told[1] >= 0 {
-                let date = Date(timeIntervalSince1970: TimeInterval(told[2])), age = today().timeIntervalSince(date)
-                if age >= -60, age < Self.recount { total = (Int(told[0]), told[1]); counted = date; tallied = true }
+            // Every picture has at least one byte. Leave room for the next write.
+            if let text = try? String(contentsOf: tally, encoding: .utf8) {
+                let fields = text.split(separator: " ", maxSplits: 2)
+                guard fields.count == 3, let count = Int(fields[0]), count >= 0,
+                      let bytes = Int64(fields[1]), bytes >= count, bytes <= Int64.max / 2,
+                      let seconds = Int64(fields[2]) else { return nil }
+                let date = Date(timeIntervalSince1970: TimeInterval(seconds)), age = today().timeIntervalSince(date)
+                if age >= -60, age < Self.recount { total = (count, bytes); counted = date; tallied = true }
             }
         }
         return total
@@ -214,6 +225,7 @@ public final class ArtworkReserve: @unchecked Sendable {
 
     public func removeAll() {
         order.sync {
+            mutation.lock(); defer { mutation.unlock() }
             try? FileManager.default.removeItem(at: directory)
             lock.lock(); total = (0, 0); counted = today(); tallied = false; tallyRead = true; lock.unlock()
         }
@@ -239,27 +251,32 @@ public final class ArtworkReserve: @unchecked Sendable {
     func settle() { order.sync {} }
 
     @discardableResult private func arrange() -> (count: Int, bytes: Int64) {
+        mutation.lock()
         lock.lock(); let room = limit; meanwhile = [:]; lock.unlock()
+        mutation.unlock()
         var found = files(), bytes = found.reduce(Int64(0)) { $0 + $1.size }, left = found.count
-        var gone = Set<String>()
         if bytes > room {
             found.sort { $0.seen < $1.seen }
             for file in found {
                 guard bytes > room / 10 * 9 else { break }
-                if (try? FileManager.default.removeItem(at: file.url)) != nil { bytes -= file.size; left -= 1; gone.insert(file.url.lastPathComponent) }
+                mutation.lock(); defer { mutation.unlock() }
+                guard meanwhile?[file.url.lastPathComponent] == nil else { continue }
+                if (try? FileManager.default.removeItem(at: file.url)) != nil {
+                    lock.lock(); meanwhile?[file.url.lastPathComponent] = -1; lock.unlock()
+                    bytes -= file.size
+                }
             }
+        }
+        mutation.lock(); defer { mutation.unlock() }
+        // The scan may have seen either version of a file changed along the way.
+        if let late = meanwhile, !late.isEmpty {
+            bytes = 0; left = 0
+            for file in found where late[file.url.lastPathComponent] == nil {
+                bytes += file.size; left += 1
+            }
+            for size in late.values where size >= 0 { bytes += size; left += 1 }
         }
         lock.lock(); defer { lock.unlock() }
-        // What came since may have been seen or not.
-        if let late = meanwhile, !late.isEmpty || !flying.isEmpty {
-            var seen: [String: Int64] = [:]
-            for file in found {
-                let name = file.url.lastPathComponent
-                if late[name] != nil || flying[name] != nil, !gone.contains(name) { seen[name] = file.size }
-            }
-            for (name, size) in late { if let known = seen[name] { bytes += size - known } else { left += 1; bytes += size } }
-            for name in flying.keys { flying[name] = .some(late[name] ?? seen[name] ?? -1) }
-        }
         meanwhile = nil
         total = (left, bytes); counted = today(); ordering = false; tallied = false; tallyRead = true
         keepTally()
@@ -283,3 +300,4 @@ public final class ArtworkReserve: @unchecked Sendable {
         }
     }
 }
+#endif

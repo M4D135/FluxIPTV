@@ -43,3 +43,11 @@ test("les marques gardées sur l’appareil : les dernières écrites, au plus l
   assert.deepEqual(keptMarks(undefined, 0), {});
   assert.deepEqual(keptMarks({ a: 1 }, 0), {});
 });
+
+test("le badge ignore les numéros mal formés ou impossibles à conserver dans un profil", () => {
+  for (const season of [10001, true, [1], "  ", "0x2"])
+    assert.equal(episodeCode({ season, episode: 3 }), undefined);
+  for (const episode of [100001, false, [5], "1e2"])
+    assert.equal(episodeCode({ season: 2, episode }), undefined);
+  assert.equal(episodeCode({ season: " 01 ", episode: "005" }), "S1 · E5");
+});

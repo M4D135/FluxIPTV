@@ -1,23 +1,67 @@
 import { t } from "./interface-language.mjs";
 
-export const canSaveSource = typeof indexedDB !== "undefined" && !!globalThis.crypto?.subtle;
+// Some WebViews throw on the property lookup itself when storage is denied.
+let denied = false;
+export const canSaveSource = (() => {
+  try { return !!globalThis.indexedDB && !!globalThis.crypto?.subtle; }
+  catch { denied = true; return false; }
+})();
 
-async function record(method, value, signal, name = "active", dbName = "flux.sources", storeName = "sources") {
-  const db = await new Promise((resolve, reject) => {
+function checkAbort(signal) {
+  if (signal?.aborted) throw signal.reason || new DOMException("Aborted", "AbortError");
+}
+
+export function openDatabase(dbName, storeName, signal) {
+  return new Promise((resolve, reject) => {
+    checkAbort(signal);
     const open = indexedDB.open(dbName, 1);
+    // IndexedDB cannot cancel an open request. Close its eventual connection.
+    const stop = () => {
+      signal?.removeEventListener("abort", stop);
+      open.onsuccess = () => open.result.close();
+      reject(signal?.aborted ? signal.reason || new DOMException("Aborted", "AbortError") : storageError());
+    };
+    signal?.addEventListener("abort", stop, { once: true });
     open.onupgradeneeded = () => open.result.createObjectStore(storeName);
-    open.onsuccess = () => resolve(open.result);
-    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      signal?.removeEventListener("abort", stop);
+      resolve(open.result);
+    };
+    open.onblocked = open.onerror = stop;
   });
+}
+
+// One pending write per database, reserved before the slow encryption step.
+const pendingWrite = "pending", pendingMigration = "migration";
+const newTicket = () => Date.now() + "-" + Math.random();
+async function record(method, value, signal, name = "active", dbName = "flux.sources", storeName = "sources", ticket) {
+  const db = await openDatabase(dbName, storeName, signal);
   try {
     return await new Promise((resolve, reject) => {
       if (signal?.aborted) { reject(signal.reason); return; }
       const tx = db.transaction(storeName, method === "get" || method === "count" ? "readonly" : "readwrite");
       const store = tx.objectStore(storeName);
-      const request = method === "put" ? store.put(value, name) : store[method](name);
+      let request;
+      if (ticket) {
+        // Check and publish in the same transaction, across windows too.
+        const reservation = method === "add" ? pendingMigration : pendingWrite;
+        const read = store.get(reservation);
+        read.onsuccess = () => {
+          if (read.result !== ticket) return;
+          try {
+            request = store[method](value, name);
+            store.delete(reservation);
+            if (dbName === keptDB && method === "put") store.delete(pendingMigration);
+          } catch (error) { reject(error); tx.abort(); }
+        };
+      } else {
+        if (method === "delete" && (dbName === keptDB || name === "active")) store.delete(pendingWrite);
+        if (method === "delete" && dbName === keptDB) store.delete(pendingMigration);
+        request = method === "put" || method === "add" ? store[method](value, name) : store[method](name);
+      }
       const cancel = () => { try { tx.abort(); } catch {} };
       signal?.addEventListener("abort", cancel, { once: true });
-      tx.oncomplete = () => { signal?.removeEventListener("abort", cancel); resolve(request.result); };
+      tx.oncomplete = () => { signal?.removeEventListener("abort", cancel); resolve(ticket ? !!request : request.result); };
       tx.onabort = () => { signal?.removeEventListener("abort", cancel); reject(tx.error); };
     });
   } finally { db.close(); }
@@ -32,12 +76,12 @@ function storageError() {
 
 // What the page of the application knows of its own kept state before it opens a source.
 export async function savedSourceState() {
-  if (!canSaveSource) return "none";
+  if (!canSaveSource) return denied ? "error" : "none";
   for (let attempt = 0; ; attempt++) {
     try {
       if ((await record("count")) > 0) return "kept";
-      if (await record("get", undefined, undefined, "catalogue", keptDB, keptStore)) return "kept";
-      if (await record("get", undefined, undefined, "catalogue")) return "kept";
+      if (await record("count", undefined, undefined, "catalogue", keptDB, keptStore)) return "kept";
+      if (await record("count", undefined, undefined, "catalogue")) return "kept";
       return "none";
     } catch {
       if (attempt >= 2) return "error";
@@ -52,16 +96,22 @@ export async function hasSavedSource() {
 }
 
 export async function saveSource(source, signal) {
+  checkAbort(signal);
   try {
+    const ticket = newTicket();
+    await record("put", ticket, signal, pendingWrite);
+    checkAbort(signal);
     const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+    checkAbort(signal);
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const data = new TextEncoder().encode(JSON.stringify(source));
     const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, data);
-    await record("put", { key, iv, ciphertext }, signal);
-  } catch { throw storageError(); }
+    if (!await record("put", { key, iv, ciphertext }, signal, "active", undefined, undefined, ticket)) throw storageError();
+  } catch { checkAbort(signal); throw storageError(); }
 }
 
 export async function savedSource() {
+  if (denied) throw storageError();
   if (!canSaveSource) return;
   try {
     const stored = await record("get");
@@ -72,8 +122,9 @@ export async function savedSource() {
 }
 
 export async function forgetSource(signal) {
+  if (denied) throw storageError();
   if (!canSaveSource) return;
-  try { await record("delete", undefined, signal); } catch { throw storageError(); }
+  try { await record("delete", undefined, signal); } catch { checkAbort(signal); throw storageError(); }
 }
 
 // The list of the source, kept on the device between two updates: "mise à jour playlist on doit
@@ -95,25 +146,56 @@ const breath = () => new Promise(resolve => setTimeout(resolve));
 // `cap` is the room a kept list may take, for the tests that do not write sixty-four megabytes.
 export async function saveCatalogue(list, build, signal, cap = keptCap) {
   if (!canSaveSource || !Array.isArray(list?.items) || !list.items.length) return;
-  const savedAt = Date.now();
+  if (signal?.aborted) return;
+  const savedAt = Date.now(), ticket = newTicket();
+  try { await record("put", ticket, signal, pendingWrite, keptDB, keptStore); }
+  catch { if (signal?.aborted) return; throw storageError(); }
   // A long list is written in slices, so that the remote keeps its answer meanwhile.
-  const lines = [JSON.stringify({ format: listFormat, account: list.account, ...(list.guideURL ? {guideURL:list.guideURL} : {}),
-    ...(list.source ? {source:list.source} : {}), transportOrigin: list.transportOrigin || "" })];
-  for (let at = 0; at < list.items.length; at += slice) {
-    lines.push(JSON.stringify(list.items.slice(at, at + slice)));
+  if (signal?.aborted) return;
+  const encoder = new TextEncoder();
+  const lines = [encoder.encode(JSON.stringify({ format: listFormat, account: list.account, ...(list.guideURL ? {guideURL:list.guideURL} : {}),
+    ...(list.source ? {source:list.source} : {}), transportOrigin: list.transportOrigin || "" }))];
+  let size = lines[0].length;
+  for (let at = 0; at < list.items.length;) {
+    // Thousands of large synopses must not become one unbounded JSON string.
+    const rows = [];
+    let units = 2;
+    do {
+      const row = JSON.stringify(list.items[at++]) ?? "null";
+      units += row.length + (rows.length ? 1 : 0);
+      if (size + 1 + units + 16 > cap) return null;
+      rows.push(row);
+    } while (at < list.items.length && rows.length < slice && units < 1024 * 1024);
+    // Include the line separator and the 16-byte GCM tag, even for non-ASCII lists.
+    const bytes = encoder.encode("[" + rows.join(",") + "]");
+    size += 1 + bytes.length;
+    if (size + 16 > cap) return null;
+    lines.push(bytes);
     await breath();
     if (signal?.aborted) return;
   }
   const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(lines.join("\n")));
+  if (signal?.aborted) return;
+  const data = new Uint8Array(size);
+  let offset = 0;
+  for (const bytes of lines) {
+    if (offset) data[offset++] = 10;
+    data.set(bytes, offset);
+    offset += bytes.length;
+  }
+  lines.length = 0;
+  const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, data);
+  if (signal?.aborted) return;
   // Over the cap the list is not kept and the one kept before it stays: a box must not be filled.
   // The refusal is told apart (audit of 0.9.61, finding 8): the page must never say the list
   // stays on the device when it does not.
   if (ciphertext.byteLength > cap) return null;
   try {
-    await record("put", { key, iv, ciphertext, savedAt, build: build ?? null, size: ciphertext.byteLength }, signal, keptList, keptDB, keptStore);
-  } catch { throw storageError(); }
+    const written = await record("put", { key, iv, ciphertext, savedAt, build: build ?? null, size: ciphertext.byteLength },
+      signal, keptList, keptDB, keptStore, ticket);
+    if (!written) return;
+  } catch { if (signal?.aborted) return; throw storageError(); }
   return savedAt;
 }
 
@@ -123,26 +205,43 @@ export async function saveCatalogue(list, build, signal, cap = keptCap) {
 // by an earlier edition, in the base of the identifiers, is moved to its own base on the first read.
 export async function keptCatalogue(build) {
   if (!canSaveSource) return;
+  const current = () => record("get", undefined, undefined, keptList, keptDB, keptStore);
+  const legacy = () => record("get", undefined, undefined, keptList);
   let stored;
-  try { stored = await record("get", undefined, undefined, keptList, keptDB, keptStore); } catch { throw storageError(); }
-  if (!stored) {
-    try { stored = await record("get", undefined, undefined, keptList); } catch { throw storageError(); }
-    if (stored) {
+  try {
+    stored = await current();
+    if (!stored && await record("count", undefined, undefined, keptList)) {
+      // Reserve before reading the other database. Sign-out revokes this
+      // permission without needing room to write a marker on a full disk.
       try {
-        await record("put", stored, undefined, keptList, keptDB, keptStore);
-        await record("delete", undefined, undefined, keptList);
-      } catch {}
+        await record("put", true, undefined, pendingMigration, keptDB, keptStore);
+        stored = await legacy();
+        if (stored && await record("add", stored, undefined, keptList, keptDB, keptStore, true)) {
+          await record("delete", undefined, undefined, keptList).catch(() => {});
+        } else stored = await current();
+      } catch {
+        // A competing write or a full disk can prevent the move.
+        stored = await current() || await legacy();
+      }
     }
-  }
+  } catch { throw storageError(); }
   if (!stored) return;
   return { savedAt: stored.savedAt, async read() {
-    const text = new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: stored.iv }, stored.key, stored.ciphertext));
-    const [first, ...lines] = text.split("\n");
-    const head = JSON.parse(first);
+    const bytes = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: stored.iv }, stored.key, stored.ciphertext));
+    const decoder = new TextDecoder();
+    let offset = 0;
+    function nextLine() {
+      const newline = bytes.indexOf(10, offset);
+      const end = newline < 0 ? bytes.length : newline;
+      const line = decoder.decode(bytes.subarray(offset, end));
+      offset = end + 1;
+      return JSON.parse(line);
+    }
+    const head = nextLine();
     if (head.format !== listFormat) return;
     const items = [];
-    for (const line of lines) {
-      for (const item of JSON.parse(line)) items.push(item);
+    while (offset < bytes.length) {
+      for (const item of nextLine()) items.push(item);
       await breath();
     }
     if (!items.length) return;
@@ -153,8 +252,8 @@ export async function keptCatalogue(build) {
 
 export async function forgetCatalogue() {
   if (!canSaveSource) return;
-  try { await record("delete", undefined, undefined, keptList, keptDB, keptStore); } catch {}
   try { await record("delete", undefined, undefined, keptList); } catch {}
+  try { await record("delete", undefined, undefined, keptList, keptDB, keptStore); } catch {}
 }
 
 // The device is asked to keep what the application keeps: without it a box under pressure may

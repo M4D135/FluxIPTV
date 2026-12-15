@@ -28,6 +28,7 @@ jobs:
         run: |
           mkdir -p build/logs
           xcodebuild -version | tee build/logs/xcode-version.log
+          bash scripts/check-apple-sdk.sh macosx
           xcrun swiftc --version | tee build/logs/swift-version.log
       - name: Capture the production catalogue with local fixture data
         # Match the native capture budget of the complete Apple workflow.

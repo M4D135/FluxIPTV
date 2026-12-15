@@ -1,3 +1,4 @@
+#if canImport(CryptoKit)
 import XCTest
 @testable import FluxIPTVCore
 
@@ -67,6 +68,18 @@ final class PortraitMemoryTests: XCTestCase {
         XCTAssertNil(PortraitMemory(file: file, today: { clock.day }).address(of: "n\(PortraitMemory.limit + 9)"))
     }
 
+    func testUpdatingAFullPortraitCacheKeepsOtherNamesEvenAtTheSameTime() {
+        let clock = Clock(), memory = PortraitMemory(file: nil, today: { clock.day })
+        for n in 0..<PortraitMemory.limit { memory.keep(nil, of: "n\(n)") }
+        memory.keep(portrait, of: "n0")
+        XCTAssertEqual(memory.address(of: "n0"), .some(portrait))
+        XCTAssertEqual(memory.address(of: "n1"), .some(nil))
+        memory.keep(nil, of: "new")
+        let remaining = (0..<PortraitMemory.limit).filter { memory.address(of: "n\($0)") != nil }
+        XCTAssertEqual(remaining.count, PortraitMemory.limit / 2)
+        XCTAssertEqual(memory.address(of: "new"), .some(nil))
+    }
+
     func testAFileThatIsNotOursIsIgnored() throws {
         let file = try temporary()
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -78,3 +91,4 @@ final class PortraitMemoryTests: XCTestCase {
         XCTAssertEqual(PortraitMemory(file: file).address(of: "a"), .some(portrait))
     }
 }
+#endif

@@ -118,6 +118,7 @@ struct ListLoadingPanel: View {
                 guard !Task.isCancelled, FluxFocusLedger.shared.real != Self.cancelID else { return }
                 focus = nil
                 await Task.yield()
+                guard !Task.isCancelled else { return }
                 focus = Self.cancelID
                 do { try await Task.sleep(nanoseconds: 100_000_000) } catch { return }
             }

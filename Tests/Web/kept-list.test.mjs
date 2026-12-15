@@ -20,7 +20,16 @@ function privateStore() {
         const done = answer => { queueMicrotask(() => tx.oncomplete?.()); return answer; };
         tx.objectStore = () => ({
           put: (value, key) => done((records.set(key, value), {})),
-          get: key => done({ result: records.get(key) }),
+          get: key => {
+            const read = { result: records.get(key) };
+            queueMicrotask(() => { read.onsuccess?.(); done(); });
+            return read;
+          },
+          add: (value, key) => {
+            if (records.has(key)) throw new Error("ConstraintError");
+            records.set(key, value);
+            return done({});
+          },
           delete: key => done((records.delete(key), {})),
           count: key => done({ result: records.has(key) ? 1 : 0 }),
         });
@@ -268,4 +277,218 @@ test("a source the page kept alone is mirrored into the application once", async
   vaultForgetSource();
   vaultMirrorSource(kept);
   assert.deepEqual(vault.get("source"), kept);
+});
+
+test("une écriture lente ne ressuscite pas une liste après déconnexion", async t => {
+  globalThis.indexedDB = privateStore();
+  t.after(() => { delete globalThis.indexedDB; });
+  const a = await import("../../web/saved-source.mjs?old-window");
+  const b = await import("../../web/saved-source.mjs?disconnect-window");
+  const pending = a.saveCatalogue({ items: Array(12000).fill({ id: "ancien" }) }, 91);
+  await b.forgetCatalogue();
+  assert.equal(await pending, undefined);
+  assert.equal(await b.keptCatalogue(91), undefined);
+});
+
+test("la dernière actualisation garde la main même si la précédente finit après elle", async t => {
+  globalThis.indexedDB = privateStore();
+  t.after(() => { delete globalThis.indexedDB; });
+  const a = await import("../../web/saved-source.mjs?slow-window");
+  const b = await import("../../web/saved-source.mjs?fast-window");
+  const slow = a.saveCatalogue({ items: Array(20000).fill({ id: "ancien" }) }, 91);
+  const items = [{ id: "nouveau" }];
+  await b.saveCatalogue({ items }, 91);
+  assert.equal(await slow, undefined);
+  assert.deepEqual((await (await b.keptCatalogue(91)).read()).items, items);
+});
+
+test("le plafond inclut les octets UTF-8 et le tag avant chiffrement", async t => {
+  const store = globalThis.indexedDB = privateStore();
+  t.after(() => { delete globalThis.indexedDB; });
+  const { saveCatalogue, savedSourceState } = await import("../../web/saved-source.mjs?size");
+  const list = { items: [{ id: "1", title: "été 漢字 🎬" }] };
+  await saveCatalogue(list, 91);
+  const record = store.bases.get("flux.kept-list").get("catalogue");
+  const encrypt = t.mock.method(crypto.subtle, "encrypt");
+  assert.equal(await saveCatalogue(list, 91, undefined, record.size - 1), null);
+  assert.equal(encrypt.mock.callCount(), 0);
+  assert.ok(await saveCatalogue(list, 91, undefined, record.size));
+  const read = t.mock.method(store.bases.get("flux.kept-list"), "get");
+  assert.equal(await savedSourceState(), "kept");
+  assert.equal(read.mock.callCount(), 0, "le diagnostic ne copie pas le catalogue");
+});
+
+test("une liste trop volumineuse est arrêtée dès la première tranche", async t => {
+  globalThis.indexedDB = privateStore();
+  t.after(() => { delete globalThis.indexedDB; });
+  const { saveCatalogue } = await import("../../web/saved-source.mjs?early-cap");
+  const items = Array(8000).fill({ id: "movie-1" });
+  Object.defineProperty(items, 4001, { get() { assert.fail("seconde tranche inutile"); } });
+  assert.equal(await saveCatalogue({ items }, 91, undefined, 1024), null);
+});
+
+test("annuler une mémorisation avant le chiffrement ne touche pas au stockage", async t => {
+  const store = globalThis.indexedDB = privateStore();
+  t.after(() => { delete globalThis.indexedDB; });
+  const { saveSource, forgetSource } = await import("../../web/saved-source.mjs?cancel");
+  const generate = t.mock.method(crypto.subtle, "generateKey"), open = t.mock.method(store, "open");
+  const job = new AbortController();
+  job.abort();
+  await assert.rejects(saveSource({ format: "file", text: "#EXTM3U" }, job.signal), { name: "AbortError" });
+  await assert.rejects(forgetSource(job.signal), { name: "AbortError" });
+  assert.equal(generate.mock.callCount(), 0);
+  assert.equal(open.mock.callCount(), 0);
+});
+
+test("une base bloquée ne laisse pas la source en attente et ferme une ouverture tardive", async t => {
+  let request, closed = false;
+  globalThis.indexedDB = { open() { request = {}; return request; } };
+  t.after(() => { delete globalThis.indexedDB; });
+  const { savedSource } = await import("../../web/saved-source.mjs?blocked");
+  const pending = savedSource();
+  assert.equal(typeof request.onblocked, "function");
+  request.onblocked();
+  await assert.rejects(pending, { storageFault: true });
+  request.result = { close() { closed = true; } };
+  request.onsuccess();
+  assert.ok(closed);
+});
+
+test("Annuler n’attend pas une ouverture IndexedDB en retard", async t => {
+  let request, closed = false;
+  globalThis.indexedDB = { open() { request = {}; return request; } };
+  t.after(() => { delete globalThis.indexedDB; });
+  const { forgetSource } = await import("../../web/saved-source.mjs?abort-open");
+  const job = new AbortController(), pending = forgetSource(job.signal);
+  job.abort();
+  await assert.rejects(Promise.race([pending, new Promise(resolve => setImmediate(resolve))]), { name: "AbortError" });
+  request.result = { close() { closed = true; } };
+  request.onsuccess();
+  assert.ok(closed);
+});
+
+test("une liste ancienne sans empreinte ne traverse pas les formats ni les serveurs Xtream", async t => {
+  const request = t.mock.method(globalThis, "fetch", async () => { throw Error("unexpected"); });
+  const a = { format: "xtream", server: "https://fixture.invalid/", username: "test", password: "test" };
+  const b = { format: "url", address: "https://fixture.invalid/lists/one.m3u" };
+  const streams = { items: [{ id: "series-1", kind: "series" }], account: { endpoints: [a.server] } };
+  const m3u = { items: [{ id: "m3u-one", kind: "live" }] };
+  const reopen = (config, kept) => openPlaylist(config, new AbortController().signal, undefined, undefined, kept, true);
+  await assert.rejects(reopen(a, m3u), { name: "AbortError" });
+  await assert.rejects(reopen(b, streams), { name: "AbortError" });
+  await assert.rejects(reopen({ ...a, server: "https://other.invalid/" }, streams), { name: "AbortError" });
+  assert.equal((await reopen(a, streams)).kept, true);
+  assert.equal((await reopen(b, m3u)).kept, true);
+  assert.equal(request.mock.callCount(), 0);
+});
+
+test("une réouverture ne reprend pas les flux signés avec l’ancien compte Xtream", async () => {
+  const config = { format: "xtream", server: "https://fixture.invalid/panel", username: "essai", password: "fixture" };
+  const kept = { items: [{ id: "movie-2", kind: "movie", streamId: "2", url: "https://fixture.invalid/panel/movie/essai/fixture/2.mp4" }],
+    account: { endpoints: ["https://fixture.invalid/panel/"] } };
+  const reopen = value => openPlaylist(value, new AbortController().signal, undefined, undefined, kept, true);
+  kept.source = (await reopen(config)).source.filterID;
+  await assert.rejects(reopen({ ...config, password: "autre" }), { name: "AbortError" });
+  assert.equal((await reopen(config)).kept, true);
+});
+
+test("les portes mémorisées ne peuvent changer ni le serveur ni le répertoire du compte", async () => {
+  const account = { server: "https://fixture.invalid/panel/", username: "test", password: "test" };
+  const endpoints = [account.server, "https://other.invalid/panel/", "https://fixture.invalid:8443/other/", "https://fixture.invalid:9443/panel/"];
+  const list = await loadXtream(account, undefined, undefined, { items: [], account: { endpoints } });
+  assert.deepEqual(list.account.endpoints, [account.server, endpoints[3]]);
+});
+
+test("le refus d’accès à IndexedDB au démarrage laisse la page signaler une panne du stockage", async t => {
+  Object.defineProperty(globalThis, "indexedDB", { configurable: true, get() {
+    throw new DOMException("Accès refusé", "SecurityError");
+  } });
+  t.after(() => { delete globalThis.indexedDB; });
+  const denied = await import("../../web/saved-source.mjs?denied");
+  assert.equal(denied.canSaveSource, false);
+  assert.equal(await denied.savedSourceState(), "error");
+  await assert.rejects(denied.savedSource(), { storageFault: true });
+  await assert.rejects(denied.forgetSource(), { storageFault: true });
+});
+
+test("une mémorisation en attente ne reconnecte pas une source oubliée ou remplacée ailleurs", async t => {
+  globalThis.indexedDB = privateStore();
+  t.after(() => { delete globalThis.indexedDB; });
+  const slow = await import("../../web/saved-source.mjs?late-source");
+  const other = await import("../../web/saved-source.mjs?next-source");
+  const generate = crypto.subtle.generateKey.bind(crypto.subtle);
+  let hold;
+  t.mock.method(crypto.subtle, "generateKey", async (...args) => {
+    const wait = hold;
+    hold = undefined;
+    if (wait) await wait;
+    return generate(...args);
+  });
+  for (const next of [undefined, { format: "file", text: "#EXTM3U\n# nouvelle" }]) {
+    let resume;
+    hold = new Promise(resolve => { resume = resolve; });
+    const first = slow.saveSource({ format: "file", text: "#EXTM3U\n# ancienne" });
+    await new Promise(resolve => setImmediate(resolve));
+    if (next) await other.saveSource(next);
+    else await other.forgetSource();
+    resume();
+    await assert.rejects(first, { storageFault: true });
+    assert.deepEqual(await other.savedSource(), next);
+  }
+});
+
+test("une fiche hors plafond arrête la lecture au milieu de la première tranche", async t => {
+  globalThis.indexedDB = privateStore();
+  t.after(() => { delete globalThis.indexedDB; });
+  const { saveCatalogue } = await import("../../web/saved-source.mjs?single-cap");
+  const items = [{ title: "x".repeat(4096) }, { title: "suite" }];
+  Object.defineProperty(items, 1, { get() { assert.fail("titre suivant inutile"); } });
+  assert.equal(await saveCatalogue({ items }, 91, undefined, 1024), null);
+});
+
+test("les tranches de grandes fiches conservent les caractères et leur ordre", async t => {
+  globalThis.indexedDB = privateStore();
+  t.after(() => { delete globalThis.indexedDB; });
+  const { saveCatalogue, keptCatalogue } = await import("../../web/saved-source.mjs?wide-records");
+  const items = Array.from({ length: 10 }, (_, n) => ({ id: n, title: ("Été\n" + n).repeat(30000) }));
+  assert.ok(await saveCatalogue({ items }, 91));
+  assert.deepEqual((await (await keptCatalogue(91)).read()).items, items);
+});
+
+test("une migration en retard respecte la déconnexion ou la nouvelle liste de l’autre fenêtre", async t => {
+  const store = globalThis.indexedDB = privateStore();
+  t.after(() => { delete globalThis.indexedDB; });
+  const a = await import("../../web/saved-source.mjs?old-database");
+  const b = await import("../../web/saved-source.mjs?other-database");
+  const open = store.open.bind(store);
+  for (const replace of [false, true]) {
+    store.bases.clear();
+    const legacy = new Map([["catalogue", { savedAt: 12 }]]);
+    store.bases.set("flux.sources", legacy);
+    let release, ready;
+    const holding = new Promise(resolve => { ready = resolve; });
+    const read = t.mock.method(legacy, "get");
+    store.open = name => {
+      if (name !== "flux.kept-list" || !read.mock.callCount()) return open(name);
+      store.open = open;
+      const request = {};
+      release = () => {
+        const resumed = open(name);
+        resumed.onsuccess = () => { request.result = resumed.result; request.onsuccess(); };
+      };
+      ready();
+      return request;
+    };
+    const pending = a.keptCatalogue(90);
+    await holding;
+    if (replace) await b.saveCatalogue({ items: [{ id: "nouveau" }] }, 91);
+    else await b.forgetCatalogue();
+    release();
+    const moved = await pending;
+    const current = await b.keptCatalogue(91);
+    if (replace) assert.deepEqual((await moved.read()).items, [{ id: "nouveau" }]);
+    else assert.equal(moved, undefined);
+    assert.equal(moved?.savedAt, current?.savedAt);
+    assert.equal(legacy.has("catalogue"), replace);
+  }
 });

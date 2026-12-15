@@ -26,6 +26,8 @@ jobs:
         run: |
           mkdir -p build/logs
           cat /etc/os-release | tee build/logs/linux-release.log
+      - name: Check downloads, local scripts and both Xcode distribution channels
+        run: python3 -m unittest discover -s scripts/tests 2>&1 | tee build/logs/scripts.log
       - uses: swift-actions/setup-swift@v2
         with:
           swift-version: '6.2'
@@ -105,13 +107,7 @@ jobs:
           xcodebuild -version 2>&1 | tee build/logs/xcode-version.log
           xcodebuild -showsdks 2>&1 | tee build/logs/xcode-sdks.log
           xcrun swiftc --version 2>&1 | tee build/logs/swift-version.log
-          for sdk in macosx appletvsimulator appletvos; do
-            version=$(xcrun --sdk "$sdk" --show-sdk-version)
-            if (( ${version%%.*} < 26 )); then
-              printf 'SDK %s must be 26 or later to compile Liquid Glass (found %s).\n' "$sdk" "$version" >&2
-              exit 1
-            fi
-          done
+          bash scripts/check-apple-sdk.sh macosx appletvsimulator appletvos
       - name: Check Keychain APIs against the actual platform SDK
         if: matrix.platform != 'macOS'
         run: |

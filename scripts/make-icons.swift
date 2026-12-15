@@ -1,14 +1,15 @@
-// Draws the icons of Dock IPTV from code: the Mac and iPhone icon, the
+// Draws the icons of Dock IPTV from code: the Mac icon, the
 // layered icon of the Apple TV and its Top Shelf images. Nothing is taken
 // from a font or a symbol set: the television, the play mark and the
 // letters of the name are drawn here.
 //
 //   swift scripts/make-icons.swift [repository]
 //
-// writes FluxIPTVMac/Assets.xcassets (Mac, iPhone, iPad) and
+// writes FluxIPTVMac/Assets.xcassets (Mac) and
 // FluxIPTVMac/AssetsTV.xcassets (Apple TV) with their Contents.json files,
 // and the banner of the Android television.
 import CoreGraphics
+import Darwin
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
@@ -40,19 +41,25 @@ func canvas(_ width: Int, _ height: Int, opaque: Bool) -> CGContext {
 
 /// PNG, or JPEG for the wide opaque pictures of the Top Shelf, whose
 /// gradients would weigh several megabytes as PNG.
-func save(_ context: CGContext, _ url: URL) {
-    try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+func save(_ context: CGContext, _ url: URL) throws {
+    try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
     let jpeg = url.pathExtension == "jpg"
-    let destination = CGImageDestinationCreateWithURL(url as CFURL, (jpeg ? UTType.jpeg : UTType.png).identifier as CFString, 1, nil)!
+    let type = (jpeg ? UTType.jpeg : UTType.png).identifier as CFString
+    guard let destination = CGImageDestinationCreateWithURL(url as CFURL, type, 1, nil),
+          let image = context.makeImage() else {
+        throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: url.path])
+    }
     let options = jpeg ? [kCGImageDestinationLossyCompressionQuality: 0.92] as CFDictionary : nil
-    CGImageDestinationAddImage(destination, context.makeImage()!, options)
-    guard CGImageDestinationFinalize(destination) else { fatalError("Could not write \(url.path)") }
+    CGImageDestinationAddImage(destination, image, options)
+    guard CGImageDestinationFinalize(destination) else {
+        throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: url.path])
+    }
 }
 
-func json(_ object: Any, _ url: URL) {
-    try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-    let data = try! JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys])
-    try! data.write(to: url)
+func json(_ object: Any, _ url: URL) throws {
+    try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    let data = try JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys])
+    try data.write(to: url)
 }
 
 let xcode: [String: Any] = ["author": "xcode", "version": 1]
@@ -385,59 +392,105 @@ func tvLayer(_ layer: String, _ width: Int, _ height: Int) -> CGContext {
 
 // MARK: - Catalogs
 
-let shared = repository.appendingPathComponent("FluxIPTVMac/Assets.xcassets")
-let television = repository.appendingPathComponent("FluxIPTVMac/AssetsTV.xcassets")
-for catalog in [shared, television] {
-    try? FileManager.default.removeItem(at: catalog)
-    json(["info": xcode], catalog.appendingPathComponent("Contents.json"))
-}
-
-// The Mac.
-let appIcon = shared.appendingPathComponent("AppIcon.appiconset")
-var images: [[String: Any]] = []
-for points in [16, 32, 128, 256, 512] {
-    for scale in [1, 2] {
-        let name = "mac-\(points)@\(scale)x.png"
-        save(plate(points * scale), appIcon.appendingPathComponent(name))
-        images.append(["filename": name, "idiom": "mac", "scale": "\(scale)x", "size": "\(points)x\(points)"])
+let macPath = "FluxIPTVMac/Assets.xcassets", tvPath = "FluxIPTVMac/AssetsTV.xcassets"
+let bannerPath = "ports/android/res/drawable-xhdpi/flux_tv_banner.png"
+let paths = [macPath, tvPath, bannerPath]
+let files = FileManager.default
+do {
+    let stage = repository.appendingPathComponent(".icons-\(UUID())")
+    try files.createDirectory(at: stage, withIntermediateDirectories: true)
+    var keepStage = false
+    defer { if !keepStage { try? files.removeItem(at: stage) } }
+    let shared = stage.appendingPathComponent(macPath)
+    let television = stage.appendingPathComponent(tvPath)
+    for catalog in [shared, television] {
+        try json(["info": xcode], catalog.appendingPathComponent("Contents.json"))
     }
-}
-json(["images": images, "info": xcode], appIcon.appendingPathComponent("Contents.json"))
 
-// Apple TV.
-let brand = television.appendingPathComponent("App Icon & Top Shelf Image.brandassets")
-for (stack, sizes) in [("App Icon", [(400, 240, 1), (800, 480, 2)]), ("App Icon - App Store", [(1280, 768, 1)])] {
-    let folder = brand.appendingPathComponent("\(stack).imagestack")
-    for layer in ["Front", "Middle", "Back"] {
-        let set = folder.appendingPathComponent("\(layer).imagestacklayer/Content.imageset")
+    // The Mac.
+    let appIcon = shared.appendingPathComponent("AppIcon.appiconset")
+    var images: [[String: Any]] = []
+    for points in [16, 32, 128, 256, 512] {
+        for scale in [1, 2] {
+            let name = "mac-\(points)@\(scale)x.png"
+            try save(plate(points * scale), appIcon.appendingPathComponent(name))
+            images.append(["filename": name, "idiom": "mac", "scale": "\(scale)x", "size": "\(points)x\(points)"])
+        }
+    }
+    try json(["images": images, "info": xcode], appIcon.appendingPathComponent("Contents.json"))
+
+    // Apple TV.
+    let brand = television.appendingPathComponent("App Icon & Top Shelf Image.brandassets")
+    for (stack, sizes) in [("App Icon", [(400, 240, 1), (800, 480, 2)]), ("App Icon - App Store", [(1280, 768, 1)])] {
+        let folder = brand.appendingPathComponent("\(stack).imagestack")
+        for layer in ["Front", "Middle", "Back"] {
+            let set = folder.appendingPathComponent("\(layer).imagestacklayer/Content.imageset")
+            var entries: [[String: Any]] = []
+            for (width, height, scale) in sizes {
+                let name = "\(layer.lowercased())-\(width).png"
+                try save(tvLayer(layer, width, height), set.appendingPathComponent(name))
+                entries.append(["filename": name, "idiom": "tv", "scale": "\(scale)x"])
+            }
+            try json(["images": entries, "info": xcode], set.appendingPathComponent("Contents.json"))
+            try json(["info": xcode], folder.appendingPathComponent("\(layer).imagestacklayer/Contents.json"))
+        }
+        try json(["info": xcode, "layers": ["Front", "Middle", "Back"].map { ["filename": "\($0).imagestacklayer"] }],
+             folder.appendingPathComponent("Contents.json"))
+    }
+    for (set, sizes) in [("Top Shelf Image", [(1920, 720, 1), (3840, 1440, 2)]), ("Top Shelf Image Wide", [(2320, 720, 1), (4640, 1440, 2)])] {
+        let folder = brand.appendingPathComponent("\(set).imageset")
         var entries: [[String: Any]] = []
         for (width, height, scale) in sizes {
-            let name = "\(layer.lowercased())-\(width).png"
-            save(tvLayer(layer, width, height), set.appendingPathComponent(name))
+            let name = "shelf-\(width).jpg"
+            try save(shelf(width, height), folder.appendingPathComponent(name))
             entries.append(["filename": name, "idiom": "tv", "scale": "\(scale)x"])
         }
-        json(["images": entries, "info": xcode], set.appendingPathComponent("Contents.json"))
-        json(["info": xcode], folder.appendingPathComponent("\(layer).imagestacklayer/Contents.json"))
+        try json(["images": entries, "info": xcode], folder.appendingPathComponent("Contents.json"))
     }
-    json(["info": xcode, "layers": ["Front", "Middle", "Back"].map { ["filename": "\($0).imagestacklayer"] }],
-         folder.appendingPathComponent("Contents.json"))
-}
-for (set, sizes) in [("Top Shelf Image", [(1920, 720, 1), (3840, 1440, 2)]), ("Top Shelf Image Wide", [(2320, 720, 1), (4640, 1440, 2)])] {
-    let folder = brand.appendingPathComponent("\(set).imageset")
-    var entries: [[String: Any]] = []
-    for (width, height, scale) in sizes {
-        let name = "shelf-\(width).jpg"
-        save(shelf(width, height), folder.appendingPathComponent(name))
-        entries.append(["filename": name, "idiom": "tv", "scale": "\(scale)x"])
+    try json(["assets": [
+        ["filename": "App Icon - App Store.imagestack", "idiom": "tv", "role": "primary-app-icon", "size": "1280x768"],
+        ["filename": "App Icon.imagestack", "idiom": "tv", "role": "primary-app-icon", "size": "400x240"],
+        ["filename": "Top Shelf Image Wide.imageset", "idiom": "tv", "role": "top-shelf-image-wide", "size": "2320x720"],
+        ["filename": "Top Shelf Image.imageset", "idiom": "tv", "role": "top-shelf-image", "size": "1920x720"],
+    ], "info": xcode], brand.appendingPathComponent("Contents.json"))
+    // Android television.
+    try save(banner(320, 180), stage.appendingPathComponent(bannerPath))
+
+    // Finish drawing and check all parent directories before replacing a catalog.
+    for path in paths {
+        try files.createDirectory(at: repository.appendingPathComponent(path).deletingLastPathComponent(),
+                                  withIntermediateDirectories: true)
     }
-    json(["images": entries, "info": xcode], folder.appendingPathComponent("Contents.json"))
+    // Swapping leaves the original in staging until all three installs succeed.
+    var installed: [(URL, URL, UInt32)] = []
+    do {
+        for path in paths {
+            let target = repository.appendingPathComponent(path)
+            let item = stage.appendingPathComponent(path)
+            let exists = files.fileExists(atPath: target.path)
+            if exists {
+                let type = try files.attributesOfItem(atPath: target.path)[.type] as? FileAttributeType
+                guard type == (path == bannerPath ? .typeRegular : .typeDirectory) else {
+                    throw CocoaError(.fileWriteFileExists, userInfo: [NSFilePathErrorKey: target.path])
+                }
+            }
+            let flags = UInt32(exists ? RENAME_SWAP : RENAME_EXCL)
+            guard renamex_np(item.path, target.path, flags) == 0 else {
+                throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno), userInfo: [NSFilePathErrorKey: target.path])
+            }
+            installed.append((target, item, flags))
+        }
+    } catch {
+        for (target, item, flags) in installed.reversed() {
+            if renamex_np(target.path, item.path, flags) != 0 {
+                keepStage = true
+                fputs("Could not restore \(target.path), keeping \(stage.path)\n", stderr)
+            }
+        }
+        throw error
+    }
+    print("Icons drawn in \(repository.appendingPathComponent(macPath).path) and \(repository.appendingPathComponent(tvPath).path)")
+} catch {
+    fputs("Cannot generate icons: \(error)\n", stderr)
+    exit(1)
 }
-json(["assets": [
-    ["filename": "App Icon - App Store.imagestack", "idiom": "tv", "role": "primary-app-icon", "size": "1280x768"],
-    ["filename": "App Icon.imagestack", "idiom": "tv", "role": "primary-app-icon", "size": "400x240"],
-    ["filename": "Top Shelf Image Wide.imageset", "idiom": "tv", "role": "top-shelf-image-wide", "size": "2320x720"],
-    ["filename": "Top Shelf Image.imageset", "idiom": "tv", "role": "top-shelf-image", "size": "1920x720"],
-], "info": xcode], brand.appendingPathComponent("Contents.json"))
-// Android television.
-save(banner(320, 180), repository.appendingPathComponent("ports/android/res/drawable-xhdpi/flux_tv_banner.png"))
-print("Icons drawn in \(shared.path) and \(television.path)")

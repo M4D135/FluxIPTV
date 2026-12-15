@@ -1,3 +1,6 @@
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import XCTest
 @testable import FluxIPTVCore
 
@@ -17,6 +20,17 @@ final class XtreamClientTests: XCTestCase {
             [["name": "Film test", "stream_id": "55", "container_extension": "mkv"]],
             categories: [], sourceID: id, kind: .movie)
         XCTAssertEqual(movies[0].fileExtension, "mkv")
+    }
+
+    func testIndexedSectionsOrderNumericAliasesDeterministically() throws {
+        let keys = (0..<20).map { String(repeating: "0", count: $0) + "2" }
+        var entries: [String: Any] = ["1": NSNull(), "10": ["name": "last"]]
+        for key in keys { entries[key] = ["name": key] }
+        let rows = try XCTUnwrap(XtreamClient.catalogRows(entries))
+        XCTAssertEqual(rows.compactMap { $0["name"] as? String }, keys.sorted() + ["last"])
+        XCTAssertNil(XtreamClient.catalogRows(["1": NSNull()]))
+        entries["error"] = "denied"
+        XCTAssertNil(XtreamClient.catalogRows(entries))
     }
 
     func testCatalogueResponseDistinguishesEmptyUnavailableAndWrappedSections() {
@@ -57,6 +71,29 @@ final class XtreamClientTests: XCTestCase {
         return XtreamClient(session: URLSession(configuration: configuration))
     }
 
+    func testOnlyAGenuinelyEmptySectionMayReplaceThePreviousOne() async throws {
+        let client = answers { action in
+            switch action {
+            case nil: return (200, #"{"user_info":{"auth":1}}"#)
+            case "get_live_streams": return (200, #"[null,{"stream_id":true,"name":"Fausse"},{"stream_id":1,"name":"Un"}]"#)
+            case "get_vod_streams": return (200, #"[{},{"stream_id":" ","name":"Film"},{"stream_id":2}]"#)
+            default: return (200, "[]")
+            }
+        }
+        let result = try await client.fetchCatalogSections(server: XCTUnwrap(URL(string: "https://account.invalid")),
+                                                            username: "u", password: "p", sourceID: id)
+        XCTAssertEqual(result.items.map(\.name), ["Un"])
+        XCTAssertEqual(result.unavailable, [.movie])
+    }
+
+    func testInvalidEpisodeIDDoesNotDisplaceAnotherEpisode() throws {
+        let series = try XCTUnwrap(XtreamClient.decodeItems([["series_id": 5, "name": "Test"]], categories: [],
+                                                             sourceID: id, kind: .series).first)
+        let reply = #"{"episodes":[{"id":true,"episode_id":" 2 "},{"id":1},{"id":"null"},{"id":"1\u0000x"}]}"#
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(reply.utf8)) as? [String: Any])
+        XCTAssertEqual(XtreamClient.decodeSeasons(json, series: series).first?.episodes.map(\.xtreamStreamID), ["2", "1"])
+    }
+
     func testWhyNothingCameIsTheReasonOfTheProvider() async throws {
         let server = try XCTUnwrap(URL(string: "http://account.invalid"))
         func failure(_ client: XtreamClient) async -> Error? {
@@ -71,6 +108,21 @@ final class XtreamClientTests: XCTestCase {
         XCTAssertTrue(cut is URLError, "\(String(describing: cut))")
         let empty = await failure(answers { $0 == nil ? (200, #"{"user_info":{"auth":1}}"#) : (200, "[]") })
         guard case .emptyCatalog? = empty as? IPTVError else { return XCTFail("\(String(describing: empty))") }
+    }
+
+    func testProviderStatusAloneCannotReplaceAKeptFiche() async throws {
+        let server = try XCTUnwrap(URL(string: "https://account.invalid"))
+        let film = try XCTUnwrap(XtreamClient.decodeItems([["name": "Film", "stream_id": 5]], categories: [],
+                                                         sourceID: id, kind: .movie).first)
+        for reply in [#"{"message":"busy"}"#, #"{"code":429}"#, #"{"info":null}"#, #"{"status":"error","info":[]}"#] {
+            do {
+                _ = try await answers { _ in (200, reply) }.fetchTitleInfo(server: server, username: "u", password: "p", item: film)
+                XCTFail(reply)
+            } catch IPTVError.invalidResponse {}
+        }
+        let partial = try await answers { _ in (200, #"{"message":null,"info":[],"movie_data":{"plot":"Un film."}}"#) }
+            .fetchTitleInfo(server: server, username: "u", password: "p", item: film)
+        XCTAssertEqual(partial.details.synopsis, "Un film.")
     }
 
     func testAnErrorIsNoFicheAndACutIsNoEmptyGuide() async throws {

@@ -96,14 +96,15 @@ private struct StagePictureImage: View {
     let maxPixels: Int
     /// Behind another screen: the one in front is decoded first.
     var waiting = false
+    let canLoad: Bool
     @State private var bitmap: StageBitmap?
     @State private var displayedKey = ""
     private var key: String { StageRaster.key(picture, maxPixels) }
 
     /// A decoded picture shows in the first frame: a cut between two
     /// pictures never lets the colour behind them through.
-    init(picture: FluxBackdropPicture, maxPixels: Int, waiting: Bool = false) {
-        self.picture = picture; self.maxPixels = maxPixels; self.waiting = waiting
+    init(picture: FluxBackdropPicture, maxPixels: Int, waiting: Bool = false, canLoad: Bool = true) {
+        self.picture = picture; self.maxPixels = maxPixels; self.waiting = waiting; self.canLoad = canLoad
         let key = StageRaster.key(picture, maxPixels)
         let cached = StageRaster.cache(for: maxPixels).object(forKey: key as NSString)
         _bitmap = State(initialValue: cached)
@@ -119,7 +120,8 @@ private struct StagePictureImage: View {
             }
         }
         .allowsHitTesting(false).accessibilityHidden(true)
-        .task(id: "\(key)|\(waiting)", priority: waiting ? .utility : .userInitiated) {
+        .task(id: canLoad ? "\(key)|\(waiting)" : nil, priority: waiting ? .utility : .userInitiated) {
+            guard canLoad, !Task.isCancelled else { return }
             let requested = key
             guard bitmap == nil || displayedKey != requested else { return }
             if let cached = StageRaster.cache(for: maxPixels).object(forKey: requested as NSString) {
@@ -138,7 +140,7 @@ private struct StagePictureImage: View {
 private func stagePixels(_ size: CGSize, scale: CGFloat, limit: Int?) -> Int {
     let requested = max(size.width, size.height) * scale
     let wanted = requested <= 960 ? 960 : requested <= 1920 ? 1920 : requested <= 2560 ? 2560 : 3840
-    return min(wanted, limit ?? wanted)
+    return StageRaster.pixelBudget(min(wanted, limit ?? wanted))
 }
 
 /// Pictures in turn behind a screen, each decoded before its turn comes.
@@ -160,7 +162,7 @@ struct BackdropSlideshow: View {
     @State private var shown: FluxBackdropPicture?
 
     private struct Turn: Equatable {
-        let pictures: [String]
+        let pictures: [FluxBackdropPicture]
         let interval: FluxSlideInterval
         let order: FluxSlideOrder
         let budget: Int
@@ -171,23 +173,25 @@ struct BackdropSlideshow: View {
         GeometryReader { geometry in
             let pixels = stagePixels(geometry.size, scale: displayScale, limit: pixelLimit)
             let frames = pictures
+            let canLoad = scenePhase != .background && (active || ahead)
             ZStack {
                 if let shown {
-                    StagePictureImage(picture: shown, maxPixels: pixels, waiting: !active)
+                    StagePictureImage(picture: shown, maxPixels: pixels, waiting: !active, canLoad: canLoad)
                         .id(shown.id)
                         .transition(.opacity)
                 }
             }
             .animation(plan.transition == .fade && !reduceMotion ? .easeInOut(duration: fade) : nil, value: shown)
-            .task(id: Turn(pictures: frames.map(\.id), interval: plan.interval, order: plan.order,
-                           budget: pixels, active: active && scenePhase != .background)) { await turn(frames, budget: pixels) }
+            .task(id: canLoad ? Turn(pictures: frames, interval: plan.interval, order: plan.order,
+                                     budget: pixels, active: active) : nil) {
+                if canLoad { await turn(frames, budget: pixels) }
+            }
         }
         .ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
     }
 
     private func turn(_ pictures: [FluxBackdropPicture], budget: Int) async {
-        guard !pictures.isEmpty, active || ahead || shown != nil else { return }
-        let active = active && scenePhase != .background
+        guard !Task.isCancelled, !pictures.isEmpty else { return }
         let clock = pictures[plan.slot(at: Date().timeIntervalSinceReferenceDate, count: pictures.count).current]
         if shown == nil || (!active && shown != clock) {
             // Nothing shown yet, or out of sight: no fade.
@@ -266,7 +270,8 @@ struct FluxSpaceStage: View {
     }
 
     private func pictures(_ plan: FluxBackdropPlan, space: FluxSpace) -> [FluxBackdropPicture] {
-        if plan.mode == .pictures, !plan.shown.isEmpty { return plan.shown }
+        let shown = plan.shown
+        if !shown.isEmpty { return shown }
         return FluxBackdropLibrary.pictures(for: space, holding: kind)
     }
 }

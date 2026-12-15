@@ -96,6 +96,7 @@ struct PlayerTimeline: View {
     #if !os(tvOS)
     @State private var scrubPosition: Double
     @State private var scrubRange: ClosedRange<Double>?
+    @State private var scrubAttempt: UUID?
     #endif
 
     init(playback: PlaybackController, progress: PlaybackProgress, scrubbing: Binding<Bool>,
@@ -131,20 +132,27 @@ struct PlayerTimeline: View {
             #else
             Slider(value: $scrubPosition, in: 0...1, onEditingChanged: { editing in
                 if editing {
+                    scrubAttempt = playback.generation
                     scrubRange = liveRange()
-                } else if let range = scrubRange {
-                    seekLive(range.lowerBound + scrubPosition * (range.upperBound - range.lowerBound))
-                    scrubRange = nil
                 } else {
-                    seek(scrubPosition)
+                    // A release can arrive after a zap or a decoder restart.
+                    defer { scrubRange = nil; scrubAttempt = nil }
+                    guard scrubbing, scrubAttempt == playback.generation else {
+                        scrubbing = false
+                        scrubPosition = progress.position
+                        return
+                    }
+                    if let range = scrubRange {
+                        seekLive(range.lowerBound + scrubPosition * (range.upperBound - range.lowerBound))
+                    } else { seek(scrubPosition) }
                 }
                 scrubbing = editing
                 reveal()
             }).labelsHidden().tint(.white)
                 .accessibilityLabel("Position de lecture")
-                .onDisappear { scrubbing = false; scrubRange = nil; playback.dismissSeekPreview() }
+                .onDisappear { scrubbing = false; scrubRange = nil; scrubAttempt = nil; playback.dismissSeekPreview() }
                 .onChange(of: scrubPosition) { _, value in
-                    if scrubbing, scrubRange == nil { playback.previewSeek(value) }
+                    if scrubbing, scrubAttempt == playback.generation, scrubRange == nil { playback.previewSeek(value) }
                 }
                 .onChange(of: progress.position) { _, position in if !scrubbing { scrubPosition = position } }
             #endif
@@ -426,16 +434,16 @@ struct PlayerProgrammeSchedule {
     let now: Date
     let current: EPGProgramme?
     let upcoming: [EPGProgramme]
-    let selectedID: String?
+    let index: Int?
 
     init(_ programmes: [EPGProgramme], current: EPGProgramme?, now: Date, selectedID: String? = nil) {
         self.now = now
         self.current = current
-        upcoming = programmes.filter { $0.start > now }
-        self.selectedID = selectedID
+        let future = programmes.filter { $0.start > now }
+        upcoming = future
+        index = selectedID.flatMap { id in future.firstIndex { $0.id == id } }
     }
 
-    var index: Int? { upcoming.firstIndex { $0.id == selectedID } }
     var selected: EPGProgramme? { index.map { upcoming[$0] } ?? current }
     var progress: Double? {
         guard index == nil, let current else { return nil }
@@ -543,6 +551,10 @@ struct PlayerProgrammeBrowser: View {
     }
 
     var body: some View {
+        let pages = details.map { Self.pages(for: $0, compact: compact, availableWidth: availableWidth) } ?? []
+        let page = max(0, min(summaryPage, pages.count - 1))
+        let summary = pages.isEmpty ? "" : pages[page]
+        let spoken = accessibleProgramme(summary)
         VStack(alignment: .leading, spacing: Desk.tv(8)) {
             HStack(spacing: Desk.pt(8)) {
                 GuideChannelLogo(name: channel, url: logoURL, width: Desk.pt(compact ? 38 : 54), height: Desk.pt(compact ? 26 : 34))
@@ -552,18 +564,17 @@ struct PlayerProgrammeBrowser: View {
             }
             .font(Desk.font(.callout, .semibold)).foregroundStyle(.secondary)
             HStack(spacing: Desk.pt(8)) {
-                arrow(.left)
-                action(Self.card) {
+                arrow(.left, page: page, count: pages.count)
+                action(Self.card, spoken: spoken) {
                     VStack(alignment: .leading, spacing: Desk.tv(3)) {
                         if let details {
                             Text(PlayerProgrammeSchedule.hours(details, relativeTo: schedule.now)).font(Desk.font(.caption, .semibold))
                             Text(details.title).font(Desk.font(.title2, .bold)).lineLimit(1)
                             let extras = [details.subtitle, details.category].compactMap { $0 }.filter { !$0.isEmpty }
                             if !extras.isEmpty { Text(extras.joined(separator: "  ·  ")).font(Desk.font(.callout, .semibold)).lineLimit(1) }
-                            let pages = Self.pages(for: details, compact: compact, availableWidth: availableWidth)
-                            Text(pages[min(summaryPage, pages.count - 1)])
+                            Text(summary)
                                 .font(Desk.font(.body)).frame(height: Desk.tv(86), alignment: .topLeading)
-                            Text(pages.count > 1 ? "\(summaryPage + 1) / \(pages.count)" : " ")
+                            Text(pages.count > 1 ? "\(page + 1) / \(pages.count)" : " ")
                                 .font(Desk.font(.caption)).monospacedDigit()
                         } else {
                             PlayerProgrammeSummary(schedule: schedule, status: status, accent: accent, compact: compact)
@@ -575,11 +586,11 @@ struct PlayerProgrammeBrowser: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .frame(height: Desk.tv(204), alignment: .topLeading)
                 }
-                arrow(.right)
+                arrow(.right, page: page, count: pages.count)
             }
             HStack(spacing: Desk.pt(12)) {
-                action(Self.guide) { Label(InterfaceLanguage.text("Guide TV"), systemImage: "calendar") }
-                action(Self.live) { Label("Retour au direct", systemImage: "tv") }
+                action(Self.guide, spoken: spoken) { Label(InterfaceLanguage.text("Guide TV"), systemImage: "calendar") }
+                action(Self.live, spoken: spoken) { Label("Retour au direct", systemImage: "tv") }
                 Spacer(minLength: 0)
             }
             .font(Desk.font(.callout, .semibold))
@@ -595,12 +606,11 @@ struct PlayerProgrammeBrowser: View {
         #endif
     }
 
-    private func arrow(_ direction: RemoteAction) -> some View {
+    private func arrow(_ direction: RemoteAction, page: Int, count: Int) -> some View {
         let left = direction == .left
         let available: Bool
-        if let details {
-            let count = Self.pages(for: details, compact: compact, availableWidth: availableWidth).count
-            available = left ? summaryPage > 0 : summaryPage + 1 < count
+        if details != nil {
+            available = left ? page > 0 : page + 1 < count
         } else {
             available = left ? schedule.index != nil : schedule.next != nil
         }
@@ -615,7 +625,7 @@ struct PlayerProgrammeBrowser: View {
         #endif
     }
 
-    private func action<Content: View>(_ id: String, @ViewBuilder label: @escaping () -> Content) -> some View {
+    private func action<Content: View>(_ id: String, spoken: String, @ViewBuilder label: @escaping () -> Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: Desk.pt(12))
         return Button { activate(id) } label: {
             FluxFocused(id: id, logical: focusedID == id) { lit in
@@ -628,9 +638,9 @@ struct PlayerProgrammeBrowser: View {
         .playerFocus(focus, id: id).id(id)
         .accessibilityIdentifier(id)
         .accessibilityLabel(accessibleLabel(id))
-        .accessibilityValue(id == Self.card ? accessibleProgramme : "")
+        .accessibilityValue(id == Self.card ? spoken : "")
         #if os(macOS) && FLUX_CATALOG_UI_TESTING
-        .background(CatalogDetailControlFrameProbe(identifier: id, spokenText: accessibleLabel(id) + "\n" + accessibleProgramme)
+        .background(CatalogDetailControlFrameProbe(identifier: id, spokenText: accessibleLabel(id) + "\n" + spoken)
             .allowsHitTesting(false))
         #endif
         #if os(tvOS)
@@ -660,7 +670,7 @@ struct PlayerProgrammeBrowser: View {
         }
     }
 
-    private var accessibleProgramme: String {
+    private func accessibleProgramme(_ summary: String) -> String {
         var parts = [channel]
         if let programme = details ?? schedule.selected {
             parts.append(PlayerProgrammeSchedule.hours(programme, relativeTo: schedule.now))
@@ -670,8 +680,7 @@ struct PlayerProgrammeBrowser: View {
         }
         if let details {
             parts += [details.subtitle, details.category].compactMap { $0 }
-            let pages = Self.pages(for: details, compact: compact, availableWidth: availableWidth)
-            parts.append(pages[min(summaryPage, pages.count - 1)])
+            parts.append(summary)
         } else if let next = schedule.next {
             parts.append(InterfaceLanguage.text("À suivre") + " " + next.title)
         }

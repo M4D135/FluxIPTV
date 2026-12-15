@@ -98,9 +98,12 @@ public struct PlaybackReport: Codable, Equatable, Sendable {
         else if (joins ?? 0) > 0 { found.append(.cutUnseen) }
         if appleSoundOnly == true, engine == .vlc { found.append(.soundOnly) }
         // One picture in fifty: fewer are not seen.
-        let lost = droppedFrames ?? 0
-        let sent = displayedFrames.map { $0 + lost } ?? Int(Double(openSeconds ?? 0) * (frameRate ?? 25))
-        if sent >= 500, lost * 50 >= sent { found.append(.behind) }
+        if let droppedFrames, droppedFrames > 0 {
+            let lost = Double(droppedFrames)
+            let sent = displayedFrames.map { Double($0) + lost }
+                ?? (Double(openSeconds ?? 0) * (frameRate ?? 25)).rounded(.towardZero)
+            if sent.isFinite, sent >= 500, lost * 50 >= sent { found.append(.behind) }
+        }
         // A television takes a few seconds to change its rate.
         if (openSeconds ?? 0) >= 15, let frameRate, let screenRate,
            StreamPolicy.isEven(fps: frameRate, screen: screenRate) == false { found.append(.uneven) }

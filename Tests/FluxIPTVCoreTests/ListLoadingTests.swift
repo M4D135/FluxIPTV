@@ -140,11 +140,25 @@ final class ListLoadingTests: XCTestCase {
         XCTAssertEqual(events.filter { $0 == .ended(.movie, count: 1) }.count, 1)
         XCTAssertEqual(events.filter { $0 == .ended(.series, count: nil) }.count, 1)
         for kind in IPTVMediaKind.allCases {
+            XCTAssertEqual(events.filter { $0 == .started(kind) }.count, 1)
             let start = events.firstIndex(of: .started(kind))
             let end = events.firstIndex { if case .ended(kind, _) = $0 { true } else { false } }
             XCTAssertNotNil(start)
             XCTAssertLessThan(try XCTUnwrap(start), try XCTUnwrap(end))
         }
+    }
+
+    func testCancelledParsingNeverDeliversAPartialList() async {
+        let task = Task { () -> [Int] in
+            let source = UUID()
+            let rows = (1...1024).map { ["name": "Film \($0)", "stream_id": "\($0)"] }
+            let text = (1...1024).map { "https://media.invalid/\($0).ts" }.joined(separator: "\n")
+            withUnsafeCurrentTask { $0?.cancel() }
+            return [M3UParser().parse(text, sourceID: source).count,
+                    XtreamClient.decodeItems(rows, categories: [], sourceID: source, kind: .movie).count]
+        }
+        let counts = await task.value
+        XCTAssertEqual(counts, [0, 0])
     }
 
     func testCancellingALoadStopsThePendingRequestAndReleasesItsCaller() async {

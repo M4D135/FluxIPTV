@@ -41,8 +41,9 @@ export function keyboardRules(page, skip = "#source-dialog", later = run => setT
     key(event) {
       const field = event.target;
       if (event.key !== "Enter" || !ours(field)) return false;
+      if (event.repeat) return true;
       if (field.inputMode === "none") {
-        if (!event.repeat) type(field);
+        type(field);
         return true;
       }
       if (field.form) return false;

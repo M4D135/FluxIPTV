@@ -120,21 +120,17 @@ function themePreview(theme) {
 // never the large one, and no slideshow (David, 10/12 : « rapide doit etre vraiment rapide »).
 const fluid = () => document.body.dataset.quality === "fluid";
 function setWallpaper(room, id) {
-  if (fluid()) {
-    setBackdrop(room, asset(id + ".jpg"));
-    return;
-  }
+  const {url, width} = wallpaper(id);
+  if (width) setBackdrop(room, asset(id + ".jpg"), url, null, width);
+  else setBackdrop(room, url);
+}
+export function wallpaper(id, light = fluid(), tv = document.body.classList.contains("tv-remote") || location.hostname === "appassets.androidplatform.net") {
+  if (light) return {url:asset(id + ".jpg")};
   const fullWidth = pictures.find(([key]) => key === id)?.[2] || 3840;
   // A television draws 1920 pixels across: it takes the 1920 version of the large pictures, the
   // only one the Android package carries (« c lourd comme app , on doit l'alleger », David, 10/12).
-  if (fullWidth > 1920 && (document.body.classList.contains("tv-remote") || location.hostname === "appassets.androidplatform.net")) {
-    setBackdrop(room, asset(id + ".jpg"), asset("walls-tv/" + id + ".jpg"), null, 1920);
-    return;
-  }
-  setBackdrop(room, asset(id + ".jpg"), wallpaper(id), null, fullWidth);
-}
-function wallpaper(id) {
-  return asset("walls/" + id + ".jpg");
+  if (fullWidth > 1920 && tv) return {url:asset("walls-tv/" + id + ".jpg"), width:1920};
+  return {url:asset("walls/" + id + ".jpg"), width:fullWidth};
 }
 function showLook(theme) {
   if (document.body.dataset.theme === theme) return;
@@ -175,7 +171,8 @@ function slidesFor(prefs, scope) {
 }
 function drawAlbum(prefs, room, scope) {
   const slides = slidesFor(prefs, scope);
-  const seconds = Number(prefs["seconds_" + scope]) || 60;
+  const saved = Number(prefs["seconds_" + scope]);
+  const seconds = intervals.some(([value]) => value === saved) ? saved : 60;
   const shuffle = prefs["order_" + scope] === "shuffle";
   const fade = prefs["transition_" + scope] !== "cut";
   const key = JSON.stringify([room, slides, seconds, shuffle, fade]);
@@ -197,9 +194,10 @@ function drawAlbum(prefs, room, scope) {
     if (
       fade &&
       prefs.motion !== "off" &&
+      !document.body.classList.contains("profile-reduce-motion") &&
       !matchMedia("(prefers-reduced-motion: reduce)").matches
     )
-      $("#wall img")?.animate([{ opacity: 0.25 }, { opacity: 1 }], {
+      $("#wall img")?.animate?.([{ opacity: 0.25 }, { opacity: 1 }], {
         duration: 550,
       });
   }, seconds * 1000);
@@ -327,7 +325,7 @@ export function openStudio(prefs, save, first) {
       pickedArt === "none"
         ? "none"
         : 'linear-gradient(0deg,#090a0deb,#090a0d66),url("' +
-          wallpaper(picture) +
+          wallpaper(picture).url +
           '")';
     showLook(preference(prefs, "theme", scope, "glass"));
     for (const [id, b] of shelfButtons)
@@ -425,7 +423,7 @@ export function openStudio(prefs, save, first) {
     "close",
     () => {
       dialog.remove();
-      showAppearance(prefs, "reglages");
+      if (location.hash === "#reglages") showAppearance(prefs, "reglages");
     },
     { once: true },
   );

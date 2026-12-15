@@ -1,5 +1,24 @@
+#if canImport(CryptoKit)
 import CryptoKit
 import Foundation
+
+/// Keep the existing lowercase disk keys without formatting each byte separately.
+enum ReserveMark {
+    private static let digits = Array("0123456789abcdef".utf8)
+
+    static func hex(_ value: String, bytes: Int) -> String {
+        var result = [UInt8]()
+        result.reserveCapacity(2 * bytes)
+        for byte in SHA256.hash(data: Data(value.utf8)).prefix(bytes) {
+            result.append(digits[Int(byte >> 4)])
+            result.append(digits[Int(byte & 15)])
+        }
+        return String(decoding: result, as: UTF8.self)
+    }
+}
+#endif
+
+#if canImport(CryptoKit) && canImport(SQLite3) && canImport(Darwin)
 import SQLite3
 
 /// What a provider says of its titles, kept on the device: the stories, the
@@ -39,7 +58,7 @@ public actor TitleReserve {
 
     private let file: URL
     private var database: OpaquePointer?
-    private var keys: [String: SymmetricKey] = [:]
+    private var keys: [UUID: (digest: SHA256.Digest, key: SymmetricKey)] = [:]
     /// The disk refused: nothing is tried again before then.
     private var refused = Date.distantPast
     static let refusal: TimeInterval = 60
@@ -55,7 +74,7 @@ public actor TitleReserve {
     deinit { if let database { sqlite3_close_v2(database) } }
 
     public static func mark(of name: String) -> String {
-        SHA256.hash(data: Data(name.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
+        ReserveMark.hex(name, bytes: 8)
     }
 
     public func read<Value: Decodable & Sendable>(_ leaf: Leaf, as type: Value.Type = Value.self, of key: Key, secret: String) -> (value: Value, kept: Date)? {
@@ -104,10 +123,12 @@ public actor TitleReserve {
     public func fresh(of source: UUID, now: Date = Date()) -> [String: Set<String>] {
         var found: [String: Set<String>] = [:]
         for (leaf, age) in [(Leaf.silence, Self.silenceFreshness), (.info, Self.freshness)] {
-            guard let statement = prepared("SELECT title, name FROM feuille WHERE leaf = ?1 AND source = ?2 AND kept > ?3") else { return found }
+            guard let statement = prepared("SELECT title, name FROM feuille WHERE leaf = ?1 AND source = ?2 AND kept > ?3 AND kept <= ?4") else { return found }
             defer { sqlite3_finalize(statement) }
             bind([leaf.rawValue, source.uuidString], to: statement)
             sqlite3_bind_double(statement, 3, now.timeIntervalSince1970 - age)
+            // Same tolerance for a clock set back as when replacing a leaf.
+            sqlite3_bind_double(statement, 4, now.timeIntervalSince1970 + 60)
             while sqlite3_step(statement) == SQLITE_ROW {
                 // A preparation given up wants none of it.
                 if Task.isCancelled { return found }
@@ -157,6 +178,7 @@ public actor TitleReserve {
 
     /// - Parameter opening: what opens it from now on, for a source that stays.
     public func remove(source: UUID, opening secret: String? = nil) {
+        keys.removeValue(forKey: source)
         opens[source] = secret.map(Self.mark) ?? ""
         guard let statement = prepared("DELETE FROM feuille WHERE source = ?1") else { return }
         bind([source.uuidString], to: statement)
@@ -177,6 +199,7 @@ public actor TitleReserve {
     private static func sort(_ leaf: Leaf, of source: UUID) -> String { source.uuidString + "|" + leaf.rawValue }
 
     public func removeAll(now: Date = Date()) {
+        keys.removeAll()
         emptied[Self.everything] = now
         close()
         refused = .distantPast
@@ -215,11 +238,12 @@ public actor TitleReserve {
     private static let copied = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
     private func seal(_ source: UUID, _ secret: String) -> SymmetricKey {
-        let id = source.uuidString + "|" + secret
-        if let known = keys[id] { return known }
-        let made = HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: Data(secret.utf8)), salt: Data(source.uuidString.utf8),
+        // Swift strings may compare equal even when their UTF-8 bytes differ.
+        let bytes = Data(secret.utf8), digest = SHA256.hash(data: bytes)
+        if let known = keys[source], known.digest == digest { return known.key }
+        let made = HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: bytes), salt: Data(source.uuidString.utf8),
                                           info: Data("flux fiches 1".utf8), outputByteCount: 32)
-        keys[id] = made
+        keys[source] = (digest, made)
         return made
     }
 
@@ -273,3 +297,4 @@ public actor TitleReserve {
         return nil
     }
 }
+#endif

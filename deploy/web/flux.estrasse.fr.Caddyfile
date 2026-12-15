@@ -17,13 +17,12 @@ flux.estrasse.fr {
         # The addresses of the versions gone, kept on a television or a phone, lead to the downloads.
         @gone path /lg /lg/ /lg.html /iphone /iphone/
         redir @gone / 302
-    }
-    root * /home/ddd/apps/fluxiptv-web/current
-    @downloads path /telechargements/*
-    root @downloads /home/ddd/apps/fluxiptv-web
-    header @downloads {
-        Content-Disposition attachment
-        >Cache-Control "private, no-store"
+        # Set the default first, then override it only for the separate package tree.
+        root * /home/ddd/apps/fluxiptv-web/current
+        @downloads path /telechargements/*
+        root @downloads /home/ddd/apps/fluxiptv-web
+        header @downloads Content-Disposition attachment
+        header @downloads >Cache-Control "private, no-store"
     }
     @androidPackage path /telechargements/*/FLUX-Android.apk
     header @androidPackage {
@@ -42,6 +41,7 @@ flux.estrasse.fr {
     # reads « ERR_HTTP_RESPONSE_CODE_FAILURE », with no way out (David, 9/12).
     handle_errors 404 {
         import security_headers
+        header -Content-Disposition
         root * /home/ddd/apps/fluxiptv-web/current
         rewrite * /introuvable.html
         header Cache-Control "no-store"

@@ -58,6 +58,12 @@ private actor ArtworkFlights {
 /// Each transfer has its own body and cancellation, while the shared session reuses connections.
 final class ArtworkTransfer: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     static let maximumBytes = 8 * 1024 * 1024
+    private let limit: Int
+
+    init(limit: Int = ArtworkTransfer.maximumBytes) {
+        self.limit = limit
+    }
+
     private let lock = NSLock()
     private var stopped = false
     private var task: URLSessionDataTask?
@@ -73,6 +79,7 @@ final class ArtworkTransfer: NSObject, URLSessionDataDelegate, @unchecked Sendab
 
     /// With `since`: its server had nothing newer to give.
     var isUnchanged: Bool { lock.lock(); defer { lock.unlock() }; return answer == 304 }
+    var isOK: Bool { lock.lock(); defer { lock.unlock() }; return answer == 200 }
     /// It asks for fewer questions.
     var isBusy: Bool { lock.lock(); defer { lock.unlock() }; return answer == 429 }
     private var answer: Int?
@@ -111,14 +118,14 @@ final class ArtworkTransfer: NSObject, URLSessionDataDelegate, @unchecked Sendab
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
                     completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
         status = (response as? HTTPURLResponse)?.statusCode
-        accepted = status.map { (200..<300).contains($0) } == true
-            && response.expectedContentLength <= Int64(Self.maximumBytes)
+        // We never request a range. A partial body can still decode as an image.
+        accepted = status == 200 && response.expectedContentLength <= Int64(limit)
         completionHandler(accepted ? .allow : .cancel)
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
         guard accepted else { return }
-        guard data.count <= Self.maximumBytes - body.count else {
+        guard data.count <= limit - body.count else {
             accepted = false
             body = Data()
             dataTask.cancel()
@@ -250,8 +257,42 @@ enum ArtworkLoader {
         }
         #endif
     }
+    // ImageIO can identify even the first few bytes of a truncated file.
+    // Accept trailing data but never replace a kept picture without its end.
+    private static let jpegEnd = Data([0xff, 0xd9])
+    private static let pngEnd = Data([0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82])
+    // An EXIF preview may have its own JPEG end before the main scan starts.
+    private static func jpegScan(_ data: Data) -> Int? {
+        data.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) -> Int? in
+            var offset = 2
+            while offset < bytes.count, bytes[offset] == 0xff {
+                repeat { offset += 1 } while offset < bytes.count && bytes[offset] == 0xff
+                guard offset < bytes.count else { return nil }
+                let marker = bytes[offset]
+                offset += 1
+                if marker == 0x01 { continue }
+                guard marker != 0xd9, offset + 2 <= bytes.count else { return nil }
+                let length = Int(bytes[offset]) * 256 + Int(bytes[offset + 1])
+                guard length >= 2, length <= bytes.count - offset else { return nil }
+                offset += length
+                if marker == 0xda { return data.startIndex + offset }
+            }
+            return nil
+        }
+    }
+
+    private static func hasEnding(_ data: Data) -> Bool {
+        if data.starts(with: [0xff, 0xd8]) {
+            guard let start = jpegScan(data) else { return false }
+            return data.range(of: jpegEnd, options: .backwards, in: start..<data.endIndex) != nil
+        }
+        if data.starts(with: [0x89, 0x50, 0x4e, 0x47]) { return data.range(of: pngEnd, options: .backwards) != nil }
+        return true
+    }
+
     private static func isPicture(_ data: Data) -> Bool {
-        guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache as String: false] as CFDictionary) else { return false }
+        guard hasEnding(data),
+              let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache as String: false] as CFDictionary) else { return false }
         return CGImageSourceGetType(source) != nil && CGImageSourceGetCount(source) > 0
     }
     #if FLUX_CATALOG_UI_TESTING
@@ -298,17 +339,40 @@ enum ArtworkLoader {
     /// artwork shares; nothing for an answer that is not a picture's. `kept`:
     /// the device had them.
     static func bytes(_ url: URL, pixels: Int) async -> (data: Data, kept: Bool)? {
-        if let kept = await Task.detached(priority: .userInitiated, operation: { reserve.read(url, pixels: pixels) }).value { return (kept, true) }
-        guard !misses.holds(url), await gate.acquire() else { return nil }
+        if let kept = await readKept(url, pixels: pixels, priority: .userInitiated, read: { $0 }) { return (kept, true) }
+        guard !Task.isCancelled, !misses.holds(url), await gate.acquire() else { return nil }
         let result = await transfer(url)
         await gate.release()
         return result.map { ($0, false) }
     }
 
+    // A slow disk must not keep an unbounded line of downloads and bitmaps
+    // alive after their tiles have gone. Only the optional disk copy can skip.
+    private final class PendingCopies: @unchecked Sendable {
+        let queue = DispatchQueue(label: "flux.artwork.copies", qos: .background, autoreleaseFrequency: .workItem)
+        private let lock = NSLock()
+        private var available = connections * ArtworkTransfer.maximumBytes
+
+        func submit(cost: Int, write: @escaping @Sendable () -> Void) {
+            lock.lock()
+            guard cost <= available else { lock.unlock(); return }
+            available -= cost
+            lock.unlock()
+            queue.async {
+                write()
+                self.lock.lock(); self.available += cost; self.lock.unlock()
+            }
+        }
+    }
+    private static let copies = PendingCopies()
+
     /// Bytes that gave a picture stay on the device, behind everything else.
     /// `drawn`: the copy of that size, where it was already made.
     static func keepDrawn(_ data: Data, for url: URL, pixels: Int, drawn: CGImage? = nil) {
-        Task.detached(priority: .background) { _ = keep(data, for: url, pixels: pixels, drawn: drawn) }
+        guard !url.isFileURL, reserve.isOpen else { return }
+        let image = data.count > ArtworkReserve.wholeLimit ? drawn : nil
+        let cost = max(64 * 1024, data.count) + (image.map { $0.bytesPerRow * $0.height } ?? 0)
+        copies.submit(cost: cost) { _ = keep(data, for: url, pixels: pixels, drawn: image) }
     }
     /// Bytes that gave none: cut short as they were written, or no picture.
     static func undrawable(_ url: URL, kept: Bool) {
@@ -322,6 +386,10 @@ enum ArtworkLoader {
         guard !misses.holds(url) else { return (nil, false) }
         let transfer = ArtworkTransfer()
         let data = await transfer.data(from: url, using: quietly ? quietSession : session)
+        if let bytes = data, !hasEnding(bytes) {
+            if !Task.isCancelled { misses.record(.failed, for: url) }
+            return (nil, false)
+        }
         if data != nil { misses.answered(url) }
         // A connection that is counted lets nothing be kept ahead: it says
         // nothing of the server, which answers what is on screen.
@@ -363,22 +431,28 @@ enum ArtworkLoader {
 
     /// The picture that the device kept of `url`, if it did.
     private static func loadKept(_ url: URL, size: Size) async -> FluxBitmap? {
-        guard reserve.isOpen, await readers.acquire() else { return nil }
         let pixels = size.pixels
-        let worker = Task.detached(priority: .utility) { () -> FluxBitmap? in
+        guard let result = await readKept(url, pixels: pixels, priority: .utility, read: { decode($0, pixels: pixels) }) else { return nil }
+        remember(result, for: url, size: size)
+        return result
+    }
+
+    // Banners and tiles share the same cancellable disk budget.
+    private static func readKept<Value: Sendable>(_ url: URL, pixels: Int, priority: TaskPriority,
+                                                  read: @escaping @Sendable (Data) -> Value?) async -> Value? {
+        guard reserve.isOpen, await readers.acquire() else { return nil }
+        let worker = Task.detached(priority: priority) { () -> Value? in
             guard !Task.isCancelled, let data = reserve.read(url, pixels: pixels) else { return nil }
-            guard let bitmap = decode(data, pixels: pixels) else {
+            guard !Task.isCancelled, hasEnding(data), let value = read(data) else {
                 // Cut short as it was written, or no picture at all.
                 if !Task.isCancelled { reserve.remove(url) }
                 return nil
             }
-            return bitmap
+            return value
         }
         let result = await withTaskCancellationHandler(operation: { await worker.value }, onCancel: { worker.cancel() })
         await readers.release()
-        guard !Task.isCancelled, let result else { return nil }
-        remember(result, for: url, size: size)
-        return result
+        return Task.isCancelled ? nil : result
     }
 
     private static func remember(_ bitmap: FluxBitmap, for url: URL, size: Size) {
@@ -410,7 +484,8 @@ enum ArtworkLoader {
     /// else a copy of the size it is drawn at. `drawn`: that copy, where it
     /// was already made.
     private static func keep(_ data: Data, for url: URL, pixels: Int, drawn: CGImage? = nil) -> Bool {
-        guard reserve.isOpen, !url.isFileURL, let made = copy(of: data, pixels: pixels, drawn: drawn) else { return false }
+        guard reserve.isOpen, !url.isFileURL, hasEnding(data),
+              let made = copy(of: data, pixels: pixels, drawn: drawn) else { return false }
         return reserve.write(made.data, for: url, grain: made.grain)
     }
     private static func copy(of data: Data, pixels: Int, drawn: CGImage? = nil) -> (data: Data, grain: ArtworkReserve.Grain)? {
@@ -457,7 +532,7 @@ enum ArtworkLoader {
         remember(result, for: url, size: size)
         // It shows first, and is kept after: a logo at the size of a sleeve, which
         // serves every frame it may be drawn in.
-        Task.detached(priority: .background) { _ = keep(data, for: url, pixels: max(Size.sleeve.pixels, pixels), drawn: size == .logo ? nil : result.image) }
+        keepDrawn(data, for: url, pixels: max(Size.sleeve.pixels, pixels), drawn: size == .logo ? nil : result.image)
         return result
     }
 }
@@ -472,12 +547,14 @@ enum ArtworkLoader {
     /// The list is left: a stream that opens has the network to itself.
     static func stop() { work?.cancel(); work = nil }
 
-    static func prepare(_ urls: [URL], size: ArtworkLoader.Size = .sleeve) {
+    static func prepare(size: ArtworkLoader.Size, pictures: @escaping @Sendable () -> [URL]) {
         work?.cancel()
-        work = Task {
+        work = Task.detached(priority: .utility) {
             // The pictures of the rows that show go first, and nothing is
             // asked for while a list is running past.
             try? await Task.sleep(for: .milliseconds(180))
+            guard !Task.isCancelled else { return }
+            let urls = pictures()
             guard !Task.isCancelled else { return }
             await ArtworkLoader.prepare(urls, size: size)
         }
@@ -494,11 +571,21 @@ struct ArtworkView<Placeholder: View>: View {
     /// One more for each picture that came in.
     @State private var arrivals = 0
 
-    /// The picture shown, and its address: kept while the view lives,
-    /// whatever the cache lets go.
+    private struct Request: Equatable {
+        let url: URL
+        let size: ArtworkLoader.Size
+    }
+    private var request: Request? { artworkEnabled ? url.map { Request(url: $0, size: size) } : nil }
+
+    /// Keep a visible picture across cache evictions, not across lazy row reuse.
     private final class Held {
-        var url: URL?
+        var request: Request?
         var bitmap: FluxBitmap?
+
+        func clear() {
+            request = nil
+            bitmap = nil
+        }
     }
 
     init(url: URL?, fit: Bool, size: ArtworkLoader.Size = .sleeve, @ViewBuilder placeholder: () -> Placeholder) {
@@ -512,12 +599,12 @@ struct ArtworkView<Placeholder: View>: View {
     /// placeholder.
     private var bitmap: FluxBitmap? {
         _ = arrivals
-        guard artworkEnabled, let url else { return nil }
-        if held.url == url, let bitmap = held.bitmap { return bitmap }
+        guard let request else { return nil }
+        if held.request == request, let bitmap = held.bitmap { return bitmap }
         // Decoded for another size, it shows until the one asked for comes:
         // a change of look in the catalogue shows no empty sleeve.
-        guard let cached = ArtworkLoader.cached(url, size: size) else { return ArtworkLoader.anyCached(url) }
-        held.url = url
+        guard let cached = ArtworkLoader.cached(request.url, size: size) else { return ArtworkLoader.anyCached(request.url) }
+        held.request = request
         held.bitmap = cached
         return cached
     }
@@ -529,17 +616,16 @@ struct ArtworkView<Placeholder: View>: View {
                     .resizable().aspectRatio(contentMode: fit ? .fit : .fill)
             } else { placeholder }
         }
-        .task(id: artworkEnabled ? url : nil) {
-            guard artworkEnabled, let url else {
-                held.url = nil
-                held.bitmap = nil
-                return
-            }
-            guard held.url != url || held.bitmap == nil else { return }
-            guard let loaded = await ArtworkLoader.load(url, size: size), !Task.isCancelled else { return }
-            held.url = url
+        .task(id: request) {
+            guard !Task.isCancelled else { return }
+            guard let request else { held.clear(); return }
+            guard held.request != request || held.bitmap == nil else { return }
+            held.clear()
+            guard let loaded = await ArtworkLoader.load(request.url, size: size), !Task.isCancelled else { return }
+            held.request = request
             held.bitmap = loaded
             arrivals += 1
         }
+        .onDisappear { held.clear() }
     }
 }

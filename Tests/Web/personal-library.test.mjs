@@ -162,3 +162,195 @@ test("a picture chosen by hand leaves the device only when it is one of TMDB", (
     { id: "movie:one", artworkURL: "https://image.tmdb.org/t/p/w500/poster.jpg" }, { id: "movie:two", title: "Deux" }]);
   assert.equal(library.activeProfile.overrides.length, 3, "the profile keeps them");
 });
+
+test("une fenêtre antérieure au code parental ne peut pas le remplacer sans vérification", async () => {
+  const storage = memory(), first = createPersonalLibrary({ storage }), stale = createPersonalLibrary({ storage });
+  await first.setParentalPIN("1234");
+  await assert.rejects(stale.setParentalPIN("2345"), /incorrect/);
+  assert.equal(await first.unlock("1234"), true);
+});
+
+test("deux créations simultanées du code parental ne se remplacent pas", async () => {
+  const storage = memory(), first = createPersonalLibrary({ storage }), second = createPersonalLibrary({ storage });
+  const result = await Promise.allSettled([first.setParentalPIN("1234"), second.setParentalPIN("2345")]);
+  assert.equal(result.filter(r => r.status === "fulfilled").length, 1);
+  assert.equal(await first.unlock(result[0].status === "fulfilled" ? "1234" : "2345"), true);
+});
+
+test("un code changé pendant la restauration ne donne pas accès au profil adulte", async () => {
+  const storage = memory(), library = createPersonalLibrary({ storage });
+  await library.setParentalPIN("1234");
+  const child = library.addProfile("Enfant", true);
+  await library.switchProfile(child);
+  const other = memory(), fresh = createPersonalLibrary({ storage: other });
+  await fresh.setParentalPIN("2345");
+  const key = PERSONAL_LIBRARY_KEY + ".parent-lock";
+  await assert.rejects(library.switchProfile("principal", {
+    pin: "1234", apply: () => storage.setItem(key, other.getItem(key)),
+  }), /verrou parental/);
+  assert.equal(library.activeProfileID, child);
+});
+
+test("un document présent mais vide ou corrompu ne devient jamais un profil adulte neuf", () => {
+  for (const raw of ["", "false", "null", "0"]) {
+    const storage = memory();
+    storage.setItem(PERSONAL_LIBRARY_KEY, raw);
+    assert.throws(() => createPersonalLibrary({ storage }));
+    assert.equal(storage.getItem(PERSONAL_LIBRARY_KEY), raw);
+  }
+});
+
+test("une copie locale modifiée ailleurs est conservée pendant un changement de profil", async () => {
+  const storage = memory(), first = createPersonalLibrary({ storage });
+  const secondID = first.addProfile("Autre");
+  const second = createPersonalLibrary({ storage });
+  first.saveLegacyState({ position: 99 });
+  await second.switchProfile(secondID);
+  const loaded = createPersonalLibrary({ storage });
+  await loaded.switchProfile("principal");
+  assert.deepEqual(loaded.legacyState(), { position: 99 });
+});
+
+test("le changement sans capture n’écrit pas une seconde copie si le stockage est plein", async () => {
+  const storage = memory(), lib = createPersonalLibrary({ storage });
+  const id = lib.addProfile("Autre");
+  const write = storage.setItem;
+  storage.setItem = (key, value) => {
+    if (key.endsWith(".local")) throw new DOMException("full", "QuotaExceededError");
+    write(key, value);
+  };
+  await lib.switchProfile(id);
+  assert.equal(lib.activeProfileID, id);
+});
+
+test("une écriture concurrente pendant la capture annule le changement sans écraser la nouvelle position", async () => {
+  const storage = memory(), first = createPersonalLibrary({ storage });
+  const id = first.addProfile("Autre"), second = createPersonalLibrary({ storage });
+  await assert.rejects(first.switchProfile(id, {
+    capture: () => ({ position: 13 }), apply: () => second.saveLegacyState({ position: 25 }),
+  }), /autre fenêtre/);
+  assert.equal(first.activeProfileID, "principal");
+  assert.deepEqual(first.legacyState(), { position: 25 });
+});
+
+test("deux fenêtres ne se relancent pas en observant les mêmes épisodes", t => {
+  const storage = memory();
+  const first = createPersonalLibrary({ storage, now: () => 1000 });
+  first.followSeries("serie", "source", "Série", ["e1", "e2"]);
+  const second = createPersonalLibrary({ storage, now: () => 2000 });
+  const write = t.mock.method(storage, "setItem");
+  assert.deepEqual(second.observeEpisodes("serie", ["e2", "e1"]), []);
+  assert.equal(write.mock.callCount(), 0);
+  assert.deepEqual(first.observeEpisodes("serie", ["e1", "e2", "e3"]), ["e3"]);
+  assert.equal(write.mock.callCount(), 1);
+  first.hideItems(["film"]);
+  first.observeEpisodes("serie", ["e1", "e2", "e3"]);
+  assert.equal(first.canUndo, true);
+  assert.deepEqual(first.activeProfile.followedSeries[0].newEpisodeIDs, ["e3"]);
+});
+
+test("l’aperçu refuse les dates impossibles et les tableaux déguisés en codes", () => {
+  const leap = fixture();
+  leap.exportedAt = "2024-02-29T23:00:00-03:00";
+  assert.equal(previewPersonalBackup(JSON.stringify(leap)).exportedAt, leap.exportedAt);
+  for (const change of [
+    data => { data.exportedAt = "2025-02-29T00:00:00Z"; },
+    data => { data.profiles[0].portableState.audioPreferences.audioLanguage = ["fr"]; },
+    data => { data.profiles[0].overrides.push({ id: "film", tmdbID: ["5"] }); },
+  ]) {
+    const data = fixture();
+    change(data);
+    assert.throws(() => previewPersonalBackup(JSON.stringify(data)));
+  }
+});
+
+test("une modification de profil pendant l’ouverture de la fenêtre ne peut pas être écrasée", () => {
+  const storage = memory(), first = createPersonalLibrary({ storage });
+  const read = storage.getItem;
+  let changed = false;
+  storage.getItem = key => {
+    const bytes = read(key);
+    if (!changed && key === PERSONAL_LIBRARY_KEY) {
+      changed = true;
+      first.hideItems(["movie-hidden"]);
+    }
+    return bytes;
+  };
+  const stale = createPersonalLibrary({ storage });
+  assert.throws(() => stale.hideItems(["another"]), /autre fenêtre/);
+  assert.deepEqual(first.activeProfile.hiddenIDs, ["movie-hidden"]);
+  assert.deepEqual(createPersonalLibrary({ storage }).activeProfile.hiddenIDs, ["movie-hidden"]);
+});
+
+test("une capture inchangée n’écrit pas le profil et ne consomme pas son annulation", () => {
+  const storage = memory(), library = createPersonalLibrary({ storage });
+  library.hideItems(["film"]);
+  const snapshot = library.activeProfile.portableState;
+  storage.setItem = () => { throw new DOMException("Plein", "QuotaExceededError"); };
+  assert.deepEqual(library.setPortableState(snapshot), library.activeProfile);
+  assert.equal(library.canUndo, true);
+  storage.values.set(PERSONAL_LIBRARY_KEY, "{}");
+  assert.throws(() => library.setPortableState(snapshot), /autre fenêtre/);
+});
+
+test("l’indentation ne prive pas un grand historique d’une sauvegarde sous les 2 Mio", () => {
+  const library = createPersonalLibrary({ storage: memory() });
+  const state = library.activeProfile.portableState;
+  state.history = Array.from({ length: 9500 }, (_, i) => ({
+    id: "00000000-0000-4000-8000-000000000001:movie-" + i, seconds: 180, duration: 7200,
+    completed: false, updated: "2026-01-02T10:00:00Z",
+  }));
+  library.setPortableState(state);
+  const bytes = library.exportBackup();
+  assert.ok(new TextEncoder().encode(bytes).length < MAX_BACKUP_BYTES);
+  const preview = previewPersonalBackup(bytes);
+  assert.equal(preview.summary.history, state.history.length);
+  assert.deepEqual(preview.profiles[0].portableState.history.at(-1), state.history.at(-1));
+});
+
+test("un déverrouillage tardif ne bénéficie ni au profil suivant ni au panneau quitté", async () => {
+  const library = createPersonalLibrary({ storage: memory() });
+  await library.setParentalPIN("1234");
+  const second = library.addProfile("Autre");
+  const delayed = library.unlock("1234");
+  await library.switchProfile(second);
+  assert.equal(await delayed, false);
+  assert.equal(library.managementUnlocked, false);
+  let open = true;
+  const closed = library.unlock("1234", () => open);
+  open = false;
+  assert.equal(await closed, false);
+  assert.equal(library.managementUnlocked, false);
+  const locked = library.unlock("1234");
+  library.lock();
+  assert.equal(await locked, false);
+  assert.equal(library.managementUnlocked, false);
+});
+
+test("l’état du panneau tient compte du code créé ou modifié dans une autre fenêtre", async () => {
+  const storage = memory(), first = createPersonalLibrary({ storage }), stale = createPersonalLibrary({ storage });
+  await first.setParentalPIN("1234");
+  assert.ok(stale.hasParentalPIN);
+  assert.equal(stale.managementUnlocked, false);
+  assert.ok(await stale.unlock("1234"));
+  await first.setParentalPIN("5678", "1234");
+  assert.equal(stale.managementUnlocked, false);
+});
+
+test("ni l’import ni Annuler ne peuvent se perdre au milieu d’un changement de profil", async () => {
+  const storage = memory(), library = createPersonalLibrary({ storage });
+  const second = library.addProfile("Autre");
+  library.hideItems(["film"]);
+  const backup = JSON.stringify(fixture());
+  let finish;
+  const switching = library.switchProfile(second, { apply: () => new Promise(resolve => { finish = resolve; }) });
+  assert.throws(() => library.importBackup(backup), /changement de profil/);
+  assert.throws(() => library.undo(), /changement de profil/);
+  finish();
+  await switching;
+  library.importBackup(backup);
+  const reloaded = createPersonalLibrary({ storage });
+  assert.equal(reloaded.activeProfileID, second);
+  assert.equal(reloaded.document.profiles.length, 3);
+  assert.deepEqual(reloaded.document.profiles[0].hiddenIDs, ["film"]);
+});

@@ -126,6 +126,7 @@ export function editingControl(target) {
 export function installRemoteControls({ document:doc = document, read, write, execute, profile = "keyboard" }) {
   let state = normalizeRemoteState(read(), profile), capture, captureTimer;
   const held = new Set(), consumed = new Set(), forwarded = new Map();
+  const physicalKeys = new Map();
   const win = doc.defaultView;
   const consume = event => { event.preventDefault(); event.stopImmediatePropagation(); };
   const recovering = () => Boolean(doc.querySelector('.remote-config,dialog[open][data-remote-dialog]'));
@@ -141,13 +142,15 @@ export function installRemoteControls({ document:doc = document, read, write, ex
     capture = null;
     callback(result);
   }
-  function forward(event, key, target) {
+  function forward(event, press) {
+    const {key, target} = press;
     const mapped = new win.KeyboardEvent(event.type, { key, code:key, bubbles:true, cancelable:true, repeat:event.repeat });
     Object.defineProperty(mapped, "fluxMapped", { value:true });
     const allowed = target.dispatchEvent(mapped);
+    if (event.type === "keydown" && !event.repeat) press.activate = allowed;
     // Synthetic events intentionally have no browser activation default. onHold/seek
     // handlers cancel them themselves, preserving their complete down/up lifecycle.
-    if (event.type === "keyup" && key === "Enter" && allowed && target.isConnected && target === doc.activeElement &&
+    if (event.type === "keyup" && key === "Enter" && press.activate && allowed && target.isConnected && target === doc.activeElement &&
         target.matches('button:not(:disabled),a[href],summary,input[type="checkbox"],input[type="radio"]')) target.click();
   }
   /** The press goes on under the name of `key`: the screens read that name. */
@@ -158,19 +161,24 @@ export function installRemoteControls({ document:doc = document, read, write, ex
     // Each directional repeat starts from the newly focused control. Only OK
     // keeps its original target so a long press cannot activate another item.
     else if (key !== "Enter") press.target = event.target;
-    forward(event, press.key, press.target);
+    forward(event, press);
   }
   function handle(event) {
     if (event.fluxMapped) return;
-    const token = keyToken(event);
+    const code = event.code && event.code !== "Unidentified" ? event.code : event.keyCode;
+    const token = ((event.type === "keyup" || event.repeat) && physicalKeys.get(code)) || keyToken(event);
     if (event.type === "keyup") {
+      physicalKeys.delete(code);
       held.delete(token);
       if (consumed.delete(token)) { consume(event); return; }
       const press = forwarded.get(token);
-      if (press) { forwarded.delete(token); consume(event); forward(event, press.key, press.target); }
+      if (press) { forwarded.delete(token); consume(event); forward(event, press); }
       return;
     }
+    // The first press may have opened a field or changed the bindings.
+    if (event.repeat && consumed.has(token)) { consume(event); return; }
     const alreadyHeld = held.has(token);
+    if (code && token && !event.repeat) physicalKeys.set(code, token);
     if (token) held.add(token);
     if (capture) {
       if (backKeys.has(token)) { consumed.add(token); consume(event); finishCapture({type:"cancelled"}); return; }
@@ -216,7 +224,7 @@ export function installRemoteControls({ document:doc = document, read, write, ex
   function release() {
     // Losing the window cancels a press; it must never activate the focused item.
     for (const press of forwarded.values()) press.target.dispatchEvent(new win.Event("blur"));
-    forwarded.clear(); held.clear(); consumed.clear();
+    forwarded.clear(); physicalKeys.clear(); held.clear(); consumed.clear();
     finishCapture({type:"cancelled"});
   }
   doc.addEventListener("keydown", handle, true);

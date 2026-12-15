@@ -139,7 +139,11 @@ import zipfile
 from pathlib import Path
 
 aar, listing, output = map(Path, sys.argv[1:])
-removed = [line[:-len(".java")] for line in listing.read_text().split() if line.endswith(".java")]
+# Only package paths appear in the JAR, without Gradle's source set prefix.
+removed = {line.removeprefix("main/java/")[:-len(".java")]
+           for line in listing.read_text().splitlines() if line.endswith(".java")}
+# The application provides this class itself, even if an upstream header changes.
+removed.add("org/videolan/libvlc/RendererDiscoverer")
 with zipfile.ZipFile(aar) as archive:
     classes = archive.read("classes.jar")
 kept = 0
@@ -171,8 +175,14 @@ build_native() {
     ls -l "$artifacts/jni/$abi"
 
     # The contribs were configured without GPL code, and none of the GPL ones was installed.
-    if grep -q '^GPL *:=' "$contrib/config.mak"; then
+    if [[ ! -f $contrib/config.mak || ! -s $contrib/config.mak ]]; then
+        echo "Configuration des contribs absente ou vide" | tee -a "$receipt"
+        audit=failed
+    elif grep -Eq '^[[:space:]]*GPL[[:space:]]*:?=' "$contrib/config.mak"; then
         echo "Les contribs ont été configurées avec du code GPL" | tee -a "$receipt"
+        audit=failed
+    elif [[ $? != 1 ]]; then
+        echo "Lecture de la configuration des contribs impossible" | tee -a "$receipt"
         audit=failed
     fi
     for package in $gpl_contribs; do
@@ -181,9 +191,12 @@ build_native() {
             audit=failed
         fi
     done
-    ffmpeg=$(grep -rhs --include=config.h 'define FFMPEG_LICENSE' "$contrib" | sort -u || true)
+    if ! ffmpeg=$(grep -rhE --include=config.h 'define[[:space:]]+FFMPEG_LICENSE' "$contrib" | sort -u); then
+        audit=failed
+    fi
     printf 'ffmpeg=%s\n' "$ffmpeg" >> "$receipt"
-    if [[ -z $ffmpeg || $ffmpeg == *'"GPL'* || $ffmpeg == *nonfree* ]]; then
+    if [[ -z $ffmpeg || $ffmpeg == *nonfree* ]] ||
+        grep -Evq '^[[:space:]]*#define[[:space:]]+FFMPEG_LICENSE[[:space:]]+"LGPL( version [^"]+)?"[[:space:]]*$' <<< "$ffmpeg"; then
         echo "Licence de FFmpeg inattendue" | tee -a "$receipt"
         audit=failed
     fi

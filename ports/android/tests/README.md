@@ -84,9 +84,29 @@ libVLC est sous LGPL, mais la bibliothèque que VideoLAN publie pour Android est
 
 Ce qui manque à cette bibliothèque par rapport à celle de VideoLAN : les menus de DVD, les scripts Lua, et une cinquantaine de modules sous GPL, dont le désentrelacement logiciel (son algorithme yadif porte un en-tête GPL), les mixages mono, Dolby Surround et casque, la rotation libre et les sorties RTP.
 
-Rien de `VlcPlayer` ne se teste hors d’Android. `Tests/Web/device-player.test.mjs` couvre l’ordre des lecteurs, les pistes et les sous-titres avec un faux lecteur. Sur un émulateur arm64 (Android 15), avec le faux fournisseur de la boucle locale : direct HLS et MPEG-TS (image en deux secondes, décodage matériel), changement de chaîne, film (durée, déplacement, pause, vitesse, fin, relance, reprise), chaîne absente (dite en deux secondes), fournisseur qui raccroche, image figée, sortie et retour dans l’application. **La bibliothèque 32 bits (armeabi-v7a), celle des boîtiers Android TV courants, ne s’exécute sur aucun émulateur d’un Mac Apple Silicon** : elle n’est éprouvée que par sa construction et son contrôle.
+Le test JVM `VideoOutputTest` simule une disparition de la sortie vidéo après la première image. Une pause, une attente réseau ou un changement de résolution bref doivent laisser la lecture se poursuivre. Après douze secondes de lecture sans sortie vidéo, la page essaie le lecteur suivant. Avec le SDK et les classes libVLC déjà présents, depuis la racine après la compilation ci-dessus, lancer les tests de plateforme sans charger les bibliothèques natives.
+
+```sh
+sdk="$ANDROID_HOME/platforms/android-35/android.jar"
+vlc=build/AndroidDecoder/libvlc-classes.jar
+javac --release 8 -cp "$sdk:$vlc" -d "$classes" ports/android/src/fr/estrasse/flux/*.java ports/android/libvlc/org/videolan/libvlc/*.java ports/android/tests/platform/*.java
+for t in ports/android/tests/platform/*Test.java; do
+  java -ea -cp "$classes:$sdk:$vlc" fr.estrasse.flux.$(basename "$t" .java)
+done
+```
+
+`Tests/Web/device-player.test.mjs` couvre l’ordre des lecteurs, les pistes et les sous-titres avec un faux lecteur. Sur un émulateur arm64 (Android 15), avec le faux fournisseur de la boucle locale : direct HLS et MPEG-TS (image en deux secondes, décodage matériel), changement de chaîne, film (durée, déplacement, pause, vitesse, fin, relance, reprise), chaîne absente (dite en deux secondes), fournisseur qui raccroche, image figée, sortie et retour dans l’application. **La bibliothèque 32 bits (armeabi-v7a), celle des boîtiers Android TV courants, ne s’exécute sur aucun émulateur d’un Mac Apple Silicon** : elle n’est éprouvée que par sa construction et son contrôle.
 
 ## Mise à jour directe
+
+Avec le SDK 35 déjà présent, le test JVM supplémentaire passe par le téléchargement de `UpdateAccess`. Les réponses HTTPS sont en mémoire, sans appareil ni accès au réseau. Il couvre la coupure, la reprise, une plage erronée, un paquet déjà complet et une redirection refusée.
+
+```sh
+sdk="$ANDROID_HOME/platforms/android-35/android.jar"
+src=ports/android/src/fr/estrasse/flux
+javac --release 8 -cp "$sdk:$classes" -d "$classes" "$src"/UpdateAccess.java "$src"/UpdateReceiver.java ports/android/tests/platform/UpdateAccessTest.java
+java -ea -cp "$sdk:$classes" fr.estrasse.flux.UpdateAccessTest
+```
 
 « quand on fait update, ça peut pas update direct sans m’envoyer sur le site pour dl ? direct update et restart autonome » (David, 2/12). `UpdatePackageTest` couvre ce que l’application accepte : une version nommée comme dans `version.json`, d’où découlent la seule adresse du paquet (`https://flux.estrasse.fr/telechargements/<version>/FLUX-Android.apk`) et celle de sa preuve (`.sha256`, écrite par `deploy/web/preparer-mise-a-jour.py`), puis une copie qui n’accepte que les octets que la preuve désigne.
 

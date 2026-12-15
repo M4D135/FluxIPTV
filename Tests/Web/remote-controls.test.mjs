@@ -126,3 +126,64 @@ test("une touche que le téléviseur ne nomme pas arrive nommée aux écrans", (
   assert.deepEqual(press({ key: "Unidentified", keyCode: 39 }), right);
   remote.dispose();
 });
+
+function remoteFixture(t, execute) {
+  class Key extends Event {
+    constructor(type, {key, code, repeat, shiftKey}) {
+      super(type, {bubbles:true, cancelable:true});
+      Object.assign(this, {key, code, repeat, shiftKey});
+    }
+  }
+  const doc = new EventTarget(), win = new EventTarget();
+  Object.assign(win, {KeyboardEvent:Key, Event});
+  Object.assign(doc, {defaultView:win, querySelector:()=>null, closest:()=>null, matches:()=>true,
+    isConnected:true, activeElement:doc, clicks:0, click:()=>doc.clicks++});
+  const remote = installRemoteControls({document:doc, read:()=>null, write:()=>true, execute});
+  t.after(() => remote.dispose());
+  return {doc, remote, send:(type,key,flags={})=>doc.dispatchEvent(new Key(type,{key,...flags}))};
+}
+
+test("un OK réaffecté qui réveille seulement les commandes ne clique pas au relâchement", t => {
+  const {doc, remote, send} = remoteFixture(t, ()=>true);
+  assert.ok(remote.assign("select", "F2").saved);
+  doc.addEventListener("keydown", event => { if (event.key === "Enter") event.preventDefault(); }, {once:true});
+  send("keydown","F2");
+  send("keyup","F2");
+  assert.equal(doc.clicks, 0);
+  send("keydown","F2");
+  send("keyup","F2");
+  assert.equal(doc.clicks, 1);
+});
+
+test("une touche relâchée sous Majuscule ne fait pas perdre l’appui suivant", t => {
+  const actions = [];
+  const {send} = remoteFixture(t, action=>{actions.push(action); return true;});
+  send("keydown", "f", {code:"KeyF"});
+  send("keyup", "F", {code:"KeyF", shiftKey:true});
+  send("keydown", "f", {code:"KeyF"});
+  send("keyup", "f", {code:"KeyF"});
+  assert.deepEqual(actions, ["movies","movies"]);
+});
+
+test("maintenir Recherche ne remplit pas le champ qui vient de recevoir le focus", t => {
+  const calls = [];
+  const {doc,send} = remoteFixture(t, action=>{calls.push(action);return true;});
+  assert.equal(send("keydown","/"),false);
+  doc.closest = ()=>doc;
+  assert.equal(send("keydown","/",{repeat:true}),false);
+  assert.equal(send("keyup","/"),false);
+  assert.equal(send("keydown","/"),true);
+  assert.equal(send("keydown","/",{repeat:true}),true);
+  assert.deepEqual(calls,["search"]);
+});
+
+test("une touche maintenue après détection ne valide pas le nouveau dialogue", t => {
+  const {remote,send} = remoteFixture(t, ()=>true);
+  const detected = [];
+  remote.capture(event=>detected.push(event.token));
+  assert.equal(send("keydown","Enter"),false);
+  assert.equal(send("keydown","Enter",{repeat:true}),false);
+  assert.equal(send("keyup","Enter"),false);
+  assert.equal(send("keydown","Enter"),true);
+  assert.deepEqual(detected,["Enter"]);
+});

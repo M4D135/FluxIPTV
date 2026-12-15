@@ -83,13 +83,41 @@ struct FavoriteAssignmentSheet: View {
 
     /// The sections of the bar, then its folders, each followed by those
     /// it holds.
-    private var sections: [DockSection] { library.dockShelf.tree.map(\.section) }
-    private var choice: DockShortcut? { dockChoices.indices.contains(dockChoice) ? dockChoices[dockChoice] : nil }
-    private var savedSectionNames: String {
-        guard let choice else { return "" }
-        let kept = library.dockShelf.sections(holding: choice.id)
-        return sections.filter { kept.contains($0.id) }.map(sectionTitle).joined(separator: ", ")
+    private final class FolderIndex {
+        struct Rows {
+            var sections: [DockSection] = []
+            var paths: [String: String] = [:]
+            var parents: [String?] = [nil]
+        }
+
+        private var previous: [DockSection] = []
+        private var rows = Rows()
+
+        func read(_ shelf: DockShelf) -> Rows {
+            if previous == shelf.sections { return rows }
+            previous = shelf.sections
+            rows = Rows(sections: shelf.openSections)
+            // Same order as DockShelf.tree, without scanning the shelf for each parent.
+            var children: [String: [DockSection]] = [:]
+            for section in shelf.sections {
+                if let parent = section.parentID { children[parent, default: []].append(section) }
+            }
+            func visit(_ section: DockSection, depth: Int) {
+                guard rows.paths[section.id] == nil else { return }
+                rows.sections.append(section)
+                let path = section.parentID.flatMap { rows.paths[$0] }
+                rows.paths[section.id] = path.map { $0 + " › " + section.name } ?? section.name
+                if depth + 1 < DockShelf.folderDepth { rows.parents.append(section.id) }
+                for child in children[section.id] ?? [] { visit(child, depth: depth + 1) }
+            }
+            for folder in shelf.topFolders { visit(folder, depth: 0) }
+            return rows
+        }
     }
+
+    @State private var folders = FolderIndex()
+    private var sections: [DockSection] { folders.read(library.dockShelf).sections }
+    private var choice: DockShortcut? { dockChoices.indices.contains(dockChoice) ? dockChoices[dockChoice] : nil }
 
     private func toggleSection(_ section: DockSection, for shortcut: DockShortcut) {
         var ids = library.dockShelf.sections(holding: shortcut.id)
@@ -124,7 +152,7 @@ struct FavoriteAssignmentSheet: View {
     /// A folder is named with those above it: « Films › Action ». The first
     /// section bears the name the app gave it, in French, until it is renamed.
     private func sectionTitle(_ section: DockSection) -> String {
-        if section.isFolder { return library.dockShelf.path(to: section.id).map(\.name).joined(separator: " › ") }
+        if section.isFolder { return folders.read(library.dockShelf).paths[section.id] ?? section.name }
         return section.isDefault ? InterfaceLanguage.text(section.name) : section.name
     }
     private func sectionMark(_ section: DockSection) -> String? {
@@ -132,7 +160,7 @@ struct FavoriteAssignmentSheet: View {
     }
     /// Where a new folder may be made: the bar, or a folder that is not too deep.
     private var folderParents: [String?] {
-        [nil] + library.dockShelf.tree.filter { $0.section.isFolder && $0.depth + 1 < DockShelf.folderDepth }.map { Optional($0.section.id) }
+        folders.read(library.dockShelf).parents
     }
     private var folderParentTitle: String {
         folderParent.flatMap { library.dockShelf.section(id: $0) }.map(sectionTitle) ?? InterfaceLanguage.text("Le dock")
@@ -171,6 +199,10 @@ struct FavoriteAssignmentSheet: View {
     }
 
     private var desk: some View {
+        let memberships = library.favoriteMembership(of: item).listIDs
+        let dock = dockChoices.isEmpty ? [] : sections
+        let kept = choice.map { library.dockShelf.sections(holding: $0.id) } ?? []
+        let savedSectionNames = dock.filter { kept.contains($0.id) }.map(sectionTitle).joined(separator: ", ")
         let panel = VStack(alignment: .leading, spacing: Desk.pt(12)) {
             VStack(alignment: .leading, spacing: Desk.pt(4)) {
                 Text(dockChoices.isEmpty ? "Favoris et listes" : "Favoris, listes et dock").font(Desk.font(.title2, .bold))
@@ -187,7 +219,7 @@ struct FavoriteAssignmentSheet: View {
                     VStack(alignment: .leading, spacing: Desk.pt(7)) {
                         if !dockChoices.isEmpty { heading("LISTES") }
                         ForEach(Array(lists.enumerated()), id: \.element.id) { index, preset in
-                            let chosen = library.isFavorite(item, in: preset.id)
+                            let chosen = memberships.contains(preset.id)
                             row("list-\(index)", symbol: chosen ? "checkmark.circle.fill" : "circle",
                                 tint: chosen ? .cyan : .secondary, title: preset.name,
                                 mark: preset.isDefault ? (chosen ? "star.fill" : "star") : nil) { toggle(preset) }
@@ -206,7 +238,7 @@ struct FavoriteAssignmentSheet: View {
                             Text("Le contenu sera également ajouté à cette nouvelle liste.")
                                 .font(Desk.font(.caption)).foregroundStyle(.secondary)
                         }
-                        if !dockChoices.isEmpty { dockRows }
+                        if !dockChoices.isEmpty { dockRows(dock, kept: kept) }
                     }
                     // Room for the highlight of the first and the last row.
                     .padding(.horizontal, Desk.pt(6)).padding(.vertical, Desk.pt(6))
@@ -232,10 +264,12 @@ struct FavoriteAssignmentSheet: View {
         #if os(macOS)
         .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow, .return, .space, .escape]) { press in key(press) }
         #endif
-        .onAppear {
-            initialize()
+        .onAppear(perform: initialize)
+        .task(id: item.id) {
             // The remote starts on the first list, where the choice is made.
-            Task { @MainActor in await Task.yield(); focus = lists.isEmpty ? "create" : "list-0" }
+            await Task.yield()
+            guard !Task.isCancelled else { return }
+            focus = lists.isEmpty ? "create" : "list-0"
         }
         return panel.fluxWindow(radius: Desk.pt(26))
     }
@@ -271,7 +305,7 @@ struct FavoriteAssignmentSheet: View {
 
     /// The sections of the dock that keep this title, as the lists above
     /// keep it: chosen here, created and named here.
-    @ViewBuilder private var dockRows: some View {
+    @ViewBuilder private func dockRows(_ sections: [DockSection], kept: Set<String>) -> some View {
         heading("DOCK").padding(.top, Desk.pt(10))
         if dockChoices.count > 1 {
             // A series, one of its seasons or one of its episodes.
@@ -286,7 +320,7 @@ struct FavoriteAssignmentSheet: View {
         }
         if let choice {
             ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
-                let chosen = library.dockShelf.sections(holding: choice.id).contains(section.id)
+                let chosen = kept.contains(section.id)
                 row("dock-\(index)", symbol: chosen ? "checkmark.circle.fill" : "circle",
                     tint: chosen ? .cyan : .secondary, title: sectionTitle(section),
                     mark: sectionMark(section)) {
@@ -436,8 +470,10 @@ struct FavoriteAssignmentSheet: View {
     /// The arrows walk the panel as the remote of a television does; Return
     /// and Space press what they are on. A field being typed keeps its keys.
     private func key(_ press: KeyPress) -> KeyPress.Result {
-        if press.key == .escape { close(); return .handled }
+        if press.key == .escape { if press.phase == .down { close() }; return .handled }
         if nameFocused || sectionFocused { return .ignored }
+        // A held key must never confirm its own first press.
+        if press.phase == .repeat, press.key == .return || press.key == .space { return .handled }
         let rows = grid
         guard let current = focus, let r = rows.firstIndex(where: { $0.contains(current) }),
               let c = rows[r].firstIndex(of: current) else {

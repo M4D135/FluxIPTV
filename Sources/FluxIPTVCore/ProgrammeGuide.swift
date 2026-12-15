@@ -225,8 +225,9 @@ public enum XMLTVGuide {
     ]
 
     static func date(_ string: String) -> Date? {
-        let parts = string.split(whereSeparator: \.isWhitespace)
+        let parts = string.split(maxSplits: 2, whereSeparator: \.isWhitespace)
         guard !parts.isEmpty, parts.count <= 2 else { return nil }
+        guard parts[0].utf8.count <= 14, parts.count == 1 || parts[1].utf8.count <= 6 else { return nil }
         let digits = Array(parts[0].utf8)
         guard [4, 6, 8, 10, 12, 14].contains(digits.count),
               digits.allSatisfy({ (48...57).contains($0) }) else { return nil }
@@ -279,6 +280,16 @@ private final class XMLTVReader: NSObject, XMLParserDelegate {
 
     private let languages: [String]
     private var rows: [String: [Row]] = [:]
+    // Consecutive slots and many channels share the same boundaries.
+    private var dates: [String: Date] = [:]
+    private func date(_ text: String) -> Date? {
+        guard text.utf8.count <= 32 else { return XMLTVGuide.date(text) }
+        if let known = dates[text] { return known }
+        guard let value = XMLTVGuide.date(text) else { return nil }
+        if dates.count == 4096 { dates.removeAll(keepingCapacity: true) }
+        dates[text] = value
+        return value
+    }
     private var names: [String: String] = [:]
     private var ambiguous = Set<String>()
     private var depth = 0
@@ -286,6 +297,7 @@ private final class XMLTVReader: NSObject, XMLParserDelegate {
     private var programme: Row?
     private var field: String?
     private var text = ""
+    private var truncated = false
     private var rank = 0
     private var records = 0
     private var events = 0
@@ -314,8 +326,8 @@ private final class XMLTVReader: NSObject, XMLParserDelegate {
             if name == "programme" {
                 records += 1
                 guard records <= 300_000 else { failure = .limitExceeded; parser.abortParsing(); return }
-                guard let start = a["start"].flatMap(XMLTVGuide.date) else { return }
-                let stop = a["stop"].flatMap(XMLTVGuide.date)
+                guard let start = a["start"].flatMap(date) else { return }
+                let stop = a["stop"].flatMap(date)
                 if a["stop"] != nil && (stop == nil || stop! <= start) { return }
                 programme = Row(start: start, end: stop)
             }
@@ -328,20 +340,28 @@ private final class XMLTVReader: NSObject, XMLParserDelegate {
             }
             field = name
             text = ""
+            truncated = false
             let language = (a["lang"] ?? "").prefix(while: { $0 != "-" && $0 != "_" }).lowercased()
             rank = languages.firstIndex(of: language) ?? (language.isEmpty ? languages.count : languages.count + 1)
         }
     }
 
     func parser(_ parser: XMLParser, foundCharacters string: String) {
-        guard field != nil else { return }
+        guard field != nil, !truncated else { return }
         let room = (field == "desc" ? 8192 : 1024) - text.utf8.count
-        if room > 0 { text += String(decoding: string.utf8.prefix(room), as: UTF8.self) }
+        if string.utf8.count <= room { text.append(string); return }
+        truncated = true
+        guard room > 0 else { return }
+        // Stop at a UTF-8 scalar boundary, even across parser callbacks.
+        let bytes = string.utf8
+        var end = bytes.index(bytes.startIndex, offsetBy: room)
+        while bytes[end] & 0xC0 == 0x80 { bytes.formIndex(before: &end) }
+        text += String(decoding: bytes[..<end], as: UTF8.self)
     }
 
     func parser(_ parser: XMLParser, foundCDATA data: Data) {
-        guard field != nil else { return }
-        self.parser(parser, foundCharacters: String(decoding: data.prefix(8192), as: UTF8.self))
+        guard field != nil, !truncated else { return }
+        self.parser(parser, foundCharacters: String(decoding: data.prefix(8192 + 4), as: UTF8.self))
     }
 
     func parser(_ parser: XMLParser, foundInternalEntityDeclarationWithName name: String, value: String?) {
@@ -380,10 +400,13 @@ private final class XMLTVReader: NSObject, XMLParserDelegate {
 
     func index() throws -> EPGIndex {
         var index = EPGIndex(schedules: [:], names: names)
-        for (channel, list) in rows {
+        // Release each channel's temporary rows as its schedule takes their place.
+        for channel in Array(rows.keys) {
             try Task.checkCancellation()
-            let sorted = list.sorted { $0.start < $1.start }
+            guard var sorted = rows.removeValue(forKey: channel) else { continue }
+            sorted.sort { $0.start < $1.start }
             var entries: [EPGProgramme] = []
+            entries.reserveCapacity(min(sorted.count, 1024))
             var i = 0
             while i < sorted.count {
                 if i.isMultiple(of: 512) { try Task.checkCancellation() }
@@ -418,7 +441,9 @@ public enum XtreamGuide {
     /// Returns whether a decoded JSON root looks like a valid Xtream EPG reply
     /// (as opposed to an error object or scalar refusal).
     public static func isValidResponse(_ response: Any) -> Bool {
-        if response is [[String: Any]] { return true }
+        if let rows = response as? [Any] {
+            return rows.isEmpty || rows.contains { $0 is [String: Any] }
+        }
         guard let object = response as? [String: Any] else { return false }
         if object["error"] != nil { return false }
         if let message = object["message"], !(message is NSNull) { return false }
@@ -435,11 +460,12 @@ public enum XtreamGuide {
         for row in rows {
             guard let title = decodeText(row["title"], maxBytes: 1024),
                   let start = moment(timestamp: row["start_timestamp"], text: row["start"], fallbackTimeZone: fallbackTimeZone),
-                  let end = moment(timestamp: row["stop_timestamp"] ?? row["end_timestamp"],
-                                   text: row["end"] ?? row["stop"], fallbackTimeZone: fallbackTimeZone),
+                  let end = moment(timestamp: row["stop_timestamp"], text: nil)
+                    ?? moment(timestamp: row["end_timestamp"], text: row["end"], fallbackTimeZone: fallbackTimeZone)
+                    ?? moment(timestamp: nil, text: row["stop"], fallbackTimeZone: fallbackTimeZone),
                   end > start else { continue }
-            let summary = decodeText(row["description"] ?? row["desc"], maxBytes: 8192)
-            let subtitle = decodeText(row["subtitle"] ?? row["sub_title"], maxBytes: 1024)
+            let summary = decodeText(row["description"], maxBytes: 8192) ?? decodeText(row["desc"], maxBytes: 8192)
+            let subtitle = decodeText(row["subtitle"], maxBytes: 1024) ?? decodeText(row["sub_title"], maxBytes: 1024)
             let category = decodeText(row["category"], maxBytes: 256)
             parsed.append(EPGProgramme(channelID: channelID, title: title, start: start, end: end,
                                        subtitle: subtitle, summary: summary, category: category))
@@ -459,7 +485,11 @@ public enum XtreamGuide {
     /// Sorts by start time and deduplicates entries sharing the same start second
     /// (matching `EPGProgramme.id`), keeping the richer entry.
     public static func normalize(_ programmes: [EPGProgramme]) -> [EPGProgramme] {
-        let valid = programmes.filter { !$0.title.isEmpty && $0.end > $0.start }
+        // A cached reply may predate the range check in moment().
+        let valid = programmes.filter {
+            !$0.title.isEmpty && $0.end > $0.start && $0.start.timeIntervalSince1970 >= -62_135_596_800
+                && $0.end.timeIntervalSince1970 < firstSecondOfYear10000
+        }
         let sorted = valid.sorted { a, b in
             if a.start != b.start { return a.start < b.start }
             if a.end != b.end { return a.end < b.end }
@@ -484,16 +514,11 @@ public enum XtreamGuide {
     }
 
     private static func extractListings(_ response: Any) -> [[String: Any]]? {
-        if let rows = response as? [[String: Any]] { return rows }
+        if let rows = XtreamClient.rows(response) { return rows }
         guard let object = response as? [String: Any], object["error"] == nil else { return nil }
         guard let raw = object["epg_listings"] else { return nil }
-        if let rows = raw as? [[String: Any]] { return rows }
-        if let mixed = raw as? [Any] { return mixed.compactMap { $0 as? [String: Any] } }
-        if let indexed = raw as? [String: Any], !indexed.isEmpty, indexed.keys.allSatisfy({ Int($0) != nil }) {
-            let ordered = indexed.keys.sorted { (Int($0) ?? 0) < (Int($1) ?? 0) }
-            return ordered.compactMap { indexed[$0] as? [String: Any] }
-        }
-        return nil
+        if let indexed = raw as? [String: Any] { return XtreamClient.indexedRows(indexed) }
+        return XtreamClient.rows(raw)
     }
 
     /// Decodes a provider text field: valid base64 UTF-8 without control characters
@@ -549,8 +574,10 @@ public enum XtreamGuide {
         return XtreamClient.native(String(text[..<end]))
     }
 
+    private static let firstSecondOfYear10000: TimeInterval = 253_402_300_800
+
     static func moment(timestamp: Any?, text: Any?, fallbackTimeZone: TimeZone = utcTimeZone) -> Date? {
-        if let seconds = positiveTimestamp(timestamp) {
+        if let seconds = positiveTimestamp(timestamp), seconds < firstSecondOfYear10000 {
             return Date(timeIntervalSince1970: seconds)
         }
         if let raw = text as? String {

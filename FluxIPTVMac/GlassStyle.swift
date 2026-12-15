@@ -589,7 +589,7 @@ struct FluxGlassGroup<Content: View>: View {
     init(@ViewBuilder content: () -> Content) { self.content = content() }
     @ViewBuilder var body: some View {
         #if compiler(>=6.2)
-        if #available(macOS 26.0, iOS 26.0, tvOS 26.0, *) {
+        if #available(macOS 26.0, iOS 26.0, tvOS 26.0, *), FluxAppearance.systemGlass {
             GlassEffectContainer(spacing: 12) { content }
         } else { content }
         #else
@@ -812,11 +812,14 @@ extension View {
 struct DeskFlow: Layout {
     var spacing: CGFloat = 8
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    func makeCache(subviews: Subviews) -> [CGSize] {
+        subviews.map { $0.sizeThatFits(.unspecified) }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout [CGSize]) -> CGSize {
         let limit = proposal.width ?? .infinity
         var x: CGFloat = 0, y: CGFloat = 0, row: CGFloat = 0, widest: CGFloat = 0
-        for view in subviews {
-            let size = view.sizeThatFits(.unspecified)
+        for size in cache {
             if x > 0 && x + size.width > limit { x = 0; y += row + spacing; row = 0 }
             x += size.width + spacing
             row = max(row, size.height); widest = max(widest, x - spacing)
@@ -824,10 +827,9 @@ struct DeskFlow: Layout {
         return CGSize(width: limit.isFinite ? limit : widest, height: y + row)
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout [CGSize]) {
         var x = bounds.minX, y = bounds.minY, row: CGFloat = 0
-        for view in subviews {
-            let size = view.sizeThatFits(.unspecified)
+        for (view, size) in zip(subviews, cache) {
             if x > bounds.minX && x + size.width > bounds.maxX { x = bounds.minX; y += row + spacing; row = 0 }
             view.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
             x += size.width + spacing
@@ -846,29 +848,43 @@ struct DeskGrid: Layout {
     var minimum: CGFloat
     var spacing: CGFloat = 8
 
-    private func rows(_ subviews: Subviews, width: CGFloat?) -> (columns: Int, cell: CGFloat, heights: [CGFloat]) {
+    struct Rows {
+        let columns: Int
+        let cell: CGFloat
+        let heights: [CGFloat]
+    }
+
+    func makeCache(subviews: Subviews) -> Rows? { nil }
+
+    private func rows(_ subviews: Subviews, width: CGFloat?, cache: inout Rows?) -> Rows {
         let finite = width.flatMap { $0.isFinite ? $0 : nil }
         let columns = finite.map { max(1, Int(($0 + spacing) / (minimum + spacing))) } ?? max(1, subviews.count)
         let cell = finite.map { max(0, ($0 - spacing * CGFloat(columns - 1)) / CGFloat(columns)) } ?? minimum
+        if let cache, cache.columns == columns, cache.cell == cell { return cache }
+        let proposal = ProposedViewSize(width: cell, height: nil)
         var heights: [CGFloat] = []
         var start = 0
         while start < subviews.count {
             let end = min(start + columns, subviews.count)
-            heights.append((start..<end).map { subviews[$0].sizeThatFits(ProposedViewSize(width: cell, height: nil)).height }.max() ?? 0)
+            var height: CGFloat = 0
+            for index in start..<end { height = max(height, subviews[index].sizeThatFits(proposal).height) }
+            heights.append(height)
             start = end
         }
-        return (columns, cell, heights)
+        let result = Rows(columns: columns, cell: cell, heights: heights)
+        cache = result
+        return result
     }
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let grid = rows(subviews, width: proposal.width)
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Rows?) -> CGSize {
+        let grid = rows(subviews, width: proposal.width, cache: &cache)
         let width = proposal.width.flatMap { $0.isFinite ? $0 : nil }
             ?? CGFloat(grid.columns) * grid.cell + spacing * CGFloat(grid.columns - 1)
         return CGSize(width: width, height: grid.heights.reduce(0, +) + spacing * CGFloat(max(0, grid.heights.count - 1)))
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let grid = rows(subviews, width: bounds.width)
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Rows?) {
+        let grid = rows(subviews, width: bounds.width, cache: &cache)
         var y = bounds.minY
         for (row, height) in grid.heights.enumerated() {
             for column in 0..<grid.columns {

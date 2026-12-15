@@ -111,8 +111,32 @@ struct AppearanceStudio: View {
     private var choices: FluxBackdropChoices { FluxBackdropChoices.reading(storedBackdrops) }
     /// The pictures of the screen chosen, or of all screens.
     private var plan: FluxBackdropPlan { choices.plan(for: scope) }
+
+    // Every card asks what the cursor and the selected screen stand on.
+    private final class StudioCache {
+        var pictures: (ids: [String], kept: [FluxBackdropPicture])?
+        var themes: (stored: String, own: [FluxSpace: FluxDockTheme])?
+    }
+    @State private var cache = StudioCache()
+    private static let artItems = FluxBackdropLibrary.art.map { StudioItem.picture(.art($0.name)) }
+
+    private var keptPictures: [FluxBackdropPicture] {
+        let current = plan
+        if let pictures = cache.pictures, pictures.ids == current.pictures { return pictures.kept }
+        let kept = current.kept
+        cache.pictures = (current.pictures, kept)
+        return kept
+    }
+    private var shownPictures: [FluxBackdropPicture] { plan.mode == .pictures ? keptPictures : [] }
+    private var ownThemes: [FluxSpace: FluxDockTheme] {
+        let stored = dockSpaces
+        if let themes = cache.themes, themes.stored == stored { return themes.own }
+        let own = FluxDockThemeChoices.parse(stored)
+        cache.themes = (stored, own)
+        return own
+    }
     private var keptTheme: FluxDockTheme {
-        scope.map { FluxDockThemeChoices.theme(for: $0, all: dockAll, stored: dockSpaces) } ?? dockAll
+        scope.flatMap { ownThemes[$0] } ?? dockAll
     }
     /// The screen shown behind the studio: the one chosen, or the
     /// television for all screens.
@@ -136,13 +160,13 @@ struct AppearanceStudio: View {
     private func keepsOwn(_ space: FluxSpace) -> Bool {
         switch shelf {
         case .backdrops: choices.keepsOwn(space)
-        case .dock: FluxDockThemeChoices.parse(dockSpaces)[space] != nil
+        case .dock: ownThemes[space] != nil
         }
     }
     private var anyOwn: Bool {
         switch shelf {
         case .backdrops: choices.anyOwn
-        case .dock: !FluxDockThemeChoices.parse(dockSpaces).isEmpty
+        case .dock: !ownThemes.isEmpty
         }
     }
 
@@ -152,7 +176,7 @@ struct AppearanceStudio: View {
         switch shelf {
         case .backdrops:
             var result: [StudioRow] = [.header, .scope, .modes, .art]
-            if plan.mode == .pictures, plan.shown.count > 1 { result.append(.order) }
+            if shownPictures.count > 1 { result.append(.order) }
             if plan.mode != .plain { result.append(.slideshow) }
             return result
         case .dock:
@@ -174,9 +198,9 @@ struct AppearanceStudio: View {
         case .modes:
             return FluxBackdropPlan.Mode.allCases.map { StudioItem.mode($0) }
         case .art:
-            return FluxBackdropLibrary.art.map { StudioItem.picture(.art($0.name)) }
+            return Self.artItems
         case .order:
-            return plan.shown.indices.map { StudioItem.ordered($0) }
+            return shownPictures.indices.map { StudioItem.ordered($0) }
         case .slideshow:
             return FluxSlideInterval.allCases.map { StudioItem.interval($0) }
                 + FluxSlideOrder.allCases.map { StudioItem.order($0) }
@@ -193,10 +217,10 @@ struct AppearanceStudio: View {
         let chosen: StudioItem? = switch line {
         case .header: .shelf(shelf)
         case .scope: .scope(scope)
-        case .modes: .mode(plan.shown.isEmpty && plan.mode == .pictures ? .automatic : plan.mode)
+        case .modes: .mode(shownPictures.isEmpty && plan.mode == .pictures ? .automatic : plan.mode)
         case .slideshow: .interval(plan.interval)
         case .family: .theme(keptTheme)
-        case .art: plan.shown.first.map { StudioItem.picture($0) }
+        case .art: shownPictures.first.map { StudioItem.picture($0) }
         case .order: nil
         }
         return chosen.flatMap { list.firstIndex(of: $0) } ?? 0
@@ -294,7 +318,7 @@ struct AppearanceStudio: View {
             columns[.scope] = entry(.scope)
         case .mode(let mode):
             // Images choisies waits for a picture.
-            guard mode != .pictures || !plan.kept.isEmpty else { return }
+            guard mode != .pictures || !keptPictures.isEmpty else { return }
             update { $0.mode = mode }
         case .picture(let picture):
             update { plan in
@@ -345,7 +369,7 @@ struct AppearanceStudio: View {
         case .picture(let picture):
             return FluxBackdropPlan(mode: .pictures, pictures: [picture.id], transition: plan.transition)
         case .ordered(let index):
-            let shown = plan.shown
+            let shown = shownPictures
             guard shown.indices.contains(index) else { return plan }
             return FluxBackdropPlan(mode: .pictures, pictures: [shown[index].id], transition: plan.transition)
         case .mode(.plain):
@@ -386,10 +410,8 @@ struct AppearanceStudio: View {
         .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow, .return, .escape, .space],
                     phases: [.down, .repeat]) { press in key(press) }
         #endif
-        .onAppear {
-            place(start)
-            Task { @MainActor in await Task.yield(); catcher = true }
-        }
+        .onAppear { place(start) }
+        .task { await Task.yield(); if !Task.isCancelled { catcher = true } }
         #if os(tvOS)
         // The pointer rests on the cursor, or goes along with the arrows.
         .onChange(of: cursor) { _, _ in FluxPointerState.shared.selectionMoved() }
@@ -668,13 +690,11 @@ struct AppearanceStudio: View {
                 guard !pointerDriven, shelfRows.contains(line) else { return }
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { proxy.scrollTo(line, anchor: .top) }
             }
-            .onAppear {
+            .task {
                 // The cursor is placed as the studio appears, which may come
                 // after this list: it is brought to the cursor once both are.
-                Task { @MainActor in
-                    await Task.yield()
-                    if shelfRows.contains(row) { proxy.scrollTo(row, anchor: .top) }
-                }
+                await Task.yield()
+                if !Task.isCancelled, shelfRows.contains(row) { proxy.scrollTo(row, anchor: .top) }
             }
         }
     }
@@ -724,13 +744,11 @@ struct AppearanceStudio: View {
                         guard !pointerDriven, row == line else { return }
                         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { proxy.scrollTo(item, anchor: .center) }
                     }
-                    .onAppear {
-                        Task { @MainActor in
-                            await Task.yield()
-                            if let chosen = list.indices.contains(column(line)) ? list[column(line)] : nil, column(line) > 2 {
-                                proxy.scrollTo(chosen, anchor: .center)
-                            }
-                        }
+                    .task {
+                        await Task.yield()
+                        guard !Task.isCancelled else { return }
+                        let index = column(line)
+                        if index > 2, list.indices.contains(index) { proxy.scrollTo(list[index], anchor: .center) }
                     }
                 }
             }
@@ -765,6 +783,12 @@ struct AppearanceStudio: View {
 
     // MARK: Cards
 
+    private func point(at item: StudioItem, line: StudioRow, index: Int) {
+        // A lifted picture belongs to one position on one screen.
+        if let moving, item != .ordered(moving) { self.moving = nil }
+        row = line; columns[line] = index
+    }
+
     /// The cursor goes where the pointer is, and a click chooses.
     private func interactive<V: View>(_ item: StudioItem, line: StudioRow, index: Int,
                                       @ViewBuilder _ content: () -> V) -> some View {
@@ -776,11 +800,11 @@ struct AppearanceStudio: View {
             .onHover { inside in
                 guard inside, !fullScreen else { return }
                 pointerDriven = true
-                row = line; columns[line] = index
+                point(at: item, line: line, index: index)
             }
             .onTapGesture {
                 pointerDriven = true
-                row = line; columns[line] = index
+                point(at: item, line: line, index: index)
                 activate(item)
             }
             #elseif os(tvOS)
@@ -789,7 +813,7 @@ struct AppearanceStudio: View {
             .fluxPointerTarget("studio-" + item.key, select: {
                 guard !fullScreen else { return }
                 pointerDriven = true
-                row = line; columns[line] = items(line).firstIndex(of: item) ?? index
+                point(at: item, line: line, index: items(line).firstIndex(of: item) ?? index)
             }, isSelected: { item == cursor && !fullScreen })
             #endif
             .accessibilityElement(children: .ignore)
@@ -799,7 +823,7 @@ struct AppearanceStudio: View {
             .accessibilityAddTraits(item == cursor ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction {
                 guard !fullScreen else { return }
-                row = line; columns[line] = items(line).firstIndex(of: item) ?? index
+                point(at: item, line: line, index: items(line).firstIndex(of: item) ?? index)
                 activate(item)
             }
     }
@@ -819,7 +843,7 @@ struct AppearanceStudio: View {
 
     private func pictureCard(_ picture: FluxBackdropPicture, focused: Bool) -> some View {
         let width = pictureWidth, height = width * 9 / 16
-        let number = plan.mode == .pictures ? plan.shown.firstIndex(of: picture).map { $0 + 1 } : nil
+        let number = shownPictures.firstIndex(of: picture).map { $0 + 1 }
         return VStack(alignment: .leading, spacing: Desk.pt(8)) {
             StudioGloss(focused: focused, radius: Desk.pt(14)) {
                 BackdropThumbnail(picture: picture).frame(width: width, height: height)
@@ -834,7 +858,7 @@ struct AppearanceStudio: View {
     }
 
     private func orderedCard(_ index: Int, focused: Bool) -> some View {
-        let shown = plan.shown
+        let shown = shownPictures
         let width = Desk.pt(200), height = width * 9 / 16
         let lifted = moving == index
         return VStack(alignment: .leading, spacing: Desk.pt(8)) {
@@ -862,7 +886,7 @@ struct AppearanceStudio: View {
 
     private func modeCard(_ mode: FluxBackdropPlan.Mode, focused: Bool) -> some View {
         let width = pictureWidth, height = width * 9 / 16
-        let count = plan.kept.count
+        let count = keptPictures.count
         let chosen = plan.mode == mode && !(mode == .pictures && count == 0)
         let symbol = switch mode {
         case .automatic: "sparkles.tv"
@@ -881,7 +905,7 @@ struct AppearanceStudio: View {
                     case .automatic: BackdropThumbnail(picture: automaticSample)
                     case .plain: FluxBackdrop(theme: spaceTheme(previewKind))
                     case .pictures:
-                        if let first = plan.kept.first { BackdropThumbnail(picture: first) }
+                        if let first = keptPictures.first { BackdropThumbnail(picture: first) }
                         else { Color.white.opacity(0.07) }
                     }
                     LinearGradient(colors: [.clear, .black.opacity(0.7)], startPoint: .center, endPoint: .bottom)
@@ -1004,7 +1028,7 @@ struct AppearanceStudio: View {
         switch item {
         case .mode(let mode): mode.title
         case .picture(let picture): picture.title
-        case .ordered(let index): plan.shown.indices.contains(index) ? plan.shown[index].title : InterfaceLanguage.text("Diaporama")
+        case .ordered(let index): shownPictures.indices.contains(index) ? shownPictures[index].title : InterfaceLanguage.text("Diaporama")
         case .interval(let interval): InterfaceLanguage.format("Une image toutes les %@", InterfaceLanguage.text(interval.title))
         case .theme(let theme): theme.title
         default: chipTitle(item)
@@ -1034,14 +1058,14 @@ struct AppearanceStudio: View {
             }
         case .mode(.plain): return "La couleur de l’écran, sans image. Le plus léger à afficher."
         case .mode(.pictures):
-            let count = plan.kept.count
+            let count = keptPictures.count
             return count == 0 ? "Choisissez une ou plusieurs images plus bas : elles passent l’une après l’autre."
                 : InterfaceLanguage.format(count == 1 ? "%lld image choisie, l’une après l’autre." : "%lld images choisies, l’une après l’autre.", count)
         case .picture(.art(let name)):
             return FluxBackdropLibrary.art.first { $0.name == name }.map { art in
                 art.space.map { InterfaceLanguage.format("Dessiné pour l’écran %@.", InterfaceLanguage.text($0.title)) } ?? InterfaceLanguage.text("Dessiné pour la boutique ; tout écran peut le montrer.")
             }
-        case .ordered(let index): return InterfaceLanguage.format("Image %lld sur %lld du diaporama.", index + 1, plan.shown.count)
+        case .ordered(let index): return InterfaceLanguage.format("Image %lld sur %lld du diaporama.", index + 1, shownPictures.count)
         case .interval(let interval): return InterfaceLanguage.format("Chaque image reste %@ avant la suivante.", InterfaceLanguage.text(interval.title))
         case .order(.listed): return "Les images passent dans l’ordre choisi."
         case .order(.shuffled): return "Un ordre nouveau à chaque tour, sans reprendre l’image qui a fini le tour d’avant."
@@ -1066,12 +1090,12 @@ struct AppearanceStudio: View {
         switch item {
         case .picture(let picture):
             if plan.mode == .pictures, plan.contains(picture) { return "OK la retire du diaporama" }
-            if plan.mode == .pictures, !plan.shown.isEmpty { return InterfaceLanguage.format("OK l’ajoute au diaporama de %@", scopeName) }
+            if plan.mode == .pictures, !shownPictures.isEmpty { return InterfaceLanguage.format("OK l’ajoute au diaporama de %@", scopeName) }
             return InterfaceLanguage.format("OK la garde pour %@", scopeName)
         case .theme(let theme):
             return keptTheme == theme ? InterfaceLanguage.format("Gardé pour %@", scopeName) : InterfaceLanguage.format("OK le garde pour %@", scopeName)
         case .mode(let mode):
-            if mode == .pictures, plan.kept.isEmpty { return "Choisissez d’abord des images" }
+            if mode == .pictures, keptPictures.isEmpty { return "Choisissez d’abord des images" }
             return plan.mode == mode ? InterfaceLanguage.format("Choisi pour %@", scopeName) : InterfaceLanguage.format("OK le choisit pour %@", scopeName)
         case .ordered: return moving == nil ? "OK puis ← → pour la déplacer" : "← → la déplacent, OK la pose"
         case .interval, .order, .transition:

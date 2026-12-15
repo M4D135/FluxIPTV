@@ -15,12 +15,21 @@ struct RemotePad: View {
     let close: () -> Void
     let volume: Double
     let muted: Bool
-    @State private var began: Date?
+    @GestureState private var touching = false
+    @State private var began: TimeInterval?
     @State private var touchPoint: CGSize = .zero
     @State private var lastAction: RemoteAction?
     @State private var expanded = false
     @State private var rotatingCase=false
     @State private var trackpadActive=false
+
+    private func cancelTouch() {
+        guard began != nil else { return }
+        if rotatingCase { caseSwipe?(.cancel) }
+        rotatingCase = false
+        began = nil
+        touchPoint = .zero
+    }
 
     private var silver: Bool { appearance == .silver }
     private var width: CGFloat { silver ? 116 : 106 }
@@ -137,34 +146,44 @@ struct RemotePad: View {
                 if trackpadActive { Circle().strokeBorder(.cyan.opacity(0.8),lineWidth:1.5).frame(width:30,height:30).allowsHitTesting(false) }
             }.font(.system(size: 10, weight: .semibold)).foregroundStyle(.white.opacity(silver ? 0.75 : 0.28))
                 .contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 0).onChanged { value in
-                    if began == nil { began = Date() }
-                    touchPoint = CGSize(width: value.location.x - g.size.width / 2, height: value.location.y - g.size.height / 2)
-                    if let caseSwipe {
-                        let dx=Double(value.translation.width),dy=Double(value.translation.height)
-                        if rotatingCase || max(abs(dx),abs(dy)) >= 6 {
-                            rotatingCase=true
-                            caseSwipe(.translation(dx*1.7,dy*1.7))
+                .gesture(DragGesture(minimumDistance: 0)
+                    .updating($touching) { _, down, _ in down = true }
+                    .onChanged { value in
+                        if began == nil { began = ProcessInfo.processInfo.systemUptime }
+                        touchPoint = CGSize(width: value.location.x - g.size.width / 2, height: value.location.y - g.size.height / 2)
+                        if let caseSwipe {
+                            let dx=Double(value.translation.width),dy=Double(value.translation.height)
+                            if rotatingCase || max(abs(dx),abs(dy)) >= 6 {
+                                rotatingCase=true
+                                caseSwipe(.translation(dx*1.7,dy*1.7))
+                            }
                         }
-                    }
-                }.onEnded { value in
-                    let seconds = Date().timeIntervalSince(began ?? Date())
-                    let dx = Double(value.translation.width), dy = Double(value.translation.height)
-                    if let caseSwipe,rotatingCase || max(abs(dx),abs(dy)) >= 6 {
-                        caseSwipe(.finishTranslation(dx*1.7,dy*1.7))
-                        began=nil;touchPoint = .zero;rotatingCase=false
-                        return
-                    }
-                    rotatingCase=false
-                    let rx = Double((value.startLocation.x - g.size.width / 2) / (g.size.width / 2))
-                    let ry = Double((value.startLocation.y - g.size.height / 2) / (g.size.height / 2))
-                    let action: RemoteAction
-                    if max(abs(dx), abs(dy)) >= 24 { action = RemoteNavigation.touch(dx: dx, dy: dy, seconds: seconds) }
-                    else if silver { action = RemoteNavigation.clickpad(dx: rx, dy: ry, seconds: seconds) }
-                    else if abs(rx) > 0.63 || abs(ry) > 0.63 { action = RemoteNavigation.clickpad(dx: rx, dy: ry, seconds: seconds) }
-                    else { action = RemoteNavigation.touch(dx: dx, dy: dy, seconds: seconds) }
-                    began = nil; touchPoint = .zero; trigger(action)
-                })
+                    }.onEnded { value in
+                        let now = ProcessInfo.processInfo.systemUptime
+                        let seconds = now - (began ?? now)
+                        let dx = Double(value.translation.width), dy = Double(value.translation.height)
+                        if let caseSwipe,rotatingCase || max(abs(dx),abs(dy)) >= 6 {
+                            caseSwipe(.finishTranslation(dx*1.7,dy*1.7))
+                            began=nil;touchPoint = .zero;rotatingCase=false
+                            return
+                        }
+                        rotatingCase=false
+                        let rx = Double((value.startLocation.x - g.size.width / 2) / (g.size.width / 2))
+                        let ry = Double((value.startLocation.y - g.size.height / 2) / (g.size.height / 2))
+                        let action: RemoteAction
+                        if max(abs(dx), abs(dy)) >= 24 { action = RemoteNavigation.touch(dx: dx, dy: dy, seconds: seconds) }
+                        else if silver { action = RemoteNavigation.clickpad(dx: rx, dy: ry, seconds: seconds) }
+                        else if abs(rx) > 0.63 || abs(ry) > 0.63 { action = RemoteNavigation.clickpad(dx: rx, dy: ry, seconds: seconds) }
+                        else { action = RemoteNavigation.touch(dx: dx, dy: dy, seconds: seconds) }
+                        began = nil; touchPoint = .zero; trigger(action)
+                    })
+                .onChange(of: touching) { _, down in
+                    if !down { cancelTouch() }
+                }
+        }
+        .onDisappear {
+            cancelTouch()
+            trackpadActive = false
         }
         #if os(macOS)
         .background {
@@ -252,14 +271,14 @@ private struct RemoteTrackpadSurface: NSViewRepresentable {
             return nil
         }
         if event.phase.contains(.began) || event.phase.contains(.mayBegin) {
-            if active {finish(cancelled:false)}
+            if active {finish(cancelled:true)}
             ownsMomentum=false
             guard inside else{return event}
             ownsMomentum=true
             if event.phase.contains(.mayBegin) {return nil}
         }
         guard inside || active else{return event}
-        if event.phase.contains(.cancelled) {finish(cancelled:true);return nil}
+        if event.phase.contains(.cancelled) {ownsMomentum=false;finish(cancelled:true);return nil}
         let dx=Double(event.scrollingDeltaX),dy = -Double(event.scrollingDeltaY)
         if dx.isFinite,dy.isFinite,(dx != 0 || dy != 0) {
             if !active {
@@ -311,22 +330,54 @@ private struct RemotePressStyle: ButtonStyle {
     private var action: ((RemoteAction) -> Void)?
     private var observer: AnyCancellable?
     private var disconnectObserver: AnyCancellable?
+    private static weak var current: RemoteInputBridge?
     private var connected: [GCController] = []
+    private var sessions: [ObjectIdentifier: UUID] = [:]
     private var lastDirection: [ObjectIdentifier: RemoteAction] = [:]
-    private var lastMove: [ObjectIdentifier: Date] = [:]
+    private var lastMove: [ObjectIdentifier: TimeInterval] = [:]
     func connect(_ handler: @escaping (RemoteAction) -> Void) {
         #if !os(tvOS)
-        disconnect(); action = handler
+        Self.current?.disconnect()
+        Self.current = self
+        action = handler
         observer = NotificationCenter.default.publisher(for: .GCControllerDidConnect).receive(on: DispatchQueue.main).sink { [weak self] note in if let controller = note.object as? GCController { self?.bind(controller) } }
         disconnectObserver = NotificationCenter.default.publisher(for: .GCControllerDidDisconnect).receive(on: DispatchQueue.main).sink { [weak self] note in if let c = note.object as? GCController { self?.unbind(c) } }
         GCController.controllers().forEach(bind)
         #endif
     }
-    func disconnect() { observer = nil; disconnectObserver = nil; for c in connected { clear(c) }; connected = []; lastDirection = [:]; lastMove = [:]; action = nil }
+    func disconnect() {
+        observer = nil
+        disconnectObserver = nil
+        if Self.current === self {
+            Self.current = nil
+            for controller in connected { clear(controller) }
+        }
+        connected = []
+        sessions = [:]
+        lastDirection = [:]
+        lastMove = [:]
+        action = nil
+    }
     private func bind(_ c: GCController) {
-        guard !connected.contains(where: { $0 === c }) else { return }; connected.append(c)
-        let identity = ObjectIdentifier(c)
-        let move: GCControllerDirectionPadValueChangedHandler = { [weak self] _, x, y in Task { @MainActor in self?.move(identity: identity, x: x, y: y) } }
+        guard Self.current === self, !connected.contains(where: { $0 === c }) else { return }
+        connected.append(c)
+        let identity = ObjectIdentifier(c), session = UUID()
+        sessions[identity] = session
+        let move: GCControllerDirectionPadValueChangedHandler = { [weak self] _, x, y in
+            Task { @MainActor in
+                guard let self, self.sessions[identity] == session else { return }
+                self.move(identity: identity, x: x, y: y)
+            }
+        }
+        func bindButton(_ button: GCControllerButtonInput, _ command: RemoteAction) {
+            button.pressedChangedHandler = { [weak self] _, _, pressed in
+                guard pressed else { return }
+                Task { @MainActor in
+                    guard let self, self.sessions[identity] == session else { return }
+                    self.action?(command)
+                }
+            }
+        }
         if let pad = c.extendedGamepad {
             pad.dpad.valueChangedHandler = move; pad.leftThumbstick.valueChangedHandler = move
             bindButton(pad.buttonA, .select); bindButton(pad.buttonB, .back); bindButton(pad.buttonX, .playPause); bindButton(pad.buttonY, .options)
@@ -337,17 +388,21 @@ private struct RemotePressStyle: ButtonStyle {
             bindButton(pad.buttonA, .select); bindButton(pad.buttonX, .playPause); bindButton(pad.buttonMenu, .back)
         }
     }
-    private func bindButton(_ button: GCControllerButtonInput, _ command: RemoteAction) {
-        button.pressedChangedHandler = { [weak self] _, _, pressed in if pressed { Task { @MainActor in self?.action?(command) } } }
-    }
     private func move(identity: ObjectIdentifier, x: Float, y: Float) {
         guard max(abs(x), abs(y)) >= 0.48 else { if max(abs(x), abs(y)) < 0.20 { lastDirection[identity] = nil }; return }
         let command: RemoteAction = abs(x) >= abs(y) ? (x > 0 ? .right : .left) : (y > 0 ? .up : .down)
-        let now = Date()
-        if lastDirection[identity] == command && now.timeIntervalSince(lastMove[identity] ?? .distantPast) < 0.24 { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        if lastDirection[identity] == command, let last = lastMove[identity], now - last < 0.24 { return }
         lastDirection[identity] = command; lastMove[identity] = now; action?(command)
     }
-    private func unbind(_ controller: GCController) { clear(controller); connected.removeAll { $0 === controller }; lastDirection[ObjectIdentifier(controller)] = nil; lastMove[ObjectIdentifier(controller)] = nil }
+    private func unbind(_ controller: GCController) {
+        let identity = ObjectIdentifier(controller)
+        guard sessions.removeValue(forKey: identity) != nil else { return }
+        clear(controller)
+        connected.removeAll { $0 === controller }
+        lastDirection[identity] = nil
+        lastMove[identity] = nil
+    }
     private func clear(_ c: GCController) {
         if let p = c.extendedGamepad { p.dpad.valueChangedHandler = nil; p.leftThumbstick.valueChangedHandler = nil; for b in [p.buttonA,p.buttonB,p.buttonX,p.buttonY,p.buttonMenu,p.leftShoulder,p.rightShoulder,p.leftTrigger,p.rightTrigger] { b.pressedChangedHandler = nil } }
         if let p = c.microGamepad { p.dpad.valueChangedHandler = nil; for b in [p.buttonA,p.buttonX,p.buttonMenu] { b.pressedChangedHandler = nil } }

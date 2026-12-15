@@ -55,3 +55,49 @@ test("le paquet Android et le bureau laissent dehors les fichiers du site", () =
   const index = readFileSync(new URL("../../web/index.html", import.meta.url), "utf8");
   assert.ok(!index.includes('href="./applications.html"'), "le lien du démarrage va au site");
 });
+
+test("le studio et l’écran choisissent le fichier présent dans le paquet", async () => {
+  const { wallpaper } = await import("../../web/appearance.mjs");
+  const path = (id, light, tv) => new URL(wallpaper(id, light, tv).url).pathname.split("/assets/")[1];
+  assert.equal(path("cinema", false, true), "walls-tv/cinema.jpg");
+  assert.equal(path("cinema", false, false), "walls/cinema.jpg");
+  assert.equal(path("cinema", true, true), "cinema.jpg");
+  assert.equal(path("direct-stade", false, true), "walls/direct-stade.jpg");
+});
+
+test("une durée de diaporama corrompue ne crée pas une boucle de quelques millisecondes", async t => {
+  const {showAppearance} = await import("../../web/appearance.mjs");
+  const delays = [];
+  t.mock.method(globalThis, "setInterval", (_run, delay)=>{delays.push(delay);return 1;});
+  t.mock.method(globalThis, "clearInterval", ()=>{});
+  const wall = {classList:{toggle(){}},querySelector:()=>null,replaceChildren(){}};
+  globalThis.document = {body:{dataset:{theme:"glass"},classList:{contains:()=>true}}, querySelector:()=>wall};
+  t.after(() => { delete globalThis.document; });
+  const prefs = {art_all:"slides", slides_all:["cinema","direct"]};
+  for (const seconds of [-1,"Infinity","0.001",30]) {
+    prefs.seconds_all = seconds;
+    showAppearance(prefs,"films");
+  }
+  showAppearance({art_all:"none"},"films");
+  assert.deepEqual(delays, [60000,30000]);
+});
+
+test("le fondu du diaporama suit la préférence de confort du profil actif", async t => {
+  const {showAppearance} = await import("../../web/appearance.mjs");
+  let tick, reduced=true, fades=0;
+  t.mock.method(globalThis,"setInterval",run=>{tick=run;return 1;});
+  t.mock.method(globalThis,"clearInterval",()=>{});
+  const wall={classList:{toggle(){}},querySelector:()=>null,replaceChildren(){}};
+  globalThis.document={
+    body:{dataset:{theme:"glass"},classList:{contains:cls=>cls==="tv-remote" || (cls==="profile-reduce-motion" && reduced)}},
+    querySelector:selector=>selector==="#wall img"?{animate:()=>fades++}:selector==="#wall"?wall:null,
+  };
+  globalThis.matchMedia=()=>({matches:false});
+  t.after(()=>{showAppearance({art_all:"none"},"films");delete globalThis.document;delete globalThis.matchMedia;});
+  showAppearance({art_all:"slides",slides_all:["cinema","direct"]},"films");
+  tick();
+  assert.equal(fades,0);
+  reduced=false;
+  tick();
+  assert.equal(fades,1);
+});

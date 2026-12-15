@@ -57,3 +57,7 @@ test("la piste audio : la langue voulue, puis le plus de canaux, puis le format 
   assert.equal(bestAudio([], ["fr"]), -1);
   assert.equal(bestAudio(null), -1);
 });
+
+test("la meilleure piste HLS est choisie dans la langue voulue même en ISO 639-2", () => {
+  assert.equal(bestAudio([{language:"eng",channels:8}, {language:"fra",channels:2}, {language:"fre",channels:6}], ["fr-FR"]), 2);
+});

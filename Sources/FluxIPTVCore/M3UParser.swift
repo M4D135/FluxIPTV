@@ -15,6 +15,7 @@ public struct M3UParser: Sendable {
     /// copy of each line in capitals, all the lines split at once, a locale
     /// built for each word compared. An Apple TV HD is about ten times slower.
     public func parse(_ input: String, sourceID: UUID) -> [IPTVItem] {
+        guard !Task.isCancelled else { return [] }
         var text = input
         if Self.bytes(of: &text, hold: "\u{FEFF}") {
             text = text.replacingOccurrences(of: "\u{FEFF}", with: "")
@@ -22,7 +23,7 @@ public struct M3UParser: Sendable {
         if Self.mentions(&text, "#EXT-X-TARGETDURATION:") || Self.mentions(&text, "#EXT-X-STREAM-INF:") { return [] }
         var reader = M3UReader(sourceID: sourceID)
         text.withUTF8 { reader.read($0) }
-        return reader.items
+        return Task.isCancelled ? [] : reader.items
     }
 
     /// The playlist header may declare several alternative feeds. Resolve the first
@@ -77,7 +78,7 @@ private struct M3UReader {
     /// at U+000A to U+000D, U+0085, U+2028 and U+2029.
     mutating func read(_ text: UnsafeBufferPointer<UInt8>) {
         let end = text.count
-        var start = 0, index = 0
+        var start = 0, index = 0, lines = 0
         while index < end {
             let byte = text[index]
             let length: Int
@@ -92,6 +93,8 @@ private struct M3UReader {
                 continue
             }
             line(text, start, index)
+            lines += 1
+            if lines.isMultiple(of: 256), Task.isCancelled { return }
             index += length
             start = index
         }
@@ -120,7 +123,8 @@ private struct M3UReader {
             information(text, start + 8, end)
         } else if UTF8Line.hasPrefix(text, start, "#EXTGRP:") {
             extensionGroup = Self.named(UTF8Line.trimmedString(text, start + 8, end))
-        } else if items.isEmpty, pending == nil, UTF8Line.hasPrefix(text, start, "#EXTM3U ") {
+        } else if items.isEmpty, pending == nil, UTF8Line.hasPrefix(text, start, "#EXTM3U"),
+                  UTF8Line.isASCIISpace(text[start + 7]) {
             header = M3UAttributes(text, start + 8, end)
         }
         // Any other line that starts with "#" is a comment.
@@ -137,6 +141,12 @@ private struct M3UReader {
         }
         if line.uppercased().hasPrefix("#EXTGRP:") {
             extensionGroup = Self.named(String(line.dropFirst("#EXTGRP:".count)).trimmingCharacters(in: .whitespacesAndNewlines))
+            return
+        }
+        if items.isEmpty, pending == nil, line.prefix(7).uppercased() == "#EXTM3U",
+           line.dropFirst(7).first?.isWhitespace == true {
+            var attributes = String(line.dropFirst(8))
+            header = attributes.withUTF8 { M3UAttributes($0, 0, $0.count) }
             return
         }
         if line.hasPrefix("#") { return }

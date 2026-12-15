@@ -203,6 +203,24 @@ final class LiveOpeningTests: XCTestCase {
         XCTAssertEqual(old.choice(for: channel("b")), transport)
     }
 
+    func testOutOfRangeStoredCountersCannotBlockOpeningAChannel() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        var memory = LiveStreamMemory()
+        memory.remember(transport, for: channel("a"), after: .lasting, now: now)
+        let written = String(decoding: try JSONEncoder().encode(memory), as: UTF8.self)
+        let corrupted = written.replacingOccurrences(of: "\"counter\":1", with: "\"counter\":\(Int.max)")
+            .replacingOccurrences(of: "\"doubts\":2", with: "\"doubts\":\(Int.max)")
+            .replacingOccurrences(of: "\"doubted\":1800000000", with: "\"doubted\":\(Int.min)")
+        XCTAssertTrue(corrupted.contains("\"counter\":\(Int.max)"))
+        XCTAssertTrue(corrupted.contains("\"doubts\":\(Int.max)"))
+        XCTAssertTrue(corrupted.contains("\"doubted\":\(Int.min)"))
+        var loaded = try JSONDecoder().decode(LiveStreamMemory.self, from: Data(corrupted.utf8))
+        XCTAssertNil(loaded.choice(for: channel("a"), offersHLS: true, now: now))
+        XCTAssertTrue(loaded.remember(transport, for: channel("a"), after: .lasting, now: now))
+        XCTAssertEqual(loaded.choice(for: channel("a"), offersHLS: true, now: now), transport)
+        XCTAssertEqual(loaded, try JSONDecoder().decode(LiveStreamMemory.self, from: JSONEncoder().encode(loaded)))
+    }
+
     func testWhatASetbackSaysOfAChannel() {
         typealias Setback = LiveStreamMemory.Setback
         XCTAssertEqual(Setback(silent: true, status: nil, transient: true), .lasting)

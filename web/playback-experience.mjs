@@ -1,3 +1,5 @@
+import { specialAudio, trackLanguage as lang } from "./stream-policy.mjs";
+
 const finite = value => typeof value === "number" && Number.isFinite(value);
 export function createSleepTimer(now = Date.now) {
   let deadline = 0, count = 0, series = "", consumed;
@@ -17,7 +19,10 @@ export function createSleepTimer(now = Date.now) {
 }
 
 export function recoveryDelay(attempt, {transient, status, wanted, ended, remaining}) {
-  if (!wanted || ended || !transient || [401,403,404,410,451,511].includes(Number(status)) || (finite(remaining) && remaining<2)) return null;
+  if (!wanted || ended || !transient || (finite(remaining) && remaining<2)) return null;
+  // Match OnDemandRecovery for explicit HTTP errors, including the relay's 421.
+  const code = Number(status);
+  if (code >= 400 && code <= 599 && ![408,429,500,502,503,504].includes(code)) return null;
   return [1000,2500,5000][attempt] ?? null;
 }
 
@@ -34,17 +39,29 @@ export function movieResumeKey({shared, separate, physical, history, progress, d
   return separate;
 }
 
+let clockZone, clockFormat;
 function clockParts(epoch, zone) {
-  if (!zone) zone="UTC";
   try {
-    const format=new Intl.DateTimeFormat("en-GB",{timeZone:zone,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"});
-    return Object.fromEntries(format.formatToParts(new Date(epoch)).map(p=>[p.type,p.value]));
+    if (clockZone !== zone) {
+      clockZone = zone;
+      clockFormat = null;
+      clockFormat = new Intl.DateTimeFormat("en-GB",{timeZone:zone,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"});
+    }
+    if (!clockFormat) return null;
+    return Object.fromEntries(clockFormat.formatToParts(new Date(epoch)).map(p=>[p.type,p.value]));
   } catch { return null; }
 }
-function offset(epoch, zone) {
-  const p=clockParts(epoch,zone);
+function offset(epoch, zone, p=clockParts(epoch,zone)) {
   if (!p) return NaN;
   return Date.UTC(+p.year,+p.month-1,+p.day,Number(p.hour)%24,+p.minute,+p.second)-Math.floor(epoch/1000)*1000;
+}
+function repeatedTime(time, zone, parts) {
+  const current = offset(time, zone, parts);
+  for (const delta of [-86400000,86400000]) {
+    const other = offset(time + delta, zone);
+    if (other !== current && offset(time + current - other, zone) === other) return true;
+  }
+  return false;
 }
 export function archiveItem(channel, programme, now=Date.now()) {
   const cap=channel?.archive, start=programme?.start,end=programme?.end;
@@ -55,25 +72,24 @@ export function archiveItem(channel, programme, now=Date.now()) {
   let live;
   try {live=new URL(cap.liveURL || channel.url);}catch{return null;}
   if (!["http:","https:"].includes(live.protocol) || live.username || live.password) return null;
-  const p=clockParts(seconds*1000,cap.zone);
-  if (!p) return null;
   let url;
   if (cap.mode==="xc") {
     if (!cap.zone) return null;
+    const p=clockParts(seconds*1000,cap.zone);
+    if (!p) return null;
     const parts=live.pathname.split("/"), leaf=parts.pop(), pass=parts.pop(), user=parts.pop();
     const id=/^(\d+)(?:\.[A-Za-z0-9]+)?$/.exec(leaf || "")?.[1];
     if(parts.pop()!=="live" || !id || !user || !pass || (channel.streamId!=null && String(channel.streamId)!==id)) return null;
-    const time=seconds*1000, zone=cap.zone, current=offset(time,zone);
-    for(const delta of [-86400000,86400000]) {
-      const other=offset(time+delta,zone);
-      if (other!==current && offset(time+current-other,zone)===other) return null;
-    }
+    if (repeatedTime(seconds*1000,cap.zone,p)) return null;
     const stamp=p.year+"-"+p.month+"-"+p.day+":"+p.hour+"-"+p.minute;
     live.pathname=parts.concat(["timeshift",user,pass,String(Math.ceil(length/60)),stamp,id+".ts"]).join("/");
     live.search="";live.hash="";url=live;
   } else {
     if(!["default","append","shift"].includes(cap.mode) || typeof cap.template!=="string" || cap.template.length>8192 || !cap.template.includes("{")) return null;
-    if (!cap.zone && /\{[YmdHMS]\}/.test(cap.template)) return null;
+    const local = /\{[YmdHMS]\}/.test(cap.template);
+    const p = local ? cap.zone && clockParts(seconds*1000,cap.zone) : {};
+    if (!p) return null;
+    if (local && !/\{(?:utc|start|end|utcend)\}/.test(cap.template) && repeatedTime(seconds*1000,cap.zone,p)) return null;
     const subs={utc:seconds,start:seconds,utcend:seconds+length,end:seconds+length,lutc:Math.floor(now/1000),now:Math.floor(now/1000),timestamp:Math.floor(now/1000),duration:length,Y:p.year,m:p.month,d:p.day,H:p.hour,M:p.minute,S:p.second};
     const built=cap.template.replace(/\$?\{([a-zA-Z]+)(?::([1-9]\d{0,5}))?\}/g,(token,key,divisor)=>{
       if(divisor) return key==="duration" ? String(Math.ceil(length/Number(divisor))) : token;
@@ -95,16 +111,20 @@ export function archiveItem(channel, programme, now=Date.now()) {
 
 export function chooseTrack(tracks, {kind, manual, preference, mode}) {
   if (!Array.isArray(tracks) || !tracks.length) return undefined;
-  const lang = value => String(value || "").toLowerCase().split(/[-_]/)[0];
   const exact = manual && tracks.find(t=>manual.off ? t.id===-1 : t.id!==-1 && t.label===manual.label && lang(t.language)===lang(manual.language));
   if(exact) return exact.id;
+  // Older device choices kept the translated language alone.
+  if (manual?.label && !manual.off) {
+    const matches=tracks.filter(t=>t.display===manual.label && lang(t.language)===lang(manual.language));
+    if (matches.length===1) return matches[0].id;
+  }
   const codes=new Set([lang(manual?.language),lang(preference)]);
   if (kind==="subtitles" && (manual?.off || mode==="off")) return -1;
   let choices=tracks.filter(t=>t.id!==-1);
   if (kind==="subtitles" && mode==="forced") choices=choices.filter(t=>t.forced===true);
-  if (kind==="audio") choices=choices.filter(t=>!t.description && !t.commentary && !/commentar|commentaire|audio.?descr/i.test(t.label || ""));
+  if (kind==="audio") choices=choices.filter(t=>!specialAudio(t));
   for (const code of codes) if (code && !["auto","original","off"].includes(code)) {
-    const found=choices.find(t=>lang(t.language)===code);
+    const found=choices.find(t=>t.selected && lang(t.language)===code) || choices.find(t=>lang(t.language)===code);
     if(found) return found.id;
   }
   if(kind==="subtitles" && mode==="forced") return choices[0]?.id ?? -1;
@@ -118,7 +138,10 @@ export function framePreviews() {
     clear(){points=[];last=-Infinity;},
     capture(video){
       const seconds=video.currentTime;
-      if (!finite(seconds) || video.seeking || video.readyState<2 || !video.videoWidth || !video.videoHeight || video.dataset.kind==="live" || Math.abs(seconds-last)<8) return;
+      if (!finite(seconds) || video.seeking || video.dataset.positioning==="true" || video.readyState<2 ||
+          !video.videoWidth || !video.videoHeight || video.dataset.kind==="live" || Math.abs(seconds-last)<8) return;
+      const cached=points.find(p=>Math.abs(p.seconds-seconds)<1);
+      if (cached) { last=cached.seconds; return; }
       last=seconds;
       const canvas=document.createElement("canvas");canvas.width=144;canvas.height=Math.min(108,Math.max(1,Math.round(144*video.videoHeight/video.videoWidth)));
       try { const context=canvas.getContext("2d"); if(!context) return;context.drawImage(video,0,0,canvas.width,canvas.height); } catch{return;}

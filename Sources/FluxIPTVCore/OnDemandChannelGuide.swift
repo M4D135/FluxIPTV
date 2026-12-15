@@ -108,6 +108,8 @@ public final class OnDemandChannelGuide {
         /// A wish of the warming of channels a screen will likely ask for:
         /// it waits behind every wish of the screen (chantier 3, David 7/12).
         let warm: Bool
+        // A disk miss belongs to this request, including its provider retries.
+        var unkept = false
     }
 
     public let policy: Policy
@@ -145,8 +147,6 @@ public final class OnDemandChannelGuide {
     /// Goes through what the device kept of the channels that are asked for.
     private var reading: Task<Void, Never>?
     private var readings: UInt64 = 0
-    /// Those of which it has nothing, or nothing fresh: their provider is asked.
-    private var unkept = Set<ChannelKey>()
     /// Those that the device was still to be asked about after the last rest: their provider is not.
     private var localOnly = Set<ChannelKey>()
 
@@ -221,9 +221,7 @@ public final class OnDemandChannelGuide {
             priorPending[wish.key] = wish
         }
         // The waiting of the warming survives a wish of the screen.
-        let keptWarm = pending.filter { $0.warm }
-        pending.removeAll(keepingCapacity: true)
-        pending = keptWarm
+        pending.removeAll { !$0.warm || seen.contains($0.key) }
         wishedKeys = seen
         wishGeneration &+= 1
         let currentGen = wishGeneration
@@ -236,8 +234,10 @@ public final class OnDemandChannelGuide {
             }
             // Newly wished channels get the newer generation so they jump ahead
             // of older pending wishes ("newest wish first").
-            let generation = priorPending[key]?.generation ?? currentGen
-            pending.append(PendingWish(key: key, item: item, generation: generation, order: index, warm: false))
+            let prior = priorPending[key]
+            let generation = prior?.warm == false ? prior?.generation ?? currentGen : currentGen
+            pending.append(PendingWish(key: key, item: item, generation: generation, order: index, warm: false,
+                                       unkept: prior?.unkept ?? false))
         }
         pending.sort { a, b in
             if a.generation != b.generation { return a.generation > b.generation }
@@ -265,7 +265,7 @@ public final class OnDemandChannelGuide {
     /// than `policy.maxWarmConcurrent` fetches at once. Channels already fresh
     /// are left alone; `cancelWarm()`, a video starting, drops them all.
     public func warm(_ channels: [IPTVItem]) {
-        guard isEnabled else { return }
+        guard isEnabled, !Task.isCancelled else { return }
         let currentNow = now()
         for (index, item) in channels.enumerated() {
             guard let key = ChannelKey(item: item), inFlight[key] == nil,
@@ -317,7 +317,7 @@ public final class OnDemandChannelGuide {
         wishedKeys.removeAll()
         warmKeys.removeAll()
         resting?.cancel(); resting = nil; rests = 0
-        stopReading(); unkept.removeAll(); localOnly.removeAll()
+        stopReading(); localOnly.removeAll()
         cache.removeAll()
         accessStamp.removeAll()
         if hadData || wasLoading {
@@ -378,23 +378,24 @@ public final class OnDemandChannelGuide {
     }
     private func stopReading() { reading?.cancel(); reading = nil; readings &+= 1 }
     private var nextToRead: PendingWish? {
-        pending.first { !$0.warm && !unkept.contains($0.key) } ?? pending.first { !unkept.contains($0.key) }
+        pending.first { !$0.warm && !$0.unkept } ?? pending.first { !$0.unkept }
     }
     /// Whether the programmes of the channel are others than those that showed.
     private func take(_ answer: Kept?, for key: ChannelKey) -> Bool {
+        guard let index = pending.firstIndex(where: { $0.key == key }) else { return false }
         // After the last rest, what the device did not have, or not fresh, is told without a guide
         // for now: its provider is not asked after all.
         let local = localOnly.remove(key) != nil
         guard let answer else {
             // Told without a guide: the screen has to know it, though no programme changed.
-            if local { pending.removeAll { $0.key == key }; recordFailure(for: key, at: now()); return true }
-            unkept.insert(key)
+            if local { pending.remove(at: index); recordFailure(for: key, at: now()); return true }
+            pending[index].unkept = true
             return false
         }
         let schedule = EPGSchedule(XtreamGuide.normalize(answer.programmes)), currentNow = now()
         let entry = Entry(schedule: schedule, fetched: answer.asked, freshUntil: policy.freshUntil(asked: answer.asked, latestEnd: schedule.latestEnd), retryAfter: nil)
         let fresh = isFresh(entry, at: currentNow)
-        if fresh || local { pending.removeAll { $0.key == key } } else { unkept.insert(key) }
+        if fresh || local { pending.remove(at: index) } else { pending[index].unkept = true }
         let previous = cache[key]
         var changed = false
         if answer.asked > previous?.fetched ?? .distantPast {
@@ -429,7 +430,7 @@ public final class OnDemandChannelGuide {
         }
     }
 
-    private func isForProvider(_ wish: PendingWish) -> Bool { kept == nil || unkept.contains(wish.key) }
+    private func isForProvider(_ wish: PendingWish) -> Bool { kept == nil || wish.unkept }
 
     private func startFetch(_ wish: PendingWish) {
         let runEpoch = epoch
@@ -437,7 +438,7 @@ public final class OnDemandChannelGuide {
         let key = wish.key
         let item = wish.item
         let task = Task { @MainActor [weak self] in
-            guard let self else { return }
+            guard let self, !Task.isCancelled else { return }
             do {
                 let asked = self.now(), programmes = try await self.fetch(item)
                 guard self.epoch == runEpoch, self.inFlight[key]?.id == taskID else { return }
@@ -475,7 +476,11 @@ public final class OnDemandChannelGuide {
     /// a guide for now, rather than loading without end.
     private func rest(before wish: PendingWish) {
         pending.removeAll { $0.warm }
-        if !wish.warm, wishedKeys.contains(wish.key), !pending.contains(where: { $0.key == wish.key }) { pending.insert(wish, at: 0) }
+        if wishedKeys.contains(wish.key), !pending.contains(where: { $0.key == wish.key }) {
+            // A warm request may have become visible while awaiting the provider.
+            pending.insert(PendingWish(key: wish.key, item: wish.item, generation: wish.warm ? wishGeneration : wish.generation,
+                                       order: wish.order, warm: false, unkept: wish.unkept), at: 0)
+        }
         guard resting == nil else { return }
         guard rests < Self.restsBeforeGivingUp else {
             // Not those that the device has not been asked about yet.
@@ -499,8 +504,6 @@ public final class OnDemandChannelGuide {
         let schedule = EPGSchedule(XtreamGuide.normalize(programmes))
         let previous = cache[key]?.schedule
         cache[key] = Entry(schedule: schedule, fetched: asked, freshUntil: policy.freshUntil(asked: asked, latestEnd: schedule.latestEnd), retryAfter: nil)
-        // The device keeps these: they are read there if this one lets them go.
-        unkept.remove(key)
         touch(key)
         evictIfNeeded()
         return previous != schedule

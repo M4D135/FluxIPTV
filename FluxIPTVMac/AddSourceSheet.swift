@@ -47,7 +47,8 @@ struct AddSourceSheet: View {
     @State private var username = ""
     @State private var password = ""
     @State private var remoteURL = ""
-    @State private var guideAddress = ""
+    // nil means unread. An explicitly cleared field removes the manual guide.
+    @State private var guideAddress: String?
     @State private var editingGuide = false
     @State private var streamType = "m3u8"
     @State private var chosenFile: URL?
@@ -63,7 +64,8 @@ struct AddSourceSheet: View {
     private enum Field: Hashable { case name, server, username, password, remote, guide, submit }
 
     private var guideURLValid: Bool {
-        guideAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (try? IPTVURL.validated(guideAddress)) != nil
+        guard let guideAddress else { return true }
+        return guideAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (try? IPTVURL.validated(guideAddress)) != nil
     }
     /// An address that is wrong keeps its field in sight: the action was
     /// dimmed, and nothing said why.
@@ -77,7 +79,10 @@ struct AddSourceSheet: View {
         case .xtream: return (try? XtreamLogin(server: server, username: username, password: password)) != nil
         case .remote: return (try? IPTVURL.validated(remoteURL)) != nil
         #if !os(tvOS)
-        case .file: return chosenFile != nil || existing?.kind == .m3uFile
+        case .file:
+            // Unlike remote sources, updateFileGuide cannot recover an unread guide.
+            guard existing?.hasManualGuide != true || guideAddress != nil else { return false }
+            return chosenFile != nil || existing?.kind == .m3uFile
         #endif
         }
     }
@@ -139,7 +144,8 @@ struct AddSourceSheet: View {
         #endif
         .onAppear(perform: initialize)
         .onChange(of: mode) { _, value in
-            errorText = nil; showPassword = false
+            if existing == nil { errorText = nil }
+            showPassword = false
             focused = value == .xtream ? .server : value == .remote ? .remote : .name
         }
         .onDisappear { attempt?.cancel() }
@@ -445,7 +451,7 @@ struct AddSourceSheet: View {
     private var guideField: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Adresse XMLTV (facultative)").font(.callout.weight(.medium))
-            TextField("https://…/guide.xml", text: $guideAddress)
+            TextField("https://…/guide.xml", text: Binding(get: { guideAddress ?? "" }, set: { guideAddress = $0 }))
                 .fluxLiteralField(address: true)
                 .focused($focused, equals: .guide)
                 .accessibilityLabel("Adresse XMLTV")
@@ -506,7 +512,7 @@ struct AddSourceSheet: View {
 
     private func fill(_ saved: IPTVSecret) {
         guideAddress = saved.guideAddress ?? ""
-        editingGuide = !guideAddress.isEmpty
+        editingGuide = guideAddress?.isEmpty == false
         if mode == .remote { remoteURL = saved.endpoint }
         else { server = saved.endpoint; username = saved.username; password = saved.password; streamType = saved.liveExtension }
     }

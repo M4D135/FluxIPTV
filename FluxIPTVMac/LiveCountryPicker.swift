@@ -70,6 +70,7 @@ struct LiveCountryPicker: View {
 
     #if os(macOS) || os(tvOS)
     private var searchPanel: some View {
+        let filtered = matches
         let panel = VStack(alignment: .leading, spacing: Desk.tv(18)) {
             HStack {
                 Text(live ? "Rechercher un pays" : "Rechercher une langue")
@@ -83,7 +84,7 @@ struct LiveCountryPicker: View {
             TextField("Rechercher", text: $query)
                 .focused($focusedCountry, equals: "search")
                 .accessibilityIdentifier("country-search-query")
-                .onSubmit { focusedCountry = matches.first?.code ?? "search" }
+                .onSubmit { focusedCountry = filtered.first?.code ?? "search" }
             ScrollViewReader { reader in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 4) {
@@ -91,10 +92,10 @@ struct LiveCountryPicker: View {
                             countryRow(code: nil, name: InterfaceLanguage.text(live ? "Tous les pays" : "Toutes les langues"), count: allCount)
                             Divider()
                         }
-                        ForEach(matches, id: \.code) { entry in
+                        ForEach(filtered, id: \.code) { entry in
                             countryRow(code: entry.code, name: entry.name, count: entry.count)
                         }
-                        if matches.isEmpty {
+                        if filtered.isEmpty {
                             Text("Aucun résultat").foregroundStyle(.secondary)
                                 .frame(maxWidth: .infinity).padding(.vertical, 30)
                                 #if os(macOS) && FLUX_CATALOG_UI_TESTING
@@ -104,6 +105,11 @@ struct LiveCountryPicker: View {
                     }.padding(4)
                 }
                 .accessibilityIdentifier("country-search-results")
+                .onChange(of: query) { _, value in
+                    // The first result must be mounted before the field gives it focus.
+                    let first = value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "all" : filtered.first?.code
+                    if let first { reader.scrollTo(first, anchor: .top) }
+                }
                 .onChange(of: focusedCountry) { _, target in
                     if let target, target != "search" { reader.scrollTo(target) }
                 }

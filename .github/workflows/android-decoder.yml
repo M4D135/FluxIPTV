@@ -38,7 +38,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: android-decoder-prepare-${{ matrix.arch }}-${{ github.sha }}
+          name: android-decoder-prepare-${{ matrix.arch }}-${{ github.sha }}-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/decoder/work/build.log
             ${{ runner.temp }}/decoder/work/artifacts
@@ -82,14 +82,14 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: android-decoder-${{ matrix.abi }}-${{ github.sha }}
+          name: android-decoder-${{ matrix.abi }}-${{ github.sha }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/android-decoder-${{ matrix.abi }}.tar.gz
           if-no-files-found: warn
           retention-days: 30
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: android-decoder-log-${{ matrix.abi }}-${{ github.sha }}
+          name: android-decoder-log-${{ matrix.abi }}-${{ github.sha }}-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/decoder/work/build.log
             ${{ runner.temp }}/decoder/work/artifacts/source-receipt.txt

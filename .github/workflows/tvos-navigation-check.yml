@@ -82,6 +82,7 @@ jobs:
           test "$(uname -m)" = x86_64
           xcodebuild -version 2>&1 | tee build/logs/xcode-version.log
           xcodebuild -showsdks 2>&1 | tee build/logs/xcode-sdks.log
+          bash scripts/check-apple-sdk.sh appletvsimulator
           xcrun swiftc --version 2>&1 | tee build/logs/swift-version.log
           xcrun simctl list -j runtimes > build/logs/simulator-runtimes.json
       - name: Verify the test list and select this group
