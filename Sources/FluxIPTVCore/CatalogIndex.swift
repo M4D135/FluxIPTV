@@ -590,6 +590,21 @@ struct CatalogSearchKeys: Sendable {
         return aCount < bCount ? .orderedAscending : .orderedDescending
     }
 
+    /// Without filters or versions, the pair index already answers the
+    /// search. A category match may include titles absent from that index.
+    func plainSearch(_ needle: [UInt8], groupOfTitle: [Int32], countOnly: Bool) throws -> (count: Int, positions: [Int]) {
+        try Task.checkCancellation()
+        let holds = groups.map { CatalogSearch.contains($0, needle) }
+        if !holds.contains(false) { return (groupOfTitle.count, []) }
+        if countOnly && needle.count == 2 && !holds.contains(true) {
+            let pair = Int(needle[0]) << 8 | Int(needle[1])
+            return (pairs[pair].count, [])
+        }
+        let matches = candidates(needle, groupHolds: holds)
+        try Task.checkCancellation()
+        return (matches.count, matches)
+    }
+
     /// The positions whose titles can hold `needle` of two bytes and more, in
     /// the order of the kind: the titles whose name holds it, found through
     /// the rarest pair of the query and tested against the name — and the
@@ -1171,6 +1186,16 @@ public struct CatalogIndex: Sendable {
         let needle = CatalogSearch.fold(search.trimmingCharacters(in: .whitespacesAndNewlines))
         if needle.isEmpty && membership == nil && countryCodes.isEmpty && query == nil { return try unfiltered(kind, order: order) }
         guard let numbered = groups[kind] else { return CatalogResults(kind: kind) }
+        // A text-only result needs no second collection pass, per-title
+        // metadata or flags to select a representative of each work.
+        if needle.count > 1, membership == nil, countryCodes.isEmpty, query == nil,
+           sequence == nil, displayed[kind] == nil, let keys = keys[kind] {
+            let result = try keys.plainSearch(needle, groupOfTitle: numbered.ofTitle, countOnly: false)
+            if result.count == base.all.items.count { return try unfiltered(kind, order: order) }
+            let kept = try orderedPositions(result.positions, of: kind, by: order)
+            let titles = order == .provider ? base.all.items.picking(kept) : base.all.items.pickingInOrder(kept)
+            return CatalogResults(kind: kind, all: CatalogSlice(items: titles, places: all.places), groups: numbered, positions: kept)
+        }
         var found: [Int] = [], stands: [Bool] = []
         let expanded = membership.map(versions.expanding)
         // One version of each work in what is found, and one in each category.
@@ -1178,8 +1203,8 @@ public struct CatalogIndex: Sendable {
         var seen = Set<Seen>()
         var repeated = false
         try scan(kind: kind, needle: needle, membership: expanded, codes: countryCodes) { position in
-            let item = base.all.items[position]
             if let query {
+                let item = base.all.items[position]
                 var progress: ViewingHistory.Entry?
                 if query.watched != .any {
                     let anchor = versions.key(for: item.id).flatMap { historyAnchors[$0] } ?? versions.representativeID(for: item.id)
@@ -1191,10 +1216,13 @@ public struct CatalogIndex: Sendable {
             if let work = versions.work(at: base.all.items.place(position)) {
                 first = seen.insert(Seen(work: work, group: -1)).inserted
                 guard seen.insert(Seen(work: work, group: numbered.ofTitle[position])).inserted else { return }
-                if !first { repeated = true }
+                if !first && !repeated {
+                    repeated = true
+                    stands = [Bool](repeating: true, count: found.count)
+                }
             }
             found.append(position)
-            stands.append(first)
+            if repeated { stands.append(first) }
         }
         // The order chosen sorts what the search and the filters keep, as
         // the page sorts its rows (web/app.mjs); the list of the provider
@@ -1203,6 +1231,7 @@ public struct CatalogIndex: Sendable {
         let ordered = sequence != nil || order != .provider
         let kept = try sequence.map { try sequencedPositions(found, of: kind, as: $0) }
             ?? (ordered ? orderedPositions(found, of: kind, by: order) : found)
+        if !ordered && !repeated && found.count == base.all.items.count { return base }
         if repeated {
             if ordered {
                 let works = Set(zip(found, stands).lazy.filter { $0.1 }.map { $0.0 })
@@ -1223,6 +1252,9 @@ public struct CatalogIndex: Sendable {
         if needle.isEmpty { return unfiltered(kind).all.items.count }
         var count = 0
         guard displayed[kind] != nil, let items = kinds[kind]?.all.items else {
+            if needle.count > 1, let keys = keys[kind], let numbered = groups[kind] {
+                return try keys.plainSearch(needle, groupOfTitle: numbered.ofTitle, countOnly: true).count
+            }
             try scan(kind: kind, needle: needle, membership: nil, codes: []) { _ in count += 1 }
             return count
         }

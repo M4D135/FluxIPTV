@@ -6,6 +6,26 @@ final class CatalogIndexTests: XCTestCase {
     private func item(_ i: Int, kind: IPTVMediaKind = .movie, group: String = "France", name: String? = nil) -> IPTVItem {
         IPTVItem(id:"\(kind.rawValue)-\(i)",sourceID:source,name:name ?? "Film \(i)",group:group,logoURL:nil,kind:kind,directURL:nil,xtreamStreamID:String(i),fileExtension:"mp4")
     }
+    func testBroadSearchSharesTheProviderListButRespectsSubsetsAndOrdering() throws {
+        let movies = (0..<300).map { item($0, group: "Cinéma \($0 % 7)", name: "Jour \($0)") }
+        let index = CatalogIndex(movies + [item(301, kind: .live)])
+        let base = index.unfiltered(.movie)
+        for term in [" CINÉ ", "j", "ou", "jour"] {
+            let all = try index.matching(kind: .movie, search: term)
+            XCTAssertEqual(all.revision, base.revision)
+            XCTAssertEqual(try index.count(kind: .movie, search: term), movies.count)
+            XCTAssertEqual(all.slice(group: "Cinéma 0").items, base.slice(group: "Cinéma 0").items)
+            let subset = try index.matching(kind: .movie, search: term, membership: ["movie-8"])
+            XCTAssertEqual(subset.all.items, [movies[8]])
+        }
+        let ordered = try index.matching(kind: .movie, search: "cinema", countryCodes: [], sequence: ["movie-5", "movie-2"])
+        XCTAssertEqual(Array(ordered.all.items.prefix(3)).map(\.id), ["movie-5", "movie-2", "movie-0"])
+        for term in ["ma 1", "99", "2", "jour 20", "inconnu"] {
+            let expected = movies.filter { $0.group.contains(term) || $0.name.lowercased().contains(term) }
+            XCTAssertEqual(try index.count(kind: .movie, search: term), expected.count)
+            XCTAssertEqual(try index.matching(kind: .movie, search: term).all.items.map(\.id), expected.map(\.id))
+        }
+    }
     func testKindGroupSearchAndFavorites() throws {
         let one = item(1,name:"Été à Paris"), two = item(2,group:"Québec",name:"Automne"), live = item(3,kind:.live)
         let index = CatalogIndex([one,two,live,one])
