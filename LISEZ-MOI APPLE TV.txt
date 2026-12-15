@@ -4,6 +4,23 @@ Ce guide concerne le pack des sources. Pour compiler dans Xcode, suivez
 les étapes sous « INSTALLATION DEPUIS LES SOURCES ». L’IPA fournie sur
 flux.estrasse.fr nécessite une signature et un profil adaptés à l’Apple TV.
 
+GUIDE TV ET DOCK SUR APPLE TV — 0.9.76
+
+Depuis la grille, appuyez brièvement sur Lecture/Pause pour atteindre
+Aujourd’hui, Demain et les jours suivants. Le dessin en haut à droite
+indique la zone active. Choisissez un jour avec Gauche et Droite, puis
+appuyez sur OK pour retrouver la même chaîne à la même heure. Bas ou
+Lecture/Pause vous ramène à la grille sans changer de jour.
+
+Hors lecture, maintenez Lecture/Pause 0,7 s pour activer ou désactiver le
+pointeur. Réglages › Télécommande indique les appuis brefs et longs.
+
+Dans le dock, maintenez OK sur une icône. Si un menu apparaît, choisissez
+« Déplacer dans le dock ». Déplacez l’icône avec les flèches, appuyez
+sur OK pour enregistrer ou sur Retour pour annuler. Pour retirer un
+raccourci, choisissez « Favoris, listes et dock » dans le même menu
+et décochez sa section.
+
 Historique des versions précédentes
 
 NOUVEAUTÉS DE LA 0.9.18 : la télévision en vignettes, comme Canal+.

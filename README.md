@@ -180,6 +180,18 @@ L’Apple TV reprend le bureau du Mac. La télévision affiche les chaînes en v
 
 **Charger une liste** et **Modifier la source** occupent tout l’écran : le type de source à gauche, les champs et les deux boutons à droite, visibles d’un coup, sans défilement.
 
+### Choisir un jour dans le guide TV
+
+Appuyez brièvement sur **Lecture/Pause** pour rejoindre les jours depuis n’importe quelle ligne. Le dessin en haut à droite indique où se trouve la sélection. Choisissez le jour avec **Gauche** et **Droite**, puis validez avec **OK**. Le guide retrouve la même chaîne et le même créneau horaire. Pour revenir à la grille sans changer la date, appuyez sur **Bas** ou de nouveau sur **Lecture/Pause**.
+
+Dans la grille, **OK** ouvre la fiche d’une émission ou lance la chaîne si son nom est sélectionné. Quand la vidéo occupe seule l’écran, **Lecture/Pause** commande la lecture.
+
+### Réorganiser le dock sur Apple TV
+
+Par défaut, **Favoris** suit **Réglages** et les derniers titres regardés sont tout à droite du dock horizontal. Maintenez **OK** sur l’icône à déplacer. Si un menu apparaît, choisissez **Déplacer dans le dock**. Utilisez les flèches dans le sens du dock, puis **OK** pour enregistrer ou **Retour** pour annuler.
+
+Pour gérer un raccourci ou un dossier, maintenez **OK** et choisissez la seconde option du menu.
+
 ### Mode classique ou mode souris
 
 Réglages › **Télécommande** choisit le mode de la télécommande. On passe aussi de l’un à l’autre en maintenant **Lecture/Pause** ; une bulle dit le mode choisi.
