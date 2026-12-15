@@ -2544,7 +2544,9 @@ function channelLogoFallback(cover, item, broken = false) {
     }
     cover.append(picture);
   };
-  ask();
+  // A new sleeve is attached by its caller. A recycled tile may already have left by then.
+  if (cover.isConnected) ask();
+  else requestAnimationFrame(ask);
 }
 function sleeve(i, cls = "") {
   const cover = el("span", null, "sleeve " + cls);
