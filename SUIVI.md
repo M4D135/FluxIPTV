@@ -1,5 +1,21 @@
 # Suivi du travail — Dock IPTV (anciennement FLUX IPTV)
 
+## 15 décembre, soirée · 0.9.77 (121) — qualité du plein écran
+
+Sur une Apple TV 4K réglée en 1080p, un flux HLS proposant seulement 720p et 2160p
+restait en 720p. Le plafond de l’écran écartait la meilleure variante. Dans le même
+essai, laisser le plafond à zéro donnait aussi du 720p. Le lecteur Apple reçoit désormais
+la capacité du décodeur à chaque ouverture et chaque transfert de vignette. Le choix
+du débit reste adaptatif et une limite choisie manuellement est conservée.
+
+Sur simulateur tvOS, des images décodées ont confirmé le passage du 720p au 1080p
+avec le profil HD et au 2160p avec le profil 4K sur affichage 1080p. Le même lecteur et
+le même élément ont servi avant et après la bascule. Avec 2 Mbit/s imposés, les deux
+flux sont restés en 720p. [Procédure de reproduction](docs/CI.md).
+
+La rubrique Diagnostic distingue la vidéo mesurée de l’affichage actuel de tvOS.
+La photo de la Chambre ne donne pas les variantes réellement proposées par le fournisseur.
+
 ## 15 décembre au soir · 0.9.76 (120) sur les deux Apple TV
 
 À 20 h 31, installation de la version tvOS signée depuis `7db9c360` sur Chambre et Séjour.

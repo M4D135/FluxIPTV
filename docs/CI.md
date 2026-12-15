@@ -4,6 +4,26 @@ Le workflow [Swift / Apple platforms](https://github.com/M4D135/FluxIPTV/actions
 
 Pour les éditions payantes macOS et tvOS, la génération du projet de distribution et le contrôle des vraies archives sont décrits dans [le dossier App Store](APP-STORE.md). Le contrôle lit les ressources et binaires livrés. Une archive locale sans identité de distribution ne vérifie pas l’admissibilité du compte ni la validation serveur.
 
+## Vérifier le passage de la vignette au plein écran sur tvOS
+
+Sur Mac, générez le projet de test avec `python3 scripts/prepare-tvos-playback-smoke.py --quality-hls "$(command -v ffmpeg)"`.
+FFmpeg doit inclure libx264. Le projet contient un flux de test HLS à deux qualités. Le serveur
+du banc écoute uniquement sur l’adresse locale du simulateur pendant l’essai.
+
+Dans Xcode, ouvrez le projet généré et lancez le schéma `FluxPlaybackQualification` avec
+l’argument `--quality-hls`. Sur le simulateur Apple TV 4K configuré en 1080p, vérifiez trois cas.
+
+| Génération du projet | Arguments de lancement | Images décodées attendues |
+|---|---|---|
+| Commande ci-dessus | `--quality-hls` | 720p puis 1080p |
+| Même projet | `--quality-hls --simulate-hd` | Profil Apple TV HD, 720p puis 1080p |
+| Ajouter `--uhd` à la commande de génération | `--quality-hls` | 720p puis 2160p, y compris avec la sortie en 1080p |
+
+Le test lit les pixels fournis par AVPlayer et contrôle que le même lecteur et le même élément
+restent actifs. Une seconde ouverture avec une limite explicite de 2 Mbit/s doit rester en 720p.
+Le profil HD du simulateur exerce le choix de résolution de l’application. La mesure des
+performances de la puce A8 nécessite un véritable boîtier HD.
+
 ## Ce que produit une exécution
 
 | Job | Travail | Fichiers disponibles |

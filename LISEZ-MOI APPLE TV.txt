@@ -4,6 +4,19 @@ Ce guide concerne le pack des sources. Pour compiler dans Xcode, suivez
 les étapes sous « INSTALLATION DEPUIS LES SOURCES ». L’IPA fournie sur
 flux.estrasse.fr nécessite une signature et un profil adaptés à l’Apple TV.
 
+QUALITÉ EN PLEIN ÉCRAN — 0.9.77
+
+L’aperçu d’une chaîne privilégie une image légère. En plein écran,
+le lecteur Apple peut choisir jusqu’au 1080p sur Apple TV HD et jusqu’à
+la 4K sur Apple TV 4K, selon les variantes proposées et la connexion.
+Dans Réglages › Réseau, laissez « Débit maximal Apple (adaptatif) »
+sur Automatique pour laisser le lecteur choisir sans limite de débit.
+
+Dans Réglages › Diagnostic, « Résolution de la vidéo » correspond à
+la lecture en cours ou à la dernière lecture. « Affichage tvOS actuel »
+indique le mode d’affichage de l’Apple TV quand vous consultez la page.
+Une vidéo proposée uniquement en 720p reste en 720p sur un écran 1080p.
+
 GUIDE TV ET DOCK SUR APPLE TV — 0.9.76
 
 Depuis la grille, appuyez brièvement sur Lecture/Pause pour atteindre
