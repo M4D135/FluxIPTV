@@ -168,25 +168,6 @@ export function categoryChannels(items, { seen = "", accepts = () => true, limit
   }
   return { name: names.length === 1 ? names[0] : "", items: found };
 }
-// A list can hold the whole catalogue. Keep only the first screenful of each kind.
-export function favoritePreviews(keys, catalog, compare) {
-  const groups = { live: [], movie: [], series: [] };
-  for (const key of keys) {
-    const item = catalog.get(key);
-    if (!item || !Object.hasOwn(groups, item.kind)) continue;
-    const group = groups[item.kind], limit = item.kind === "live" ? limits.channels : limits.listTitles;
-    if (group.length === limit && compare(item.title, group[limit - 1].title) >= 0) continue;
-    let low = 0, high = group.length;
-    while (low < high) {
-      const mid = (low + high) >> 1;
-      if (compare(item.title, group[mid].title) < 0) high = mid;
-      else low = mid + 1;
-    }
-    group.splice(low, 0, item);
-    if (group.length > limit) group.pop();
-  }
-  return groups;
-}
 export function listShelf(lists) {
   return makeShelf(lists.filter(list => list.items.length).slice(0, limits.lists).map(list => ({
     part: "list", shape: list.kind === "live" ? "screen" : "cover", name: list.name, key: list.id,
@@ -222,16 +203,13 @@ export function step(shelf, id, direction, screens, fresh = false) {
   const columns = shelf.flatMap(group => columnsOf(group, screens));
   for (let x = 0; x < columns.length; x++) {
     const y = columns[x].findIndex(tile => tile.id === id);
-    if (y >= 0) return stepFrom(columns, x, y, direction, fresh);
+    if (y < 0) continue;
+    const reach = index => ({ tile: columns[index][Math.min(y, columns[index].length - 1)].id });
+    if (direction === "up") return y > 0 ? { tile: columns[x][y - 1].id } : { to: "above" };
+    if (direction === "down") return y + 1 < columns[x].length ? { tile: columns[x][y + 1].id } : { to: "below" };
+    if (direction === "back") return x > 0 ? reach(x - 1) : fresh && columns.length > 1 ? reach(columns.length - 1) : { to: "stay" };
+    if (direction === "forward") return x + 1 < columns.length ? reach(x + 1) : fresh && columns.length > 1 ? reach(0) : { to: "stay" };
   }
-  return { to: "stay" };
-}
-function stepFrom(columns, x, y, direction, fresh) {
-  const reach = index => ({ tile: columns[index][Math.min(y, columns[index].length - 1)].id });
-  if (direction === "up") return y > 0 ? { tile: columns[x][y - 1].id } : { to: "above" };
-  if (direction === "down") return y + 1 < columns[x].length ? { tile: columns[x][y + 1].id } : { to: "below" };
-  if (direction === "back") return x > 0 ? reach(x - 1) : fresh && columns.length > 1 ? reach(columns.length - 1) : { to: "stay" };
-  if (direction === "forward") return x + 1 < columns.length ? reach(x + 1) : fresh && columns.length > 1 ? reach(0) : { to: "stay" };
   return { to: "stay" };
 }
 
@@ -270,7 +248,6 @@ export function mountHomeShelf(host, act) {
   const strip = el("div", null, "home-strip");
   host.append(strip);
   let shelf = [], size, selected, nodes = new Map(), left = new Map(), room = "";
-  const columns = [], positions = new Map();
   const rtl = () => doc.documentElement.dir === "rtl";
 
   function reveal(node, smooth) {
@@ -278,13 +255,9 @@ export function mountHomeShelf(host, act) {
     const margin = parseFloat(win.getComputedStyle(strip).paddingLeft) || 0;
     const before = box.left - frame.left - margin, after = box.right - frame.right + margin;
     const by = before < 0 ? before : after > 0 ? after : 0;
-    if (!by) return;
-    const animate = smooth && doc.body.dataset.motion !== "off" && doc.body.dataset.quality !== "fluid" &&
-      !doc.body.classList.contains("profile-reduce-motion") && !win.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    strip.scrollBy({ left: by, behavior: animate ? "smooth" : "auto" });
+    if (by) strip.scrollBy({ left: by, behavior: smooth ? "smooth" : "auto" });
   }
-  function choose(tile) {
-    const id = tile.id;
+  function choose(id) {
     if (selected === id) return;
     nodes.get(selected)?.classList.remove("selected");
     selected = id;
@@ -292,7 +265,7 @@ export function mountHomeShelf(host, act) {
     if (!node) return;
     node.classList.add("selected");
     left.set(room, id);
-    act.rest(tile, node);
+    act.rest(find(id), node);
   }
   function leave() {
     if (selected == null) return;
@@ -300,25 +273,25 @@ export function mountHomeShelf(host, act) {
     selected = undefined;
     act.leave();
   }
+  const find = id => {
+    for (const group of shelf) for (const tile of group.tiles) if (tile.id === id) return tile;
+  };
   function draw() {
-    positions.clear();
-    columns.length = 0;
     nodes = new Map();
+    const keep = selected;
     selected = undefined;
     const boxes = shelf.map(group => {
       const box = el("section", null, "home-group " + group.shape);
       const row = el("div", null, "home-columns");
       for (const column of columnsOf(group, size.rows)) {
         const stack = el("div", null, "home-column");
-        const x = columns.push(column) - 1;
-        for (const [y, tile] of column.entries()) {
+        for (const tile of column) {
           const node = act.button(tile, group.shape);
-          positions.set(node, {x, y});
           node.classList.add("home-tile", group.shape);
           node.dataset.tile = tile.id;
-          node.addEventListener("focus", () => choose(tile));
+          node.addEventListener("focus", () => choose(tile.id));
           node.addEventListener("pointermove", event => {
-            if (event.pointerType !== "touch" && (event.movementX || event.movementY)) choose(tile);
+            if (event.pointerType !== "touch" && (event.movementX || event.movementY)) choose(tile.id);
           });
           nodes.set(tile.id, node);
           stack.append(node);
@@ -329,13 +302,13 @@ export function mountHomeShelf(host, act) {
       return box;
     });
     strip.replaceChildren(...boxes);
+    return keep;
   }
   const controller = {
     /** Shows the shelf of a destination. The same tiles keep their place and the focus. */
     show(nextRoom, next, nextSize) {
       const changed = nextRoom !== room;
-      const holder = strip.contains(doc.activeElement) ? doc.activeElement.dataset.tile : undefined;
-      const reuse = !changed && next === shelf && size?.rows === nextSize.rows;
+      const holder = strip.contains(doc.activeElement) ? selected : undefined;
       const offset = strip.scrollLeft;
       room = nextRoom; shelf = next; size = nextSize;
       const { cover, screen, plate, unit } = size;
@@ -343,19 +316,9 @@ export function mountHomeShelf(host, act) {
         "screen-h": screen.height, "plate-w": plate.width, "plate-h": plate.height, u: unit }))
         host.style.setProperty("--" + name, value + "px");
       host.style.setProperty("--screen-text", screen.text);
-      if (reuse) {
-        const kept = nodes.get(holder ?? left.get(room));
-        if (kept) reveal(kept, false);
-        return;
-      }
-      // A hovered tile can disappear without a pointerleave or a new focus.
-      if (holder == null) leave();
       draw();
       strip.scrollLeft = changed ? 0 : offset;
-      if (holder != null) {
-        if (!controller.focus(holder)) act.bar();
-        return;
-      }
+      if (holder != null && nodes.has(holder)) nodes.get(holder).focus({ preventScroll: true });
       const kept = nodes.get(left.get(room));
       if (changed && kept) reveal(kept, false);
     },
@@ -381,9 +344,7 @@ export function mountHomeShelf(host, act) {
       if (!direction) return false;
       event.preventDefault();
       event.stopPropagation();
-      const position = positions.get(node);
-      if (!position) return true;
-      const next = stepFrom(columns, position.x, position.y, direction, !event.repeat);
+      const next = step(shelf, node.dataset.tile, direction, size.rows, !event.repeat);
       if (next.tile) {
         const target = nodes.get(next.tile);
         target.focus({ preventScroll: true });
@@ -391,12 +352,7 @@ export function mountHomeShelf(host, act) {
       } else if (next.to === "below") act.bar();
       return true;
     },
-    clear() {
-      const held = strip.contains(doc.activeElement);
-      positions.clear(); columns.length = 0;
-      leave(); shelf = []; room = ""; nodes = new Map(); strip.replaceChildren();
-      if (held) act.bar();
-    },
+    clear() { leave(); shelf = []; room = ""; nodes = new Map(); strip.replaceChildren(); },
   };
   host.addEventListener("focusout", event => { if (!strip.contains(event.relatedTarget)) leave(); });
   host.addEventListener("pointerleave", () => { if (!strip.contains(doc.activeElement)) leave(); });

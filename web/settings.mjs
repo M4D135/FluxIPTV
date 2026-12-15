@@ -34,16 +34,6 @@ export const pages = [
   ["Profils", "folder"],
   ["Diagnostic", "list"],
 ];
-const countsByList = new WeakMap();
-export function sourceCounts(items) {
-  if (countsByList.has(items)) return countsByList.get(items);
-  const counts = {live:0, movie:0, series:0};
-  if (items) {
-    for (const {kind} of items) if (Object.hasOwn(counts, kind)) counts[kind]++;
-    countsByList.set(items, counts);
-  }
-  return counts;
-}
 export function settings(ctx, section, change) {
   const layout = el("section", null, "workbench settings");
   const nav = el("aside", null, "sidebar glass");
@@ -146,7 +136,7 @@ export function settings(ctx, section, change) {
             ["direct", "films", "series"]
               .map((k) =>
                 textCount(
-                  sourceCounts(source.items)[rooms[k].kind],
+                  source.items.filter((i) => i.kind === rooms[k].kind).length,
                   rooms[k].one,
                   rooms[k].many,
                 ),
@@ -240,7 +230,7 @@ export function settings(ctx, section, change) {
       colors.append(key);
     }
     group.append(colors);
-    card("Fiches", "Les bandes-annonces sont cherchées dans la langue de l’application, sinon dans la version originale : d’abord celle du fournisseur, puis Wikidata, TMDB avec votre clé, KinoCheck, le magasin iTunes, Internet Archive et, sur une interface française, Dailymotion. Le nom et l’année du titre leur sont envoyés, l’identifiant d’une vidéo à YouTube, le nom d’un acteur à TVmaze pour son portrait, le numéro public du film à KinoCheck, le nom à Dailymotion. Le film lui-même n’est jamais lu à leur place. Ce que le fournisseur ne donne pas est comblé à l’ouverture d’une fiche, jamais pour les tuiles d’une grille : le résumé de Wikipédia dans la langue de l’interface seulement — par Wikidata, et rien si l’article n’existe pas dans cette langue —, les images d’épisodes de TVmaze dans toutes les langues avec leur résumé en anglais seulement, et avec votre clé TMDB l’affiche, l’image large et le résumé. Le titre et l’année, puis le numéro IMDb pour TVmaze : rien d’autre ne sort de l’appareil.");
+    card("Fiches", "Les bandes-annonces sont cherchées dans la langue de l’application, sinon dans la version originale : d’abord celle du fournisseur, puis Wikidata, TMDB avec votre clé, KinoCheck, le magasin iTunes, Internet Archive et, sur une interface française, Dailymotion. Le nom et l’année du titre leur sont envoyés, l’identifiant d’une vidéo à YouTube, le nom d’un acteur à TVmaze pour son portrait, le numéro public du film à KinoCheck, le nom à Dailymotion. Le film lui-même n’est jamais lu à leur place. Ce que le fournisseur ne donne pas est combé à l’ouverture d’une fiche, jamais pour les tuiles d’une grille : le résumé de Wikipédia dans la langue de l’interface seulement — par Wikidata, et rien si l’article n’existe pas dans cette langue —, les images d’épisodes de TVmaze dans toutes les langues avec leur résumé en anglais seulement, et avec votre clé TMDB l’affiche, l’image large et le résumé. Le titre et l’année, puis le numéro IMDb pour TVmaze : rien d’autre ne sort de l’appareil.");
     toggle("Chercher les bandes-annonces en ligne", "trailers");
     toggle("Compléter les fiches avec des sources extérieures", "ficheFacts");
     // The free key of TMDB (« pour la clé tmdb, on doit pouvoir la saisir dans options au pire »,
@@ -253,23 +243,15 @@ export function settings(ctx, section, change) {
     field.setAttribute("autocapitalize", "off");
     field.setAttribute("aria-label", uiText("Clé TMDB"));
     const keyNote = el("small", null, "secondary-text");
-    const writeKey = value => {
-      if (storePut("tmdb-key", value)) return true;
-      keyNote.textContent = uiText("Impossible d’enregistrer sur cet appareil.");
-      return false;
-    };
     const saveKey = button(uiText("Enregistrer"), () => {
       const key = tmdbKey(field.value);
       if (!key) { keyNote.textContent = uiText("Une clé TMDB fait 32 caractères, chiffres et lettres de a à f."); field.focus(); return; }
-      if (!writeKey(key)) return;
+      storePut("tmdb-key", key);
       field.value = "";
       showKey();
       keyNote.textContent = uiText("Clé enregistrée sur cet appareil.");
     }, "check");
-    const forgetKey = button(uiText("Retirer la clé"), () => {
-      if (!writeKey("")) return;
-      showKey(); keyNote.textContent = ""; field.focus();
-    }, "trash");
+    const forgetKey = button(uiText("Retirer la clé"), () => { storePut("tmdb-key", ""); showKey(); keyNote.textContent = ""; field.focus(); }, "trash");
     function showKey() {
       const kept = tmdbKey(storeGet("tmdb-key", ""));
       keyLabel.textContent = uiText("Clé TMDB") + " · " + (kept ? maskedKey(kept) : uiText("aucune"));
@@ -385,13 +367,6 @@ export function settings(ctx, section, change) {
       change("Dock");
     }));
     card(uiText("Raccourcis et dossiers"), uiText("Ajoutez une chaîne, un film ou une série depuis « Favoris, listes et dock ». Un dossier regroupe plusieurs titres sous une seule icône."));
-    function saveFolder(sections, id, field) {
-      if (saveSections(sections, id)) change("Dock");
-      else {
-        field.setCustomValidity(uiText("Impossible d’enregistrer sur cet appareil."));
-        field.reportValidity();
-      }
-    }
     toggle(uiText("Afficher la vidéo en cours"), "dockResume");
     choice(uiText("Derniers titres regardés"), "dockRecentCount", [["0", uiText("Aucun")], ...["3", "5", "8", "12"].map(n => [n, n])]);
     for (const folder of readSections().filter(entry => entry.folder)) {
@@ -422,7 +397,10 @@ export function settings(ctx, section, change) {
             return;
           }
           entry.name = next;
-          saveFolder(sections, folder.id, input);
+          saveSections(sections);
+          change("Dock");
+          [...document.querySelectorAll("[data-rename-folder]")]
+            .find(b => b.dataset.renameFolder === folder.id)?.focus();
         };
         editor.onkeydown = event => {
           if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); done(); }
@@ -456,7 +434,8 @@ export function settings(ctx, section, change) {
         return;
       }
       sections.push({ id: crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2,"0")).join(""), name, folder:true, keys:[] });
-      saveFolder(sections, sections.at(-1).id, field);
+      saveSections(sections);
+      change("Dock");
     };
     group.append(form);
     group.addEventListener("keydown", event => {
@@ -533,7 +512,7 @@ export function settings(ctx, section, change) {
           "p",
           r.title +
             " · " +
-            sourceCounts(source?.items)[r.kind],
+            (source?.items.filter((i) => i.kind === r.kind).length || 0),
         ),
       );
     panel.append(

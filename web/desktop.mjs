@@ -40,28 +40,14 @@ export function dockOrder(saved) {
   return [...new Set([...chosen, ...Object.keys(rooms)])];
 }
 
-// Installing a list starts a new path. Keep a real home entry below a room opened
-// from the welcome dock, so native Back and the on-screen button pop the same entry.
-export function startRoomHistory(browser, destination, previous = []) {
-  const rewind = previous[0] === "accueil" && browser.state?.fluxRoomDepth === previous.length;
-  browser.replaceState({fluxRoomDepth:0}, "", "#accueil");
-  if (destination === "accueil") {
-    // Paint home synchronously, then move the native cursor to the original home.
-    if (rewind) browser.go(-previous.length);
-    return [];
-  }
-  browser.pushState({fluxRoomDepth:1}, "", "#" + destination);
-  return ["accueil"];
-}
-
 /** Browser-like room history: never pushes the current room, never loops on itself,
  *  and resets when returning to the home screen while remembering which room was left. */
-export function transitionRoomHistory(history, from, to, retracing = true) {
+export function transitionRoomHistory(history, from, to) {
   const next = history.slice();
   if (to === "accueil") {
     return { history: [], homeRoom: Object.hasOwn(rooms, from) ? from : null };
   }
-  if (retracing && next.at(-1) === to) {
+  if (next.at(-1) === to) {
     while (next.length && next.at(-1) === to) next.pop();
     return { history: next, homeRoom: null };
   }
@@ -76,23 +62,10 @@ export function previousRoom(history, current) {
   return null;
 }
 
-// A direct link has no earlier room. replaceState is synchronous and does
-// not emit hashchange: only in that case must the caller draw the new room.
-export function leaveRoom(browser, history, current, home) {
-  if (current === "accueil") return false;
-  if (home && history[0] === "accueil") browser.go(-history.length);
-  else if (!home && previousRoom(history, current)) browser.go(-1);
-  else {
-    browser.replaceState({fluxRoomDepth:0}, "", "#accueil");
-    return true;
-  }
-  return false;
-}
-
 export function screenNavigation(back, backLabel = uiText("Retour")) {
   const nav = el("div", null, "screen-navigation");
-  nav.append(namedButton(backLabel, () => back(), "back"),
-    namedButton(uiText("Accueil"), () => back(true), "home"));
+  nav.append(namedButton(backLabel, back, "back"),
+    namedButton(uiText("Accueil"), () => { location.hash = "accueil"; }, "home"));
   return nav;
 }
 
@@ -252,68 +225,6 @@ export function normalized(s) {
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase();
 }
-// Keep only the last region selection for each immutable projection.
-const groupsByList = new WeakMap();
-export async function catalogGroups(items, selected, regionOf, pause, active) {
-  if (!items) return { selected, regions:[], subset:[], counts:new Map() };
-  const cached = groupsByList.get(items);
-  if (cached && selected.length === cached.selected.length &&
-      selected.every((code, index) => code === cached.selected[index])) return cached;
-  const regions = new Set(), wanted = new Set(selected), counts = new Map();
-  const subset = wanted.size ? [] : items;
-  for (let n = 0; n < items.length; n++) {
-    if (n && n % 1024 === 0) { await pause(); if (!active()) return; }
-    const item = items[n], code = regionOf(item);
-    regions.add(code);
-    if (wanted.size && !wanted.has(code)) continue;
-    if (wanted.size) subset.push(item);
-    if (item.group) counts.set(item.group, (counts.get(item.group) || 0) + 1);
-  }
-  if (wanted.size && !subset.length) return catalogGroups(items, [], regionOf, pause, active);
-  const result = { selected:selected.filter(code => regions.has(code)), regions:[...regions], subset, counts };
-  groupsByList.set(items, result);
-  return result;
-}
-
-// One screen owns one prefix and one sort. Typing supersedes a scan, not a
-// sort still needed by the next letter. Only stable filters may reuse a prefix.
-export function catalogSearch(catalog, kind, subset, pause, active, restrict) {
-  let previous, sorting, revision = 0;
-  return async (needle, order, accept) => {
-    const request = ++revision;
-    const current = () => request === revision && active();
-    if (!current()) return;
-    const preordered = subset === catalog?.byKind[kind] && (order === "az" || order === "recent");
-    if (sorting?.order !== order) sorting = undefined;
-    let base = subset;
-    if (preordered) {
-      if (!sorting) {
-        const job = sorting = { order };
-        job.rows = catalog.sortedKind(kind, order, pause, () => sorting === job && active());
-      }
-      base = await sorting.rows;
-      if (!current()) return;
-    }
-    const extend = !accept && needle && previous?.base === base && needle.startsWith(previous.needle);
-    const candidates = extend ? previous.matches : base;
-    let matches = candidates;
-    if (extend && needle === previous.needle) return { matches, preordered };
-    if (needle || restrict || accept) {
-      for (let at = 0; at < candidates.length; at++) {
-        if (at && at % 768 === 0) { await pause(); if (!current()) return; }
-        const item = candidates[at];
-        if ((!extend && restrict && !restrict(item)) || (needle && !catalog.searchKey(item).includes(needle)) ||
-            (accept && !accept(item))) {
-          // Keep the original array until the first exclusion.
-          if (matches === candidates) matches = candidates.slice(0, at);
-        } else if (matches !== candidates) matches.push(item);
-      }
-    }
-    previous = accept ? undefined : { base, needle, matches };
-    return { matches, preordered };
-  };
-}
-
 // A page keeps its storage namespace for its lifetime, including pagehide callbacks.
 let storageProfile = "principal";
 export function useStorageProfile(id) { storageProfile = id; }
@@ -323,35 +234,19 @@ export function profileStorageKey(key, profile = storageProfile) {
     "versions", "disabledShelves", "tracks", "trackChoices", "measuredDurations", "episodeRefs"].includes(key) || key.startsWith("regions.");
   return "flux.web." + (personal && profile !== "principal" ? "profile." + profile + "." : "") + key;
 }
-const nonemptyText = value => typeof value === "string" && value.length > 0;
-const storedStrings = list => Array.isArray(list) ? list.filter(nonemptyText) : [];
 export function storeGet(key, fallback) {
   try {
     const name = profileStorageKey(key), raw = localStorage.getItem(name);
-    let kept;
-    if (raw != null) kept = JSON.parse(raw);
-    else if (storageProfile !== "principal" && name.startsWith("flux.web.profile.")) {
+    if (raw != null) {
+      const kept = JSON.parse(raw) ?? fallback;
+      // A list where a table is expected would take the marks written in it, and keep none.
+      return Array.isArray(kept) === Array.isArray(fallback) || fallback == null ? kept : fallback;
+    }
+    if (storageProfile !== "principal" && name.startsWith("flux.web.profile.")) {
       const imported = localStorage.getItem("flux.web.import." + storageProfile);
-      if (imported) kept = JSON.parse(imported)[key];
+      if (imported) return JSON.parse(imported)[key] ?? fallback;
     }
-    if (kept == null) return fallback;
-    // Imported and local data must have the same shape. An array used as a
-    // table would accept marks but silently lose them at the next write.
-    if (fallback != null && (typeof kept !== typeof fallback || Array.isArray(kept) !== Array.isArray(fallback))) return fallback;
-    if (key === "viewed") {
-      // Portable history requires an ISO date with a four-digit year.
-      for (const mark of Object.values(kept)) {
-        if (mark?.time == null) continue;
-        const time = typeof mark.time === "string" ? Number(mark.time) : mark.time;
-        if (!Number.isFinite(time) || time < -62167219200000 || time >= 253402300800000) mark.time = 0;
-      }
-    }
-    if (key === "collections" || key.startsWith("regions.")) {
-      for (const id of Object.keys(kept)) kept[id] = storedStrings(kept[id]);
-      if (key === "collections") kept.Favoris ||= [];
-    }
-    if (key === "searches" || key === "recents" || key === "raccourcis") return storedStrings(kept);
-    return kept;
+    return fallback;
   } catch {
     return fallback;
   }
