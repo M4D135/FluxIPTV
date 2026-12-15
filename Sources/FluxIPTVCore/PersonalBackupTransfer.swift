@@ -87,14 +87,7 @@ public enum PersonalBackupTransfer {
 
     public static func exporting(_ profiles: [PersonalProfile]) throws -> Data {
         let portable = profiles.map { profile in
-            var result = rewrite(profile, item: portableID, tracking: portableID, source: { $0.hasPrefix("unresolved:") ? String($0.dropFirst("unresolved:".count)).lowercased() : $0.lowercased() })
-            // Native history only stores the episode ID. The web home shelf needs its parent too.
-            for i in result.portableState.history.indices where result.portableState.history[i].seriesID == nil {
-                let id = result.portableState.history[i].id
-                if let marker = id.range(of: ":episode-"), let end = id[marker.upperBound...].firstIndex(of: "-") {
-                    result.portableState.history[i].seriesID = id[..<marker.lowerBound] + ":series-" + id[marker.upperBound..<end]
-                }
-            }
+            var result = rewrite(profile, item: portableID, source: { $0.hasPrefix("unresolved:") ? String($0.dropFirst("unresolved:".count)).lowercased() : $0.lowercased() })
             // Custom artwork may carry opaque credentials even in a path component.
             // Export only the known public TMDB image format.
             for index in result.overrides.indices {
@@ -119,14 +112,7 @@ public enum PersonalBackupTransfer {
             guard let mapped = pairing[key], matching[mapped]?.count == 1 else { return "unresolved:" + key }
             return mapped.uuidString
         }
-        var availability = [String: Bool]()
-        func known(_ id: String) -> Bool {
-            if let cached = availability[id] { return cached }
-            let present = contains(id)
-            availability[id] = present
-            return present
-        }
-        func route(_ id: String, tracking: Bool) -> String {
+        func route(_ id: String) -> String {
             let v = id.split(separator: ":", maxSplits: 1).map(String.init)
             guard v.count == 2, UUID(uuidString: v[0]) != nil else { absent.insert(id); return unresolved(id) }
             let alias = v[0].lowercased()
@@ -135,27 +121,15 @@ public enum PersonalBackupTransfer {
             guard matching[target]?.count == 1 else { ambiguous.insert(id); return unresolved(id) }
             guard let mapped = localID(v[1], source: target) else { absent.insert(id); return unresolved(id) }
             let mediaID = mapped.hasPrefix("version:") ? String(mapped.dropFirst("version:".count)) : DockShortcut.season(of: mapped)?.series ?? mapped
-            // The catalogue lists series before their episodes are loaded. Only history and
-            // observations may use the paired parent. Permissions still need an exact match.
-            if tracking, v[1].hasPrefix("episode-"), let separator = mapped.range(of: ":episode:"),
-               known(String(mapped[..<separator.lowerBound])) {
-                found.insert(id)
-                return mapped
-            }
-            guard known(mediaID) else { absent.insert(id); return unresolved(target.uuidString.lowercased() + ":" + v[1]) }
+            guard contains(mediaID) else { absent.insert(id); return unresolved(target.uuidString.lowercased() + ":" + v[1]) }
             found.insert(id)
             return mapped
         }
-        let profiles = backup.profiles.map {
-            rewrite($0, item: { route($0, tracking: false) }, tracking: { route($0, tracking: true) }, source: source)
-        }
-        // An episode used for both tracking and permissions may still need pairing.
-        found.subtract(absent)
+        let profiles = backup.profiles.map { rewrite($0, item: route, source: source) }
         return Preview(summary: backup.summary, profiles: profiles, sourceAliases: aliases.sorted(), matched: found.count, missing: absent.count, ambiguous: ambiguous.count)
     }
 
-    private static func rewrite(_ profile: PersonalProfile, item: (String) -> String,
-                                tracking: (String) -> String, source: (String) -> String) -> PersonalProfile {
+    private static func rewrite(_ profile: PersonalProfile, item: (String) -> String, source: (String) -> String) -> PersonalProfile {
         var p = profile
         p.allowedIDs = Set(p.allowedIDs.map(item))
         p.hiddenIDs = Set(p.hiddenIDs.map(item))
@@ -165,8 +139,8 @@ public enum PersonalBackupTransfer {
             var f = p.followedSeries[i]
             f.id = item(f.id)
             f.sourceID = source(f.sourceID)
-            f.episodeIDs = f.episodeIDs.map(tracking)
-            f.newEpisodeIDs = f.newEpisodeIDs.map(tracking)
+            f.episodeIDs = f.episodeIDs.map(item)
+            f.newEpisodeIDs = f.newEpisodeIDs.map(item)
             p.followedSeries[i] = f
         }
         for i in p.overrides.indices { p.overrides[i].id = item(p.overrides[i].id) }
@@ -179,7 +153,7 @@ public enum PersonalBackupTransfer {
         for i in p.portableState.favoriteLists.indices { p.portableState.favoriteLists[i].itemIDs = p.portableState.favoriteLists[i].itemIDs.map(item) }
         for i in p.portableState.dockSections.indices { p.portableState.dockSections[i].itemIDs = p.portableState.dockSections[i].itemIDs.map(item) }
         for i in p.portableState.history.indices {
-            p.portableState.history[i].id = tracking(p.portableState.history[i].id)
+            p.portableState.history[i].id = item(p.portableState.history[i].id)
             p.portableState.history[i].seriesID = p.portableState.history[i].seriesID.map(item)
         }
         return p

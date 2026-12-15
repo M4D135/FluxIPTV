@@ -12,13 +12,10 @@ import Foundation
         p.hiddenGroups = [PersonalHiddenGroup(sourceID: source.uuidString, name: "Autre")]
         p.portableState.favoriteLists = [PersonalFavoriteList(id: "movies", name: "Titres", kind: .movie, itemIDs: [item])]
         p.portableState.history = [PersonalProgress(id: item, seconds: 45, duration: 180, completed: true)]
-        p.portableState.history.append(PersonalProgress(id: source.uuidString + ":series:7:episode:19",
-                                                        seconds: 91, duration: 0, completed: false))
         try PersonalBackupTransfer.exporting([p]).write(to: w.appendingPathComponent("interop-apple.json"))
         let data = try Data(contentsOf: w.appendingPathComponent("interop-web.json"))
-        let backup = try PersonalBackupTransfer.preview(data, pairing: [source.uuidString.lowercased(): target], contains: { $0 == target.uuidString + ":movie:17" || $0 == target.uuidString + ":series:7" })
-        guard backup.profiles.count == 1, backup.matched == 3, backup.missing == 0,
-              ViewingHistory(portable: backup.profiles[0].portableState.history).resumeSeconds(for: target.uuidString + ":series:7:episode:19") == 91,
+        let backup = try PersonalBackupTransfer.preview(data, pairing: [source.uuidString.lowercased(): target], contains: { $0 == target.uuidString + ":movie:17" })
+        guard backup.profiles.count == 1, backup.matched == 1, backup.missing == 0,
               backup.profiles[0].collections.first?.itemIDs == [target.uuidString + ":movie:17"],
               backup.profiles[0].hiddenGroups.first?.sourceID == target.uuidString,
               backup.profiles[0].portableState.history.first?.seconds == 51,

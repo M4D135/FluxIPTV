@@ -14,10 +14,7 @@ public struct ViewingHistory: Codable, Sendable {
             previouslyCompleted == true || (duration > 0 && fraction >= 0.95)
         }
         public var fraction: Double { duration > 0 ? min(1, max(0, seconds / duration)) : 0 }
-        // A web backup can have a position before the stream has reported its length.
-        public var resumable: Bool {
-            seconds >= 30 && (duration == 0 || (duration - seconds >= 30 && fraction < 0.95))
-        }
+        public var resumable: Bool { seconds >= 30 && duration - seconds >= 30 && fraction < 0.95 }
         fileprivate mutating func seeIt() { previouslyCompleted = true }
         /// Whether it can be a title of this source. The identity of a title
         /// begins with its source; one that names none belongs to any.
@@ -56,9 +53,7 @@ public struct ViewingHistory: Codable, Sendable {
     }
 
     public mutating func record(id: String, seconds: Double, duration: Double, now: Date = Date()) {
-        guard !id.isEmpty, seconds.isFinite, duration.isFinite, seconds >= 0 else { return }
-        // Allow an explicit rewind of such a bookmark, never a new zero-length recording.
-        guard duration > 0 || (duration == 0 && seconds == 0 && entries[id]?.duration == 0) else { return }
+        guard !id.isEmpty, seconds.isFinite, duration.isFinite, duration > 0, seconds >= 0 else { return }
         let existing = entries[id]
         // A single write can displace at most one bookmark, even after a large import.
         if existing == nil, entries.count >= 1000,
@@ -93,14 +88,14 @@ public struct ViewingHistory: Codable, Sendable {
     public mutating func markWatched(id: String, now: Date = Date()) {
         guard !id.isEmpty else { return }
         let old = entries[id]
-        let duration = old?.duration ?? 1
+        let duration = old.map { $0.duration > 0 ? $0.duration : 1 } ?? 1
         let kept = old?.resumable == true ? old?.seconds : old?.resumeAt
         entries[id] = Entry(id: id, seconds: duration, duration: duration, updated: old?.updated ?? now,
                             previouslyCompleted: true, resumeAt: kept)
     }
     /// Neither seen nor to resume — unless it was being watched when it was marked seen: its place comes back.
     public mutating func markUnwatched(id: String) {
-        guard let old = entries[id], let place = old.resumeAt else { entries.removeValue(forKey: id); return }
+        guard let old = entries[id], let place = old.resumeAt, old.duration > 0 else { entries.removeValue(forKey: id); return }
         entries[id] = Entry(id: id, seconds: place, duration: old.duration, updated: old.updated)
     }
     public mutating func remove(id: String) { entries.removeValue(forKey: id) }
