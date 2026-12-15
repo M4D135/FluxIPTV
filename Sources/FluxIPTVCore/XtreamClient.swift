@@ -1,5 +1,4 @@
 import Foundation
-import CoreFoundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
@@ -135,8 +134,6 @@ public struct XtreamClient: Sendable {
                 try Task.checkCancellation()
                 let items = Self.decodeItems(rows, categories: names, sourceID: sourceID, kind: kind, archiveTimeZone: archiveTimeZone)
                 try Task.checkCancellation()
-                // Only an explicit empty list may clear a previously loaded section.
-                guard rows.isEmpty || !items.isEmpty else { throw IPTVError.invalidResponse }
                 return .success(items)
             } catch {
                 if Task.isCancelled || attempt == 1 { return .failure(error) }
@@ -478,7 +475,7 @@ public struct XtreamClient: Sendable {
         items.reserveCapacity(min(streams.count, 100_000))
         for (index, stream) in streams.enumerated() {
             if index.isMultiple(of: 256), Task.isCancelled { return [] }
-            guard let streamID = identifier(stream[kind == .series ? "series_id" : "stream_id"]) else { continue }
+            guard let streamID = string(stream[kind == .series ? "series_id" : "stream_id"]), !streamID.isEmpty else { continue }
             let title = (stream["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
             guard let title, !title.isEmpty, seen.insert(streamID).inserted else { continue }
             let category = string(stream["category_id"]).flatMap { labels[$0] } ?? "Sans catégorie"
@@ -551,7 +548,7 @@ public struct XtreamClient: Sendable {
         // The picture and the sound of each episode the provider describes.
         var technical: [Int: [String: [String]]] = [:]
         for (season, entry) in entries {
-            guard let streamID = identifier(entry["id"]) ?? identifier(entry["episode_id"]) ?? identifier(entry["stream_id"]) else { continue }
+            guard let streamID = string(entry["id"]) ?? string(entry["episode_id"]) ?? string(entry["stream_id"]), !streamID.isEmpty else { continue }
             let id = "\(series.id):episode:\(streamID)"
             guard seen.insert(id).inserted else { continue }
             let number = string(entry["episode_num"]).flatMap(Int.init) ?? 0
@@ -707,17 +704,6 @@ public struct XtreamClient: Sendable {
         var copy = text
         copy.makeContiguousUTF8()
         return copy
-    }
-
-    // A JSON boolean must not take the place of stream 0 or 1.
-    private static func identifier(_ raw: Any?) -> String? {
-        if let text = raw as? String {
-            let id = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !id.isEmpty, !isNull(id), !id.utf8.contains(0) else { return nil }
-            return id
-        }
-        guard let number = raw as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
-        return number.stringValue
     }
 
     private static func string(_ any: Any?) -> String? {

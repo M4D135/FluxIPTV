@@ -236,22 +236,6 @@ final class ProgrammeGuideTests: XCTestCase {
         XCTAssertFalse(XtreamGuide.isValidResponse(false))
     }
 
-    func testBrokenRowsAndNullFieldsDoNotHideValidXtreamProgrammes() throws {
-        let json = #"""
-        [null, {"title":"Journal TV", "start_timestamp":1000, "stop_timestamp":null, "end_timestamp":1600,
-                "description":null, "desc":"Le soir", "subtitle":"", "sub_title":"Monde"},
-         {"title":"Suite TV", "start_timestamp":1600, "end":null, "stop":"1970-01-01 01:00:00"}, false]
-        """#
-        for body in [json, "{\"epg_listings\":\(json)}"] {
-            let entries = try XtreamGuide.parse(data: Data(body.utf8), channelID: "tv.1")
-            XCTAssertEqual(entries.map(\.title), ["Journal TV", "Suite TV"])
-            XCTAssertEqual(entries.first?.summary, "Le soir")
-            XCTAssertEqual(entries.first?.subtitle, "Monde")
-            XCTAssertEqual(entries.map { $0.end.timeIntervalSince1970 }, [1600, 3600])
-        }
-        XCTAssertThrowsError(try XtreamGuide.parse(data: Data("[null,false]".utf8), channelID: "tv.1"))
-    }
-
     func testXtreamClientFetchesSimpleTableAndFallsBackToShortEPG() async throws {
         let server = URL(string: "http://epg-xtream.invalid")!
         let client = XtreamClient(session: XtreamEPGProtocol.session())

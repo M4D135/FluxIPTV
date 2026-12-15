@@ -441,9 +441,7 @@ public enum XtreamGuide {
     /// Returns whether a decoded JSON root looks like a valid Xtream EPG reply
     /// (as opposed to an error object or scalar refusal).
     public static func isValidResponse(_ response: Any) -> Bool {
-        if let rows = response as? [Any] {
-            return rows.isEmpty || rows.contains { $0 is [String: Any] }
-        }
+        if response is [[String: Any]] { return true }
         guard let object = response as? [String: Any] else { return false }
         if object["error"] != nil { return false }
         if let message = object["message"], !(message is NSNull) { return false }
@@ -460,12 +458,11 @@ public enum XtreamGuide {
         for row in rows {
             guard let title = decodeText(row["title"], maxBytes: 1024),
                   let start = moment(timestamp: row["start_timestamp"], text: row["start"], fallbackTimeZone: fallbackTimeZone),
-                  let end = moment(timestamp: row["stop_timestamp"], text: nil)
-                    ?? moment(timestamp: row["end_timestamp"], text: row["end"], fallbackTimeZone: fallbackTimeZone)
-                    ?? moment(timestamp: nil, text: row["stop"], fallbackTimeZone: fallbackTimeZone),
+                  let end = moment(timestamp: row["stop_timestamp"] ?? row["end_timestamp"],
+                                   text: row["end"] ?? row["stop"], fallbackTimeZone: fallbackTimeZone),
                   end > start else { continue }
-            let summary = decodeText(row["description"], maxBytes: 8192) ?? decodeText(row["desc"], maxBytes: 8192)
-            let subtitle = decodeText(row["subtitle"], maxBytes: 1024) ?? decodeText(row["sub_title"], maxBytes: 1024)
+            let summary = decodeText(row["description"] ?? row["desc"], maxBytes: 8192)
+            let subtitle = decodeText(row["subtitle"] ?? row["sub_title"], maxBytes: 1024)
             let category = decodeText(row["category"], maxBytes: 256)
             parsed.append(EPGProgramme(channelID: channelID, title: title, start: start, end: end,
                                        subtitle: subtitle, summary: summary, category: category))
@@ -514,7 +511,7 @@ public enum XtreamGuide {
     }
 
     private static func extractListings(_ response: Any) -> [[String: Any]]? {
-        if let rows = XtreamClient.rows(response) { return rows }
+        if let rows = response as? [[String: Any]] { return rows }
         guard let object = response as? [String: Any], object["error"] == nil else { return nil }
         guard let raw = object["epg_listings"] else { return nil }
         if let indexed = raw as? [String: Any] { return XtreamClient.indexedRows(indexed) }

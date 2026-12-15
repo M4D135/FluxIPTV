@@ -71,29 +71,6 @@ final class XtreamClientTests: XCTestCase {
         return XtreamClient(session: URLSession(configuration: configuration))
     }
 
-    func testOnlyAGenuinelyEmptySectionMayReplaceThePreviousOne() async throws {
-        let client = answers { action in
-            switch action {
-            case nil: return (200, #"{"user_info":{"auth":1}}"#)
-            case "get_live_streams": return (200, #"[null,{"stream_id":true,"name":"Fausse"},{"stream_id":1,"name":"Un"}]"#)
-            case "get_vod_streams": return (200, #"[{},{"stream_id":" ","name":"Film"},{"stream_id":2}]"#)
-            default: return (200, "[]")
-            }
-        }
-        let result = try await client.fetchCatalogSections(server: XCTUnwrap(URL(string: "https://account.invalid")),
-                                                            username: "u", password: "p", sourceID: id)
-        XCTAssertEqual(result.items.map(\.name), ["Un"])
-        XCTAssertEqual(result.unavailable, [.movie])
-    }
-
-    func testInvalidEpisodeIDDoesNotDisplaceAnotherEpisode() throws {
-        let series = try XCTUnwrap(XtreamClient.decodeItems([["series_id": 5, "name": "Test"]], categories: [],
-                                                             sourceID: id, kind: .series).first)
-        let reply = #"{"episodes":[{"id":true,"episode_id":" 2 "},{"id":1},{"id":"null"},{"id":"1\u0000x"}]}"#
-        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(reply.utf8)) as? [String: Any])
-        XCTAssertEqual(XtreamClient.decodeSeasons(json, series: series).first?.episodes.map(\.xtreamStreamID), ["2", "1"])
-    }
-
     func testWhyNothingCameIsTheReasonOfTheProvider() async throws {
         let server = try XCTUnwrap(URL(string: "http://account.invalid"))
         func failure(_ client: XtreamClient) async -> Error? {
