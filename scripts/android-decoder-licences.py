@@ -96,6 +96,9 @@ def module_sources(modules):
 
 def flagged_modules(vlc):
     """Module name -> why it cannot be linked."""
+    # Included sources are resolved below. macOS temporary roots often
+    # start with /var, an alias of /private/var.
+    vlc = vlc.resolve()
     modules = vlc / "modules"
     flagged = {}
     for name, files in module_sources(modules).items():
@@ -167,6 +170,7 @@ def compiled_files(directory):
 
 
 def verify(vlc, build, evidence=None):
+    vlc, build = vlc.resolve(), build.resolve()
     problems, notes, read_for = [], [], {}
     flagged = flagged_modules(vlc)
     own = {name: {(vlc / "modules" / file).resolve() for file in files}

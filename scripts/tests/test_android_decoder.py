@@ -20,7 +20,9 @@ class ArchiveTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             vlc = Path(temp)
             build = vlc / "build"
-            header = vlc / "common.h"
+            # Match the absolute paths emitted by compiled_files, including
+            # on macOS where /var is a link to /private/var.
+            header = (vlc / "common.h").resolve()
             header.write_text("GNU General Public License")
             (build / "ndk").mkdir(parents=True)
             (build / "ndk/libvlcjni-modules.c").write_text("vlc_entry__test")
