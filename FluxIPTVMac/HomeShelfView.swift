@@ -38,7 +38,7 @@ struct HomeTileFocus: Equatable {
     private var hidden: [DockEntry] = []
 
     /// - Parameter hidden: what the bar has no room for.
-    func refresh(_ library: IPTVLibrary, playback: PlaybackController, language: String, hidden: [DockEntry]) {
+    func refresh(_ library: IPTVLibrary, history: ViewingHistory, language: String, hidden: [DockEntry]) {
         self.hidden = hidden
         for kind in [IPTVMediaKind.movie, .series] {
             guard let source = library.homeSource(kind, language: language) else {
@@ -46,28 +46,17 @@ struct HomeTileFocus: Equatable {
                 asked[kind] = nil; picks[kind] = nil
                 continue
             }
-            // Never show the previous catalogue while the new pick is made.
-            if picks[kind]?.source != source { picks[kind] = nil }
-            guard picks[kind] == nil, asked[kind]?.source != source else { continue }
+            guard picks[kind]?.source != source, asked[kind]?.source != source else { continue }
             asked[kind]?.task.cancel()
-            let session = library.personalSession
-            let task = Task { @MainActor [weak self, weak library, weak playback] in
-                guard !Task.isCancelled, let library, library.personalSession == session,
-                      library.homeSource(kind, language: InterfaceLanguage.current) == source else {
-                    if !Task.isCancelled { self?.asked[kind] = nil }
-                    return
-                }
-                let found = await library.homeTitles(kind, from: source)
-                guard !Task.isCancelled, let self, let playback else { return }
-                self.asked[kind] = nil
-                let current = InterfaceLanguage.current
-                guard library.personalSession == session, library.homeSource(kind, language: current) == source else { return }
+            let task = Task { @MainActor [weak self, weak library] in
+                guard let found = await library?.homeTitles(kind, from: source), !Task.isCancelled, let self, let library else { return }
                 self.picks[kind] = Pick(source: source, items: found.items, newest: found.newest)
-                self.build(library, history: playback.history, language: current)
+                self.asked[kind] = nil
+                self.build(library, history: history, language: language)
             }
             asked[kind] = (source, task)
         }
-        build(library, history: playback.history, language: language)
+        build(library, history: history, language: language)
     }
 
     private func build(_ library: IPTVLibrary, history: ViewingHistory, language: String) {
@@ -106,7 +95,7 @@ struct HomeTileFocus: Equatable {
                                     newest: pick?.newest == true ? pick?.items ?? [] : [], discover: pick?.newest == false ? pick?.items ?? [] : [])
             var groups = base.groups
             if kind == .series {
-                let items = library.personalProfile.followedSeries.lazy.compactMap { library.catalogItem(id: $0.id) }
+                let items = library.personalProfile.followedSeries.compactMap { library.catalogItem(id: $0.id) }
                 let unread = library.personalProfile.followedSeries.reduce(0) { $0 + $1.newEpisodeIDs.count }
                 let name = personalText("Séries suivies", "Followed series") + (unread == 0 ? "" : " · +" + String(unread))
                 groups.append(HomeShelf.Group(.list, shape: .cover, name: name, key: "followed",
@@ -126,55 +115,32 @@ struct HomeTileFocus: Equatable {
             } })
 
         }
-        // A list can appear on three shelves in this same update.
-        let stacks = Set(library.displayDockShelf.stacks)
-        var previews: [String: [IPTVItem]] = [:]
-        func firstTitles(_ list: FavoritePreset, _ limit: Int) -> [IPTVItem] {
-            if let items = previews[list.id] { return Array(items.prefix(limit)) }
-            let count = stacks.contains(list.id) ? HomeShelf.folderLimit : max(HomeShelf.listTitles, limit)
-            let items = contents(of: list, library, limit: count)
-            previews[list.id] = items
-            return Array(items.prefix(limit))
-        }
         show(.movie, titles(.movie))
         show(.series, titles(.series))
         if let source = library.homeSource(.live, language: language) {
             let recent = library.visibleDockShelf.recents.filter { $0.target == .channel && $0.sourceID == library.selectedSourceID }
                 .compactMap { library.catalogItem(id: $0.itemID) }.filter { !AdultCategory.matches($0.group) }
-            var favorites: [IPTVItem] = []
-            var channels = Set<String>()
-            for list in library.presets.lists(for: .live) {
-                for item in firstTitles(list, HomeShelf.channelLimit) where channels.insert(item.id).inserted {
-                    favorites.append(item)
-                }
-                if channels.count >= HomeShelf.channelLimit { break }
-            }
+            let favorites = library.presets.lists(for: .live).flatMap { contents(of: $0, library, limit: HomeShelf.channelLimit) }
             let category = library.homeChannels(from: source)
             show(.live, HomeShelf.channels(recent: recent, favorites: favorites, category: category.items, name: category.name))
         }
-        var lists: [(id: String, name: String, kind: IPTVMediaKind, items: [IPTVItem])] = []
-        for list in library.presets.lists {
-            let items = firstTitles(list, HomeShelf.listTitles)
-            guard !items.isEmpty else { continue }
+        show(.favorites, HomeShelf.lists(library.presets.lists.map { list in
             // Under « Favoris », the list of each kind is named by its kind,
             // which the shelf writes in the language of the interface.
             let name = list.id == FavoritePresets.defaultID(for: list.kind)
                 ? (list.kind == .live ? "Chaînes" : list.kind == .movie ? "Films" : "Séries") : list.name
-            lists.append((list.id, name, list.kind, items))
-            if lists.count == HomeShelf.listLimit { break }
-        }
-        show(.favorites, HomeShelf.lists(lists))
+            return (list.id, name, list.kind, contents(of: list, library, limit: HomeShelf.listTitles))
+        }))
         let films = picks[.movie] ?? picks[.series]
         show(.search, HomeShelf.searches(library.recentSearches, films: films?.items ?? [], newest: films?.newest ?? true))
         show(.settings, HomeShelf.pages(PlaybackSettingsView.Page.allCases.map(\.rawValue)))
-        for (place, shelf) in kept(library, history: history, unfinished: resume, firstTitles: firstTitles) where !shelf.isEmpty { next[place] = shelf }
+        for (place, shelf) in kept(library, history: history, unfinished: resume) where !shelf.isEmpty { next[place] = shelf }
         if next != shelves { shelves = next }
     }
 
     /// What stands in large above the icons that the user keeps in the bar:
     /// what was watched last, and what a folder or a list holds.
-    private func kept(_ library: IPTVLibrary, history: ViewingHistory, unfinished: [HomeTile],
-                      firstTitles: (FavoritePreset, Int) -> [IPTVItem]) -> [HomePlace: HomeShelf] {
+    private func kept(_ library: IPTVLibrary, history: ViewingHistory, unfinished: [HomeTile]) -> [HomePlace: HomeShelf] {
         var next: [HomePlace: HomeShelf] = [:]
         let dock = library.visibleDockShelf, source = library.selectedSourceID
         let seen = Dictionary(uniqueKeysWithValues: IPTVMediaKind.allCases.map {
@@ -192,7 +158,7 @@ struct HomeTileFocus: Equatable {
             case .newest, nil: break
             }
             let items = library.listOrder(listID).map { $0.lazy.compactMap { library.catalogItem(id: $0) }.prefix(limit).map { $0 } }
-                ?? firstTitles(list, limit)
+                ?? contents(of: list, library, limit: limit)
             return (list, items.map { HomeTile(.title($0)) })
         }
         func name(_ list: FavoritePreset) -> String { list.isDefault ? InterfaceLanguage.text(list.name) : list.name }
@@ -201,15 +167,14 @@ struct HomeTileFocus: Equatable {
         }
         for section in dock.sections where section.parentID == nil {
             next[.folder(section.id)] = HomeShelf.folder(section.shortcuts.lazy.compactMap { library.keptTile($0) }.prefix(HomeShelf.folderLimit).map { $0 },
-                                                         inside: dock.folders(in: section.id).prefix(HomeShelf.listLimit).map(titles(under:)))
+                                                         inside: dock.folders(in: section.id).map(titles(under:)))
         }
         for id in library.displayDockShelf.stacks {
             guard let shown = titles(of: id, limit: HomeShelf.folderLimit) else { continue }
             next[.list(id)] = HomeShelf.list(id: id, name: name(shown.list), kind: shown.list.kind, tiles: shown.tiles)
         }
         if !hidden.isEmpty {
-            let own = hidden.lazy.compactMap { $0.shortcut.flatMap { library.keptTile($0) } }.prefix(HomeShelf.folderLimit)
-            next[.more] = HomeShelf.folder(Array(own), inside: hidden.compactMap { entry in
+            next[.more] = HomeShelf.folder(hidden.compactMap { $0.shortcut.flatMap { library.keptTile($0) } }, inside: hidden.compactMap { entry in
                 switch entry {
                 case .folder(let id): return dock.section(id: id).map(titles(under:))
                 case .stack(let id): return titles(of: id, limit: HomeShelf.listTitles).map { (id, name($0.list), $0.tiles) }
@@ -249,15 +214,8 @@ struct HomeTileFocus: Equatable {
     /// The picture of a channel, on its way from its tile to the player.
     private var picture: (id: String, player: AVPlayer)?
     private var pictureRelease: Task<Void, Never>?
-    func discardPicture() {
-        pictureRelease?.cancel()
-        pictureRelease = nil
-        picture?.player.replaceCurrentItem(with: nil)
-        picture = nil
-    }
     func keepPicture(_ player: AVPlayer, of id: String) {
-        if picture?.player !== player { discardPicture() }
-        else { pictureRelease?.cancel() }
+        pictureRelease?.cancel()
         picture = (id, player)
         // Nobody took it: it does not go on playing unseen.
         pictureRelease = Task { @MainActor [weak self] in
@@ -270,7 +228,6 @@ struct HomeTileFocus: Equatable {
     func takePicture(of id: String) -> AVPlayer? {
         guard let kept = picture else { return nil }
         pictureRelease?.cancel()
-        pictureRelease = nil
         picture = nil
         guard kept.id == id else { kept.player.replaceCurrentItem(with: nil); return nil }
         return kept.player
@@ -364,7 +321,7 @@ struct HomeShelfView: View {
     let programme: (IPTVItem, Date) -> EPGProgramme?
     let activate: (HomeTile) -> Void
     let hold: (HomeTile) -> Void
-    let hover: (HomeTile, Bool) -> Void
+    let hover: (HomeTile?) -> Void
 
     /// The room that a tile takes when it grows, out of the frame of the list.
     private var bleed: CGFloat { 24 * metrics.unit }
@@ -460,7 +417,7 @@ struct HomeShelfView: View {
         .accessibilityLabel(label(tile))
         .accessibilityIdentifier(id)
         #if os(macOS)
-        .onHover { inside in hover(tile, inside) }
+        .onHover { inside in hover(inside ? tile : nil) }
         .contextMenu {
             if let item = tile.item {
                 Button(item.kind == .live ? "Regarder" : "Ouvrir", systemImage: "play.fill") { activate(tile) }

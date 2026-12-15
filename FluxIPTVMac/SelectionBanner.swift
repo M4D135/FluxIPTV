@@ -24,8 +24,9 @@ import UIKit
         }
     }
 
-    // A provider can reuse an ID or change a title on reload.
-    @Published private var resolved: (item: IPTVItem, info: IPTVTitleInfo)?
+    /// The details of the title named by `infoItemID`, as its source gave them.
+    @Published private(set) var info: IPTVTitleInfo?
+    @Published private(set) var infoItemID: String?
     /// The picture behind the screen, and the title it belongs to, kept
     /// apart: the banner is not rebuilt by a picture, nor the picture by
     /// the details.
@@ -39,17 +40,10 @@ import UIKit
     /// benches before a capture.
     static var benchPictureID: String?
     #endif
-    private var followed: IPTVItem?
+    private var followed: String?
     private var followedPictures = true
     private var followedShade = SelectionShade.defaultValue
     private var task: Task<Void, Never>?
-
-    func stop() {
-        task?.cancel()
-        task = nil
-        followed = nil
-        if picture != nil { picture = nil }
-    }
 
     /// How long the selection rests before its source is asked and its
     /// picture drawn. The slowest machines wait a little longer: a run
@@ -63,7 +57,7 @@ import UIKit
     /// The details known of a title: those its source gave, or else those
     /// of the list it comes from.
     func info(for item: IPTVItem) -> IPTVTitleInfo {
-        if let resolved, resolved.item == item { return resolved.info }
+        if infoItemID == item.id, let info { return info }
         // Asked before, its summary comes with its name. The slowest machines
         // lay out a story only where the selection stops.
         return (FluxGraphics.device.modest ? nil : known(item)) ?? IPTVTitleInfo(item: item)
@@ -80,30 +74,30 @@ import UIKit
     func follow(_ item: IPTVItem?, pictures: Bool, shade: SelectionShade,
                 resolve: @escaping @MainActor (IPTVItem) async -> IPTVTitleInfo,
                 warm: @escaping @MainActor (IPTVItem) -> Void = { _ in }) {
-        guard item != followed || pictures != followedPictures || shade != followedShade else { return }
-        let sourceChanged = followed?.sourceID != item?.sourceID
-        followed = item
+        guard item?.id != followed || pictures != followedPictures || shade != followedShade else { return }
+        followed = item?.id
         followedPictures = pictures
         followedShade = shade
         task?.cancel()
         task = nil
         // Without a title, or without artwork, the pictures of the theme come back.
-        if item == nil || !pictures || sourceChanged, picture != nil { picture = nil }
+        if item == nil || !pictures, picture != nil { picture = nil }
         guard let item else { return }
         task = Task { @MainActor [weak self] in
             try? await Task.sleep(for: SelectionStage.dwell)
-            guard !Task.isCancelled, self?.followed == item else { return }
+            guard !Task.isCancelled, self?.followed == item.id else { return }
             let info = await resolve(item)
-            guard let self, !Task.isCancelled, self.followed == item else { return }
+            guard let self, !Task.isCancelled, self.followed == item.id else { return }
             // What the list knew, the banner shows already: only what the
             // source adds to it redraws the banner.
-            if info != IPTVTitleInfo(item: item), self.resolved?.item != item || self.resolved?.info != info {
-                self.resolved = (item, info)
+            if info != IPTVTitleInfo(item: item), self.infoItemID != item.id || self.info != info {
+                self.infoItemID = item.id
+                self.info = info
             }
             warm(item)
             guard pictures else { return }
             let bitmap = await SelectionBackdropComposer.picture(for: item, info: info, shade: shade)
-            guard !Task.isCancelled, self.followed == item else { return }
+            guard !Task.isCancelled, self.followed == item.id else { return }
             // A title without any picture shows the pictures of the theme:
             // never the picture of the title before it.
             let next = bitmap.map { Picture(itemID: item.id, bitmap: $0) }
@@ -138,7 +132,7 @@ struct SelectionFollower: View {
     @FluxSetting(SelectionShade.storageKey) private var shade: SelectionShade = SelectionShade.defaultValue
 
     private struct Key: Equatable {
-        let item: IPTVItem?
+        let id: String?
         let pictures: Bool
         let shade: SelectionShade
     }
@@ -146,11 +140,10 @@ struct SelectionFollower: View {
     var body: some View {
         Color.clear.frame(width: 0, height: 0)
             .allowsHitTesting(false).accessibilityHidden(true)
-            .onChange(of: Key(item: item, pictures: pictures, shade: shade), initial: true) { _, _ in
+            .onChange(of: Key(id: item?.id, pictures: pictures, shade: shade), initial: true) { _, _ in
                 stage.known = known
                 stage.follow(item, pictures: pictures, shade: shade, resolve: resolve, warm: warm)
             }
-            .onDisappear { stage.stop() }
     }
 }
 
@@ -567,15 +560,22 @@ struct SelectionBanner: View {
         return pages
     }
 
+    private var story: String? {
+        item.flatMap { TitleFacts.clean(stage.info(for: $0).details.synopsis) }
+    }
+    private var visiblePages: [String] {
+        let story = self.story
+        guard low, let story else { return [story ?? ""] }
+        return Self.pages(story, width: textWidth, lines: storyLines)
+    }
+
     var body: some View {
-        let details = item.map { stage.info(for: $0).details }
-        let renderedStory = details.flatMap { TitleFacts.clean($0.synopsis) }
-        let pages = renderedStory.map { story in
-            low ? Self.pages(story, width: textWidth, lines: storyLines) : [story]
-        } ?? [""]
+        let pages = visiblePages
         let page = max(0, min(storyPage, pages.count - 1))
+        let renderedStory = story
         VStack(alignment: .leading, spacing: Self.gap) {
-            if let item, let details {
+            if let item {
+                let details = stage.info(for: item).details
                 // A title without a category has « Sans catégorie », a key.
                 Text(InterfaceLanguage.text(item.group).uppercased())
                     .font(Desk.font(.caption2, .semibold)).tracking(1.6).foregroundStyle(accent).lineLimit(1)

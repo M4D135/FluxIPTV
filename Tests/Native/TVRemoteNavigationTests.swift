@@ -1385,15 +1385,6 @@ final class TVRemoteNavigationTests: XCTestCase {
     }
 
     @MainActor
-    func testRemappedDownMovesWithinTheSearchColumn() {
-        let app = launch("search-empty", environment: ["FLUX_UI_DOWN_KEY": "playPause"])
-        defer { app.terminate() }
-        assertFocus(element("search-kind-movie", in: app), logical: "search-kind-movie", in: app)
-        XCUIRemote.shared.press(.playPause)
-        assertFocus(element("search-kind-series", in: app), logical: "search-kind-series", in: app)
-    }
-
-    @MainActor
     func testRemappedSelectActivatesSettingsBackAndHome() {
         for destination in ["desk-back", "desk-home"] {
             let app = launch("settings", environment: ["FLUX_UI_SELECT_KEY": "playPause", "FLUX_UI_DOCK_HIDDEN": "1"])
@@ -2331,21 +2322,6 @@ final class TVRemoteNavigationTests: XCTestCase {
     }
 
     @MainActor
-    func testRemappedBackClosesOnlyThePlayerSettings() {
-        let app = launch("player-flow", environment: ["FLUX_UI_BACK_KEY": "playPause"])
-        defer { app.terminate() }
-        let settings = element("player-engine", in: app)
-        let video = element("settings-page-video", in: app)
-        assertFocus(element("player-playpause", in: app), in: app, leavesByItself: true)
-        move(.right, to: settings, maximumPresses: 6, in: app)
-        XCUIRemote.shared.press(.select)
-        assertFocus(video, in: app)
-        XCUIRemote.shared.press(.playPause)
-        assertCondition("exists == false", on: video, in: app)
-        assertFocus(settings, in: app)
-    }
-
-    @MainActor
     func testPlayerPanelsKeepTheRemoteWhileAStreamPlays() {
         let app = launch("player-flow")
         defer { app.terminate() }
@@ -2408,15 +2384,6 @@ final class TVRemoteNavigationTests: XCTestCase {
         XCUIRemote.shared.press(.menu)
         assertFocus(languages, in: app)
         assertCondition("exists == false", on: described, in: app)
-
-        // Reopening must land on the newly selected audio, even if the
-        // first row or the close button was mounted before it.
-        XCUIRemote.shared.press(.select)
-        assertFocus(described, in: app)
-        XCUIRemote.shared.press(.up)
-        assertFocus(french, in: app)
-        XCUIRemote.shared.press(.menu)
-        assertFocus(languages, in: app)
 
         // Menu leaves the stream for the list it was opened from.
         XCUIRemote.shared.press(.menu)
@@ -4202,15 +4169,6 @@ final class TVRemoteNavigationTests: XCTestCase {
         assertCondition(playing, on: watched, in: app)
         assertCondition("exists == false", on: banner, in: app)
         retainScreenshot("zap-01-on-the-watched-channel", in: app)
-        // The same deep row is requested twice, on different lists.
-        XCUIRemote.shared.press(.menu)
-        assertFocus(catcher, in: app)
-        XCUIRemote.shared.press(.left)
-        assertFocus(watched, in: app)
-        XCUIRemote.shared.press(.up)
-        assertFocus(row(57), in: app)
-        XCUIRemote.shared.press(.down)
-        assertFocus(watched, in: app)
         // Right shows the first category, where that channel is not: the
         // remote is on its first channel. Left returns to all the channels,
         // on the one being watched.
@@ -4444,36 +4402,6 @@ final class TVRemoteNavigationTests: XCTestCase {
         assertCondition(playing, on: e16, in: app)
         retainScreenshot("next-02-the-next-episode-is-being-watched", in: app)
         print("PASS: TV_REMOTE the end of an episode counted down to the next one, and OK on the bare picture read it before its zero: the banner stands on the episode that followed")
-    }
-
-    @MainActor
-    func testCancellingPreviousEpisodeKeepsTheNextManualOffer() {
-        let app = launch("player-episode", environment: ["FLUX_UI_FRESH_OFFERS": "1", "FLUX_UI_UNWATCHED_SEASON": "1"])
-        defer { app.terminate() }
-        let remote = XCUIRemote.shared
-        let previous = element("player-previous", in: app)
-        let question = element("decision-resume-continue", in: app)
-        remote.press(.select)
-        move(.left, to: previous, maximumPresses: 4, in: app)
-        remote.press(.select)
-        assertFocus(question, in: app)
-        remote.press(.menu)
-        assertCondition("exists == false", on: question, in: app)
-        assertFocus(previous, in: app)
-        move(.left, to: element("player-zap-list", in: app), maximumPresses: 3, in: app)
-        remote.press(.select)
-        assertFocus(element("zap-episode-fixture-series-s12-e15", in: app), in: app)
-        move(.right, to: element("zap-episode-fixture-series-s12-e16", in: app), maximumPresses: 6, in: app)
-        remote.press(.select)
-        XCTAssertTrue(app.staticTexts["Épisodes précédents non vus : 15"].waitForExistence(timeout: 6 * Self.patience))
-        // Menu closes the banner without answering the question behind it.
-        let banner = element("player-zap-list", in: app)
-        assertFocus(banner, in: app)
-        remote.press(.select)
-        assertFocus(element("zap-episode-fixture-series-s12-e16", in: app), in: app)
-        remote.press(.menu)
-        assertFocus(banner, in: app)
-        XCTAssertTrue(app.staticTexts["Épisodes précédents non vus : 15"].exists)
     }
 
     @MainActor
@@ -6236,35 +6164,6 @@ final class TVRemoteNavigationTests: XCTestCase {
         XCTAssertFalse(film.exists)
         retainScreenshot("back-02-held-home", in: app)
         print("PASS: TV_REMOTE Back held on the bar went straight to the home screen, past the films")
-    }
-
-    @MainActor
-    func testHomeQueryOpensItsResultsWithoutReturningToTheField() {
-        let app = launch("home-full")
-        defer { app.terminate() }
-        assertFocus(element("navigation-tab-live", in: app), in: app)
-        move(.right, to: element("navigation-search", in: app), maximumPresses: 6, in: app)
-        let query = element("home-tile-search-query-désert", in: app)
-        XCTAssertTrue(appears(query))
-        XCUIRemote.shared.press(.up)
-        assertFocus(query, in: app)
-        XCUIRemote.shared.press(.select)
-        XCTAssertTrue(appears(element("search-empty-state", in: app)))
-        assertFocus(element("search-kind-live", in: app), logical: "search-kind-live", in: app)
-        XCUIRemote.shared.press(.menu)
-        assertFocus(element("navigation-search", in: app), logical: "search", in: app)
-    }
-
-    @MainActor
-    func testEmptySearchHandsTheRemoteToTheKindAndLetsItLeave() {
-        let app = launch("search-empty")
-        defer { app.terminate() }
-        let films = element("search-kind-movie", in: app)
-        assertFocus(films, logical: "search-kind-movie", in: app)
-        XCUIRemote.shared.press(.down)
-        assertFocus(element("search-kind-series", in: app), logical: "search-kind-series", in: app)
-        XCUIRemote.shared.press(.up)
-        assertFocus(films, logical: "search-kind-movie", in: app)
     }
 
     /// "pour serie y'a un souci, j'ai le fond de recherche et recherche n'a

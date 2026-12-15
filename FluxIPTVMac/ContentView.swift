@@ -75,97 +75,6 @@ private struct BrowseRestoreFocusRequest {
     /// from a title: the screen that returns need not make them again.
     var shelves: FluxScreen.HomeContents?
 
-    // The shelves mounted behind the current one also receive guide ticks.
-    // Their stars only depend on catalogue identities and saved favourites.
-    private struct StarContext: Equatable {
-        let source: UUID?
-        let revision: UUID
-        let profile: UUID
-        let lists: [FavoritePreset]
-        let sections: [DockSection]
-    }
-    private var starContext: StarContext?
-    private var stars: [HomePlace: (shelf: HomeShelf, ids: Set<String>)] = [:]
-
-    func favorites(on shelf: HomeShelf, at place: HomePlace, in library: IPTVLibrary) -> Set<String> {
-        let context = StarContext(source: library.selectedSourceID, revision: library.browsingRevision,
-                                  profile: library.personalRevision, lists: library.presets.lists,
-                                  sections: library.dockShelf.sections)
-        if starContext != context || !library.browsingCatalogReady {
-            starContext = library.browsingCatalogReady ? context : nil
-            stars.removeAll(keepingCapacity: true)
-        }
-        if let saved = stars[place], saved.shelf == shelf { return saved.ids }
-        var ids = Set<String>()
-        for group in shelf.groups {
-            for tile in group.tiles {
-                if let item = tile.item, library.isFavorite(item) { ids.insert(item.id) }
-            }
-        }
-        if starContext != nil {
-            if stars.count >= 12 { stars.removeAll(keepingCapacity: true) }
-            stars[place] = (shelf, ids)
-        }
-        return ids
-    }
-
-    private var resumeIDs: (source: UUID?, revision: Int, ids: [String])?
-
-    func unfinished(_ playback: PlaybackController, source: UUID?) -> [String] {
-        let revision = playback.historyRevision
-        if let resumeIDs, resumeIDs.source == source, resumeIDs.revision == revision { return resumeIDs.ids }
-        let origin = source?.uuidString
-        let entries = playback.history.entries.values.lazy.filter { $0.resumable && $0.mayBelong(to: origin) }
-            .sortedPrefix(12) { $0.updated > $1.updated }
-        let ids = entries.map(\.id)
-        resumeIDs = (source, revision, ids)
-        return ids
-    }
-
-    // The icon and the open folder share the same first eight titles.
-    private struct ListPreview {
-        let list: FavoritePreset
-        let order: [String]?
-        let sourceID: UUID?
-        let revision: UUID
-        let profile: UUID
-        let locale: Locale
-        let items: [IPTVItem]
-    }
-    private var previews: [ListPreview] = []
-
-    func preview(_ list: FavoritePreset, in library: IPTVLibrary, limit: Int) -> [IPTVItem] {
-        let revision = library.browsingRevision, profile = library.personalRevision
-        let order = library.listOrder(list.id), sourceID = library.selectedSourceID
-        let locale = Locale.current
-        if let last = previews.last, last.revision != revision || last.profile != profile || last.locale != locale {
-            previews.removeAll(keepingCapacity: true)
-        }
-        if let index = previews.firstIndex(where: { $0.list.id == list.id }) {
-            let kept = previews[index]
-            if kept.sourceID == sourceID, kept.list == list, kept.order == order {
-                return Array(kept.items.prefix(limit))
-            }
-            previews.remove(at: index)
-        }
-        let count = max(8, limit)
-        var items: [IPTVItem] = []
-        if let order {
-            // Missing titles should not leave holes in an ordered list.
-            for id in order {
-                if let item = library.catalogItem(id: id) { items.append(item) }
-                if items.count == count { break }
-            }
-        } else {
-            items = list.itemIDs.lazy.compactMap { library.catalogItem(id: $0) }
-                .sortedPrefix(count) { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-        }
-        guard library.browsingCatalogReady else { return Array(items.prefix(limit)) }
-        if previews.count >= 12 { previews.removeFirst() }
-        previews.append(ListPreview(list: list, order: order, sourceID: sourceID, revision: revision, profile: profile, locale: locale, items: items))
-        return Array(items.prefix(limit))
-    }
-
     func home(shown: Bool) -> Int {
         if shown { homeTurn &+= 1 }
         return homeTurn
@@ -246,7 +155,6 @@ enum FluxFixturePatience {
     var focusID: String?
     /// The row that is asked to take the remote, and the one that really has it.
     var request: String?
-    var requestTask: Task<Void, Never>?
     var native: String?
     /// The season tab of the banner that really has the remote.
     var tab: Int?
@@ -361,38 +269,6 @@ private struct DeskTopBandChooser<Title: View, Line: View>: View {
 private struct FluxFocusChange: Equatable {
     let id: String?
     let quietMoves: Int
-}
-
-/// Pointer motion and remote repeats extend the same wait. Leaving a list
-/// can shorten it, in which case the earlier wake-up must replace it.
-@MainActor private final class PlayerIdleTimer {
-    private var delay: UInt64 = 0
-    private var deadline = ContinuousClock.now
-    private var task: Task<Void, Never>?
-
-    func cancel() {
-        task?.cancel()
-        task = nil
-    }
-
-    func arm(after nanoseconds: UInt64, action: @escaping @MainActor () -> Void) {
-        let next = ContinuousClock.now.advanced(by: .nanoseconds(nanoseconds))
-        if delay != nanoseconds { cancel() }
-        delay = nanoseconds
-        deadline = next
-        guard task == nil else { return }
-        task = Task { @MainActor in
-            while !Task.isCancelled {
-                let wake = deadline
-                do { try await Task.sleep(until: wake, clock: .continuous) } catch { return }
-                guard !Task.isCancelled else { return }
-                if wake < deadline { continue }
-                task = nil
-                action()
-                return
-            }
-        }
-    }
 }
 
 /// One living-room UI for Mac and Apple TV. All actual tvOS navigation
@@ -523,7 +399,7 @@ struct FluxScreen: View, Equatable {
     /// The places whose shelves were shown, kept mounted.
     @State private var homeVisited: [HomePlace] = []
     /// The tile of the shelf that the pointer is on.
-    @State private var homeTileHover: HomeTileFocus?
+    @State private var homeTileHover: HomeTile?
     /// The tile of the home screen whose title is open: Back comes home, on it.
     @State private var homeReturn: HomeTileFocus?
     /// The tile whose options are open, and the one that the guide was opened from: what they
@@ -532,8 +408,7 @@ struct FluxScreen: View, Equatable {
     @State private var guideOrigin: HomeTileFocus?
     /// That title is of another kind than the last section: it opens once its
     /// section has been chosen, in the next update.
-    @State private var shortcutTask: Task<Void, Never>?
-    private var homeOpens: Bool { shortcutTask != nil && homeReturn != nil }
+    @State private var homeOpens = false
     @State private var screens = DeskScreens()
     @State private var guideWatchItem: IPTVItem?
     #endif
@@ -626,10 +501,8 @@ struct FluxScreen: View, Equatable {
     }
     private var focusChange: FluxFocusChange { FluxFocusChange(id: focusID, quietMoves: browse.quietMoves) }
     private struct ResumeChoice {
-        let id = UUID()
         let item: IPTVItem
         let seconds: Double
-        var following = false
         #if os(macOS) || os(tvOS)
         /// Asked on the home screen, which stays under the question: the tile
         /// that asked it.
@@ -639,7 +512,7 @@ struct FluxScreen: View, Equatable {
     @State private var resumeChoice: ResumeChoice?
     /// The question of where to resume is gone, and the answer it was given still has to run: it
     /// runs once the card has left. What waited under the question waits until then.
-    @State private var resumeClosing: UUID?
+    @State private var resumeClosing = false
     /// The seconds left before the next episode opens by itself (David, 9/12), nil when none waits.
     @State private var nextEpisodeCountdown: Int?
     @State private var nextEpisodeTask: Task<Void, Never>?
@@ -717,8 +590,7 @@ struct FluxScreen: View, Equatable {
                               second: Color(red: p.second.x, green: p.second.y, blue: p.second.z))
     }
     @State private var zapBanner = false
-    @State private var zapBannerTask: Task<Void, Never>?
-    @State private var dockRecentTask: Task<Void, Never>?
+    @State private var zapToken = UUID()
     @State private var programmePanel = false
     #if os(macOS) || os(tvOS)
     @State private var programmeSelection: String?
@@ -737,12 +609,11 @@ struct FluxScreen: View, Equatable {
     private var stillMotion: Bool { reduceMotion || !focusMotion }
     @FocusState private var searchFocus: Bool
     @State private var pendingCatalogFocus: CatalogFocusRequest?
-    #if !os(tvOS)
-    @State private var catalogFocusTask: Task<Void, Never>?
-    #endif
+    /// Times the handoff to the catalogue has been asked again (`askCatalogFocusAgain`).
+    @State private var catalogFocusRetries = 0
     @State private var cinema = false
     @State private var cinemaControls = true
-    @State private var playerControlsTimer = PlayerIdleTimer()
+    @State private var playerControlsTask: Task<Void, Never>?
     @State private var hoveredPlayerControls: Set<String> = []
     /// Key of the bar under the pointer.
     @State private var hoveredPlayerButton: String?
@@ -838,6 +709,12 @@ struct FluxScreen: View, Equatable {
     /// moves: the panels read it, not the whole screen each time.
     @State private var litPart: DeskZone?
     @FluxSetting(FluxPanelGlint.storageKey) private var panelGlint: FluxPanelGlint = .defaultValue
+    /// Row of the navigation column that must receive the remote when the
+    /// content of the column changes under it.
+    @State private var sidebarFocusRequest: String?
+    /// Row of the navigation column asked to take the remote when the column
+    /// is entered from the catalogue, until that row has it.
+    @State private var columnEntryRequest: String?
     /// When the Back of the bar was held down, for the release that follows.
     /// What scrolls the lists, for the requests of the focus.
     @State private var scrolls = FluxScrollHandles()
@@ -888,15 +765,11 @@ struct FluxScreen: View, Equatable {
     /// The episode opened by « Suivant », « Précédent » or the countdown: it follows, nothing is offered.
     @State private var followingEpisode = false
     @State private var zapKeyboard = false
-    @State private var zapListTimer = PlayerIdleTimer()
+    @State private var zapListTask: Task<Void, Never>?
     /// Channel of the list whose row is asked to take the remote.
     private var zapFocusRequest: String? {
         get { zapRemote.request }
-        nonmutating set {
-            zapRemote.requestTask?.cancel()
-            zapRemote.requestTask = nil
-            zapRemote.request = newValue
-        }
+        nonmutating set { zapRemote.request = newValue }
     }
     /// Channel of the row that really has it, told by the row itself.
     private var zapNativeFocus: String? {
@@ -919,20 +792,10 @@ struct FluxScreen: View, Equatable {
     @State private var keyboardPointer: CGPoint?
     @State private var newListKind: IPTVMediaKind?
     @State private var newListName = ""
-    // The selection is shared by the windows, the confirmation is local.
-    @State private var renameListID: String?
-    @State private var deleteListID: String?
-    private var renamingList: Bool {
-        get { renameListID != nil && renameListID == library.selectedPresetID }
-        nonmutating set { renameListID = newValue ? library.selectedPresetID : nil }
-    }
-    private var confirmingListDeletion: Bool {
-        get { deleteListID != nil && deleteListID == library.selectedPresetID }
-        nonmutating set { deleteListID = newValue ? library.selectedPresetID : nil }
-    }
+    @State private var renamingList = false
+    @State private var confirmingListDeletion = false
     @State private var listNameInvalid = false
     @FocusState private var listNameFocus: Bool
-    @State private var listNameRequested = false
     /// The key of a message of the library, on a television.
     @FocusState private var noticeFocus: Bool
     /// Shared by a sleeve of the catalogue and the case of its fiche.
@@ -1333,16 +1196,13 @@ struct FluxScreen: View, Equatable {
     }
     #endif
     private var modalOpen: Bool { loadingCovers || panelOpen }
-    private var panelOpen: Bool { playerSettings != nil || otherPanelOpen }
-    // The settings over the picture have their own remote actions.
-    private var remoteBlocked: Bool { loadingCovers || otherPanelOpen || (playerSettings != nil && page != .player) }
-    private var otherPanelOpen: Bool {
+    private var panelOpen: Bool {
         #if os(macOS) || os(tvOS)
         if programmeGuide != nil { return true }
         #else
         if mobileGuideChannel != nil { return true }
         #endif
-        return personalSearchShown || library.personalPanelCount > 0 || resumeChoice != nil || addingSource || editingSource != nil || presetEditor != nil || deletingPreset != nil || itemOptions != nil || displayPanel || personalItem != nil || showingSources || showingLists || showingEngines || showingGroups || showingCountries || showingNavigationMenu || library.alertMessage != nil || studioOpen
+        return personalSearchShown || library.personalPanelCount > 0 || resumeChoice != nil || addingSource || editingSource != nil || presetEditor != nil || deletingPreset != nil || itemOptions != nil || displayPanel || personalItem != nil || showingSources || showingLists || showingEngines || showingGroups || showingCountries || showingNavigationMenu || library.alertMessage != nil || playerSettings != nil || studioOpen
     }
     private var studioOpen: Bool {
         #if os(macOS)
@@ -1466,7 +1326,14 @@ struct FluxScreen: View, Equatable {
         let _ = selectionEpoch
         // And its texts in the language of the interface.
         let _ = InterfaceLanguage.current
-        let _ = connectFocus()
+        // The actions of this screen read its state when they run.
+        let _ = (focusRelay.moved = { id in nativeFocusMoved(to: id) })
+        #if os(tvOS)
+        // The end of a directional focus animation: the catalogue checks its
+        // rest there, once, without rebuilding the screen.
+        let _ = (FluxPointerState.shared.catalogueFocusSettled = { settleCatalogueStrips() })
+        let _ = (FluxPointerState.shared.leaveCatalogueSearchUp = { leaveCatalogueSearchUp() })
+        #endif
         activeCatalogue
             // Read here once for every tile and every panel of the screens.
             .environment(\.fluxRichGlass, richGlass)
@@ -1531,8 +1398,7 @@ struct FluxScreen: View, Equatable {
             // The pictures of the next rows no longer wait for anyone, and a
             // stream may be opening.
             if destination != .catalogue { ArtworkAhead.stop() }
-            // A query on a home tile is submitted as the catalogue opens.
-            if destination != .catalogue { pendingCatalogFocus = nil }
+            pendingCatalogFocus = nil
             shortcutDockVisible = false
             if destination == .catalogue, pendingBrowseRestore { restoreBrowsingContext(); return }
             guard previous == .series,destination == .catalogue,let target=focusID,visibleSlice.item(id:target) != nil else{return}
@@ -1583,8 +1449,6 @@ struct FluxScreen: View, Equatable {
                 revealCatalogItem(id); setPreview(item)
             }
             #if os(tvOS)
-            // The search field owns a separate Boolean focus binding.
-            if id == DeskZone.searchID { return }
             // Scroll lazy destinations into existence without mistaking an
             // early programmatic binding write for native focus readiness.
             if !pendingBrowseRestore || page != .catalogue { systemFocus = id }
@@ -1611,7 +1475,6 @@ struct FluxScreen: View, Equatable {
                 // is being given back, the system may rest a moment on the
                 // search above the grid. Let the hold finish instead of
                 // crossing to the axis or to the field.
-                if remoteHold == DeskZone.searchID { return }
                 if remoteHold != nil {
                     searchFocus = false
                     return
@@ -1635,7 +1498,7 @@ struct FluxScreen: View, Equatable {
         .onChange(of: liveGroupSearchFocus) { _, focused in
             // The filter of the categories is the control nearest to the top
             // of the catalogue: it is reached from the column, not from a title.
-            if focused, deskReturnTarget == nil, remoteHold == nil,
+            if focused, deskReturnTarget == nil, remoteHold == nil, columnEntryRequest == nil,
                !pendingBrowseRestore, page == .catalogue, heldItem == nil, !modalOpen,
                !FluxPointerState.shared.active, visibleSlice.item(id: focusID) != nil { enterColumn() }
         }
@@ -1688,8 +1551,9 @@ struct FluxScreen: View, Equatable {
         // the catalogue has it, an arrow that leaves it is one: the press that
         // came right after was taken back, and lost.
         if let held = remoteHold {
-            if id == held { remoteHoldReached = remoteHasReached(held) }
-            else if remoteHoldReached, !FluxPointerState.shared.lastFocusHeading.isEmpty { releaseRemoteHold(held) }
+            if id == held { remoteHoldReached = FluxFocusLedger.shared.real == held }
+            else if remoteHoldReached, page == .catalogue, visibleSlice.item(id: held) != nil,
+                    !FluxPointerState.shared.lastFocusHeading.isEmpty { remoteHoldToken = UUID(); remoteHold = nil }
             else { return }
         }
         if let id, id == focusID, id == currentDockID { restoreHeldTitle() }
@@ -1698,6 +1562,16 @@ struct FluxScreen: View, Equatable {
         // Mac the keys and the pointer close it, and the focus of the
         // window, which follows them, may still be on its way.
         if let fan = dockFan, let id, id != fan, !id.hasPrefix(DockEntry.fanPrefix) { dockFan = nil }
+        // The first native entry into a list that has just replaced the
+        // content of the column is redirected to its selected row. The
+        // request is consumed before the binding is written, so that
+        // later moves never snap back.
+        if let request = sidebarFocusRequest, let id, id == "countries-back" || id == "countries-find" || id.hasPrefix("country-") {
+            sidebarFocusRequest = nil
+            focusID = request
+            if id != request { systemFocus = request }
+            return
+        }
         // A part of the home screen is entered where the remote left it: the
         // shelf on its tile, the bar on the icon of that shelf.
         if showsHome, !deskCovered, !modalOpen, !FluxPointerState.shared.active, let id, let from = focusID, id != from,
@@ -1710,7 +1584,7 @@ struct FluxScreen: View, Equatable {
         // Not while the catalogue hands the remote back to a title: the
         // system may then rest a moment on a control of the column.
         // Not under the pointer: it presses what it rests on.
-        if let id, deskReturnTarget == nil, !pendingBrowseRestore,
+        if let id, deskReturnTarget == nil, columnEntryRequest == nil, !pendingBrowseRestore,
            page == .catalogue, heldItem == nil, !modalOpen,
            !FluxPointerState.shared.active,
            isDeskSidebarID(id), id != deskScopeID, visibleSlice.item(id: focusID) != nil {
@@ -1739,7 +1613,7 @@ struct FluxScreen: View, Equatable {
         }
         // And the catalogue is entered from the column on the title that
         // was left there, not on the one that faces the row of the column.
-        if let id, !pendingBrowseRestore, page == .catalogue, heldItem == nil, !modalOpen,
+        if let id, columnEntryRequest == nil, !pendingBrowseRestore, page == .catalogue, heldItem == nil, !modalOpen,
            !FluxPointerState.shared.active,
            let from = focusID, isDeskSidebarID(from), visibleSlice.item(id: id) != nil,
            let kept = library.browseItemID ?? previewID, kept != id, visibleSlice.item(id: kept) != nil {
@@ -1775,7 +1649,6 @@ struct FluxScreen: View, Equatable {
         // Waiting for source data alone must not freeze the drawn focus:
         // there may never be a handoff if loading ends in an error.
         #endif
-        #if !os(tvOS)
         // Removing the old results can make the native focus engine pick
         // the first header button before our submitted-search destination
         // is mounted. Keep that temporary fallback from cancelling the
@@ -1784,13 +1657,17 @@ struct FluxScreen: View, Equatable {
            !library.isFiltering, page == .catalogue, heldItem == nil,
            !modalOpen, !searchFocus, !liveGroupSearchFocus {
             let target = visible.first?.id ?? emptyCatalogFocus
-            guard id == target || focusID != target else { return }
+            guard id == target else {
+                // Resting on a header or nowhere, not on another title:
+                // the destination was not drawn yet, and is asked again.
+                if id.map({ visibleSlice.item(id: $0) == nil }) ?? true { askCatalogFocusAgain(request, target: target) }
+                return
+            }
             pendingCatalogFocus = nil
             #if FLUX_CATALOG_UI_TESTING
             reportSearchFocusFixture()
             #endif
         }
-        #endif
         if heldItem == nil, let id, focusID != id {
             #if os(tvOS)
             // A move of the remote is one update of the screen: what follows
@@ -1921,7 +1798,7 @@ struct FluxScreen: View, Equatable {
     /// column, from one row to another, or the bar beside a section, from one icon to another.
     /// On the home screen, the shelves follow the bar.
     private func partOfMove(to id: String) -> DeskZone? {
-        guard !showsHome, dockFan == nil, !pendingBrowseRestore,
+        guard !showsHome, dockFan == nil, !pendingBrowseRestore, columnEntryRequest == nil,
               let from = focusID, from == browse.handledFocusID else { return nil }
         if isDeskSidebarID(from) && isDeskSidebarID(id) { return .column }
         return [from, id].allSatisfy { FluxDockItem(focusID: $0) != nil || DockEntry.isShelfID($0) } ? .dock : nil
@@ -1948,14 +1825,24 @@ struct FluxScreen: View, Equatable {
     /// until it says it has the remote.
     private func enterColumn(on wanted: String? = nil) {
         columnGridRequest = nil
-        let requested = wanted ?? deskScopeID
-        guard let id = isDeskSidebarID(requested) ? requested : deskSidebarIDs.first else { return }
-        let kind = library.contentKind, countries = sidebarCountries
-        liveGroupSearchFocus = false
+        let id = wanted ?? deskScopeID
+        guard isDeskSidebarID(id) else { return }
+        columnEntryRequest = id
         focusID = id
-        holdRemote(on: id, inColumn: true) {
-            page == .catalogue && !deskCovered && !modalOpen && !guideController.active
-                && focusID == id && library.contentKind == kind && sidebarCountries == countries
+        Task { @MainActor in
+            for _ in 0..<10 {
+                await Task.yield()
+                guard columnEntryRequest == id, page == .catalogue else { return }
+                centreColumn(on: id)
+                // A request the system declined still reads as granted.
+                liveGroupSearchFocus = false
+                systemFocus = nil
+                await Task.yield()
+                guard columnEntryRequest == id else { return }
+                systemFocus = id
+                try? await Task.sleep(nanoseconds: 100_000_000)
+            }
+            columnEntryRequest = nil
         }
     }
 
@@ -2061,8 +1948,11 @@ struct FluxScreen: View, Equatable {
 
     /// Hands the remote to where a crossing leads.
     private func handEdge(to target: String) {
-        if target == DeskZone.searchID { focusSearchField(); return }
-        if page == .catalogue, isDeskSidebarID(target) { enterColumn(on: target); return }
+        if target == DeskZone.searchID {
+            liveGroupSearchFocus = false; focusID = target; searchFocus = true
+            return
+        }
+        if page == .catalogue, isDeskSidebarID(target) { enterColumn(); return }
         escapeOrigin = focusID
         focusID = target
         let shown = page
@@ -2119,11 +2009,6 @@ struct FluxScreen: View, Equatable {
         // The home screen starts on the section used last.
         if showsHome { focusID = currentDockID; systemFocus = focusID }
         #endif
-        #if os(tvOS)
-        if showsHome || library.sources.isEmpty, let id = focusID {
-            holdRemote(on: id) { !deskCovered && !modalOpen && focusID == id }
-        }
-        #endif
         #if FLUX_CATALOG_UI_TESTING
         if fixtureRestoreBrowsing { restoreBrowsingContext() }
         else if !library.sources.isEmpty, heldItem == nil {
@@ -2163,7 +2048,9 @@ struct FluxScreen: View, Equatable {
         }
         if page == .player, playerTracks {
             // The languages open on the audio in use.
-            focusPlayerTracks()
+            focusID = PlayerTracks.entry(audio: playback.audioTracks, subtitles: playback.subtitleTracks,
+                                         canBeOff: playback.subtitlesCanBeOff)
+            systemFocus = focusID
         }
         #endif
         #if os(tvOS)
@@ -2301,12 +2188,6 @@ struct FluxScreen: View, Equatable {
         // The desk needs room for its three columns beside the dock.
         .frame(minWidth: page == .player ? 320 : usesDesk ? 1040 : 860, minHeight: page == .player ? 180 : usesDesk ? 620 : 540)
         .background(FluxHostWindowReader(host: hostWindow))
-        .onReceive(hostWindow.playbackTransferred) { _ in
-            guard page == .player else { return }
-            resumeChoice = nil
-            homeReturn = nil
-            home()
-        }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.willEnterFullScreenNotification)) { notice in
             if hostWindow.holds(notice) { hostWindow.changing(entering: true) }
         }
@@ -2328,7 +2209,7 @@ struct FluxScreen: View, Equatable {
         // The application outlives its window: a film went on, heard and not
         // seen, with nothing left to stop it.
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { notice in
-            if hostWindow.holds(notice), page == .player { stopOwnedPlayback() }
+            if hostWindow.holds(notice), page == .player { playback.stop() }
         }
         #endif
     }
@@ -2489,33 +2370,16 @@ struct FluxScreen: View, Equatable {
             if read, windowHoldsKeys { giveKeysBack() }
         }
         #endif
-        #if os(macOS)
-        .task {
-            await Task.yield()
-            if !Task.isCancelled { connectGamepad() }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { notice in
-            if hostWindow.holds(notice) { connectGamepad() }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { notice in
-            if hostWindow.holds(notice) { remoteInput.disconnect() }
+        .onAppear {
+            remoteInput.connect { action in
+                if loadingCovers { library.loadingPanel(action) }
+                else if !modalOpen && !searchFocus && !liveGroupSearchFocus { dispatch(action) }
+            }
         }
         .onDisappear { remoteInput.disconnect() }
         #endif
-        #endif
-        .fluxRemoteKeyInput(suspended: remoteBlocked || searchFocus || liveGroupSearchFocus || listNameFocus, action: mappedRemoteKey)
+        .fluxRemoteKeyInput(suspended: modalOpen || searchFocus || liveGroupSearchFocus, action: mappedRemoteKey)
     }
-
-    #if os(macOS)
-    private func connectGamepad() {
-        guard hostWindow.window?.isKeyWindow == true else { return }
-        remoteInput.connect { action in
-            guard hostWindow.window?.isKeyWindow == true else { return }
-            if loadingCovers { library.loadingPanel(action) }
-            else if !remoteBlocked && !searchFocus && !liveGroupSearchFocus { dispatch(action) }
-        }
-    }
-    #endif
 
     /// The mapper translates physical keys once; existing product actions own
     /// navigation, playback, panels and their normal return paths.
@@ -2531,19 +2395,7 @@ struct FluxScreen: View, Equatable {
             return (guideAbove ? overGuide : guideController).returningDirection?(direction) ?? false
         }
         #endif
-        guard !remoteBlocked else { return false }
-        if playerSettings != nil {
-            guard phase == .press || phase == .repeatPress else { return false }
-            switch action {
-            case .back, .home: closePlayerSettings(); return true
-            case .playPause: playback.togglePause(); return true
-            #if os(tvOS)
-            case .up, .down, .left, .right, .select: return FluxPointerState.shared.mappedNavigation(action)
-            #endif
-            default: return false
-            }
-        }
-        if listNameFocus { return false }
+        guard !modalOpen else { return false }
         if searchFocus || liveGroupSearchFocus {
             #if os(tvOS)
             // While a lazy row mounts, UIKit may briefly focus its search field during
@@ -2557,9 +2409,6 @@ struct FluxScreen: View, Equatable {
         }
         if action.isDirection, let direction = RemoteAction(rawValue: action.rawValue) {
             #if os(tvOS)
-            // A second press can beat the next focus check by a few frames.
-            if phase == .nativePress || phase == .press || phase == .repeatPress,
-               let held = remoteHold, remoteHasReached(held) { releaseRemoteHold(held) }
             // Inside the programme strip, left and right turn a listing or a
             // synopsis page before UIKit searches for a diagonal button below.
             if programmePanel, phase == .nativePress {
@@ -2583,7 +2432,7 @@ struct FluxScreen: View, Equatable {
                 return focusMappedDock(origin: catalogDirectionOriginID)
             }
             #if os(tvOS)
-            if page == .settings {
+            if page == .settings || playerSettings != nil {
                 return FluxPointerState.shared.mappedNavigation(action)
             }
             #endif
@@ -2596,7 +2445,7 @@ struct FluxScreen: View, Equatable {
         case .up, .down, .left, .right: return false
         case .select:
             #if os(tvOS)
-            if page == .settings {
+            if page == .settings || playerSettings != nil {
                 // Settings own their content focus, but the dock and the
                 // header still use the screen's actions. Use the control
                 // that actually has native focus, never a stale catalogue ID.
@@ -2763,36 +2612,24 @@ struct FluxScreen: View, Equatable {
     private var catalogueDecision: FluxDecision? {
         let cancel = FluxDecision.Choice("cancel", InterfaceLanguage.text("Annuler"), role: .cancel)
         if let choice = resumeChoice {
-            let session = library.personalSession
-            // A transfer to another window or profile can dismiss this sheet.
-            func takeAnswer() -> Bool {
-                guard resumeClosing == choice.id else { return false }
-                resumeClosing = nil
-                return resumeChoice == nil && library.personalSession == session && library.selectedSourceID == choice.item.sourceID
-            }
             return FluxDecision(id: "resume", title: choice.item.name, choices: [
                 .init("continue", InterfaceLanguage.format("Reprendre à %@", PlaybackController.timeLabel(choice.seconds))) {
-                    guard takeAnswer() else { return }
+                    resumeClosing = false
                     answer(choice, fromBeginning: false)
                 },
-                .init("restart", InterfaceLanguage.text("Lire depuis le début")) {
-                    if takeAnswer() { answer(choice, fromBeginning: true) }
-                },
+                .init("restart", InterfaceLanguage.text("Lire depuis le début")) { resumeClosing = false; answer(choice, fromBeginning: true) },
                 .init("cancel", cancel.title, role: .cancel) {
                     #if os(macOS) || os(tvOS)
                     // The home screen waited under the question until now.
                     let waited = homeWaits || showsHome
                     #endif
-                    guard takeAnswer() else { return }
+                    resumeClosing = false
                     #if os(macOS) || os(tvOS)
                     if let tile = choice.home {
                         if homeShelves.shelves[tile.place]?.tile(id: tile.tile) != nil { restAtHome(on: tile.id) }
                         return
                     }
                     if page != .player, heldItem == nil, returnsHome(waited: waited) { return }
-                    #if os(tvOS)
-                    if page == .player { restorePlayerFocus(); return }
-                    #endif
                     #endif
                     showEpisodesPassedOver(choice.item)
                 }
@@ -2822,8 +2659,7 @@ struct FluxScreen: View, Equatable {
 
     private func closeCatalogueDecision(_ id: String) {
         switch id {
-        case "resume":
-            if let choice = resumeChoice { resumeClosing = choice.id; resumeChoice = nil }
+        case "resume": resumeClosing = resumeChoice != nil; resumeChoice = nil
         case "navigation": showingNavigationMenu = false
         case "delete-list": deletingPreset = nil
         case "notice": library.alertMessage = nil
@@ -2831,80 +2667,16 @@ struct FluxScreen: View, Equatable {
         }
     }
 
-    private func leavePreviousSource() {
-        cancelBrowsingRestore()
-        deskHistory.reset()
-        catalogAxisReturnID = nil
-        catalogDirectionOriginID = nil
-        catalogDockReturnID = nil
-        shortcutDockVisible = false
-        opensFromTheTop = false
-        #if os(macOS)
-        pendingFanRow = nil
-        #endif
-        livePreview.stop()
-        resumeSlice = CatalogSlice()
-        lateSeasons = []
-        homeMemory.follow?.cancel()
-        homeMemory.discardPicture()
-        homeMemory = HomeShelfMemory()
-        homeVisited = []
-        homePlace = nil
-        homeDestination = nil
-        homeHover = nil
-        homeReturn = nil
-        homeTileHover = nil
-        itemHomeTile = nil
-        itemOptions = nil
-        itemDockExtra = nil
-        personalItem = nil
-        guideOrigin = nil
-        showingLiveGuide = false
-        guideController.leave()
-        dockFan = nil
-        overflowChild = nil
-        dockReturnFocus = nil
-        columnGridRequest = nil
-        searchFocus = false
-        liveGroupSearchFocus = false
-        personalSearchShown = false
-        sidebarCountries = false
-        showingCountries = false
-        showingGroups = false
-        afterListsDismiss = nil
-        showingLists = false
-        presetEditor = nil
-        deletingPreset = nil
-        favoriteFeedbackTask?.cancel()
-        favoriteFeedbackTask = nil
-        favoriteFeedback = nil
-        listNameFocus = false
-        newListKind = nil
-        renamingList = false
-        confirmingListDeletion = false
-        favoritesMode = false
-        // A temporary folder filter is not part of the next source's
-        // stored browsing state. Keep its saved presets intact.
-        if library.favoriteDockSectionID != nil { library.favoriteDockSectionID = nil }
-        library.leaveSearchScreen()
-    }
-
     private var sourceObservedCatalogue: some View {
         catalogueDialogs
         .onChange(of: library.selectedSourceID) { previous, _ in
-            if previous != nil { leavePreviousSource() }
             resumeChoice = nil
             clearPreview()
             // The list kept from the last time is chosen as the application
             // opens: that does not open its catalogue. On the Apple TV of
             // David the application opened on the films, loading for some
             // twenty-five seconds, and Menu led to the home screen (2/12).
-            if usesDesk && previous == nil && page == .home {
-                #if os(tvOS)
-                if focusID == "add-source" { handDeskFocus(to: currentDockID) }
-                #endif
-                return
-            }
+            if usesDesk && previous == nil && page == .home { return }
             home()
             restoreBrowsingContext()
         }
@@ -2913,19 +2685,9 @@ struct FluxScreen: View, Equatable {
             if !loading && pendingBrowseRestore { restoreBrowsingContext() }
         }
         .onChange(of: library.sources.isEmpty) { _, empty in
-            if empty {
-                home()
-                focusID = "add-source"; systemFocus = "add-source"
-                #if os(tvOS)
-                holdRemote(on: "add-source") { library.sources.isEmpty && !deskCovered && !modalOpen }
-                #endif
-            }
+            if empty { home(); focusID = "add-source"; systemFocus = "add-source" }
         }
-        .onChange(of: library.selectedPresetID) { _, selected in
-            clearPreview()
-            if renameListID != selected { renameListID = nil }
-            if deleteListID != selected { deleteListID = nil }
-        }
+        .onChange(of: library.selectedPresetID) { _, _ in clearPreview() }
         .onChange(of: library.search) { _, _ in clearPreview() }
         #if os(macOS) || os(tvOS)
         // A search opened by typing in the field of a section is a screen
@@ -2953,7 +2715,7 @@ struct FluxScreen: View, Equatable {
             library.listRefreshCheck(playing: item != nil)
             ArtworkLoader.videoIsOpen(item != nil)
             if item == nil { library.preparation.wake() } else { library.cancelGuideWarmUp() }
-            if page == .player, last == nil, item != nil { offerEarlierEpisodes() }
+            if last == nil, item != nil { offerEarlierEpisodes() }
         }
     }
 
@@ -2998,7 +2760,7 @@ struct FluxScreen: View, Equatable {
         .onChange(of: modalOpen) { _, open in
             if !open && pendingBrowseRestore { restoreBrowsingContext() }
         }
-        .onChange(of: playback.historyRevision) { _, _ in
+        .onChange(of: playback.history.entries) { _, _ in
             if continueOnly { rebuildResumeSlice() }
         }
         .onChange(of: columns) { _, _ in
@@ -3014,34 +2776,6 @@ struct FluxScreen: View, Equatable {
             }
             #endif
         }
-    }
-
-    private func connectFocus() {
-        focusRelay.moved = { id in nativeFocusMoved(to: id) }
-        #if os(macOS) && FLUX_CATALOG_UI_TESTING
-        if page == .player { hostWindow.claimPlayback(playback) }
-        #endif
-        #if os(tvOS)
-        let pointer = FluxPointerState.shared
-        pointer.catalogueRelay = focusRelay
-        pointer.catalogueFocusSettled = { settleCatalogueStrips() }
-        pointer.leaveCatalogueSearchUp = { leaveCatalogueSearchUp() }
-        #endif
-    }
-
-    private func disconnectFocus() {
-        focusRelay.moved = nil
-        #if os(tvOS)
-        remoteHoldToken = UUID()
-        remoteHold = nil
-        // A new profile can already own the pointer.
-        let pointer = FluxPointerState.shared
-        if pointer.catalogueRelay === focusRelay {
-            pointer.catalogueRelay = nil
-            pointer.catalogueFocusSettled = nil
-            pointer.leaveCatalogueSearchUp = nil
-        }
-        #endif
     }
 
     private var activeCatalogue: some View {
@@ -3089,7 +2823,7 @@ struct FluxScreen: View, Equatable {
             #endif
         }
         // What is kept ahead of the library waits for the end of a video, and for the remote.
-        .onAppear { connectFocus(); armPreparation() }
+        .onAppear { armPreparation() }
         // The application left open checks the kept list of its source every hour (David, 7/12).
         .task {
             while !Task.isCancelled {
@@ -3097,27 +2831,7 @@ struct FluxScreen: View, Equatable {
                 library.listRefreshCheck(playing: playback.playingItem != nil)
             }
         }
-        .onDisappear {
-            disconnectFocus()
-            #if !os(tvOS)
-            catalogFocusTask?.cancel()
-            catalogFocusTask = nil
-            #endif
-            pendingCatalogFocus = nil
-            cancelShortcut()
-            homeMemory.follow?.cancel()
-            homeMemory.follow = nil
-            homeMemory.discardPicture()
-            caseDetailTask?.cancel()
-            caseTransitionTask?.cancel()
-            seriesTask?.cancel()
-            entranceTask?.cancel()
-            favoriteFeedbackTask?.cancel()
-            playerControlsTimer.cancel()
-            browseRestoreTask?.cancel()
-            livePreview.stop()
-            library.flushBrowsingPreferences()
-        }
+        .onDisappear { caseDetailTask?.cancel(); caseTransitionTask?.cancel(); seriesTask?.cancel(); entranceTask?.cancel(); favoriteFeedbackTask?.cancel(); playerControlsTask?.cancel(); browseRestoreTask?.cancel(); livePreview.stop(); library.flushBrowsingPreferences() }
     }
 
     private func armPreparation() {
@@ -3206,16 +2920,6 @@ struct FluxScreen: View, Equatable {
             holdRemote(on: id, inCatalogue: true, while: valid)
             return
         }
-        if id == DeskZone.searchID { focusSearchField(); return }
-        if id == "add-source" || id == "catalog-axis" || id == "reload" || deskHeaderIDs.contains(id)
-            || (id.hasPrefix("favorite-") && favoriteListKeys.contains(id)) {
-            holdRemote(on: id, while: valid)
-            return
-        }
-        if isDeskSidebarID(id) {
-            holdRemote(on: id, inColumn: true, while: valid)
-            return
-        }
         // An icon of the dock says when it has the remote, too, and a tile
         // of the home screen.
         if dockVisibleForRemote, FluxDockItem(focusID: id) != nil || DockEntry.isShelfID(id) || HomeTileFocus(id) != nil {
@@ -3235,7 +2939,7 @@ struct FluxScreen: View, Equatable {
         if !library.isLoading && !library.isFiltering && !pendingBrowseRestore, library.browseItemID != item.id {
             library.browseItemID = item.id
         }
-        guard previewID != item.id || previewItem != item else { return }
+        guard previewID != item.id else { return }
         if item.kind == .live {
             livePreview.stop()
             #if os(tvOS)
@@ -3369,9 +3073,6 @@ struct FluxScreen: View, Equatable {
         usesDesk ? 380_000_000 : 180_000_000
         #endif
     }
-    private func catalogueReturnID(_ id: String?) -> String {
-        visibleSlice.item(id: id)?.id ?? visible.first?.id ?? emptyCatalogFocus
-    }
     private func putCaseBack(reader:ScrollViewProxy?=nil) {
         guard let item=heldItem else{return}
         #if os(macOS) || os(tvOS)
@@ -3379,18 +3080,16 @@ struct FluxScreen: View, Equatable {
         #endif
         if item.isSeriesCollection {
             home()
-            let target = catalogueReturnID(item.id)
-            revealCatalogItem(target)
-            focusID = target
-            sendRemote(to: target, reader: reader) { page == .catalogue && heldItem == nil && !modalOpen }
+            revealCatalogItem(item.id)
+            focusID = item.id
+            sendRemote(to: item.id, reader: reader) { page == .catalogue && heldItem == nil }
             return
         }
         caseDetailTask?.cancel();caseTransitionTask?.cancel()
         let token=UUID();caseToken=token
-        let destination = heldSeasonNumber.map { "season-\($0)" } ?? catalogueReturnID(item.id)
+        let destination=heldSeasonNumber.map{"season-\($0)"} ?? visibleSlice.item(id:item.id)?.id ?? visible.first?.id ?? "group-all"
         if heldSeasonNumber == nil {revealCatalogItem(destination)}
         caseTransitionTask=Task { @MainActor in
-            guard !Task.isCancelled, caseToken == token else { return }
             #if os(tvOS)
             // The sleeve takes the remote back as the fiche begins to fade:
             // the screen under the fiche answers again, and being uncovered it
@@ -3398,6 +3097,7 @@ struct FluxScreen: View, Equatable {
             // Left until the fiche was gone, the remote rested a moment on the
             // first control of the screen, the filter of the column, which lit
             // up, then on the first row of the column (video of the bench, 28/11).
+            columnEntryRequest = nil
             deskReturnTarget = visibleSlice.item(id: destination) == nil ? nil : destination
             focusID=destination;caseReleasing=true
             // With the rest of the return: alone, it drew the screen once more.
@@ -3415,16 +3115,14 @@ struct FluxScreen: View, Equatable {
             let reached = FluxFocusLedger.shared.real.flatMap { visibleSlice.item(id: $0) == nil ? nil : $0 }
             #endif
             guard !Task.isCancelled,caseToken==token else{return}
-            // A filter or reload can remove the poster during the fade.
-            let fallback = heldSeasonNumber == nil ? catalogueReturnID(item.id) : destination
             #if os(tvOS)
-            let returnTarget = reached ?? fallback
+            let returnTarget = reached ?? destination
             // Keep one destination across uncovering the desk, removing the
             // fiche and restoring the dock; a temporary native fallback is
             // not a new choice of the user.
             deskReturnTarget = visibleSlice.item(id: returnTarget) == nil ? nil : returnTarget
             #else
-            let returnTarget = fallback
+            let returnTarget = destination
             #endif
             focusID=returnTarget;heldItem=nil;heldSeasonNumber=nil;heldEpisodeID=nil;heldInfo=nil;caseReleasing=false
             // Recreate only the catalogue being returned to, then restore its
@@ -3435,7 +3133,6 @@ struct FluxScreen: View, Equatable {
         }
     }
     private func dismissCaseImmediately() {
-        cancelShortcut()
         caseDetailTask?.cancel();caseTransitionTask?.cancel();caseToken=UUID()
         #if os(tvOS)
         deskReturnTarget = nil
@@ -3658,7 +3355,7 @@ struct FluxScreen: View, Equatable {
     /// - Parameter channel: the one that is asked for, rather than the one that the guide was on.
     private func enterLiveGuideGrid(on channel: String? = nil) {
         searchFocus = false; liveGroupSearchFocus = false
-        columnGridRequest = nil
+        columnEntryRequest = nil; columnGridRequest = nil
         #if os(tvOS)
         systemFocus = nil
         #endif
@@ -3777,10 +3474,11 @@ struct FluxScreen: View, Equatable {
         #if os(macOS) || os(tvOS)
         sidebarCountries = true
         let current = library.countryCode.map { "country-\($0)" } ?? "country-all"
-        #if os(tvOS)
-        enterColumn(on: isDeskSidebarID(current) ? current : "country-all")
-        #else
         focusID = current
+        #if os(tvOS)
+        // The rows mount with this update and the focus engine first enters
+        // the list by itself: its entry is redirected to the country in use.
+        sidebarFocusRequest = current
         #endif
         #else
         showingCountries = true
@@ -3792,7 +3490,7 @@ struct FluxScreen: View, Equatable {
         #if os(macOS) || os(tvOS)
         if page == .player {
             // The commands stay where they are, under the panels.
-            playerControlsTimer.cancel()
+            playerControlsTask?.cancel(); playerControlsTask = nil
             playerTracks = false
             if !cinemaControls { cinemaControls = true }
             playerSettings = DeskSettingsRequest(page: diagnostic ? .diagnostic : nil)
@@ -4160,6 +3858,9 @@ struct FluxScreen: View, Equatable {
                 LiveTVScopeLabel(title: InterfaceLanguage.text("Guide TV"), symbol: "calendar.day.timeline.left",
                                  family: .function, selected: selected, focused: focused, accent: themeAccent)
             }
+            #if os(tvOS)
+            .background(DeskFocusReport { focused in if focused, columnEntryRequest == id { columnEntryRequest = nil } })
+            #endif
         }
         .buttonStyle(FluxBareButtonStyle())
         .fluxFocus(nativeFocus, id: id)
@@ -4261,6 +3962,10 @@ struct FluxScreen: View, Equatable {
                     LiveTVScopeLabel(title: title, symbol: symbol, count: count, family: family, starred: starred,
                                      selected: key.selected, focused: focused, accent: themeAccent)
                 }
+                #if os(tvOS)
+                // The row says when it really has the remote.
+                .background(DeskFocusReport { focused in if focused, columnEntryRequest == id { columnEntryRequest = nil } })
+                #endif
             }.buttonStyle(FluxBareButtonStyle()).fluxFocus(nativeFocus, id: id, quiet: true).id(id)
                 #if os(tvOS)
                 .onMoveCommand(perform: key.hasGrid ? { direction in
@@ -5175,12 +4880,8 @@ struct FluxScreen: View, Equatable {
         .onChange(of: playback.endedItemID) { _, ended in
             // An episode read to its end: the next one of the series follows (« Enchaîner les épisodes »).
             // Taken back before that, it goes on alone.
-            guard let ended, ended == playback.playingItem?.id, playback.nextEpisodeEnabled,
-                  !asksResume, nextEpisodeTarget != nil else { cancelNextEpisode(); return }
+            guard ended != nil, playback.nextEpisodeEnabled, nextEpisodeTarget != nil else { cancelNextEpisode(); return }
             startNextEpisodeCountdown()
-        }
-        .onChange(of: playback.nextEpisodeEnabled) { _, enabled in
-            if !enabled { cancelNextEpisode() }
         }
         .onChange(of: playback.playingItem?.id) { _, item in
             cancelNextEpisode()
@@ -5208,9 +4909,8 @@ struct FluxScreen: View, Equatable {
             #if os(tvOS)
             FluxPointerState.shared.zapSlide = nil
             #endif
-            playerControlsTimer.cancel(); hoveredPlayerControls.removeAll()
-            zapListTimer.cancel(); zapListVisible = false
-            zapFocusRequest = nil; zapNativeFocus = nil
+            playerControlsTask?.cancel(); playerControlsTask = nil; hoveredPlayerControls.removeAll()
+            zapListTask?.cancel(); zapListTask = nil; zapListVisible = false
             playerSettings = nil; playerTracks = false; hoveredPlayerButton = nil
             zapSurfing = false; zapBanner = false; programmePanel = false
             leavePlayer()
@@ -5296,7 +4996,7 @@ struct FluxScreen: View, Equatable {
         } else {
             zapFocusID = visibleSlice.item(id: playback.playingItem?.id)?.id ?? visible.first?.id
         }
-        playerControlsTimer.cancel()
+        playerControlsTask?.cancel(); playerControlsTask = nil
         zapListVisible = true
         armZapListTimer()
         #if os(tvOS)
@@ -5313,12 +5013,11 @@ struct FluxScreen: View, Equatable {
     private func requestZapFocus(_ id: String?) {
         zapFocusRequest = id
         guard let id else { return }
-        zapRemote.requestTask = Task { @MainActor in
+        Task { @MainActor in
             for beat in 0..<40 {
-                // Retry a declined binding only after the rail has had time to settle.
-                await claimZapFocus(id, retry: beat > 0 && beat.isMultiple(of: 4))
-                do { try await Task.sleep(nanoseconds: 100_000_000) } catch { return }
-                guard !Task.isCancelled, zapListVisible, zapFocusRequest == id else { return }
+                await claimZapFocus(id)
+                try? await Task.sleep(nanoseconds: 100_000_000)
+                guard zapListVisible, zapFocusRequest == id else { return }
                 // It had the remote all along, and will not say so again.
                 if beat > 0, zapNativeFocus == id { zapFocusRequest = nil; return }
                 // A lazy list knows a row it has not built yet by the
@@ -5340,21 +5039,20 @@ struct FluxScreen: View, Equatable {
     /// beat: the row takes it when it is built, and a request made anew
     /// empties the focus while the engine walks, which stops the rail from
     /// answering the remote.
-    private func claimZapFocus(_ id: String, retry: Bool = false) async {
+    private func claimZapFocus(_ id: String) async {
         await Task.yield()
-        guard !Task.isCancelled, zapListVisible, !modalOpen, zapFocusRequest == id, zapNativeFocus != id else { return }
+        guard zapListVisible, zapFocusRequest == id, zapNativeFocus != id else { return }
         let asked = "zap-\(id)"
-        guard retry || nativeFocus.wrappedValue != asked else { return }
+        guard nativeFocus.wrappedValue != asked else { return }
         systemFocus = nil
         await Task.yield()
-        guard !Task.isCancelled, zapListVisible, !modalOpen, zapFocusRequest == id, zapNativeFocus != id else { return }
+        guard zapListVisible, zapFocusRequest == id else { return }
         systemFocus = asked
     }
     /// A row says that it has the remote, or that it lost it: the channel
     /// under the remote is the one OK will show. While a row is awaited, the
     /// one the system falls back on is not a choice.
     private func zapRowFocused(_ id: String, _ focused: Bool) {
-        guard zapListVisible else { return }
         guard focused else { if zapNativeFocus == id { zapNativeFocus = nil }; return }
         zapNativeFocus = id
         if let awaited = zapFocusRequest, awaited != id { return }
@@ -5366,9 +5064,8 @@ struct FluxScreen: View, Equatable {
     /// The picture returns as the list found it: its commands on the key
     /// that opened the list, or nothing over it.
     private func closeZapList() {
-        zapListTimer.cancel()
+        zapListTask?.cancel(); zapListTask = nil
         zapFocusRequest = nil
-        zapNativeFocus = nil
         zapTabFocus = nil
         zapBannerLastFocus = nil
         guard zapListVisible else { return }
@@ -5377,7 +5074,7 @@ struct FluxScreen: View, Equatable {
         if zapOpenedFromKey { revealPlayerControls(on: "zap-list"); return }
         hidePlayerControls()
         // A stream that is opening or has failed keeps its commands on screen.
-        if playerControlsVisible { revealPlayerControls(focus: true) }
+        if playerControlsVisible { revealPlayerControls(focus: true) } else { focusPicture() }
     }
     #if os(tvOS)
     /// The stream takes the remote back where a message found it: in the
@@ -5387,9 +5084,7 @@ struct FluxScreen: View, Equatable {
         let key = focusID
         Task { @MainActor in
             await Task.yield()
-            guard page == .player, !deskCovered else { return }
-            if playerTracks, playerChromeShown { focusPlayerTracks(preferred: key); return }
-            guard !playerPanelOpen else { return }
+            guard page == .player, !deskCovered, !playerPanelOpen else { return }
             if zapListVisible { requestZapFocus(zapFocusID) }
             else if playerControlsVisible {
                 let id = key.flatMap { playerBarIDs.contains($0) || $0 == "player-back" ? $0 : nil } ?? "playpause"
@@ -5401,10 +5096,12 @@ struct FluxScreen: View, Equatable {
     #endif
     /// The list leaves by itself when nothing is done with it.
     private func armZapListTimer(seconds: UInt64 = 12) {
+        zapListTask?.cancel()
         // VoiceOver reads it without a press of the remote that would tell.
-        guard !voiceOverEnabled, zapListVisible else { zapListTimer.cancel(); return }
-        zapListTimer.arm(after: patient(seconds * 1_000_000_000)) {
-            guard page == .player, zapListVisible, !voiceOverEnabled else { return }
+        guard !voiceOverEnabled else { return }
+        zapListTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: patient(seconds * 1_000_000_000))
+            guard !Task.isCancelled else { return }
             // Nothing moves under a message until it is acknowledged.
             if library.alertMessage != nil { armZapListTimer(seconds: seconds); return }
             closeZapList()
@@ -5537,6 +5234,7 @@ struct FluxScreen: View, Equatable {
     private func zapEpisode(_ episode: IPTVItem) {
         closeZapList()
         guard episode.id != playback.playingItem?.id else { return }
+        if let season = seasons.first(where: { $0.episodes.contains { $0.id == episode.id } }) { seasonNumber = season.number }
         guard let today = episodeOfToday(episode) else { return }
         playItem(today)
     }
@@ -6320,29 +6018,17 @@ struct FluxScreen: View, Equatable {
 
     private func openPlayerTracks() {
         guard page == .player else { return }
-        playerControlsTimer.cancel()
+        playerControlsTask?.cancel(); playerControlsTask = nil
         if !cinemaControls { cinemaControls = true }
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) { playerTracks = true }
-        focusPlayerTracks()
-    }
-    private func focusPlayerTracks(preferred: String? = nil) {
-        let target = preferred.flatMap { id in playerTrackRows.contains { $0.contains(id) } ? id : nil }
-            ?? PlayerTracks.entry(audio: playback.audioTracks, subtitles: playback.subtitleTracks,
-                                  canBeOff: playback.subtitlesCanBeOff)
+        let target = PlayerTracks.entry(audio: playback.audioTracks, subtitles: playback.subtitleTracks,
+                                        canBeOff: playback.subtitlesCanBeOff)
         focusID = target
-        #if os(tvOS)
-        // These buttons report their frames, not their IDs, to the screen.
-        holdRemote(on: target) {
-            playerTracks && playerChromeShown && !modalOpen && focusID == target
-                && playerTrackRows.contains { $0.contains(target) }
-        }
-        #else
         Task { @MainActor in
             await Task.yield()
-            guard page == .player, playerTracks, focusID == target else { return }
+            guard page == .player, playerTracks else { return }
             systemFocus = target
         }
-        #endif
     }
     private func closePlayerTracks() {
         guard playerTracks else { return }
@@ -6500,6 +6186,7 @@ struct FluxScreen: View, Equatable {
             guard focus || target != nil else { return }
             zapSurfing = false
         }
+        playerControlsTask?.cancel()
         if !cinemaControls {
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) { cinemaControls = true }
         }
@@ -6517,12 +6204,10 @@ struct FluxScreen: View, Equatable {
             #endif
         }
         guard playback.isPlaying, !playback.opening, playback.playbackError == nil, !playerCovered, !playerControlsHeld,
-              hoveredPlayerControls.isEmpty, !scrubbing, !modalOpen, !voiceOverEnabled else {
-            playerControlsTimer.cancel()
-            return
-        }
-        playerControlsTimer.arm(after: patient(playerControlsDelay)) {
-            guard page == .player, playback.isPlaying,
+              hoveredPlayerControls.isEmpty, !scrubbing, !modalOpen, !voiceOverEnabled else { return }
+        playerControlsTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: patient(playerControlsDelay))
+            guard !Task.isCancelled, page == .player, playback.isPlaying,
                   !playback.opening, playback.playbackError == nil, !playerCovered,
                   hoveredPlayerControls.isEmpty, !scrubbing, !modalOpen, !voiceOverEnabled else { return }
             hidePlayerControls()
@@ -6531,7 +6216,7 @@ struct FluxScreen: View, Equatable {
     private func hidePlayerControls() {
         guard zapSurfing || (playback.isPlaying && !playback.opening && playback.playbackError == nil),
               !playerCovered, !playerControlsHeld, !scrubbing, !modalOpen, !voiceOverEnabled else { return }
-        playerControlsTimer.cancel()
+        playerControlsTask?.cancel(); playerControlsTask = nil
         hoveredPlayerControls.removeAll()
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { cinemaControls = false }
         focusID = "cinema-controls"
@@ -6551,65 +6236,36 @@ struct FluxScreen: View, Equatable {
         #endif
     }
     #if os(tvOS)
-    private func focusSearchField() {
-        cancelBrowsingRestore()
-        pendingCatalogFocus = nil
-        liveGroupSearchFocus = false
-        let query = library.search
-        focusID = DeskZone.searchID
-        holdRemote(on: DeskZone.searchID) {
-            page == .catalogue && heldItem == nil && !modalOpen && !deskCovered
-                && focusID == DeskZone.searchID && library.search == query && pendingCatalogFocus == nil
-        }
-    }
-
-    private func remoteHasReached(_ id: String) -> Bool {
-        FluxFocusLedger.shared.real == id || (playerTracks && FluxPointerState.shared.controller?.hasFocus(on: id) == true)
-    }
-
-    private func releaseRemoteHold(_ id: String) {
-        remoteHoldToken = UUID()
-        remoteHold = nil
-        if heldItem == nil, deskReturnTarget == id { deskReturnTarget = nil }
-    }
-
     /// Hands the remote to a control of the player, and asks again until
     /// that control says it has it. The system declines a request made
     /// before the control can take it, the sooner as the Apple TV is
     /// slow, and the binding then reads as if the request had been
     /// granted: the remote was nowhere, on a screen that showed nothing
-    /// selected. Track buttons report their frames, other controls their IDs.
-    private func holdRemote(on id: String, inCatalogue: Bool = false, inColumn: Bool = false, while valid: @escaping () -> Bool) {
+    /// selected. Only for controls that report to the ledger: the keys of
+    /// the player, the picture, the titles of the catalogue.
+    private func holdRemote(on id: String, inCatalogue: Bool = false, while valid: @escaping () -> Bool) {
         let token = UUID()
-        let screen = page
-        if heldItem == nil, !pendingBrowseRestore, let prior = deskReturnTarget, prior != id {
-            deskReturnTarget = nil
-        }
         remoteHoldToken = token
         remoteHold = id
         remoteHoldReached = false
         Task { @MainActor in
             for attempt in 0..<15 {
                 await Task.yield()
-                guard remoteHoldToken == token, remoteHold == id, page == screen, valid() else { break }
-                if remoteHasReached(id) { break }
+                guard remoteHoldToken == token, remoteHold == id, valid() else { break }
+                if FluxFocusLedger.shared.real == id { break }
                 // A lazy list has to build the cell before it can answer.
-                if inColumn { centreColumn(on: id) }
                 if inCatalogue {
                     scrollToRestoredItem(id)
                     if attempt > 0 { FluxFocusLedger.recover() }
                 }
-                if id == DeskZone.searchID {
-                    if attempt > 0 { searchFocus = false }
-                } else { systemFocus = nil }
+                systemFocus = nil
                 await Task.yield()
-                guard remoteHoldToken == token, remoteHold == id, page == screen, valid() else { break }
-                if remoteHasReached(id) { break }
-                if id == DeskZone.searchID { searchFocus = true } else { systemFocus = id }
+                guard remoteHoldToken == token, remoteHold == id, valid() else { break }
+                systemFocus = id
                 // The system rests on a row of the column and declines the
                 // request: bring it back to the card the remote rested on,
                 // and ask again from there.
-                if inCatalogue, attempt >= 3, (attempt - 3) % 4 == 0, FluxFocusLedger.shared.real != id,
+                if attempt >= 3, (attempt - 3) % 4 == 0, FluxFocusLedger.shared.real != id,
                    let origin = escapeOrigin, origin != id,
                    mountedBrowseFocusTargets.contains(origin) {
                     systemFocus = origin
@@ -6924,18 +6580,15 @@ struct FluxScreen: View, Equatable {
                 target = empty
                 #endif
             }
+            browseRestoreTask = nil
             #if os(tvOS)
-            // A reload may have dropped the title we came back from.
-            if let prior = deskReturnTarget, prior != target {
-                deskReturnTarget = visibleSlice.item(id: target) == nil ? nil : target
-            }
             if target.hasPrefix("tab-") || target.hasPrefix("search-kind-") || target == DeskZone.backID {
                 // An empty section: its key of the dock, or Back without
                 // the dock, is always on screen.
                 pendingBrowseFocus = nil
                 pendingBrowseRestore = false
-                browseRestoreTask = nil
-                handDeskFocus(to: target)
+                focusID = target
+                systemFocus = target
                 return
             }
             pendingBrowseFocus = BrowseRestoreFocusRequest(revision: revision, context: context, targetID: target)
@@ -6945,13 +6598,6 @@ struct FluxScreen: View, Equatable {
             // brought on screen all the same.
             scrollToRestoredItem(target)
             resolveBrowseRestoreFocus()
-            // The first scroll can precede the lazy grid itself. If neither
-            // focus nor appearance fires, let the bounded retries mount it.
-            if pendingBrowseFocus != nil {
-                try? await Task.sleep(for: .milliseconds(200))
-                guard !Task.isCancelled else { return }
-                resolveBrowseRestoreFocus(retryScroll: true)
-            }
             #else
             focusID = target
             searchFocus = false
@@ -6964,7 +6610,6 @@ struct FluxScreen: View, Equatable {
                 scrollCatalog(to: target, reader: scrolls.pane, opening: true)
             }
             #endif
-            if !Task.isCancelled { browseRestoreTask = nil }
         }
     }
     #if os(tvOS)
@@ -6995,15 +6640,15 @@ struct FluxScreen: View, Equatable {
         focusID = id
         restoreBrowsingContext()
     }
-    private func resolveBrowseRestoreFocus(retryScroll: Bool = false) {
+    private func resolveBrowseRestoreFocus() {
         guard pendingBrowseRestore, let request = pendingBrowseFocus else { return }
         guard request.revision == library.browsingRevision, request.context == catalogFocusContext else {
             cancelBrowsingRestore()
             return
         }
         guard !library.isLoading, !library.isFiltering, page == .catalogue,
-              heldItem == nil, !modalOpen,
-              retryScroll || (browserHasEnteredFocus && mountedBrowseFocusTargets.contains(request.targetID)) else { return }
+              heldItem == nil, !modalOpen, browserHasEnteredFocus,
+              mountedBrowseFocusTargets.contains(request.targetID) else { return }
         // Consume before writing: subsequent remote navigation, including a
         // deliberate move back into Search, must never be pulled to this item.
         pendingBrowseFocus = nil
@@ -7032,11 +6677,24 @@ struct FluxScreen: View, Equatable {
         guard page == .catalogue, heldItem == nil, !modalOpen, !searchFocus, !liveGroupSearchFocus else { return }
         cancelBrowsingRestore()
         pendingCatalogFocus = catalogFocusContext
-        #if !os(tvOS)
-        catalogFocusTask?.cancel()
-        catalogFocusTask = nil
-        #endif
+        catalogFocusRetries = 0
         resolveCatalogFocus()
+    }
+    /// Asks the system again for the destination of a handoff that it left
+    /// on a header: a slow television draws the result after the system has
+    /// chosen where to rest, and the remote stayed on the kind of the search
+    /// (CI of the 0.9.8, on a hosted Mac). Six times at most, a moment apart.
+    private func askCatalogFocusAgain(_ request: CatalogFocusRequest, target: String) {
+        guard catalogFocusRetries < 6 else { return }
+        catalogFocusRetries += 1
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 150_000_000)
+            guard pendingCatalogFocus == request, request == catalogFocusContext, page == .catalogue, heldItem == nil,
+                  !library.isFiltering, !modalOpen, !searchFocus, !liveGroupSearchFocus,
+                  (visible.first?.id ?? emptyCatalogFocus) == target, systemFocus != target else { return }
+            focusID = target
+            systemFocus = target
+        }
     }
     /// Where the remote goes when a catalogue shows nothing: the icon of the
     /// section in the bar. A search that finds nothing leaves it in its
@@ -7049,7 +6707,7 @@ struct FluxScreen: View, Equatable {
         if library.searchScreen { return Self.searchKindID(library.contentKind) }
         #endif
         // Without the bar, Back at the top of the column.
-        return dockShown ? currentDockID : DeskZone.backID
+        return dockShown ? "tab-\(library.contentKind.rawValue)" : DeskZone.backID
     }
     private func resolveCatalogFocus() {
         guard let request = pendingCatalogFocus else { return }
@@ -7064,47 +6722,29 @@ struct FluxScreen: View, Equatable {
         // an empty list must move toward its existing header before the native
         // engine can fall back to the search field and cancel this handoff.
         focusID = target
-        #if os(tvOS)
-        // Both result cards and empty-search rows report actual focus.
-        // A binding write alone can succeed before either is mounted.
-        pendingCatalogFocus = nil
-        holdRemote(on: target, inCatalogue: visible.first != nil) {
-            page == .catalogue && heldItem == nil && !modalOpen && !library.isFiltering
-                && request == catalogFocusContext && focusID == target
-                && (visible.first?.id ?? emptyCatalogFocus) == target
-        }
-        #if FLUX_CATALOG_UI_TESTING
-        reportSearchFocusFixture()
-        #endif
-        #else
-        catalogFocusTask?.cancel()
-        catalogFocusTask = Task { @MainActor in
-            defer {
-                if !Task.isCancelled {
-                    catalogFocusTask = nil
-                    if pendingCatalogFocus == request {
-                        pendingCatalogFocus = nil
-                        #if FLUX_CATALOG_UI_TESTING
-                        reportSearchFocusFixture()
-                        #endif
-                    }
-                }
-            }
+        Task { @MainActor in
             await Task.yield()
-            // AppKit can leave the focus on a header without another
-            // callback. Never keep filtering subsequent moves indefinitely.
-            for attempt in 0...6 {
-                guard !Task.isCancelled, pendingCatalogFocus == request,
-                      request == catalogFocusContext, page == .catalogue, heldItem == nil,
-                      !library.isFiltering, !modalOpen, !searchFocus, !liveGroupSearchFocus,
-                      focusID == target, (visible.first?.id ?? emptyCatalogFocus) == target,
-                      systemFocus != target else { return }
-                if attempt > 0, visibleSlice.item(id: systemFocus) != nil { return }
-                systemFocus = target
-                do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
+            guard pendingCatalogFocus == request else { return }
+            guard request == catalogFocusContext, page == .catalogue, heldItem == nil,
+                  !library.isFiltering, !modalOpen,
+                  !searchFocus, !liveGroupSearchFocus else {
+                pendingCatalogFocus = nil
+                return
+            }
+            // The native engine may briefly choose a header while the new
+            // result mounts. Apply both focus states after that view update.
+            let alreadyFocused = systemFocus == target
+            focusID = target
+            systemFocus = target
+            // A changed binding is acknowledged by onChange(systemFocus).
+            // If it already names the target, there will be no change event.
+            if alreadyFocused {
+                pendingCatalogFocus = nil
+                #if FLUX_CATALOG_UI_TESTING
+                reportSearchFocusFixture()
+                #endif
             }
         }
-        #endif
     }
     #if FLUX_CATALOG_UI_TESTING
     private func reportSearchFocusFixture(keysPlayed: Bool = false) {
@@ -7116,7 +6756,7 @@ struct FluxScreen: View, Equatable {
             filtering: library.isFiltering, pending: pendingCatalogFocus != nil, heldItemID: heldItem?.id, keysPlayed: keysPlayed))
     }
     #endif
-    private func search(recordingOrigin: Bool = true, submitting query: String? = nil) {
+    private func search(recordingOrigin: Bool = true) {
         guard !modalOpen else { return }
         #if os(macOS) || os(tvOS)
         homeReturn = nil
@@ -7130,8 +6770,7 @@ struct FluxScreen: View, Equatable {
         #endif
         if page != .catalogue { home() } else { dismissCaseImmediately() }
         liveGroupSearchFocus = false
-        showingSearch = !usesDesk && (televisionLayout || library.contentKind != .live)
-        searchFocus = query == nil
+        showingSearch = !usesDesk && (televisionLayout || library.contentKind != .live); searchFocus = true
         #if os(macOS) || os(tvOS)
         // The search is a screen of its own, with its column and its
         // pictures; a list of favourites stays among the favourites.
@@ -7145,20 +6784,13 @@ struct FluxScreen: View, Equatable {
         library.enterSearchScreen()
         library.wantProgrammes(for: [])
         recordPlace()
-        sidebarCountries = false
-        if let query { searchAgain(query); return }
-        #if os(tvOS)
-        focusSearchField()
-        #else
         // The field may only mount with this update, after leaving the settings.
-        let token = caseToken
+        sidebarCountries = false
         Task { @MainActor in
             await Task.yield()
-            guard caseToken == token, page == .catalogue, library.searchScreen,
-                  heldItem == nil, !modalOpen, pendingCatalogFocus == nil else { return }
+            guard page == .catalogue, heldItem == nil else { return }
             searchFocus = true
         }
-        #endif
         #endif
     }
     private func openItem(_ item: IPTVItem) {
@@ -7169,7 +6801,6 @@ struct FluxScreen: View, Equatable {
         cancelBrowsingRestore()
         #if os(macOS) || os(tvOS)
         // Back returns to the catalogue that it was opened from.
-        cancelShortcut()
         homeReturn = nil
         #endif
         // A title opened from the search keeps its query among the last ones.
@@ -7188,8 +6819,7 @@ struct FluxScreen: View, Equatable {
         #endif
         cancelEntrance();dismissCaseImmediately();livePreview.stop();searchFocus=false
         seriesTask?.cancel()
-        let token = UUID(); seriesRequest = token; series = item; page = .series; seasons = []; lateSeasons = []; seasonNumber=nil; episodesFailed = false; episodesLoading = true
-        focusSeriesControl("series-back", request: token)
+        let token = UUID(); seriesRequest = token; series = item; page = .series; seasons = []; lateSeasons = []; seasonNumber=nil; episodesFailed = false; episodesLoading = true; focusID = "series-back"
         seriesTask=Task { @MainActor in
             do {
                 // What was kept shows at once; the provider says later what came since.
@@ -7206,7 +6836,7 @@ struct FluxScreen: View, Equatable {
                 guard !Task.isCancelled,seriesRequest == token, page == .series else { return }
                 let asked = result.first { $0.number == wanted && wanted != nil }
                     ?? episodeID.flatMap { id in result.first { $0.episodes.contains { $0.id == id } } }
-                let candidates = (asked.map { [$0] } ?? result).lazy.map(\.episodes).joined()
+                let candidates = (asked.map { [$0] } ?? result).flatMap(\.episodes)
                 // As on its fiche: an episode left halfway long ago no longer
                 // comes before the one that follows the last one seen.
                 let nextID = episodeID ?? playback.history.episodeToResume(among: candidates.map(\.id))
@@ -7220,24 +6850,13 @@ struct FluxScreen: View, Equatable {
                     if play, !isGone, let chosen { playItem(chosen) }
                     // Nothing plays, or is about to, and nothing is asked: its episodes are there to choose from.
                     if page == .series, !asksResume, entranceItem == nil { showSeason(shown, episodeID: nextID) }
-                } else if focusID == "series-back" {
-                    focusSeriesControl("series-back", request: token)
                 }
             } catch {
                 guard !Task.isCancelled,seriesRequest == token,page == .series else{return}
-                episodesLoading = false; episodesFailed = true
-                focusSeriesControl("series-retry", request: token)
+                episodesLoading = false; episodesFailed = true; focusID = "series-retry"
             }
             if seriesRequest == token {seriesTask=nil}
         }
-    }
-    private func focusSeriesControl(_ id: String, request: UUID) {
-        focusID = id
-        #if os(tvOS)
-        holdRemote(on: id) {
-            page == .series && seriesRequest == request && heldItem == nil && !modalOpen && focusID == id
-        }
-        #endif
     }
     /// The episodes that came while a question was asked, or while a video was about to begin.
     private func takeLateSeasons() {
@@ -7257,7 +6876,7 @@ struct FluxScreen: View, Equatable {
         showSeason(season, episodeID: episode?.id)
     }
     /// A question of where to resume is asked, or its answer is still to run.
-    private var asksResume: Bool { resumeChoice != nil || resumeClosing != nil }
+    private var asksResume: Bool { resumeChoice != nil || resumeClosing }
     private func focusSeason(_ season:IPTVSeason) {
         seasonNumber=season.number;pointerSelect(SeriesSeasonShelf.focusID(season))
     }
@@ -7266,16 +6885,15 @@ struct FluxScreen: View, Equatable {
         seasonNumber=season.number;focusID=SeriesSeasonShelf.focusID(season)
         showCase(collection,season:season.number,episodeID:episodeID, returning: returning)
     }
-    private func playItem(_ requested: IPTVItem, following: Bool = false) {
+    private func playItem(_ requested: IPTVItem) {
         guard library.mayOpen(requested) else { return }
-        if nextEpisodeCountdown != nil { cancelNextEpisode() }
         let item = library.preferredVersion(for: requested)
         library.rememberIdentity(of: item)
         guard !item.isSeriesCollection else { loadSeries(item); return }
         if item.kind != .live, playback.resumeEnabled, let seconds = playback.resumeSeconds(for: item) {
-            resumeChoice = ResumeChoice(item: item, seconds: seconds, following: following)
+            resumeChoice = ResumeChoice(item: item, seconds: seconds)
         } else {
-            beginPlayback(item, fromBeginning: false, following: following)
+            beginPlayback(item, fromBeginning: false)
         }
     }
 
@@ -7291,11 +6909,10 @@ struct FluxScreen: View, Equatable {
             showEpisodesPassedOver(choice.item); return
         }
         // Numbered anew since the question: where it stood is under its former number.
-        beginPlayback(episode, fromBeginning: fromBeginning, resumeAt: fromBeginning || episode.id == choice.item.id ? nil : choice.seconds,
-                      following: choice.following)
+        beginPlayback(episode, fromBeginning: fromBeginning, resumeAt: fromBeginning || episode.id == choice.item.id ? nil : choice.seconds)
     }
 
-    private func beginPlayback(_ requested: IPTVItem, fromBeginning: Bool, resumeAt: Double? = nil, following: Bool = false) {
+    private func beginPlayback(_ requested: IPTVItem, fromBeginning: Bool, resumeAt: Double? = nil) {
         guard library.mayOpen(requested) else { return }
         let item = library.preferredVersion(for: requested)
         library.rememberIdentity(of: item)
@@ -7328,8 +6945,6 @@ struct FluxScreen: View, Equatable {
             }
             livePreview.stop()
             #if os(macOS) || os(tvOS)
-            // A cancelled resume or a missing URL never starts a sequence.
-            followingEpisode = following
             startPlayback(item, urls: urls, entering: entering, fromBeginning: fromBeginning, resumeAt: resumeAt, preview: preview, blind: blind)
             #else
             dismissCaseImmediately()
@@ -7368,15 +6983,11 @@ struct FluxScreen: View, Equatable {
     /// its series, and a channel once it has been watched a moment — a
     /// remote that runs through the channels leaves none behind.
     private func rememberInDock(_ item: IPTVItem) {
-        dockRecentTask?.cancel()
-        dockRecentTask = nil
         guard !item.id.hasPrefix("replay:") else { return }
         if item.kind == .live {
-            let session = library.personalSession
-            dockRecentTask = Task { @MainActor in
-                do { try await Task.sleep(nanoseconds: 15_000_000_000) } catch { return }
-                guard !Task.isCancelled, page == .player, playback.playingItem?.id == item.id,
-                      library.personalSession == session, library.selectedSourceID == item.sourceID else { return }
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 15_000_000_000)
+                guard page == .player, playback.playingItem?.id == item.id else { return }
                 library.visitDock(DockShortcut(item: item))
             }
         } else if item.kind == .movie {
@@ -7387,16 +6998,10 @@ struct FluxScreen: View, Equatable {
     }
     private func startPlayback(_ item: IPTVItem, urls: [URL], entering: Bool, fromBeginning: Bool, resumeAt: Double? = nil,
                                preview: AVPlayer? = nil, blind: Set<URL> = []) {
-        #if os(macOS)
-        hostWindow.claimPlayback(playback)
-        #endif
         #if os(macOS) || os(tvOS)
         if heldItem != nil { dismissCaseImmediately() }
         #endif
         followEpisode(item)
-        if series != nil, let season = seasons.first(where: { $0.episodes.contains { $0.id == item.id } }) {
-            seasonNumber = season.number
-        }
         page = .player
         // A programme seen again: the channel that played before it asks no more for its programmes.
         if item.id.hasPrefix("replay:") { library.wantProgrammes(for: []) }
@@ -7443,12 +7048,10 @@ struct FluxScreen: View, Equatable {
         if let item { showEpisodesPassedOver(item) } else { takeLateSeasons() }
     }
     private func showZapBanner() {
-        zapBannerTask?.cancel()
-        if !zapBanner { withAnimation(.easeInOut(duration: 0.18)) { zapBanner = true } }
-        zapBannerTask = Task { @MainActor in
-            do { try await Task.sleep(nanoseconds: patient(4_000_000_000)) } catch { return }
-            guard !Task.isCancelled, zapBanner, page == .player else { return }
-            withAnimation(.easeOut(duration: 0.22)) { zapBanner = false }
+        let token=UUID();zapToken=token;withAnimation(.easeInOut(duration:0.18)){zapBanner=true}
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: patient(4_000_000_000))
+            guard zapToken==token else{return};withAnimation(.easeOut(duration:0.22)){zapBanner=false}
         }
     }
     #if os(macOS) || os(tvOS)
@@ -7460,7 +7063,7 @@ struct FluxScreen: View, Equatable {
     private func openProgrammes(details: Bool = false, fromControls: Bool = false) {
         guard let item = playback.playingItem, item.kind == .live, page == .player else { return }
         library.wantProgrammes(for: [item])
-        playerControlsTimer.cancel()
+        playerControlsTask?.cancel()
         programmeFromControls = fromControls
         programmeSelection = nil
         programmeDetails = details ? library.currentProgramme(for: item) : nil
@@ -7615,15 +7218,9 @@ struct FluxScreen: View, Equatable {
     /// The episode after the one on screen, in the order of its seasons; nil outside a series.
     private var nextEpisodeTarget: IPTVItem? {
         guard series != nil, let item = playback.playingItem else { return nil }
-        return nearbyEpisode(item.id, offset: 1)
-    }
-    // Keep the season order without copying every episode on each countdown tick.
-    private func nearbyEpisode(_ id: String, offset: Int) -> IPTVItem? {
-        let episodes = seasons.lazy.map(\.episodes).joined()
-        guard let current = episodes.firstIndex(where: { $0.id == id }) else { return nil }
-        let limit = offset < 0 ? episodes.startIndex : episodes.endIndex
-        guard let target = episodes.index(current, offsetBy: offset, limitedBy: limit), target != episodes.endIndex else { return nil }
-        return episodes[target]
+        let episodes = seasons.flatMap(\.episodes)
+        guard let i = episodes.firstIndex(where: { $0.id == item.id }), episodes.indices.contains(i + 1) else { return nil }
+        return episodes[i + 1]
     }
     private func startNextEpisodeCountdown() {
         nextEpisodeTask?.cancel()
@@ -7642,18 +7239,13 @@ struct FluxScreen: View, Equatable {
         if nextEpisodeCountdown != nil { nextEpisodeCountdown = nil }
     }
     private func playNextEpisode() {
-        guard nextEpisodeCountdown != nil else { return }
         cancelNextEpisode()
-        guard page == .player, playback.nextEpisodeEnabled, !asksResume,
-              let ended = playback.endedItemID, ended == playback.playingItem?.id else { return }
         adjacent(1)
     }
     /// The player is left: an episode counted down behind another page opened
     /// over it, the offer about a season waited for the next title, and the
     /// guide of the channels, no longer drawn, kept every key to itself.
     private func leavePlayer() {
-        dockRecentTask?.cancel(); dockRecentTask = nil
-        zapBannerTask?.cancel(); zapBannerTask = nil
         cancelNextEpisode()
         dismissEarlierOffer()
         followingEpisode = false
@@ -7669,10 +7261,10 @@ struct FluxScreen: View, Equatable {
               let season = seasons.first(where: { $0.episodes.contains { $0.id == item.id } }),
               let index = season.episodes.firstIndex(where: { $0.id == item.id }), index > 0 else { return }
         let key = "fluxiptv.earlierEpisodes.\(series.id).\(season.number)"
-        guard !PersonalProfileStorage.defaults.bool(forKey: key) else { return }
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
         let unseen = season.episodes[..<index].filter { playback.history.entries[$0.id]?.completed != true }.map(\.id)
         guard !unseen.isEmpty else { return }
-        earlierOffer = EarlierEpisodesOffer(session: library.personalSession, ids: unseen, key: key)
+        earlierOffer = EarlierEpisodesOffer(ids: unseen, key: key)
         earlierOfferTask?.cancel()
         earlierOfferTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: patient(12_000_000_000))
@@ -7680,20 +7272,13 @@ struct FluxScreen: View, Equatable {
         }
     }
     private func acceptEarlierOffer() {
-        guard let offer = earlierOffer, offer.session == library.personalSession else { return }
-        // Keep undo positions and persist the entire answer in one write.
-        let ids = Set(offer.ids)
-        var marked = ViewingHistory()
-        marked.restoreEntries(ids, from: playback.history)
-        for id in offer.ids { marked.markWatched(id: id) }
-        playback.restoreHistoryEntries(ids, from: marked)
-        PersonalProfileStorage.defaults.set(true, forKey: offer.key)
+        guard let offer = earlierOffer else { return }
+        for id in offer.ids { playback.setWatched(id, true) }
+        UserDefaults.standard.set(true, forKey: offer.key)
         dismissEarlierOffer()
     }
     private func ignoreEarlierOffer() {
-        if let offer = earlierOffer, offer.session == library.personalSession {
-            PersonalProfileStorage.defaults.set(true, forKey: offer.key)
-        }
+        if let offer = earlierOffer { UserDefaults.standard.set(true, forKey: offer.key) }
         dismissEarlierOffer()
     }
     private func dismissEarlierOffer() {
@@ -7750,7 +7335,7 @@ struct FluxScreen: View, Equatable {
     /// nil: it is no longer there, and its number is another episode's.
     private func episodeOfToday(_ episode: IPTVItem) -> IPTVItem? {
         guard series != nil else { return episode }
-        let episodes = seasonsOfToday.lazy.map(\.episodes).joined()
+        let episodes = seasonsOfToday.flatMap(\.episodes)
         // Its season and its place in it say which it is: the number that its provider gave it
         // may have gone to another episode since.
         func isIt(_ other: IPTVItem) -> Bool {
@@ -7780,45 +7365,26 @@ struct FluxScreen: View, Equatable {
         guard let item = playback.playingItem else { return }
         let target: IPTVItem
         if series != nil {
-            guard let episode = nearbyEpisode(item.id, offset: delta), let today = episodeOfToday(episode) else { return }
-            target = today
+            let candidates=seasons.flatMap(\.episodes)
+            guard let i=candidates.firstIndex(where:{$0.id==item.id}),candidates.indices.contains(i+delta) else{return}
+            guard let today=episodeOfToday(candidates[i+delta]) else{return}
+            target=today
+            // The episode next to this one follows it: nothing is offered about the season. Said
+            // only once there is such an episode: asked at the last one, the word stayed, and the
+            // next episode opened from the list was offered nothing (audit 0.9.61, constat 6).
+            followingEpisode = true
+            if let season=seasons.first(where:{$0.episodes.contains(where:{$0.id==target.id})}) {seasonNumber=season.number}
         } else {
             guard let i=visibleSlice.index(of:item.id),visible.indices.contains(i+delta),!visible[i+delta].isSeriesCollection else{return}
             target=visible[i+delta]
         }
-        playItem(target, following: series != nil)
+        playItem(target)
     }
-    private func stopOwnedPlayback() {
-        #if os(macOS)
-        guard hostWindow.releasePlayback(playback) else { return }
-        #endif
-        playback.stop()
-    }
-    private func home() {
-        resumeClosing = nil
-        leavePlayer()
-        playerControlsTimer.cancel()
-        seriesTask?.cancel()
-        seriesTask = nil
-        cancelEntrance()
-        dismissCaseImmediately()
-        if cinema { toggleCinema(restoringPreviousWindow: true) }
-        // Browsing another window must not stop the shared player.
-        if page == .player { stopOwnedPlayback() }
-        page = .catalogue
-        series = nil
-        seasons = []
-        seasonNumber = nil
-        episodesLoading = false
-        episodesFailed = false
-        seriesRequest = UUID()
-        focusID = "tab-\(library.contentKind.rawValue)"
-    }
+    private func home() { resumeClosing = false; leavePlayer(); playerControlsTask?.cancel(); seriesTask?.cancel(); seriesTask=nil; cancelEntrance(); dismissCaseImmediately(); if cinema { toggleCinema(restoringPreviousWindow: true) }; playback.stop(); page = .catalogue; series = nil; seasons = []; seasonNumber=nil; episodesLoading=false; episodesFailed=false; seriesRequest = UUID(); focusID = "tab-\(library.contentKind.rawValue)" }
     private func back() {
-        if homeOpens, returnsHome() { return }
-        cancelShortcut()
         if entranceItem != nil { giveUpEntrance(); return }
-        if page == .player, playerSettings != nil { closePlayerSettings(); return }
+        if nextEpisodeCountdown != nil { cancelNextEpisode(); return }
+        if page == .player, earlierOffer != nil { ignoreEarlierOffer(); return }
         #if os(macOS) || os(tvOS)
         // An open folder of the dock closes first.
         // In a folder opened inside another, Back first returns to that one.
@@ -7832,9 +7398,8 @@ struct FluxScreen: View, Equatable {
         if page == .player, programmePanel { closeProgrammes(); return }
         #endif
         if page == .player, playerTracks { closePlayerTracks(); return }
+        if page == .player, playerSettings != nil { closePlayerSettings(); return }
         if page == .player, zapListVisible { closeZapList(); return }
-        if nextEpisodeCountdown != nil { cancelNextEpisode(); return }
-        if page == .player, earlierOffer != nil { ignoreEarlierOffer(); return }
         if heldItem != nil {putCaseBack();return}
         switch page {
         case .player: stopPlayback()
@@ -7842,13 +7407,9 @@ struct FluxScreen: View, Equatable {
             #if os(macOS) || os(tvOS)
             if returnsHome() { return }
             #endif
-            let previous = series?.id
-            home()
-            let target = catalogueReturnID(previous)
-            focusID = target
+            let id = series?.id; home(); focusID = id ?? "tab-series"
             #if os(tvOS)
-            if visibleSlice.item(id: target) != nil { focusWhenBackOnScreen(target) }
-            else { handDeskFocus(to: target) }
+            if let id, visibleSlice.item(id: id) != nil { focusWhenBackOnScreen(id) }
             #endif
         case .settings:
             leaveSettings()
@@ -7876,15 +7437,14 @@ struct FluxScreen: View, Equatable {
         }
     }
     private func stopPlayback() {
-        guard page == .player else { return }
         leavePlayer()
-        playerControlsTimer.cancel()
+        playerControlsTask?.cancel(); playerControlsTask = nil
         if cinema { toggleCinema(restoringPreviousWindow: true) }
         let lastItem = playback.playingItem
         #if os(macOS) || os(tvOS)
         let homeWaited = homeWaits
         #endif
-        stopOwnedPlayback()
+        playback.stop()
         page = series == nil ? .catalogue : .series
         if let collection = series {
             // What its provider said meanwhile, when the episode left is in it.
@@ -7955,7 +7515,9 @@ struct FluxScreen: View, Equatable {
             // and the dock have their own zones.
             var toolbar: [String] = deskHeaderIDs
             toolbar.append(DeskZone.searchID)
+            #if os(macOS)
             toolbar += favoriteListKeys
+            #endif
             toolbar.append("catalog-axis")
             if library.selectedSourceID != nil && !library.isLoading { toolbar.append("reload") }
             rows.append(toolbar)
@@ -8018,7 +7580,7 @@ struct FluxScreen: View, Equatable {
             return
         }
         #endif
-        guard !remoteBlocked else { return }
+        guard !modalOpen else { return }
         #if os(macOS) || os(tvOS)
         if page == .catalogue, library.contentKind == .live, showingLiveGuide,
            !library.searchScreen, !favoritesMode, guideController.active {
@@ -8411,8 +7973,8 @@ extension FluxScreen {
         switch page {
         case .series: return series
         case .catalogue:
-            guard library.contentKind != .live, let item = visibleSlice.item(id: previewID),
-                  item.kind != .live else { return nil }
+            guard library.contentKind != .live, let item = previewItem, item.kind != .live,
+                  visibleSlice.index(of: item.id) != nil else { return nil }
             return item
         case .home, .player, .settings: return nil
         }
@@ -8707,14 +8269,6 @@ extension FluxScreen {
                  reorder: { shortcut, section, index in moveDock(shortcut, in: section, to: index) },
                  focusFanRow: { focusFan($0) }, closeFan: { closeDockFan() }, openFanRow: { openFanRow($0) }, manageFanRow: { manageFanRow($0) }, folderSymbol: { library.setDockSymbol($0, $1) }, openFanList: { openDockFanList() },
                  openSettings: { openSettings(.dock) }, space: hero == nil ? currentSpace : .home)
-        .onChange(of: fan?.anchorID, initial: true) { _, visible in
-            // A resize can move the open folder behind More or remove More.
-            guard visible == nil, let anchor = dockFan, (hero != nil) == showsHome,
-                  showsHome || dockVisible, dockFanModel(plan) == nil else { return }
-            dockFan = nil
-            let hidden = plan.arrangement.hidden.contains { $0.id == anchor }
-            handDeskFocus(to: hidden ? DockEntry.moreID : currentDockID)
-        }
     }
 
     /// Under an open folder the screen is dimmed and out of reach; a
@@ -8878,27 +8432,13 @@ extension FluxScreen {
                     Button { library.alertMessage = nil } label: {
                         Text("OK").font(Desk.font(.headline)).padding(.horizontal, Desk.pt(28)).padding(.vertical, Desk.pt(10))
                             .fluxThemedNavigation(selected: true, tint: themeAccent, radius: Desk.pt(15))
-                            #if os(tvOS)
-                            .background(DeskFocusReport { FluxFocusLedger.shared.report("desk-notice-ok", focused: $0) })
-                            #endif
                     }.buttonStyle(FluxBareButtonStyle())
                     #if os(tvOS)
                     // What a message covers is only put out of reach: the
                     // focus stays there until the message asks for it.
                     .focused($noticeFocus)
                     .fluxPointerTarget("desk-notice-ok", $noticeFocus)
-                    .task(id: message) {
-                        for _ in 0..<15 {
-                            guard !Task.isCancelled, library.alertMessage == message,
-                                  FluxFocusLedger.shared.real != "desk-notice-ok" else { return }
-                            if noticeFocus { noticeFocus = false }
-                            await Task.yield()
-                            guard !Task.isCancelled, library.alertMessage == message,
-                                  FluxFocusLedger.shared.real != "desk-notice-ok" else { return }
-                            noticeFocus = true
-                            do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
-                        }
-                    }
+                    .onAppear { Task { @MainActor in await Task.yield(); noticeFocus = true } }
                     #endif
                     .accessibilityIdentifier("desk-notice-ok")
                 }
@@ -8952,12 +8492,9 @@ extension FluxScreen {
     struct DockPlan: Equatable {
         var arrangement = DockArrangement(groups: [])
         var shrink: CGFloat = 1
-        // Compare shared storage before walking any folder or list.
-        var sections: [DockSection] = []
-        var lists: [FavoritePreset] = []
-        var orders: [[String]?] = []
-        var sourceID: UUID?
-        var personalRevision: UUID?
+        /// What a folder is drawn from: its name, its size and a sign of
+        /// what it holds.
+        var stacks: [String] = []
         /// What was watched of the video in progress, in fiftieths.
         var progress: Int?
         /// The catalogue that the titles are looked up in.
@@ -8988,9 +8525,12 @@ extension FluxScreen {
         // at each move of the remote; kept in one reading, 11 to 21 µs,
         // compiled as a whole module (bench of the 0.9.10).
         // Those of this source only: twelve films of another one hid them.
-        for id in screens.unfinished(playback, source: source) {
-            if let recent = shelf.recent(played: id, sourceID: source) { return recent }
-            if let item = library.catalogItem(id: id), item.kind == .movie, item.sourceID == source { return DockShortcut(item: item) }
+        let origin = source?.uuidString
+        let unfinished = playback.history.entries.values.lazy.filter { $0.resumable && $0.mayBelong(to: origin) }
+            .sortedPrefix(12) { $0.updated > $1.updated }
+        for entry in unfinished {
+            if let recent = shelf.recent(played: entry.id, sourceID: source) { return recent }
+            if let item = library.catalogItem(id: entry.id), item.kind == .movie, item.sourceID == source { return DockShortcut(item: item) }
         }
         return nil
     }
@@ -9001,25 +8541,22 @@ extension FluxScreen {
         let layout = dockLayout(hero: hero)
         guard !layout.compact else { return DockPlan(arrangement: layout.arrangement) }
         let shelf = library.visibleDockShelf, arrangement = layout.arrangement, room = layout.room, resume = layout.resume
-        var lists: [FavoritePreset] = []
-        var orders: [[String]?] = []
-        var hasFolder = false
-        for entry in arrangement.entries {
+        let stacks = arrangement.entries.compactMap { entry -> String? in
             switch entry {
             case .stack(let id):
-                guard let list = library.displayList(id: id) else { continue }
-                lists.append(list)
-                orders.append(library.listOrder(id))
-            case .folder: hasFolder = true
-            default: break
+                guard let list = library.displayList(id: id) else { return nil }
+                return "\(id)|\(list.name)|\(list.itemIDs.count)|\(list.itemIDs.hashValue)|\(library.listOrder(id)?.prefix(3).joined(separator: ",") ?? "")"
+            case .folder(let id):
+                guard let folder = shelf.section(id: id) else { return nil }
+                let titles = shelf.titles(under: id, sourceID: library.selectedSourceID)
+                return "\(id)|\(folder.name)|\(folder.symbol ?? "")|\(titles.map(\.id).hashValue)|\(shelf.descendants(of: id).map(\.name).hashValue)"
+            default: return nil
             }
         }
         let progress = resume?.playedID.flatMap { playback.history.entries[$0] }.map { Int(($0.fraction * 50).rounded()) }
         return DockPlan(arrangement: arrangement,
                         shrink: hero ? 1 : FluxDockMetrics.shrink(layout.position, count: arrangement.entries.count, breaks: arrangement.breaks.count, room: room),
-                        sections: hasFolder ? shelf.sections : [], lists: lists, orders: orders,
-                        sourceID: library.selectedSourceID, personalRevision: library.personalRevision,
-                        progress: progress, catalogue: library.browsingRevision, ready: library.browsingCatalogReady)
+                        stacks: stacks, progress: progress, catalogue: library.browsingRevision, ready: library.browsingCatalogReady)
     }
 
     /// What the remote walks along the bar: its icons, in order. A move
@@ -9084,8 +8621,10 @@ extension FluxScreen {
     /// keeps them in none. Only those shown are ordered (`sortedPrefix`):
     /// the covers of a list are asked at each move along the bar.
     private func dockListItems(_ listID: String, limit: Int) -> [IPTVItem] {
+        if let ids = library.listOrder(listID) { return ids.prefix(limit).compactMap { library.catalogItem(id: $0) } }
         guard let list = library.displayList(id: listID) else { return [] }
-        return screens.preview(list, in: library, limit: limit)
+        return list.itemIDs.lazy.compactMap { library.catalogItem(id: $0) }
+            .sortedPrefix(limit) { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
     private func dockItem(_ shortcut: DockShortcut) -> IPTVItem? {
@@ -9174,30 +8713,24 @@ extension FluxScreen {
             let inner = dockFanFolder.flatMap { id in shelf.path(to: id).contains { $0.id == top } ? shelf.section(id: id) : nil }
             guard let shown = inner ?? shelf.section(id: top) else { return nil }
             let content = shelf.content(of: shown.id, sourceID: source)
-            let count = content.folders.count + content.shortcuts.count
+            var all = content.folders.map { folder -> DockFanRow in
+                let titles = shelf.titles(under: folder.id, sourceID: source)
+                return DockFanRow(folder: folder.id, name: folder.name, count: titles.count, symbol: folder.symbol,
+                                  covers: folder.symbol == nil ? titles.prefix(1).compactMap { dockItem($0) } : [])
+            }
+            all += content.shortcuts.map { DockFanRow(shortcut: $0, item: dockItem($0)) }
             // Inside another folder, the first row leads back; the titles
             // the fan has no room for open on their detail among the
             // favourites (David, 6/12: no more « Gérer le dossier »).
-            let paged = shown.id != top || count > fanRoom
+            let paged = shown.id != top || all.count > fanRoom
             let room = max(2, fanRoom - (paged ? 1 : 0))
-            let page = min(dockFanPage, max(0, (count - 1) / room))
-            let start = page * room, end = min(start + room, count)
-            let rest = count - end
+            let page = min(dockFanPage, max(0, (all.count - 1) / room))
+            let slice = Array(all.dropFirst(page * room).prefix(room))
+            let rest = max(0, all.count - page * room - slice.count)
             var rows: [DockFanRow] = []
             if page > 0 { rows.append(DockFanRow(up: "Précédents")) }
             else if shown.id != top { rows.append(DockFanRow(up: shown.parentID.flatMap { shelf.section(id: $0)?.name } ?? "Retour")) }
-            // Resolve covers and nested counts for the visible rows only.
-            for index in start..<end {
-                if index < content.folders.count {
-                    let folder = content.folders[index]
-                    let titles = shelf.titles(under: folder.id, sourceID: source)
-                    rows.append(DockFanRow(folder: folder.id, name: folder.name, count: titles.count, symbol: folder.symbol,
-                                           covers: folder.symbol == nil ? titles.prefix(1).compactMap { dockItem($0) } : []))
-                } else {
-                    let shortcut = content.shortcuts[index - content.folders.count]
-                    rows.append(DockFanRow(shortcut: shortcut, item: dockItem(shortcut)))
-                }
-            }
+            rows += slice
             return DockFan(anchorID: id, title: shelf.path(to: shown.id).map(\.name).joined(separator: " › "), rows: rows, more: rest,
                            listTitle: rest > 0 ? InterfaceLanguage.format("Tout afficher · %lld de plus", rest) : InterfaceLanguage.text("Voir dans Favoris"),
                            lastSymbol: "star.square.fill")
@@ -9240,16 +8773,17 @@ extension FluxScreen {
     /// OK on a row of the open folder: a title opens, a folder shows what
     /// it holds in the place of this one, and the first row leads back.
     private func manageFanRow(_ row: DockFanRow) {
-        guard let physical = dockFan else { return }
-        if let entry = row.overflowEntry { manageDock(entry, returningTo: physical); return }
-        guard let shortcut = row.shortcut else { return }
+        if let entry = row.overflowEntry { manageDock(entry); return }
+        guard let shortcut = row.shortcut, let physical = dockFan else { return }
         let anchor = physical == DockEntry.moreID ? overflowChild?.id ?? physical : physical
         if anchor.hasPrefix(DockEntry.folderPrefix) {
             let section = dockFanFolder ?? String(anchor.dropFirst(DockEntry.folderPrefix.count))
-            manageDock(.shortcut(shortcut, section: section), returningTo: physical)
+            manageDock(.shortcut(shortcut, section: section))
+            focusID = anchor
         } else if anchor == DockEntry.moreID,
                   let entry = dockPlan(hero: showsHome).arrangement.hidden.first(where: { $0.shortcut?.id == shortcut.id }) {
-            manageDock(entry, returningTo: physical)
+            manageDock(entry)
+            focusID = anchor
         } else if let item = dockItem(shortcut) {
             closeDockFan()
             chooseFavorites(item)
@@ -9343,19 +8877,11 @@ extension FluxScreen {
     private func enterSection(_ kind: IPTVMediaKind) {
         homeReturn = nil
         let leavingFavorites = favoritesMode
-        newListKind = nil; renamingList = false; confirmingListDeletion = false
         favoritesMode = false; sidebarCountries = false
         searchFocus = false; liveGroupSearchFocus = false
         library.leaveSearchScreen()
         if library.contentKind == kind { home() } else { changeKind(kind) }
         if leavingFavorites { library.selectedPresetID = nil; library.favoriteDockSectionID = nil }
-    }
-
-    private func cancelShortcut() {
-        guard let task = shortcutTask else { return }
-        task.cancel()
-        shortcutTask = nil
-        homeReturn = nil
     }
 
     /// Opens what a shortcut stands for: a channel plays, a film shows its
@@ -9380,7 +8906,9 @@ extension FluxScreen {
         let moved = library.contentKind != shortcut.kind
         enterSection(shortcut.kind)
         homeReturn = tile
+        homeOpens = moved && tile != nil
         let open = {
+            homeOpens = false
             // The section must not take the remote back for what it remembers.
             cancelBrowsingRestore()
             switch shortcut.target {
@@ -9397,20 +8925,7 @@ extension FluxScreen {
             recordPlace()
         }
         // Another section shows its own catalogue first, in this update.
-        guard moved else { open(); return }
-        let session = library.personalSession, token = caseToken
-        shortcutTask = Task { @MainActor in
-            await Task.yield()
-            guard !Task.isCancelled else { return }
-            shortcutTask = nil
-            guard caseToken == token, page == .catalogue, heldItem == nil, !favoritesMode,
-                  !library.searchScreen, library.contentKind == shortcut.kind, library.personalSession == session,
-                  library.selectedSourceID == item.sourceID, library.mayOpen(item) else {
-                homeReturn = nil
-                return
-            }
-            open()
-        }
+        if moved { Task { @MainActor in await Task.yield(); open() } } else { open() }
     }
 
     private func toggleDockFan(_ id: String) {
@@ -9418,11 +8933,7 @@ extension FluxScreen {
         dockFan = id
         overflowChild = nil; overflowPage = 0
         dockFanFolder = nil; dockFanPage = 0
-        guard let first = dockFanModel(dockPlan(hero: showsHome))?.ids.first else {
-            dockFan = nil
-            handDeskFocus(to: currentDockID)
-            return
-        }
+        guard let first = dockFanModel(dockPlan(hero: showsHome))?.ids.first else { return }
         focusID = first
         #if os(tvOS)
         // Its titles come with this update: the first takes the remote after it.
@@ -9511,7 +9022,7 @@ extension FluxScreen {
 
     /// The lists of the title that an icon stands for, where it can leave
     /// the dock or join a section of it.
-    private func manageDock(_ entry: DockEntry, returningTo anchor: String? = nil) {
+    private func manageDock(_ entry: DockEntry) {
         if case .folder(let id) = entry {
             dockFan = nil
             openSettings(.dock, folderID: id)
@@ -9527,16 +9038,8 @@ extension FluxScreen {
         guard let shortcut = entry.shortcut else { return }
         dockFan = nil
         // What the catalogue no longer holds can only leave the bar.
-        guard let item = dockItem(shortcut) else {
-            removeDock(entry)
-            if let anchor {
-                let icons = dockEntryIDs(hero: showsHome)
-                handDeskFocus(to: icons.contains(anchor) ? anchor : currentDockID)
-            }
-            return
-        }
-        // A folder inside More has no button of its own.
-        focusID = anchor ?? entry.id
+        guard let item = dockItem(shortcut) else { removeDock(entry); return }
+        focusID = entry.id
         itemDockExtra = shortcut.target == .season || shortcut.target == .episode ? shortcut : nil
         itemOptions = item
     }
@@ -9662,6 +9165,7 @@ extension FluxScreen {
         sidebarCountries = false
         focusID = "countries"
         #if os(tvOS)
+        sidebarFocusRequest = nil
         liveGroupSearchFocus = false
         holdRemote(on: "countries") {
             page == .catalogue && !sidebarCountries && !deskCovered && focusID == "countries"
@@ -9738,10 +9242,10 @@ extension FluxScreen {
         if zone == .content, let item = visibleSlice.item(id: id) { revealCatalogItem(id); setPreview(item) }
         #if os(tvOS)
         // The field of the search has a focus of its own on a television.
-        if zone == .top { focusSearchField(); return }
+        if zone == .top { liveGroupSearchFocus = false; focusID = id; searchFocus = true; return }
         searchFocus = false; liveGroupSearchFocus = false
         // The row of the column that stands for what is shown, wherever it is.
-        if zone == .column { enterColumn(on: id); return }
+        if zone == .column { enterColumn(); return }
         focusID = id
         // The control may be far down a list or just back on screen: it is
         // brought into view and asked until it says it has the remote.
@@ -9969,8 +9473,6 @@ extension FluxScreen {
     func showHome(returningFrom origin: FluxDockItem? = nil, at place: HomePlace? = nil, waited: Bool? = nil) {
         guard !library.sources.isEmpty else { return }
         let waited = waited ?? (homeWaits || showsHome)
-        cancelShortcut()
-        cancelBrowsingRestore()
         homeReturn = nil
         cancelEntrance()
         if page == .series || page == .player || heldItem != nil { home() }
@@ -10002,7 +9504,9 @@ extension FluxScreen {
         focusID = icon
         systemFocus = focusID
         #if os(tvOS)
-        holdRemote(on: icon) { showsHome && !modalOpen && focusID == icon }
+        if origin != nil {
+            holdRemote(on: icon) { showsHome && !modalOpen && focusID == icon }
+        }
         #endif
     }
 
@@ -10018,7 +9522,6 @@ extension FluxScreen {
         // the last one opened with the remote left on its icon.
         if fromHome { browserHasEnteredFocus = true }
         #endif
-        newListKind = nil; renamingList = false; confirmingListDeletion = false
         favoritesMode = false
         sidebarCountries = false
         if kind != .live { showingLiveGuide = false; guideController.leave() }
@@ -10051,8 +9554,9 @@ extension FluxScreen {
         // went back to that icon, and a second OK opened the section left
         // again (simulator, 13/12): it stays on the icon chosen.
         if !pendingBrowseRestore {
-            let chosen = library.sources.isEmpty ? "add-source" : emptyCatalogFocus
-            handDeskFocus(to: chosen)
+            let chosen = FluxDockItem(kind: kind).focusID
+            focusID = chosen
+            systemFocus = chosen
         }
         #endif
         // A list opened from the favourites belongs to that destination; the
@@ -10068,8 +9572,6 @@ extension FluxScreen {
     private var screenKeysEntry: String { dockShown ? currentDockID : DeskZone.backID }
 
     func openSettings(_ destination: PlaybackSettingsView.Page? = nil, editing: PlaybackSettingsView.SourceEditor? = nil, folderID: String? = nil) {
-        cancelShortcut()
-        newListKind = nil; renamingList = false; confirmingListDeletion = false
         homeReturn = nil
         cancelEntrance()
         if page == .series || heldItem != nil { home() }
@@ -10097,7 +9599,6 @@ extension FluxScreen {
     }
 
     func enterFavorites() {
-        cancelShortcut()
         #if os(tvOS)
         if page == .home { browserHasEnteredFocus = true }
         #endif
@@ -10151,20 +9652,6 @@ extension FluxScreen {
             return count > 0 || node.section.id == shown ? (node.section, count) : nil
         }
     }
-    private func favoriteShelfRow(_ id: String) -> (section: DockSection, kind: IPTVMediaKind)? {
-        for kind in IPTVMediaKind.allCases {
-            let prefix = "\(Self.favoriteShelfPrefix)\(kind.rawValue)-"
-            guard id.hasPrefix(prefix) else { continue }
-            let sectionID = String(id.dropFirst(prefix.count))
-            let shelf = library.visibleDockShelf
-            guard let section = shelf.section(id: sectionID),
-                  sectionID == library.favoriteDockSectionID ||
-                  shelf.titles(under: sectionID, sourceID: library.selectedSourceID).contains(where: { $0.kind == kind })
-            else { return nil }
-            return (section, kind)
-        }
-        return nil
-    }
     private func selectFavoriteShelf(_ section: DockSection, kind: IPTVMediaKind) {
         newListKind = nil; renamingList = false; confirmingListDeletion = false
         if library.contentKind != kind { changeKind(kind) }
@@ -10191,14 +9678,18 @@ extension FluxScreen {
             return true
         }
         if id.hasPrefix(Self.favoriteShelfPrefix) {
-            if let row = favoriteShelfRow(id) { selectFavoriteShelf(row.section, kind: row.kind) }
+            for kind in IPTVMediaKind.allCases {
+                if let match = favoriteShelves(kind).first(where: { favoriteShelfID(kind, $0.section.id) == id }) {
+                    selectFavoriteShelf(match.section, kind: kind)
+                }
+            }
             return true
         }
         if id == DeskZone.backID { deskLeaveScreen(); return true }
         if id == DeskZone.homeID { showHome(); return true }
+        #if os(macOS)
         if favoriteListKeys.contains(id) {
             actOnFavoriteList(id)
-            #if os(macOS)
             // The keys that answer stand where the one just pressed did.
             if !favoriteListKeys.contains(id), !renamingList, let next = favoriteListKeys.first {
                 focusID = next
@@ -10207,9 +9698,9 @@ extension FluxScreen {
                     if focusID == next { systemFocus = next }
                 }
             }
-            #endif
             return true
         }
+        #endif
         // The panels that fold away, and the keys under the last row of a page (0.9.12).
         if let panel = DeskPanel.allCases.first(where: { $0.foldID == id }) { setDeskPanel(panel, folded: true); return true }
         if let panel = DeskPanel.allCases.first(where: { $0.unfoldID == id }) { setDeskPanel(panel, folded: false); return true }
@@ -10267,24 +9758,13 @@ extension FluxScreen {
     /// several times, and the column names every category of a subscription.
     private func isDeskSidebarID(_ id: String) -> Bool {
         guard page == .catalogue, !library.sources.isEmpty else { return false }
-        if library.searchScreen { return searchSidebarIDs.contains(id) }
-        if favoritesMode {
-            if id.hasPrefix("favorite-list-") {
-                let key = String(id.dropFirst("favorite-list-".count))
-                return library.presets.list(id: key) != nil || library.autoLists.contains { $0.id == key }
-            }
-            if id.hasPrefix("favorite-new-") {
-                return IPTVMediaKind(rawValue: String(id.dropFirst("favorite-new-".count))) != nil
-            }
-            return id.hasPrefix(Self.favoriteShelfPrefix) && favoriteShelfRow(id) != nil
-        }
+        if library.searchScreen || favoritesMode { return deskSidebarIDs.contains(id) }
         if columnFolded { return id == DeskPanel.column.unfoldID }
         if sidebarCountries && facetAvailable {
             if id == "countries-back" || id == "countries-find" || id == "country-all" { return true }
             guard id.hasPrefix("country-") else { return false }
             let code = id.dropFirst("country-".count)
-            return library.contentKind == .live ? library.liveCountries.contains { $0.code == code }
-                : library.mediaLanguages.contains { $0.code == code }
+            return facetEntries.contains { $0.code == code }
         }
         switch id {
         case "countries": return facetAvailable
@@ -10380,9 +9860,7 @@ extension FluxScreen {
     /// `fresh`: a press after a pause, which may cross an edge (`FluxPressCadence`).
     func deskMove(_ action: RemoteAction, fresh: Bool = false) -> String? {
         if page == .catalogue, fresh, action == .left, dockPosition != .leading,
-           let id = focusID, isDeskSidebarID(id) {
-            return sidebarCountries && !library.searchScreen && !favoritesMode && facetAvailable ? "countries-back" : DeskZone.backID
-        }
+           let id = focusID, isDeskSidebarID(id) { return DeskZone.backID }
         if page == .catalogue, heldItem == nil, !modalOpen, !deskCovered {
             if action == .right, let from = focusID, isDeskSidebarID(from), columnFoldable, !columnFolded {
                 if showingLiveGuide && library.contentKind == .live && !library.searchScreen && !favoritesMode {
@@ -10471,7 +9949,7 @@ extension FluxScreen {
 
     private func enterGridFromColumn(_ item: IPTVItem) {
         guard page == .catalogue, heldItem == nil, !modalOpen, !library.isFiltering else { return }
-        columnGridRequest = nil
+        columnEntryRequest = nil; columnGridRequest = nil
         searchFocus = false; liveGroupSearchFocus = false
         cancelBrowsingRestore()
         setPreview(item)
@@ -10640,10 +10118,7 @@ extension FluxScreen {
         var visited = homeVisited.filter { $0.destination != nil || kept.contains($0) }
         for one in [before, place] where !visited.contains(one) { visited.append(one) }
         if visited != homeVisited { homeVisited = visited }
-        if homePlace != place {
-            homeTileHover = nil
-            homePlace = place
-        }
+        if homePlace != place { homePlace = place }
     }
 
     // MARK: The shelf
@@ -10677,9 +10152,7 @@ extension FluxScreen {
     private var homeSelectedTile: HomeTile? {
         guard showsHome || homeWaits else { return nil }
         // The keys have the hand over a pointer that rests on another tile.
-        if showsHome, let hover = homeTileHover, hover.place == shownPlace, !remoteNavigationActive {
-            return homeShelves.shelves[hover.place]?.tile(id: hover.tile)
-        }
+        if showsHome, let homeTileHover, !remoteNavigationActive { return homeTileHover }
         // Under the title that it opened, the screen still tells of its tile.
         guard let focus = showsHome ? HomeTileFocus(focusID) : homeReturn else { return nil }
         return homeShelves.shelves[focus.place]?.tile(id: focus.tile)
@@ -10711,7 +10184,8 @@ extension FluxScreen {
             openHomeTitle(item, standingFor: tile.resume, resuming: tile.resume == nil ? item.kind == .live : tile.progress != nil,
                           from: HomeTileFocus(shownPlace, tile.id))
         case .query(let text):
-            search(recordingOrigin: false, submitting: text)
+            search(recordingOrigin: false)
+            searchAgain(text)
         case .page(let name):
             openSettings(PlaybackSettingsView.Page(rawValue: name))
         }
@@ -10755,7 +10229,7 @@ extension FluxScreen {
 
     private func refreshHomeShelves() {
         screens.shelves = nil
-        homeShelves.refresh(library, playback: playback,
+        homeShelves.refresh(library, history: playback.history,
                             language: InterfaceLanguage.current,
                             hidden: dockLayout(hero: true).arrangement.hidden)
     }
@@ -10763,8 +10237,6 @@ extension FluxScreen {
     fileprivate struct HomeContents: Equatable {
         let source: UUID?
         let revision: UUID
-        let countryCodes: Set<String>
-        let channelGroup: String?
         let loading: Bool
         let recents: [DockShortcut]
         /// The titles of the bar are among the favourites of their kind.
@@ -10785,9 +10257,7 @@ extension FluxScreen {
     }
     private var homeContents: HomeContents {
         let shelf = library.visibleDockShelf
-        return HomeContents(source: library.selectedSourceID, revision: library.browsingRevision,
-                     countryCodes: library.countryCodes, channelGroup: library.contentKind == .live ? library.group : nil,
-                     loading: library.isLoading,
+        return HomeContents(source: library.selectedSourceID, revision: library.browsingRevision, loading: library.isLoading,
                      recents: shelf.recents, dock: shelf.sections, stacks: shelf.stacks, lists: library.presets.lists, queries: library.recentSearches,
                      watched: playback.historyRevision, personalRevision: library.personalRevision,
                      libraries: library.autoRevision, chosen: library.autoShelves, room: heroLimit(of: .max), recentCount: dockRecentCount,
@@ -11220,11 +10690,11 @@ extension FluxScreen {
     private func homeShelf(_ place: HomePlace, shelf: HomeShelf, metrics: HomeShelfMetrics) -> some View {
         let active = place == shownPlace
         #if os(macOS)
-        let selected = remoteNavigationActive ? HomeTileFocus(focusID)?.id : homeTileHover?.id
+        let selected = remoteNavigationActive ? HomeTileFocus(focusID)?.id : homeTileHover.map { HomeTileFocus(shownPlace, $0.id).id }
         #else
         let selected: String? = nil
         #endif
-        let favorites = screens.favorites(on: shelf, at: place, in: library)
+        let favorites = Set(shelf.groups.flatMap(\.tiles).compactMap(\.item).filter { library.isFavorite($0) }.map(\.id))
         let programmes = active && homeWantsGuide
         let key = HomeShelfKey(shelf: shelf, metrics: metrics, active: active, selected: active ? selected : nil,
                                favorites: favorites, theme: theme,
@@ -11234,7 +10704,7 @@ extension FluxScreen {
                           reduceMotion: reduceMotion, preview: livePreview, focus: nativeFocus, programme: { [library] item, date in library.currentProgramme(for: item, at: date) },
                           activate: { tile in pointerSelect(HomeTileFocus(place, tile.id).id); openHomeTile(tile) },
                           hold: { tile in chooseFavoritesAtHome(tile) },
-                          hover: { tile, inside in hoverHomeTile(tile, of: place, inside: inside) })
+                          hover: { tile in hoverHomeTile(tile, of: place) })
                 .opacity(key.active ? 1 : 0)
                 .allowsHitTesting(key.active)
                 .accessibilityHidden(!key.active)
@@ -11244,16 +10714,11 @@ extension FluxScreen {
         }.equatable()
     }
 
-    private func hoverHomeTile(_ tile: HomeTile, of place: HomePlace, inside: Bool) {
+    private func hoverHomeTile(_ tile: HomeTile?, of place: HomePlace) {
         #if os(macOS)
-        guard place == shownPlace else { return }
-        let target = HomeTileFocus(place, tile.id)
-        if inside {
-            if remoteNavigationActive { remoteNavigationActive = false }
-            if homeTileHover != target { homeTileHover = target }
-        } else if homeTileHover == target {
-            homeTileHover = nil
-        }
+        guard place == shownPlace, homeTileHover != tile else { return }
+        if tile != nil { remoteNavigationActive = false }
+        homeTileHover = tile
         #endif
     }
     /// The lists of a title of the shelf: the remote stays on its tile.
@@ -11399,7 +10864,9 @@ extension FluxScreen {
                 .frame(height: Self.fineFieldHeight)
                 .focused($liveGroupSearchFocus)
                 .onSubmit {
-                    enterColumn(on: liveGroups.first.map { "live-category-\($0)" } ?? "group-all")
+                    liveGroupSearchFocus = false
+                    focusID = liveGroups.first.map { "live-category-\($0)" } ?? "group-all"
+                    systemFocus = focusID
                 }
         }
         .padding(.leading, Desk.tv(12)).padding(.trailing, Desk.tv(4)).padding(.vertical, Desk.tv(3))
@@ -11495,7 +10962,6 @@ extension FluxScreen {
     }
 
     @ViewBuilder private var countriesSidebar: some View {
-        let entries = facetEntries
         let live = library.contentKind == .live
         HStack(spacing: Desk.tv(10)) {
             DeskHeaderButton(symbol: "chevron.left", title: InterfaceLanguage.text("Revenir aux catégories"),
@@ -11519,9 +10985,9 @@ extension FluxScreen {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Desk.tv(3)) {
                     countryRow(code: nil, name: InterfaceLanguage.text(live ? "Tous les pays" : "Toutes les langues"),
-                               count: entries.reduce(0) { $0 + $1.count })
+                               count: facetEntries.reduce(0) { $0 + $1.count })
                     Divider().padding(.horizontal, Desk.tv(10)).padding(.vertical, Desk.tv(5))
-                    ForEach(entries, id: \.code) { entry in
+                    ForEach(facetEntries, id: \.code) { entry in
                         countryRow(code: entry.code, name: entry.name, count: entry.count)
                     }
                 }.padding(.vertical, Desk.pt(3)).fluxPointerList()
@@ -11733,36 +11199,12 @@ extension FluxScreen {
         .accessibilityElement(children: .combine).accessibilityIdentifier("search-empty-state")
     }
 
-    private var listNameField: some View {
-        TextField("Nom de la liste", text: $newListName)
-            .textFieldStyle(.plain).focused($listNameFocus)
-            .background(DeskFocusReport { if $0 { listNameRequested = false } })
-            .onChange(of: newListName) { _, _ in
-                if listNameRequested { listNameRequested = false }
-            }
-            .task {
-                for _ in 0..<12 {
-                    guard !Task.isCancelled, listNameRequested, !modalOpen, page == .catalogue,
-                          favoritesMode, newListKind != nil || renamingList else { return }
-                    #if os(macOS)
-                    if listNameFocus, hostWindow.window?.firstResponder is NSText { listNameRequested = false; return }
-                    #endif
-                    if listNameFocus { listNameFocus = false }
-                    await Task.yield()
-                    guard !Task.isCancelled, listNameRequested, !modalOpen, page == .catalogue,
-                          favoritesMode, newListKind != nil || renamingList else { return }
-                    listNameFocus = true
-                    do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
-                }
-                if listNameRequested { listNameRequested = false; listNameFocus = false }
-            }
-    }
-
     @ViewBuilder private func newListRow(_ kind: IPTVMediaKind) -> some View {
         if newListKind == kind {
             VStack(alignment: .leading, spacing: Desk.pt(5)) {
                 HStack(spacing: Desk.pt(7)) {
-                    listNameField
+                    TextField("Nom de la liste", text: $newListName)
+                        .textFieldStyle(.plain).focused($listNameFocus)
                         .onSubmit { commitNewList(kind) }
                         .onExitCommand { newListKind = nil }
                     Button { commitNewList(kind) } label: { Image(systemName: "checkmark.circle.fill").foregroundStyle(themeAccent) }
@@ -11784,11 +11226,14 @@ extension FluxScreen {
 
     func beginNewList(_ kind: IPTVMediaKind) {
         renamingList = false; confirmingListDeletion = false; listNameInvalid = false
-        newListName = ""; newListKind = kind; listNameRequested = true
+        newListName = ""; newListKind = kind
+        Task { @MainActor in
+            await Task.yield()
+            listNameFocus = true
+        }
     }
 
     private func commitNewList(_ kind: IPTVMediaKind) {
-        guard page == .catalogue, favoritesMode, newListKind == kind else { return }
         let before = Set(library.presets.lists(for: kind).map(\.id))
         guard library.createPreset(name: newListName, kind: kind) else { listNameInvalid = true; return }
         listNameInvalid = false; newListKind = nil
@@ -11809,15 +11254,18 @@ extension FluxScreen {
     /// The dock always shows the lists of a rule, which are set with it.
     private static func entersDock(_ list: FavoritePreset) -> Bool { !list.isAutomatic || AutoShelf(listID: list.id) != nil }
     private func actOnFavoriteList(_ id: String) {
-        guard page == .catalogue, favoriteListKeys.contains(id), let preset = library.selectedPreset else { return }
+        guard let preset = library.selectedPreset else { return }
         switch id {
         case "favorite-dock": library.setDockStack(preset.id, shown: !library.displayDockShelf.showsStack(preset.id))
         case "favorite-rename":
-            newListKind = nil
-            listNameInvalid = false; newListName = preset.name; renamingList = true; listNameRequested = true
+            listNameInvalid = false; newListName = preset.name; renamingList = true
+            Task { @MainActor in
+                await Task.yield()
+                listNameFocus = true
+            }
         case "favorite-rename-save": renameList(preset)
         case "favorite-rename-cancel": renamingList = false
-        case "favorite-delete": newListKind = nil; confirmingListDeletion = true
+        case "favorite-delete": confirmingListDeletion = true
         case "favorite-delete-cancel": confirmingListDeletion = false
         case "favorite-delete-confirm":
             let kind = preset.kind
@@ -11826,12 +11274,6 @@ extension FluxScreen {
             if let fallback = library.presets.lists(for: kind).first { selectFavoriteList(fallback) }
         default: break
         }
-        #if os(tvOS)
-        // Prefer Cancel when Delete is replaced by its confirmation.
-        if !favoriteListKeys.contains(id), !renamingList, let next = favoriteListKeys.first {
-            handDeskFocus(to: next)
-        }
-        #endif
     }
 
     /// A list created by the user can be renamed or removed from its own screen.
@@ -11843,7 +11285,8 @@ extension FluxScreen {
         }
         if favoritesMode, let preset = library.selectedPreset, Self.isOwnList(preset) {
             if renamingList {
-                listNameField
+                TextField("Nom de la liste", text: $newListName)
+                    .textFieldStyle(.plain).focused($listNameFocus)
                     .onSubmit { renameList(preset) }
                     .onExitCommand { renamingList = false }
                     .padding(.horizontal, Desk.pt(12)).padding(.vertical, Desk.pt(9)).frame(width: Desk.pt(220))
@@ -11863,7 +11306,6 @@ extension FluxScreen {
     }
 
     private func renameList(_ preset: FavoritePreset) {
-        guard page == .catalogue, favoritesMode, renamingList, renameListID == preset.id else { return }
         if library.renamePreset(preset, name: newListName) { renamingList = false; listNameInvalid = false }
         else { listNameInvalid = true }
     }
@@ -11954,12 +11396,7 @@ extension FluxScreen {
                         .foregroundStyle(searchFocus ? Color.black.opacity(0.55) : Color.white.opacity(0.55)))
                 .textFieldStyle(.plain).font(LiveTVScopeLabel.font(20, .body))
                 .frame(height: Self.searchFieldHeight)
-                .focused($searchFocus)
-                .background(DeskFocusReport { focused in
-                    FluxFocusLedger.shared.report(DeskZone.searchID, focused: focused)
-                    if focused, remoteHold == DeskZone.searchID { remoteHold = nil }
-                })
-                .onSubmit { library.rememberSearch(); searchFocus = false; focusFirstItem() }
+                .focused($searchFocus).onSubmit { library.rememberSearch(); searchFocus = false; focusFirstItem() }
         }
         .padding(.leading, Desk.tv(16)).padding(.trailing, Desk.tv(5)).padding(.vertical, Desk.tv(4))
         // Empty, the field shows a platter of the system some 74 points
@@ -12696,7 +12133,6 @@ struct FluxHoldButton<Label: View>: View {
 
 /// The episodes before the one started, not yet watched, and where the answer is kept.
 private struct EarlierEpisodesOffer: Equatable {
-    let session: UUID
     let ids: [String]
     let key: String
 }

@@ -71,7 +71,6 @@ import UIKit.UIGestureRecognizerSubclass
 
     fileprivate func leave(_ controller: FluxPointerController) {
         controllers.removeAll { $0.value == nil || $0.value === controller }
-        if controllers.isEmpty { cancelPlayPause(); watchesPlayPause = false }
     }
 
     @discardableResult func mappedNavigation(_ action: RemoteKeyAction) -> Bool {
@@ -101,7 +100,6 @@ import UIKit.UIGestureRecognizerSubclass
     /// A directional focus animation has finished on the current screen: the
     /// end control of the catalogue, once per move, for the screen that
     /// checks its own rest there (0.9.58).
-    weak var catalogueRelay: FluxFocusRelay?
     var catalogueFocusSettled: (() -> Void)?
     var leaveCatalogueSearchUp: (() -> Bool)?
 
@@ -200,18 +198,6 @@ import UIKit.UIGestureRecognizerSubclass
         playPauseHeld = false
     }
 
-    fileprivate func cancelPlayPause() {
-        pendingFallback?.cancel()
-        pendingFallback = nil
-        pendingPlayPause = nil
-        if playPauseDown {
-            playPauseRose = ProcessInfo.processInfo.systemUptime
-            playPauseRoseHeld = true
-        }
-        playPauseDown = false
-        playPauseHeld = false
-    }
-
     fileprivate func stopWatchingPlayPause() {
         watchesPlayPause = false
         playPauseDown = false
@@ -271,30 +257,10 @@ import UIKit.UIGestureRecognizerSubclass
     /// The controls of one pointer's screens.
     func targets(in layer: UUID) -> [Target] { targets.values.filter { $0.layer == layer } }
 
-    func target(id: String, in layer: UUID) -> Target? {
-        targets.values.first { $0.layer == layer && $0.id == id }
-    }
-
-    // Synchronous picking never calls a control. Reuse geometry, not closures.
-    private var pickFrames: [CGRect] = []
-    private var pickTokens: [UUID] = []
-
-    func target(at point: CGPoint, tolerance: Double, in layer: UUID, wholeIn list: CGRect? = nil) -> Target? {
-        defer {
-            pickFrames.removeAll(keepingCapacity: pickFrames.capacity <= 512)
-            pickTokens.removeAll(keepingCapacity: pickTokens.capacity <= 512)
-        }
-        for (token, target) in targets where target.layer == layer {
-            let frame = target.frame
-            if let list {
-                guard list.contains(CGPoint(x: frame.midX, y: frame.midY)),
-                      target.full.width - frame.width <= 4, target.full.height - frame.height <= 4 else { continue }
-            }
-            pickFrames.append(frame)
-            pickTokens.append(token)
-        }
-        guard let index = FluxPointerTarget.pick(point, frames: pickFrames, tolerance: tolerance) else { return nil }
-        return targets[pickTokens[index]]
+    /// The control of `layer` under `point`, chosen as `FluxPointerTarget.pick` does.
+    func target(at point: CGPoint, tolerance: Double, in layer: UUID) -> Target? {
+        let list = targets(in: layer)
+        return FluxPointerTarget.pick(point, frames: list.map(\.frame), tolerance: tolerance).map { list[$0] }
     }
 
     /// A page that the pointer scrolls by pushing its edges (`fluxPointerPage`),
@@ -323,13 +289,13 @@ import UIKit.UIGestureRecognizerSubclass
 
     /// The page of `layer` that shows at `point`, the innermost.
     func page(at point: CGPoint, in layer: UUID) -> Page? {
-        pages.values.lazy.filter { $0.layer == layer && !$0.list && $0.scroll != nil && $0.frame.contains(point) }
+        pages(in: layer).filter { $0.frame.contains(point) }
             .min { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }
     }
 
     /// The list of `layer` that shows at `point`, the innermost, and its token.
     func list(at point: CGPoint, in layer: UUID) -> (token: UUID, list: Page)? {
-        pages.lazy.filter { $0.value.layer == layer && $0.value.list && $0.value.scroll != nil && $0.value.frame.contains(point) }
+        pages.filter { $0.value.layer == layer && $0.value.list && $0.value.scroll != nil && $0.value.frame.contains(point) }
             .min { $0.value.frame.width * $0.value.frame.height < $1.value.frame.width * $1.value.frame.height }
             .map { ($0.key, $0.value) }
     }
@@ -387,19 +353,6 @@ private struct FluxPointerTargetModifier: ViewModifier {
         let token = UUID()
         var frame = CGRect.null
         var full = CGRect.null
-        var activate: (() -> Void)?
-
-        var currentAction: (() -> Void)? {
-            guard activate != nil else { return nil }
-            return { [weak self] in self?.activate?() }
-        }
-    }
-
-    private struct Registration: Equatable {
-        let id: String
-        let layer: UUID?
-        let enabled: Bool
-        let actionable: Bool
     }
 
     /// What shows of a control, and the whole of it.
@@ -411,9 +364,6 @@ private struct FluxPointerTargetModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         let silent = quiet && !tracks
-        // Settings can change the action without moving the button.
-        let _ = (place.activate = activate)
-        let registration = Registration(id: id, layer: layer, enabled: enabled && !silent, actionable: activate != nil)
         content
             .onGeometryChange(for: Frames.self) { proxy in
                 silent ? .unknown : Frames(shown: Self.shownFrame(proxy), full: proxy.frame(in: .global))
@@ -422,7 +372,7 @@ private struct FluxPointerTargetModifier: ViewModifier {
                 place.full = frames.full
                 record(enabled: enabled)
             }
-            .onChange(of: registration, initial: true) { _, next in record(enabled: next.enabled) }
+            .onChange(of: enabled) { _, now in record(enabled: now) }
             .onDisappear { FluxPointerTargets.shared.remove(place.token) }
     }
 
@@ -448,7 +398,7 @@ private struct FluxPointerTargetModifier: ViewModifier {
             return
         }
         FluxPointerTargets.shared.set(place.token, .init(id: id, frame: frame, full: full,
-                                                         layer: layer, focus: focus, holds: holds, activate: place.currentAction))
+                                                         layer: layer, focus: focus, holds: holds, activate: activate))
     }
 }
 
@@ -537,8 +487,6 @@ private struct FluxPointerPageModifier: ViewModifier {
                 record(enabled: enabled)
             }
             .onChange(of: enabled) { _, now in record(enabled: now) }
-            .onChange(of: layer, initial: true) { _, _ in record(enabled: enabled) }
-            .onChange(of: list) { _, _ in record(enabled: enabled) }
             .onChange(of: horizontal) { _, _ in record(enabled: enabled) }
             .onDisappear { FluxPointerTargets.shared.removePage(place.token) }
     }
@@ -709,7 +657,6 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
     private var lastTranslation = CGPoint.zero
     private var lastHover: CFTimeInterval = 0
     private var hideTask: Task<Void, Never>?
-    private var hideAfter = ContinuousClock.now
     /// The control the pointer asked the focus for: its arrival is no move
     /// of anyone else.
     private weak var requested: (any UIFocusItem)?
@@ -719,7 +666,6 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
     private var pendingSearchExit = false
     /// The control the pointer asked the focus for, and when.
     private var asking: (id: String, at: CFTimeInterval)?
-    private var focusRetry: Task<Void, Never>?
     /// A press of the arrows still goes from one control to the next: while
     /// an arrow is down, and for a moment after it rose.
     private var arrowDown = false
@@ -757,7 +703,6 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
     /// A page the pointer pushed draws itself again before the pointer
     /// looks at what came under it.
     private var settle: Task<Void, Never>?
-    private var settleAfter = ContinuousClock.now
     /// The list the pointer rides as a scroll pointer, and how far it is
     /// pulled past a side of it.
     private var rail: UUID?
@@ -817,7 +762,6 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
             guard let self else { return }
             arrowDown = down
             arrowsUntil = ProcessInfo.processInfo.systemUptime + 0.6
-            if down { stopGlide() }
             if !down { arrowRose = ProcessInfo.processInfo.systemUptime }
         }
         arrows.interrupted = { [weak self] in
@@ -898,27 +842,7 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
         // Covered by a panel of its own, or closed: the pointer above, if
         // any, is the remote.
         FluxPointerState.shared.leave(self)
-        stopTracking()
         hide(animated: false)
-    }
-
-    private func stopTracking() {
-        leaveRail()
-        cancelHover()
-        arrowChose = false
-        arrowDown = false
-        arrowRose = 0
-        arrowsUntil = 0
-        idleClick.isEnabled = false
-    }
-
-    private func cancelHover() {
-        settle?.cancel()
-        settle = nil
-        focusRetry?.cancel()
-        focusRetry = nil
-        asking = nil
-        requested = nil
     }
 
     override func viewDidLayoutSubviews() {
@@ -989,8 +913,8 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
         Task { @MainActor [weak self] in
             // One drawing tells the controls, the next one has their frames.
             try? await Task.sleep(nanoseconds: 50_000_000)
+            act()
             guard let self else { return }
-            if FluxPointerState.shared.controller === self { act() }
             framesAsked -= 1
             followFrames()
         }
@@ -1001,7 +925,7 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
     func refresh() {
         guard isViewLoaded else { return }
         let active = pointerActive
-        if !active { stopTracking() }
+        if !active { leaveRail() }
         followFrames()
         // Over the bare picture of a channel the thumb is followed too: its
         // slide is measured, and an arrow being pressed is no slide.
@@ -1074,10 +998,9 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
             return
         }
         if !context.focusHeading.isEmpty, arrowsMove {
-            // A pending scroll must not take the selection back after the arrow.
-            cancelHover()
             arrowChose = true
             overNothing = false
+            asking = nil
             updateIdleClick()
             return
         }
@@ -1219,8 +1142,6 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
                 overNothing = false
                 asking = nil
                 updateIdleClick()
-            } else if overNothing, asking != nil {
-                retryHover()
             }
             #if FLUX_CATALOG_UI_TESTING
             FluxPointerState.shared.asked += 1
@@ -1250,28 +1171,6 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
         }
     }
 
-    /// The thumb may stop before the control can take focus. Use one
-    /// bounded wait, even while the pointer runs across several rows.
-    private func retryHover() {
-        guard focusRetry == nil else { return }
-        focusRetry = Task { @MainActor [weak self] in
-            var previous: String?
-            var attempts = 0
-            while !Task.isCancelled {
-                do { try await Task.sleep(for: .milliseconds(320)) } catch { return }
-                guard let self, !Task.isCancelled else { return }
-                guard pointerActive, FluxPointerState.shared.controller === self, !arrowChose, !arrowDown,
-                      glide == nil, settle == nil, let id = asking?.id, pointedTarget()?.id == id else { break }
-                if previous != id { attempts = 0; previous = id }
-                guard attempts < 3 else { break }
-                attempts += 1
-                hover(force: true)
-                if asking == nil { break }
-            }
-            if !Task.isCancelled { self?.focusRetry = nil }
-        }
-    }
-
     /// The screen says the focus moved: perhaps to the control under the
     /// pointer, whose click no longer waits. Nothing is asked here: the
     /// screen may have moved the focus itself.
@@ -1285,18 +1184,12 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
     /// A selection change updates click handling at the current pointer coordinates.
     func selectionMoved() {
         guard pointerActive else { return }
-        if arrowsMove { cancelHover(); arrowChose = true }
+        if arrowsMove { arrowChose = true }
         focusMoved()
     }
 
     /// A swipe moves the pointer only; the arrows still move a selection.
     var movesSelection: Bool { !pointerActive || arrowsMove }
-
-    /// Player track rows register their frames in both remote modes.
-    func hasFocus(on id: String) -> Bool {
-        guard let target = FluxPointerTargets.shared.target(id: id, in: layer) else { return false }
-        return holds(target)
-    }
 
     /// Whether `target` has the focus: its screen says so, or the control
     /// that has the focus stands where it stands. The screens with a focus
@@ -1304,16 +1197,13 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
     /// window, whose focus state then names none of them.
     private func holds(_ target: FluxPointerTargets.Target) -> Bool {
         if let holds = target.holds { return holds() }
-        // A binding can echo a rejected request. Only the focused control
-        // or its actual frame can confirm that a click will reach it.
-        if FluxFocusLedger.shared.real == target.id { return true }
+        if FluxPointerTargets.shared.focusedID == target.id { return true }
         guard let item = UIFocusSystem.focusSystem(for: view)?.focusedItem, let frame = frame(of: item) else { return false }
         return FluxPointerTarget.same(frame, target.frame)
     }
 
     private func updateIdleClick() {
-        let block = pointerActive && found && overNothing
-        if idleClick.isEnabled != block { idleClick.isEnabled = block }
+        idleClick.isEnabled = pointerActive && found && overNothing
     }
 
     // MARK: The thumb
@@ -1529,7 +1419,11 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
     /// list is not the one the scroll pointer stands for.
     private func railTarget() -> FluxPointerTargets.Target? {
         guard let token = rail, let list = FluxPointerTargets.shared.list(token) else { return nil }
-        return FluxPointerTargets.shared.target(at: position, tolerance: 60, in: layer, wholeIn: list.frame)
+        let whole = FluxPointerTargets.shared.targets(in: layer).filter { target in
+            list.frame.contains(CGPoint(x: target.frame.midX, y: target.frame.midY))
+                && target.full.width - target.frame.width <= 4 && target.full.height - target.frame.height <= 4
+        }
+        return FluxPointerTarget.pick(position, frames: whole.map(\.frame), tolerance: 60).map { whole[$0] }
     }
 
     /// What the pointer stands for: on a list, its row; elsewhere, the
@@ -1563,9 +1457,8 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
     }
 
     fileprivate func glided() {
-        guard pointerActive, FluxPointerState.shared.controller === self,
-              let token = rail, let list = FluxPointerTargets.shared.list(token), let scroll = list.scroll else {
-            leaveRail()
+        guard let token = rail, let list = FluxPointerTargets.shared.list(token), let scroll = list.scroll else {
+            stopGlide()
             return
         }
         let now = CACurrentMediaTime()
@@ -1609,15 +1502,12 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
         overNothing = true
         asking = nil
         updateIdleClick()
-        settleAfter = ContinuousClock.now + .milliseconds(80)
-        guard settle == nil else { return }
+        settle?.cancel()
         settle = Task { @MainActor [weak self] in
-            while let next = self?.settleAfter, next > ContinuousClock.now {
-                do { try await Task.sleep(until: next, clock: .continuous) } catch { return }
-            }
+            try? await Task.sleep(nanoseconds: 80_000_000)
             guard !Task.isCancelled, let self else { return }
             self.settle = nil
-            if self.pointerActive, FluxPointerState.shared.controller === self { self.hover(force: true) }
+            if self.pointerActive { self.hover(force: true) }
         }
     }
 
@@ -1632,8 +1522,7 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
     @objc private func playPauseWatched(_ watch: UILongPressGestureRecognizer) {
         switch watch.state {
         case .began: FluxPointerState.shared.playPauseWentDown()
-        case .ended: FluxPointerState.shared.playPauseWentUp()
-        case .cancelled, .failed: FluxPointerState.shared.cancelPlayPause()
+        case .ended, .cancelled, .failed: FluxPointerState.shared.playPauseWentUp()
         default: break
         }
     }
@@ -1681,13 +1570,9 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
         if cursor.alpha < 1 {
             UIView.animate(withDuration: 0.15) { self.cursor.alpha = 1 }
         }
-        // A run of movements extends one deadline, including every tick of a glide.
-        hideAfter = ContinuousClock.now + .seconds(4)
-        guard hideTask == nil else { return }
+        hideTask?.cancel()
         hideTask = Task { @MainActor [weak self] in
-            while let next = self?.hideAfter, next > ContinuousClock.now {
-                do { try await Task.sleep(until: next, clock: .continuous) } catch { return }
-            }
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
             guard !Task.isCancelled else { return }
             self?.hide(animated: true)
         }
@@ -2082,44 +1967,38 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
 private final class FluxArrowWatch: UIGestureRecognizer {
     var changed: (_ down: Bool) -> Void = { _ in }
     var interrupted: () -> Void = {}
-    private var down: Set<UIPress.PressType> = []
+    private var down = false
 
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent) {
         let arrows: Set<UIPress.PressType> = [.upArrow, .downArrow, .leftArrow, .rightArrow]
-        var received = false
-        for press in presses where arrows.contains(press.type) {
-            down.insert(press.type)
-            received = true
-        }
-        guard received else {
-            down.removeAll()
+        guard presses.contains(where: { arrows.contains($0.type) }) else {
+            down = false
             interrupted()
             state = .failed
             return
         }
+        down = true
         changed(true)
     }
 
     override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent) {
-        finish(presses)
+        rise()
+        state = .failed
     }
 
     override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent) {
-        finish(presses)
-    }
-
-    private func finish(_ presses: Set<UIPress>) {
-        guard !down.isEmpty else { return }
-        for press in presses { down.remove(press.type) }
-        guard down.isEmpty else { return }
-        changed(false)
+        rise()
         state = .failed
     }
 
     override func reset() {
         super.reset()
-        guard !down.isEmpty else { return }
-        down.removeAll()
+        rise()
+    }
+
+    private func rise() {
+        guard down else { return }
+        down = false
         changed(false)
     }
 }
@@ -2128,10 +2007,7 @@ private final class FluxArrowWatch: UIGestureRecognizer {
 /// holding the pointer.
 private final class FluxDisplayLinkProxy: NSObject {
     weak var owner: FluxPointerController?
-    @MainActor @objc func tick(_ link: CADisplayLink) {
-        guard let owner else { link.invalidate(); return }
-        owner.glided()
-    }
+    @MainActor @objc func tick(_ link: CADisplayLink) { owner?.glided() }
 }
 
 /// The pointer itself, as its settings draw it, that never takes a touch.
@@ -2538,33 +2414,21 @@ private final class FluxPointerToast: UIVisualEffectView {
     private final class Watch: UIGestureRecognizer {
         var target: (() -> Hold?)?
         private var deadline: Task<Void, Never>?
-        private var started: TimeInterval?
-        private static let delay = 0.65
 
         override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent) {
             guard !FluxRemoteKeys.shared.ownsNativePress("remote.select"),
                   presses.contains(where: { $0.type == .select }), let hold = target?() else { state = .failed; return }
-            cancelPending()
-            started = event.timestamp
-            let until = ContinuousClock.now + .seconds(Self.delay)
+            hold.began()
+            deadline?.cancel()
             deadline = Task { @MainActor [weak self, weak hold] in
-                try? await Task.sleep(until: until, clock: .continuous)
+                try? await Task.sleep(nanoseconds: 650_000_000)
                 guard !Task.isCancelled, let self, let hold, target?() === hold else { return }
-                started = nil
-                deadline = nil
                 hold.held()
             }
-            hold.began()
         }
-        override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent) {
-            // The release can reach the main actor before a delayed timer.
-            let held = started.map { event.timestamp - $0 >= Self.delay } ?? false
-            cancelPending()
-            if held { target?()?.held() }
-            state = .failed
-        }
+        override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent) { cancelPending(); state = .failed }
         override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent) { cancelPending(); state = .failed }
-        func cancelPending() { deadline?.cancel(); deadline = nil; started = nil }
+        func cancelPending() { deadline?.cancel(); deadline = nil }
         override func reset() { cancelPending(); super.reset() }
         override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { false }
         override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }

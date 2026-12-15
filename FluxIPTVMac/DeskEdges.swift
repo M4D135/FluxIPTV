@@ -51,7 +51,7 @@ import SwiftUI
     /// control with a focus of its own, as the field of the search or the
     /// rows of the settings.
     @ObservationIgnored private(set) var last: String?
-    @ObservationIgnored private var deadline: ContinuousClock.Instant?
+    @ObservationIgnored private var revision = 0
 
     /// The remote moved: the strips wait for a pause before they take it.
     func moved(to id: String?) {
@@ -62,29 +62,21 @@ import SwiftUI
     /// The strips stand back until the remote has paused.
     func rest() {
         if armed { armed = false }
-        let pause = Duration.seconds(FluxPressCadence.pause + 0.05)
-        let waiting = deadline != nil
-        deadline = .now + pause
-        guard !waiting else { return }
+        revision &+= 1
+        let mine = revision
         Task { @MainActor [weak self] in
-            // A run of presses postpones the same wake-up. Never retain a
-            // screen while waiting for a key to rise.
-            while let next = self?.deadline {
-                if next > ContinuousClock.now {
-                    try? await Task.sleep(until: next, clock: .continuous)
-                    continue
+            try? await Task.sleep(nanoseconds: UInt64((FluxPressCadence.pause + 0.05) * 1_000_000_000))
+            guard let self, self.revision == mine else { return }
+            if FluxRemoteKeys.shared.holdsDirection {
+                while FluxRemoteKeys.shared.holdsDirection, self.revision == mine {
+                    try? await Task.sleep(nanoseconds: 50_000_000)
                 }
-                if FluxRemoteKeys.shared.holdsDirection {
-                    repeat {
-                        try? await Task.sleep(for: .milliseconds(50))
-                    } while self != nil && FluxRemoteKeys.shared.holdsDirection
-                    self?.deadline = .now + pause
-                    continue
-                }
-                self?.deadline = nil
-                if !FluxPointerState.shared.active { self?.armed = true }
+                if self.revision == mine { self.rest() }
                 return
             }
+            // Under the pointer an edge is only an edge.
+            guard !FluxPointerState.shared.active else { return }
+            self.armed = true
         }
     }
 }

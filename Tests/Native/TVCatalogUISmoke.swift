@@ -500,10 +500,9 @@ private enum JournalFixture {
             // FLUX_UI_FRESH_OFFERS=1: the offer of the earlier episodes is asked
             // again, as on a television that never answered it (lot F).
             if ProcessInfo.processInfo.environment["FLUX_UI_FRESH_OFFERS"] == "1" {
-                let defaults = PersonalProfileStorage.defaults
-                for key in defaults.dictionaryRepresentation().keys
+                for key in UserDefaults.standard.dictionaryRepresentation().keys
                 where key.hasPrefix("fluxiptv.earlierEpisodes.") {
-                    defaults.removeObject(forKey: key)
+                    UserDefaults.standard.removeObject(forKey: key)
                 }
             }
             _playback = StateObject(wrappedValue: playback)
@@ -1836,8 +1835,6 @@ private enum JournalFixture {
         // is created; no focus or activation is injected by this preference.
         let environment = ProcessInfo.processInfo.environment
         let mappedAction: RemoteKeyAction? = environment["FLUX_UI_SELECT_KEY"] == "playPause" ? .select
-            : environment["FLUX_UI_BACK_KEY"] == "playPause" ? .back
-            : environment["FLUX_UI_DOWN_KEY"] == "playPause" ? .down
             : environment["FLUX_UI_RIGHT_KEY"] == "playPause" ? .right : nil
         if let mappedAction {
             var preferences = RemoteKeyPreferences(profile: .appleClickpad)

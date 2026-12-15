@@ -370,10 +370,7 @@ struct FluxDock: View {
     @State private var dragged: String?
     @State private var dragStartIndex = 0
     @State private var dragTranslation = 0.0
-    #if !os(tvOS)
-    @GestureState private var reordering = false
-    @State private var ignoreReleaseUntil: TimeInterval = 0
-    #endif
+    @State private var suppressActivation = false
     #if os(tvOS)
     /// Where the remote is in the bar, as its icons and the titles of its
     /// folder say it themselves. tvOS 26 does not draw the bar again for a
@@ -514,8 +511,6 @@ struct FluxDock: View {
             // under the pointer it follows the hand, picture by picture.
             .animation(still || hovering ? nil : .spring(response: 0.28, dampingFraction: 0.82), value: keyboardIndex)
             .coordinateSpace(name: "flux-dock")
-            // GestureState also resets when the drag is cancelled.
-            .onChange(of: reordering) { _, active in if !active { finishReordering() } }
             // The menu belongs to the plate; the transparent room around it
             // must leave a secondary click to the screen underneath.
             .contextMenu { menu }
@@ -557,7 +552,6 @@ struct FluxDock: View {
     /// The pointer starts the effect on the plate and keeps it while it stays
     /// over the enlarged icons, which reach past the plate.
     private func track(_ location: CGPoint) {
-        guard dragged == nil else { return }
         let insets = growthInsets
         let pad = Double(metrics.platePadding)
         let along = Double(vertical ? location.y - insets.top : location.x - insets.leading) - pad
@@ -565,7 +559,7 @@ struct FluxDock: View {
         let thickness = Double(vertical ? metrics.cell.width : metrics.cell.height) + pad * 2
         let onPlate = cross >= 0 && cross <= thickness && along >= -pad && along <= magnifier.length + pad
         guard hovering || onPlate else { return }
-        if pointer != along { pointer = along }
+        pointer = along
         if !hovering { hovering = true }
         report(magnifier.index(at: along).flatMap { tiles.indices.contains($0) ? tiles[$0] : nil })
     }
@@ -594,9 +588,7 @@ struct FluxDock: View {
         let focused = showsFocus && shownID == id
         let open = fan?.anchorID == id
         return FluxHoldButton(hold: hold(on: tile), action: {
-            #if !os(tvOS)
-            guard dragged == nil, ProcessInfo.processInfo.systemUptime >= ignoreReleaseUntil else { return }
-            #endif
+            guard !suppressActivation else { return }
             activate(tile.entry)
         }, holdLabel: tile.holdTitle ?? "", holdHint: tile.holdHint) {
             FluxDockCell(tile: tile, selected: tile.destination.map(selection.contains) ?? open, focused: focused,
@@ -706,17 +698,14 @@ struct FluxDock: View {
 
     private func reorderGesture(_ tile: DockTile) -> some Gesture {
         DragGesture(minimumDistance: 12, coordinateSpace: .named("flux-dock"))
-            .updating($reordering) { _, active, _ in active = true }
             .onChanged { value in
                 guard let current = tiles.firstIndex(where: { $0.id == tile.id }), let range = run(of: current) else { return }
                 if dragged != tile.id {
-                    dragged = tile.id; dragStartIndex = current; hovering = false; report(nil)
+                    dragged = tile.id; dragStartIndex = current; suppressActivation = true; hovering = false
                 }
                 let translation = Double(vertical ? value.translation.height : value.translation.width)
-                guard translation.isFinite, !range.isEmpty else { return }
-                let layout = magnifier
-                let wanted = Double(dragStartIndex) + translation / layout.pitch
-                let target = Int(max(Double(range.lowerBound), min(Double(range.upperBound - 1), wanted.rounded())))
+                let wanted = Double(dragStartIndex) + translation / magnifier.pitch
+                let target = max(range.lowerBound, min(range.upperBound - 1, Int(wanted.rounded())))
                 if target != current {
                     switch tile.entry {
                     case .destination(let item):
@@ -727,17 +716,19 @@ struct FluxDock: View {
                     }
                 }
                 // The icon stays under the pointer while its slot changes.
-                dragTranslation = translation - (layout.start(target) - layout.start(dragStartIndex))
+                dragTranslation = translation - (magnifier.start(target) - magnifier.start(dragStartIndex))
             }
-            .onEnded { _ in finishReordering() }
-    }
-
-    private func finishReordering() {
-        guard dragged != nil else { return }
-        ignoreReleaseUntil = ProcessInfo.processInfo.systemUptime + 0.2
-        withAnimation(still ? nil : .spring(response: 0.28, dampingFraction: 0.82)) {
-            dragged = nil; dragTranslation = 0
-        }
+            .onEnded { _ in
+                guard dragged != nil else { return }
+                withAnimation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.82)) {
+                    dragged = nil; dragTranslation = 0
+                }
+                // The button under the pointer must not fire for this release.
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 200_000_000)
+                    suppressActivation = false
+                }
+            }
     }
 
     /// What a secondary click offers on an icon, before the menu of the bar.

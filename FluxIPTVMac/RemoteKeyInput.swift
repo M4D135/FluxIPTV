@@ -34,27 +34,8 @@ import UIKit.UIGestureRecognizerSubclass
     }
     var action: ((RemoteKeyAction, RemoteKeyPhase) -> Bool)?
     var heldConsumed: ((RemoteKeyStroke) -> Void)?
-    fileprivate private(set) weak var owner: AnyObject?
-
-    fileprivate func attach(_ target: AnyObject) {
-        guard owner !== target else { return }
-        releaseAll()
-        recentConsumed = nil
-        recentMove = nil
-        owner = target
-    }
-
-    fileprivate func detach(_ target: AnyObject) {
-        guard owner === target else { return }
-        releaseAll()
-        action = nil
-        heldConsumed = nil
-        owner = nil
-    }
-
     private var timeout: Task<Void, Never>?
     private let defaults: UserDefaults
-    private static let selectHoldDelay = 0.65
     private static let directionHoldDelay = 0.6
     private static let repeatDelay = 0.3
     private struct Press {
@@ -172,15 +153,13 @@ import UIKit.UIGestureRecognizerSubclass
         let began = ContinuousClock.now
         var press = Press(action: intent, native: native, timestamp: timestamp, consumed: consumed)
         if intent.isDirection || intent == .select {
-            let holdDeadline = began + .seconds(intent == .select ? Self.selectHoldDelay : Self.directionHoldDelay)
+            let holdDeadline = began + .seconds(intent == .select ? 0.65 : Self.directionHoldDelay)
             press.timer = Task { @MainActor [weak self] in
                 try? await Task.sleep(until: holdDeadline, clock: .continuous)
                 guard !Task.isCancelled, let self, var current = down[stroke] else { return }
                 current.holdChecked = true
                 down[stroke] = current
                 let handled = action?(intent, .hold) ?? false
-                // Opening a sheet can synchronously release every key.
-                guard !Task.isCancelled, down[stroke] != nil else { return }
                 if handled || intent == .select {
                     current.held = true; current.consumed = true; down[stroke] = current
                     heldConsumed?(stroke)
@@ -207,8 +186,9 @@ import UIKit.UIGestureRecognizerSubclass
         guard let press = down.removeValue(forKey: stroke) else { return false }
         press.timer?.cancel(); press.repeating?.cancel()
         // A slow layout can leave both timers queued behind the release event.
-        // Only the remote has a repeat clock here. AppKit owns keyboard repeat.
-        if !cancelled, !press.native, press.action.isDirection, !press.held, stroke.code.hasPrefix("remote."),
+        // UIKit timestamps preserve the real duration even for a short tap
+        // received while the main thread is busy. Deliver one missed repeat.
+        if !cancelled, !press.native, press.action.isDirection, !press.held,
            let start = press.timestamp, let end = timestamp {
             let elapsed = end - start
             let handledHold = !press.holdChecked && elapsed >= Self.directionHoldDelay && action?(press.action, .hold) == true
@@ -216,13 +196,7 @@ import UIKit.UIGestureRecognizerSubclass
                 _ = action?(press.action, .repeatPress)
             }
         }
-        if !cancelled, !press.native, press.action == .select, !press.held {
-            if let start = press.timestamp, let end = timestamp, end - start >= Self.selectHoldDelay {
-                _ = action?(.select, .hold)
-            } else {
-                _ = action?(.select, .press)
-            }
-        }
+        if !cancelled && !press.native && press.action == .select && !press.held { _ = action?(.select, .press) }
         if press.consumed { recentConsumed = (stroke, ProcessInfo.processInfo.systemUptime) }
         return press.consumed
     }
@@ -349,7 +323,6 @@ private struct FluxRemoteKeyAdapter: NSViewRepresentable {
         /// that window, whichever of two was drawn last.
         func takeRouter() {
             let router = FluxRemoteKeys.shared
-            router.attach(self)
             if router.suspended != windowSuspended { router.suspended = windowSuspended }
             router.action = windowAction
         }
@@ -361,32 +334,19 @@ private struct FluxRemoteKeyAdapter: NSViewRepresentable {
                 shift: event.modifierFlags.contains(.shift),
                 systemModifier: !event.modifierFlags.intersection([.command, .control, .option]).isEmpty)
             if event.type == .keyUp {
-                return router.ended(pressedKeys.removeValue(forKey: event.keyCode) ?? stroke, timestamp: event.timestamp)
+                return router.ended(pressedKeys.removeValue(forKey: event.keyCode) ?? stroke)
             }
             if !event.isARepeat { pressedKeys[event.keyCode] = stroke }
             return router.began(pressedKeys[event.keyCode] ?? stroke, repeating: event.isARepeat,
-                                editingText: window.firstResponder is NSText, timestamp: event.timestamp,
+                                editingText: window.firstResponder is NSText,
                                 responderDirection: { self.windowAction?($0, .responderTransition) ?? false })
-        }
-        @objc private func resigned(_ notification: Notification) {
-            pressedKeys.removeAll()
-            FluxRemoteKeys.shared.detach(self)
-        }
-        func detach() {
-            NotificationCenter.default.removeObserver(self, name: NSWindow.didResignKeyNotification, object: nil)
-            if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
-            pressedKeys.removeAll()
-            FluxRemoteKeys.shared.detach(self)
         }
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            detach()
-            guard let host = window else { return }
-            NotificationCenter.default.addObserver(self, selector: #selector(resigned(_:)),
-                                                   name: NSWindow.didResignKeyNotification, object: host)
-            if host.isKeyWindow { takeRouter() }
+            if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
+            guard window != nil else { return }
             monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .systemDefined]) { [weak self] event in
-                guard let self, let window, window.isKeyWindow, NSApp.isActive,
+                guard let self, let window, NSApp.isActive,
                       event.window === window || (event.type == .systemDefined && NSApp.keyWindow === window) else { return event }
                 let router = FluxRemoteKeys.shared
                 // NX auxiliary consumer keys delivered to this application.
@@ -395,9 +355,8 @@ private struct FluxRemoteKeyAdapter: NSViewRepresentable {
                 if event.type == .systemDefined {
                     guard let media = RemoteMediaKeyEvent(subtype: Int(event.subtype.rawValue), data: event.data1) else { return event }
                     takeRouter()
-                    let consumed = media.isDown ? router.began(media.stroke, repeating: media.isRepeat,
-                                                               editingText: window.firstResponder is NSText, timestamp: event.timestamp)
-                                                : router.ended(media.stroke, timestamp: event.timestamp)
+                    let consumed = media.isDown ? router.began(media.stroke, repeating: media.isRepeat, editingText: window.firstResponder is NSText)
+                                                : router.ended(media.stroke)
                     return consumed ? nil : event
                 }
                 let consumed = routeKeyboardEvent(event)
@@ -408,11 +367,11 @@ private struct FluxRemoteKeyAdapter: NSViewRepresentable {
     func makeNSView(context: Context) -> Target { Target() }
     func updateNSView(_ view: Target, context: Context) {
         view.windowAction = action; view.windowSuspended = suspended
-        if view.window?.isKeyWindow == true { view.takeRouter() }
+        view.takeRouter()
     }
     static func dismantleNSView(_ view: Target, coordinator: ()) {
-        view.detach()
-        view.windowAction = nil
+        if let monitor = view.monitor { NSEvent.removeMonitor(monitor); view.monitor = nil }
+        FluxRemoteKeys.shared.releaseAll()
     }
 }
 #elseif os(tvOS)
@@ -439,37 +398,32 @@ private struct FluxRemoteKeyAdapter: UIViewRepresentable {
         }
         override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent) {
             let router = FluxRemoteKeys.shared
-            guard router.owner === self else { state = .failed; return }
+            var observed = false
             for press in presses {
                 guard press.key == nil, let stroke = Self.stroke(press.type) else { continue }
                 let typing = view?.window?.flatFirstResponder is any UIKeyInput
                 let consumed = router.began(stroke, editingText: typing, timestamp: event.timestamp)
-                if consumed || router.observes(stroke) { strokes.insert(stroke) }
+                if consumed || router.observes(stroke) { strokes.insert(stroke); observed = true }
                 owning = owning || consumed
             }
-            if owning && state == .possible { state = .began }
-            else if strokes.isEmpty && state == .possible { state = .failed }
+            if owning { state = .began }
+            else if !observed { state = .failed }
         }
         override func pressesChanged(_ presses: Set<UIPress>, with event: UIPressesEvent) {
             for stroke in strokes where FluxRemoteKeys.shared.consumes(stroke) { owning = true }
             if owning && state == .possible { state = .began }
         }
-        override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent) { finish(presses, cancelled: false, timestamp: event.timestamp) }
-        override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent) { finish(presses, cancelled: true, timestamp: event.timestamp) }
-        private func finish(_ presses: Set<UIPress>, cancelled: Bool, timestamp: TimeInterval) {
-            guard FluxRemoteKeys.shared.owner === self else { return }
-            // A second button can rise while the first is still held.
-            for press in presses {
-                guard press.key == nil, let stroke = Self.stroke(press.type), strokes.remove(stroke) != nil else { continue }
+        override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent) { finish(cancelled: false, timestamp: event.timestamp) }
+        override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent) { finish(cancelled: true, timestamp: event.timestamp) }
+        private func finish(cancelled: Bool, timestamp: TimeInterval) {
+            for stroke in strokes {
                 owning = FluxRemoteKeys.shared.ended(stroke, cancelled: cancelled, timestamp: timestamp) || owning
             }
-            guard strokes.isEmpty, state == .possible || state == .began || state == .changed else { return }
+            strokes.removeAll()
             state = owning ? (cancelled ? .cancelled : .ended) : .failed
         }
         override func reset() {
-            if FluxRemoteKeys.shared.owner === self {
-                for stroke in strokes { _ = FluxRemoteKeys.shared.ended(stroke, cancelled: true) }
-            }
+            for stroke in strokes { _ = FluxRemoteKeys.shared.ended(stroke, cancelled: true) }
             strokes.removeAll(); owning = false; super.reset()
         }
         override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { owning }
@@ -495,6 +449,7 @@ private struct FluxRemoteKeyAdapter: UIViewRepresentable {
     }
     func makeUIView(context: Context) -> Target {
         let view = Target()
+        FluxRemoteKeys.shared.heldConsumed = { [weak watch = view.watch] stroke in watch?.consumeHeld(stroke) }
         view.isUserInteractionEnabled = false; view.accessibilityElementsHidden = true
         view.watch.allowedPressTypes = [UIPress.PressType.upArrow, .downArrow, .leftArrow, .rightArrow,
                                         .select, .menu, .playPause, .pageUp, .pageDown].map { NSNumber(value: $0.rawValue) }
@@ -507,17 +462,10 @@ private struct FluxRemoteKeyAdapter: UIViewRepresentable {
         return view
     }
     func updateUIView(_ view: Target, context: Context) {
-        let router = FluxRemoteKeys.shared
-        if router.owner !== view.watch {
-            router.attach(view.watch)
-            router.heldConsumed = { [weak watch = view.watch] stroke in watch?.consumeHeld(stroke) }
-        }
-        router.suspended = suspended
-        router.action = action
+        FluxRemoteKeys.shared.suspended = suspended; FluxRemoteKeys.shared.action = action
     }
     static func dismantleUIView(_ view: Target, coordinator: ()) {
-        FluxRemoteKeys.shared.detach(view.watch)
-        view.watch.view?.removeGestureRecognizer(view.watch)
+        view.watch.view?.removeGestureRecognizer(view.watch); FluxRemoteKeys.shared.releaseAll(); FluxRemoteKeys.shared.heldConsumed = nil
     }
 }
 private extension UIView {
