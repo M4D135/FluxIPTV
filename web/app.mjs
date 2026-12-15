@@ -1951,21 +1951,31 @@ function offerNextEpisode() {
   const next = nextEpisode();
   // The end may be told twice (the device player, then the page): one countdown is enough.
   if (!next || prefs.nextEpisode !== "on" || !playDialog.open || nextEpisodeTimer) return;
+  const serial = playbackSerial, item = nowPlaying;
+  const current = () => playDialog.open && serial === playbackSerial && item === nowPlaying &&
+    video.ended && !video.seeking && prefs.nextEpisode === "on";
+  const advance = () => {
+    if (nextEpisodeTimer !== timer) return;
+    cancelNextEpisode();
+    if (current()) openPlayer(next);
+  };
   let left = 10;
   const card = $("#next-episode"), time = $("#next-episode-time");
   const tell = () => { time.textContent = uiText("Épisode suivant dans %@ s", left); };
   $("#next-episode-title").textContent = cleanEpisode(next, itemHistoryKeys.get(next.id)).title;
-  const play = button(uiText("Lire maintenant"), () => { cancelNextEpisode(); openPlayer(next); }, "play", "accent");
+  const play = button(uiText("Lire maintenant"), advance, "play", "accent");
   $("#next-episode-actions").replaceChildren(play, button(uiText("Annuler"), cancelNextEpisode, "close", "action-cancel"));
   tell();
   card.hidden = false;
   if (tvRemote) play.focus();
-  nextEpisodeTimer = setInterval(() => {
+  const timer = setInterval(() => {
+    if (nextEpisodeTimer !== timer) return;
+    if (!current()) { cancelNextEpisode(); return; }
     left -= 1;
-    if (left > 0) { tell(); return; }
-    cancelNextEpisode();
-    if (playDialog.open && nowPlaying?.id !== next.id) openPlayer(next);
+    if (left > 0) tell();
+    else advance();
   }, 1000);
+  nextEpisodeTimer = timer;
 }
 // The episodes of the series on screen, beside the picture, as the channels of the television
 // (David, 9/12): a season at a time, the one playing first; OK plays, Back closes.
@@ -3784,6 +3794,10 @@ playDialog.addEventListener("close", () => {
   if (homeShelf) void readHome();
 });
 const video = $("#player");
+// Do not let a pending countdown interrupt a replay or a manual seek.
+for (const event of ["play", "seeking", "seeked"]) {
+  video.addEventListener(event, () => { if (nextEpisodeTimer) cancelNextEpisode(); });
+}
 video.addEventListener("ended", recordPosition);
 video.addEventListener("ended",()=>{
   if (!playDialog.open || !nowPlaying || !video.ended) return;
