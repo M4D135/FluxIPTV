@@ -32,6 +32,9 @@ struct CatalogGroupingChoices: View {
     /// Whether the titles have a year, a genre and a rating to be gathered
     /// by: the films and the series, not the channels.
     var gathers = true
+    /// Whether the order of the categories is offered whatever the way of
+    /// gathering the films: the settings, where it also orders the channels.
+    var ordersAlways = false
     @FluxSetting(CatalogGrouping.storageKey) private var grouping = CatalogGrouping.defaultValue
     @FluxSetting(CatalogGroupOrder.storageKey) private var groupOrder = CatalogGroupOrder.defaultValue
 
@@ -39,7 +42,7 @@ struct CatalogGroupingChoices: View {
         if gathers {
             DeskChoice(title: "Regroupement", options: CatalogGrouping.allCases.map { ($0, $0.title) }, selection: $grouping)
         }
-        if !gathers || grouping == .provider {
+        if ordersAlways || !gathers || grouping == .provider {
             DeskChoice(title: "Ordre des catégories", options: CatalogGroupOrder.allCases.map { ($0, $0.title) }, selection: $groupOrder)
         }
     }

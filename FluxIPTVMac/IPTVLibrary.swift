@@ -128,8 +128,19 @@ final class IPTVLibrary: ObservableObject {
     private var languageCache: [IPTVMediaKind: (order: CatalogOrder, codes: Set<String>, results: CatalogResults)] = [:]
     /// How the column gathers the films and the series when it does not name
     /// the categories of the provider (Réglages › Bibliothèque, David, 15/12):
-    /// the facts of a kind are read once for a list, away from the screen.
-    private var groupingTables: [IPTVMediaKind: CatalogGroupingTable] = [:]
+    /// the facts of a kind are read once for a list, away from the screen,
+    /// and kept for the last three ways of gathering it (two bytes a title).
+    private var groupingTables: [IPTVMediaKind: [CatalogGroupingTable]] = [:]
+    private func groupingTable(_ grouping: CatalogGrouping, kind: IPTVMediaKind) -> CatalogGroupingTable? {
+        groupingTables[kind]?.last { $0.grouping == grouping }
+    }
+    private func keepGroupingTable(_ table: CatalogGroupingTable, kind: IPTVMediaKind) {
+        var tables = groupingTables[kind, default: []]
+        tables.removeAll { $0.grouping == table.grouping }
+        tables.append(table)
+        if tables.count > 3 { tables.removeFirst(tables.count - 3) }
+        groupingTables[kind] = tables
+    }
     /// What was shown gathered that way without a search nor a list, a few
     /// of each kind: come back to, it is there.
     private var groupedResults: [IPTVMediaKind: [GroupedResults]] = [:]
@@ -202,8 +213,15 @@ final class IPTVLibrary: ObservableObject {
         didSet { if oldValue != contentKind && !restoringBrowsing { changeBrowsingKind() } }
     }
     @Published var group: String? {
-        didSet { if oldValue != group && !restoringBrowsing { browsingFilterChanged() } }
+        didSet {
+            guard oldValue != group, !restoringBrowsing else { return }
+            groupGathering = scopeKind == contentKind ? scopeGrouping : keptGrouping(for: contentKind)
+            browsingFilterChanged()
+        }
     }
+    /// How the column gathered the titles when `group` was chosen in it: a
+    /// group of another way of gathering is left, whatever its name.
+    private var groupGathering = CatalogGrouping.provider
     @Published var groupSearch = "" {
         didSet { if oldValue != groupSearch { rememberBrowsingChange() } }
     }
@@ -1355,7 +1373,8 @@ final class IPTVLibrary: ObservableObject {
         guard loadedKinds.contains(contentKind) else { return nil }
         if scopeGrouping != .provider {
             // What the column gathered by a fact, once it is counted.
-            guard let scope = groupedScope, scope.kind == contentKind, scope.grouping == scopeGrouping else { return nil }
+            guard let scope = groupedScope, scope.kind == contentKind, scope.grouping == scopeGrouping,
+                  scope.codes == countryCodes else { return nil }
             return scope.results.slice(group: group).items.count
         }
         return catalogIndex.facetCount(contentKind, group: group, codes: countryCodes)
@@ -1408,7 +1427,8 @@ final class IPTVLibrary: ObservableObject {
         // field is a part of the section and keeps its query, as before.
         CatalogBrowsingState(group: group, search: Self.searchHasAScreen ? "" : search,
                              groupSearch: groupSearch, presetID: selectedPresetIDs[kind],
-                             continueOnly: continueOnly, catalogPage: catalogPage, browseItemID: browseItemID, countryCodes: countryCodes)
+                             continueOnly: continueOnly, catalogPage: catalogPage, browseItemID: browseItemID, countryCodes: countryCodes,
+                             gathering: groupGathering)
     }
 
     /// Memory is updated immediately; writing UserDefaults is coalesced while
@@ -1489,6 +1509,7 @@ final class IPTVLibrary: ObservableObject {
     private func applyBrowsingState(_ state: CatalogBrowsingState, place: String? = nil) {
         countryCodes = state.countryCodes
         group = state.group
+        groupGathering = state.gathering
         // A section shows what it holds; the screen of the search keeps its
         // query from one kind to the next, from its first page.
         if !searchScreen { search = Self.searchHasAScreen ? "" : state.search }
@@ -1508,7 +1529,7 @@ final class IPTVLibrary: ObservableObject {
             // title it remembers is judged on what the section will show.
             if Self.searchHasAScreen { stored.search = "" }
             let grouping = keptGrouping(for: contentKind)
-            let table = groupingTables[contentKind].flatMap { $0.grouping == grouping ? $0 : nil }
+            let table = groupingTable(grouping, kind: contentKind)
             let saved = loadedKinds.contains(contentKind)
                 ? stored.validated(kind: contentKind, index: catalogIndex, presets: presets, lists: autoLists + ruleLists, grouping: grouping, table: table)
                 : stored
@@ -1576,38 +1597,15 @@ final class IPTVLibrary: ObservableObject {
         let order = searchScreen ? (advancedOrder ?? keptOrder(for: kind)) : keptOrder(for: kind)
         let base = catalogIndex.unfiltered(kind)
         let grouping = keptGrouping(for: kind)
-        if grouping != .provider {
+        // The screen of the search shows all the titles found, without the
+        // column: nothing is gathered for it, and the column stays as it is.
+        if grouping != .provider, !searchScreen {
             updateGroupedResults(grouping, kind: kind, term: term, membership: membership, country: country, sequence: sequence,
                                  query: query, history: history, anchors: anchors, order: order, base: base,
                                  debounce: debounce, clear: clear, token: token)
             return
         }
-        let groupOrder = keptGroupOrder
-        if scopeGrouping != .provider || scopeKind != kind || scopeGroupRevision != base.revision || scopeGroupCodes != countryCodes
-            || scopeGroupOrder != groupOrder {
-            // Back from groups gathered by a fact: a year or a letter chosen is no category.
-            let wasGathered = scopeGrouping != .provider && scopeKind == kind
-            var names = countryCodes.isEmpty ? base.groups : base.groups.filter { catalogIndex.facetCount(kind, group: $0, codes: countryCodes) > 0 }
-            if groupOrder == .list {
-                // As the list first gives them (Réglages › Bibliothèque, 15/12).
-                var rank: [String: Int] = [:]
-                for (place, name) in catalogIndex.listedGroups(kind).enumerated() where rank[name] == nil { rank[name] = place }
-                names.sort { (rank[$0] ?? .max) < (rank[$1] ?? .max) }
-            }
-            scopeGroups = names
-            scopeGrouping = .provider
-            scopeKind = kind
-            groupedScope = nil
-            scopeGroupRevision = base.revision
-            scopeGroupCodes = countryCodes
-            scopeGroupOrder = groupOrder
-            if wasGathered, let group, catalogIndex.facetCount(kind, group: group, codes: countryCodes) == 0 {
-                restoringBrowsing = true
-                self.group = nil
-                restoringBrowsing = false
-                rememberBrowsingChange(chosen: true)
-            }
-        }
+        if grouping == .provider { nameProviderCategories(kind: kind, base: base) }
         if term.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && membership == nil && country.isEmpty && query == nil {
             if order == .provider {
                 catalogResults = catalogIndex.unfiltered(kind); isFiltering = false
@@ -1696,9 +1694,52 @@ final class IPTVLibrary: ObservableObject {
     private var keptGroupOrder: CatalogGroupOrder {
         CatalogGroupOrder(rawValue: UserDefaults.standard.string(forKey: CatalogGroupOrder.storageKey) ?? "") ?? .defaultValue
     }
-    /// The way of gathering the titles, or the order of the categories,
-    /// changed: the column and the titles in front follow.
-    func regroupCatalog() { updateResults() }
+    /// The column names the categories of the provider of `kind`, in the
+    /// order chosen, those of the languages kept; nothing is done when it
+    /// names them already.
+    private func nameProviderCategories(kind: IPTVMediaKind, base: CatalogResults) {
+        let groupOrder = keptGroupOrder
+        guard scopeGrouping != .provider || scopeKind != kind || scopeGroupRevision != base.revision || scopeGroupCodes != countryCodes
+                || scopeGroupOrder != groupOrder else { return }
+        // A to Z, or as the list first gives them (Réglages › Bibliothèque, 15/12).
+        var names = base.groups
+        if groupOrder == .list {
+            let present = Set(names)
+            names = catalogIndex.listedGroups(kind).filter { present.contains($0) }
+        }
+        if !countryCodes.isEmpty { names = names.filter { catalogIndex.facetCount(kind, group: $0, codes: countryCodes) > 0 } }
+        scopeGroups = names
+        scopeGrouping = .provider
+        scopeKind = kind
+        groupedScope = nil
+        scopeGroupRevision = base.revision
+        scopeGroupCodes = countryCodes
+        scopeGroupOrder = groupOrder
+    }
+
+    /// The way of gathering the films and the series changed: the column
+    /// and the titles in front follow. A group of the former way is left
+    /// for all the titles, and the remote stays on the one it rests on.
+    /// The channels keep their categories: nothing changes for them.
+    func regroupCatalog() {
+        guard contentKind != .live else { return }
+        let grouping = keptGrouping(for: contentKind)
+        if group != nil, groupGathering != grouping {
+            restoringBrowsing = true
+            group = nil
+            restoringBrowsing = false
+            rememberBrowsingChange(chosen: true)
+        }
+        groupGathering = grouping
+        updateResults()
+    }
+
+    /// The order of the categories of the provider changed: the column alone
+    /// follows, the titles in front stay as they are.
+    func reorderCategories() {
+        guard scopeGrouping == .provider, scopeKind == contentKind, keptGrouping(for: contentKind) == .provider else { return }
+        nameProviderCategories(kind: contentKind, base: catalogIndex.unfiltered(contentKind))
+    }
 
     /// `updateResults` when the column gathers the titles by a fact of each:
     /// the facts of the kind are read once (`CatalogGroupingTable`), then each
@@ -1740,13 +1781,13 @@ final class IPTVLibrary: ObservableObject {
                                    : languageCache[kind].flatMap { $0.order == order && $0.codes == country ? $0.results : nil })
                 : nil
             if let ungathered { catalogResults = ungathered }
-            else if catalogResults.kind != kind || (clear && !plain) { catalogResults = CatalogResults(kind: kind) }
+            else if catalogResults.kind != kind || clear { catalogResults = CatalogResults(kind: kind) }
             isFiltering = true
         }
         let needsShown = shown == nil
         let needsScope = scope == nil && !(plain && country == codes)
         let index = catalogIndex
-        let table = groupingTables[kind].flatMap { $0.grouping == grouping ? $0 : nil }
+        let table = groupingTable(grouping, kind: kind)
         let sorted = plain && country.isEmpty ? orderCache[kind]?[order] : nil
         let languages = plain && !country.isEmpty ? languageCache[kind].flatMap { $0.order == order && $0.codes == country ? $0.results : nil } : nil
         filterTask = Task { @MainActor [weak self] in
@@ -1775,7 +1816,7 @@ final class IPTVLibrary: ObservableObject {
             let result = await withTaskCancellationHandler(operation: { try? await worker.value }, onCancel: { worker.cancel() })
             guard let self, !Task.isCancelled, self.filterToken == token else { return }
             if let result {
-                self.groupingTables[kind] = result.table
+                self.keepGroupingTable(result.table, kind: kind)
                 if plain, let found = result.base {
                     if country.isEmpty { if order != .provider { self.orderCache[kind, default: [:]][order] = found } }
                     else { self.languageCache[kind] = (order, country, found) }
@@ -1820,7 +1861,7 @@ final class IPTVLibrary: ObservableObject {
     /// gathering, or other languages, can empty it.
     private func reconcileGroupedSelection() {
         if let group, let scope = groupedScope, scope.kind == contentKind, scope.codes == countryCodes,
-           scope.grouping == keptGrouping(for: contentKind), !scopeGroups.contains(group) {
+           scope.grouping == keptGrouping(for: contentKind), !scopeGroups.contains(group) || groupGathering != scope.grouping {
             restoringBrowsing = true
             self.group = nil
             restoringBrowsing = false

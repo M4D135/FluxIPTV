@@ -10,6 +10,10 @@ public struct CatalogBrowsingState: Codable, Equatable, Sendable {
         set { countryCodes = newValue.map { [$0] } ?? [] }
     }
     public var group: String?
+    /// How the column gathered the titles when `group` was chosen: « ? »
+    /// of the years is not « ? » of the ratings, nor a category « Action »
+    /// the genre « Action ». A section saved before 0.9.72 had categories.
+    public var gathering: CatalogGrouping
     public var search: String
     public var groupSearch: String
     public var presetID: String?
@@ -19,9 +23,11 @@ public struct CatalogBrowsingState: Codable, Equatable, Sendable {
 
     public init(countryCode: String? = nil, group: String? = nil, search: String = "",
                 groupSearch: String = "", presetID: String? = nil, continueOnly: Bool = false,
-                catalogPage: Int = 0, browseItemID: String? = nil, countryCodes: Set<String> = []) {
+                catalogPage: Int = 0, browseItemID: String? = nil, countryCodes: Set<String> = [],
+                gathering: CatalogGrouping = .provider) {
         self.countryCodes = countryCode.map { countryCodes.union([$0]) } ?? countryCodes
         self.group = group
+        self.gathering = gathering
         self.search = search
         self.groupSearch = groupSearch
         self.presetID = presetID
@@ -45,6 +51,10 @@ public struct CatalogBrowsingState: Codable, Equatable, Sendable {
         result.countryCodes.formIntersection(available)
         let complete = index.unfiltered(kind)
         let gathered = grouping != .provider && kind != .live
+        // A group of another way of gathering is left, whatever its name.
+        let way = gathered ? grouping : .provider
+        if result.group != nil, result.gathering != way { result.group = nil }
+        result.gathering = way
         if let group = result.group {
             if !gathered {
                 if index.facetCount(kind, group: group, codes: result.countryCodes) == 0 { result.group = nil }
@@ -75,7 +85,7 @@ public struct CatalogBrowsingState: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case countryCodes, group, search, groupSearch, presetID, continueOnly, catalogPage, browseItemID
+        case countryCodes, group, gathering, search, groupSearch, presetID, continueOnly, catalogPage, browseItemID
     }
 
     public init(from decoder: Decoder) throws {
@@ -88,6 +98,8 @@ public struct CatalogBrowsingState: Codable, Equatable, Sendable {
             countryCodes = old.map { [$0] } ?? []
         }
         group = try values.decodeIfPresent(String.self, forKey: .group)
+        // Read leniently: a way of gathering of a later version is none.
+        gathering = (try? values.decodeIfPresent(String.self, forKey: .gathering)).flatMap { $0.flatMap(CatalogGrouping.init(rawValue:)) } ?? .provider
         search = try values.decodeIfPresent(String.self, forKey: .search) ?? ""
         groupSearch = try values.decodeIfPresent(String.self, forKey: .groupSearch) ?? ""
         presetID = try values.decodeIfPresent(String.self, forKey: .presetID)

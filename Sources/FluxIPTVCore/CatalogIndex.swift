@@ -93,6 +93,9 @@ public struct CatalogItems: RandomAccessCollection, Equatable, ExpressibleByArra
     fileprivate func ratingTenths(at position: Int) -> Int? {
         CatalogGrouping.ratingTenths(storage[Int(place(position))].details.rating)
     }
+    fileprivate func ratingThousandths(at position: Int) -> Int? {
+        CatalogGrouping.ratingThousandths(storage[Int(place(position))].details.rating)
+    }
     fileprivate func genre(at position: Int) -> String? { storage[Int(place(position))].details.genre }
     fileprivate func addedOn(at position: Int) -> UInt16? { storage[Int(place(position))].addedOn }
 
@@ -681,6 +684,10 @@ public struct CatalogIndex: Sendable {
     private let languageCodes: [String]
     private let mediaLanguages: [IPTVMediaKind: [MediaLanguage]]
     private let mediaLanguagesByGroup: [IPTVMediaKind: [String: [String: Int]]]
+    /// The labels in front of titles that name their language, « FR », « 4K-FR »:
+    /// shared by enough titles (`titleLabelThreshold`). The first letter of a
+    /// title is read past them, not past a lone « It - ».
+    private let titleLanguageLabels: Set<String>
 
     public init(_ items: [IPTVItem] = [], sourceVersions: CatalogVersions? = nil) {
         // Provider duplicates would otherwise violate SwiftUI's stable identity contract.
@@ -781,6 +788,7 @@ public struct CatalogIndex: Sendable {
         for (label, use) in labelUse where use >= Self.titleLabelThreshold {
             if let code = MediaLanguage.detectCode(in: label) { labelCodes[label] = code }
         }
+        titleLanguageLabels = Set(labelCodes.keys)
         var groupCodes: [String: String] = [:]
         var detected: [IPTVMediaKind: [String]] = [:]
         var found: [IPTVMediaKind: [String: Int]] = [:]
@@ -987,7 +995,7 @@ public struct CatalogIndex: Sendable {
             var facts = [Int16](repeating: -1, count: items.count)
             for (n, position) in positions.enumerated() {
                 if n.isMultiple(of: 4096) { try Task.checkCancellation() }
-                if let fact = order == .year ? items.releaseYear(at: position) : items.ratingTenths(at: position) {
+                if let fact = order == .year ? items.releaseYear(at: position) : items.ratingThousandths(at: position) {
                     facts[position] = Int16(fact)
                 }
             }
@@ -1024,13 +1032,8 @@ public struct CatalogIndex: Sendable {
         // are few, and so are the labels of their languages.
         var genres: [String: UInt16] = [:]
         var spellings: [[UInt8]: UInt16] = [:]
-        var labels: [String: Bool] = [:]
-        func isLanguage(_ label: String) -> Bool {
-            if let known = labels[label] { return known }
-            let found = MediaLanguage.detectCode(in: label) != nil
-            labels[label] = found
-            return found
-        }
+        let languageLabels = titleLanguageLabels
+        func isLanguage(_ label: String) -> Bool { languageLabels.contains(label) }
         for position in 0..<items.count {
             if position.isMultiple(of: 2048) { try Task.checkCancellation() }
             let group: UInt16
@@ -1055,11 +1058,17 @@ public struct CatalogIndex: Sendable {
                     group = known
                 } else {
                     // « Action », « ACTION » and « action » are one genre,
-                    // named as the list first writes it.
+                    // named the same way whatever the order of the list.
                     let found: UInt16
                     if let first = CatalogGrouping.firstGenre(raw) {
                         let folded = CatalogSearch.fold(first)
-                        if let same = spellings[folded] { found = same } else { found = number(first); spellings[folded] = found }
+                        if let same = spellings[folded] {
+                            found = same
+                            let named = names[Int(same)]
+                            if named != first, CatalogGrouping.prefers(first, over: named) {
+                                numbers[named] = nil; numbers[first] = same; names[Int(same)] = first
+                            }
+                        } else { found = number(first); spellings[folded] = found }
                     } else {
                         found = number(CatalogGrouping.unknownKey)
                     }

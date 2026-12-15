@@ -29,11 +29,26 @@ final class CatalogGroupingTests: XCTestCase {
         XCTAssertNil(CatalogGrouping.year(of: nil, name: "2001 l'odyssée de l'espace"))
         XCTAssertNil(CatalogGrouping.year(of: nil, name: "Film (1234)"))
         XCTAssertEqual(CatalogGrouping.year(of: nil, name: "Film (1999) (2001)"), 2001)
+        // The labels of its file may follow the year in its brackets.
+        XCTAssertEqual(CatalogGrouping.year(of: nil, name: "Dune (2021 VF) HD"), 2021)
+        XCTAssertEqual(CatalogGrouping.year(of: nil, name: "Dune [2021 MULTI 4K]"), 2021)
+        XCTAssertNil(CatalogGrouping.year(of: nil, name: "Dune (2021 été)"))
+        XCTAssertNil(CatalogGrouping.year(of: nil, name: "Dune (2021 "))
+        XCTAssertNil(CatalogGrouping.year(of: nil, name: "Dune (VF)"))
     }
 
-    func testTheRatingInTenths() {
+    func testTheRatingInTenths() throws {
         XCTAssertEqual(CatalogGrouping.ratingTenths("7.2"), 72)
-        XCTAssertEqual(CatalogGrouping.ratingTenths("7,25"), 72)
+        XCTAssertEqual(CatalogGrouping.ratingTenths("7,25"), 73)
+        // To the nearest tenth: the screens write « 8,0 » of 7.96.
+        XCTAssertEqual(CatalogGrouping.ratingTenths("7.96"), 80)
+        XCTAssertEqual(CatalogGrouping.ratingKey(tenths: try XCTUnwrap(CatalogGrouping.ratingTenths("8.96"))), "★ 9 – 10")
+        // The order of the best rated reads more: 7.91 and 7.99 are not tied.
+        XCTAssertEqual(CatalogGrouping.ratingThousandths("7.91"), 7_910)
+        XCTAssertEqual(CatalogGrouping.ratingThousandths("7.99"), 7_990)
+        XCTAssertEqual(CatalogGrouping.ratingThousandths("7.2567"), 7_256)
+        XCTAssertEqual(CatalogGrouping.ratingThousandths("72"), 7_200)
+        XCTAssertEqual(CatalogGrouping.ratingThousandths("10"), 10_000)
         XCTAssertEqual(CatalogGrouping.ratingTenths(" 8"), 80)
         XCTAssertEqual(CatalogGrouping.ratingTenths("10"), 100)
         XCTAssertEqual(CatalogGrouping.ratingTenths("72"), 72)
@@ -85,6 +100,28 @@ final class CatalogGroupingTests: XCTestCase {
         XCTAssertEqual(CatalogGrouping.letter(of: "A.I. Intelligence artificielle"), "A")
         XCTAssertEqual(CatalogGrouping.letter(of: "Anatomie d'une chute"), "A")
         XCTAssertEqual(CatalogGrouping.letter(of: "Lola"), "L")
+        // Nor under the signs that open it.
+        XCTAssertEqual(CatalogGrouping.letter(of: "« Le Parrain »"), "P")
+        XCTAssertEqual(CatalogGrouping.letter(of: "FR - « Le Parrain »"), "P")
+        XCTAssertEqual(CatalogGrouping.letter(of: "\u{201C}The Matrix\u{201D}"), "M")
+        XCTAssertEqual(CatalogGrouping.letter(of: "(Les) Misérables"), "L")
+        // Another alphabet after the label of a language.
+        XCTAssertEqual(CatalogGrouping.letter(of: "FR - Брат"), CatalogGrouping.othersKey)
+        XCTAssertEqual(CatalogGrouping.letter(of: "JP - 千と千尋"), CatalogGrouping.othersKey)
+    }
+
+    func testALabelCountsAsALanguageWhereTheCatalogueCountsIt() throws {
+        // A lone « It - » is the first word of a title; « FR - », shared by
+        // enough titles, is a language, even before another alphabet.
+        let index = CatalogIndex([
+            item(1, "It - Chapter Two"), item(2, "FR - Zodiac"), item(3, "FR - Alien"), item(4, "FR - Брат"), item(5, "FR - Babel"),
+        ])
+        let table = try XCTUnwrap(index.groupingTable(.letter, kind: .movie))
+        let letters = try index.regrouped(index.unfiltered(.movie), by: table)
+        XCTAssertEqual(letters.slice(group: "I").items.map(\.name), ["It - Chapter Two"])
+        XCTAssertEqual(letters.slice(group: "Z").items.map(\.name), ["FR - Zodiac"])
+        XCTAssertEqual(letters.slice(group: CatalogGrouping.othersKey).items.map(\.name), ["FR - Брат"])
+        XCTAssertNil(letters.groups.first { $0 == "F" })
     }
 
     func testTheOrderOfTheGroupsInTheColumn() {
@@ -133,11 +170,14 @@ final class CatalogGroupingTests: XCTestCase {
         let results = try index.regrouped(index.unfiltered(.movie), by: table)
         XCTAssertEqual(results.slice(group: "Action").items.map(\.name), ["Un", "Deux", "Cinq"])
         XCTAssertEqual(results.slice(group: "?").items.map(\.name), ["Quatre"])
+        // Named the same way whatever comes first in the list.
+        let other = CatalogIndex([item(2, "Deux", genre: "ACTION"), item(5, "Cinq", genre: "action"), item(1, "Un", genre: "Action")])
+        XCTAssertEqual(try XCTUnwrap(other.groupingTable(.genre, kind: .movie)).names, ["Action"])
     }
 
     func testTheRatingsTheLettersAndTheMonths() throws {
         let index = CatalogIndex([
-            item(1, "FR - Zodiac", rating: "8.1", added: 9_480), item(2, "EN - alien", rating: "0", added: 9_449),
+            item(1, "FR - Zodiac", rating: "8.1", added: 9_480), item(2, "FR - alien", rating: "0", added: 9_449),
             item(3, "FR - été", rating: "9.3"), item(4, "Брат", rating: "6", added: 9_480), item(5, "FR - 1917", rating: "8.6"),
         ])
         let ratings = try index.regrouped(index.unfiltered(.movie), by: try XCTUnwrap(index.groupingTable(.rating, kind: .movie)))
@@ -171,27 +211,58 @@ final class CatalogGroupingTests: XCTestCase {
     func testTheGroupASectionRemembersIsJudgedOnTheWayOfGathering() throws {
         let index = CatalogIndex([item(1, "Un", year: "2001"), item(2, "Deux", year: "2002"), item(3, "Trois")])
         let table = try XCTUnwrap(index.groupingTable(.year, kind: .movie))
-        let year = CatalogBrowsingState(group: "2002", browseItemID: "movie-2")
+        let year = CatalogBrowsingState(group: "2002", browseItemID: "movie-2", gathering: .year)
         let kept = year.validated(kind: .movie, index: index, presets: FavoritePresets(), grouping: .year, table: table)
         XCTAssertEqual(kept.group, "2002")
         XCTAssertEqual(kept.browseItemID, "movie-2")
         // The title the remote rested on, out of the year chosen, is let go.
-        let elsewhere = CatalogBrowsingState(group: "2002", browseItemID: "movie-1")
+        let elsewhere = CatalogBrowsingState(group: "2002", browseItemID: "movie-1", gathering: .year)
             .validated(kind: .movie, index: index, presets: FavoritePresets(), grouping: .year, table: table)
         XCTAssertEqual(elsewhere.group, "2002")
         XCTAssertNil(elsewhere.browseItemID)
         // The unknown year is a group too.
-        XCTAssertEqual(CatalogBrowsingState(group: CatalogGrouping.unknownKey, browseItemID: "movie-3")
+        XCTAssertEqual(CatalogBrowsingState(group: CatalogGrouping.unknownKey, browseItemID: "movie-3", gathering: .year)
             .validated(kind: .movie, index: index, presets: FavoritePresets(), grouping: .year, table: table).browseItemID, "movie-3")
-        // A category of the provider is no group of the years.
+        // A category of the provider is no group of the years, read or not:
+        // all the titles stand, and the remote stays on its own.
         let category = CatalogBrowsingState(group: "FR - ACTION", browseItemID: "movie-1")
-        XCTAssertNil(category.validated(kind: .movie, index: index, presets: FavoritePresets(), grouping: .year, table: table).group)
-        // Until the years are read, what was remembered waits for them.
-        let waiting = category.validated(kind: .movie, index: index, presets: FavoritePresets(), grouping: .year)
-        XCTAssertEqual(waiting.group, "FR - ACTION")
+        let gathered = category.validated(kind: .movie, index: index, presets: FavoritePresets(), grouping: .year, table: table)
+        XCTAssertNil(gathered.group)
+        XCTAssertEqual(gathered.browseItemID, "movie-1")
+        XCTAssertEqual(gathered.gathering, .year)
+        XCTAssertNil(category.validated(kind: .movie, index: index, presets: FavoritePresets(), grouping: .year).group)
+        // Until the years are read, a year remembered waits for them.
+        let waiting = CatalogBrowsingState(group: "2002", browseItemID: "movie-1", gathering: .year)
+            .validated(kind: .movie, index: index, presets: FavoritePresets(), grouping: .year)
+        XCTAssertEqual(waiting.group, "2002")
         XCTAssertEqual(waiting.browseItemID, "movie-1")
         // And a year is no category of the provider.
         XCTAssertNil(year.validated(kind: .movie, index: index, presets: FavoritePresets()).group)
+        // « ? » of the years is not « ? » of the ratings, though both exist.
+        let rated = CatalogIndex([item(1, "Un", year: "2001"), item(2, "Deux", rating: "7"), item(3, "Trois")])
+        let ratings = try XCTUnwrap(rated.groupingTable(.rating, kind: .movie))
+        XCTAssertTrue(ratings.names.contains(CatalogGrouping.unknownKey))
+        let unknownYear = CatalogBrowsingState(group: CatalogGrouping.unknownKey, browseItemID: "movie-2", gathering: .year)
+            .validated(kind: .movie, index: rated, presets: FavoritePresets(), grouping: .rating, table: ratings)
+        XCTAssertNil(unknownYear.group)
+        XCTAssertEqual(unknownYear.browseItemID, "movie-2")
+        // Nor is the category « Action » the genre « Action ».
+        let named = CatalogIndex([item(1, "Un", group: "Action", genre: "Action"), item(2, "Deux", group: "Action", genre: "Drame")])
+        let genres = try XCTUnwrap(named.groupingTable(.genre, kind: .movie))
+        XCTAssertNil(CatalogBrowsingState(group: "Action").validated(kind: .movie, index: named, presets: FavoritePresets(),
+                                                                       grouping: .genre, table: genres).group)
+    }
+
+    func testTheWayOfGatheringIsKeptWithTheSection() throws {
+        let state = CatalogBrowsingState(group: "2002", gathering: .year)
+        let copy = try JSONDecoder().decode(CatalogBrowsingState.self, from: JSONEncoder().encode(state))
+        XCTAssertEqual(copy, state)
+        // Saved before 0.9.72, or by a later version that gathers otherwise.
+        let older = try JSONDecoder().decode(CatalogBrowsingState.self, from: Data(#"{"group":"FR - ACTION","countryCodes":[]}"#.utf8))
+        XCTAssertEqual(older.gathering, .provider)
+        let later = try JSONDecoder().decode(CatalogBrowsingState.self, from: Data(#"{"group":"x","gathering":"studio"}"#.utf8))
+        XCTAssertEqual(later.gathering, .provider)
+        XCTAssertEqual(later.group, "x")
     }
 
     func testASearchAndAListAreGatheredToo() throws {
@@ -240,6 +311,9 @@ final class CatalogGroupingTests: XCTestCase {
         // A search keeps the order chosen.
         XCTAssertEqual(try index.matching(kind: .movie, search: "u", order: .rating).all.items.map(\.name),
                        ["Deux", "Quatre (2024)", "Un (1999)"])
+        // Two ratings that the tenths would tie keep their order.
+        let close = CatalogIndex([item(1, "Un", rating: "7.91"), item(2, "Deux", rating: "7.99"), item(3, "Trois", rating: "7.9")])
+        XCTAssertEqual(try close.unfiltered(.movie, order: .rating).all.items.map(\.name), ["Deux", "Un", "Trois"])
     }
 
     func testTheOrdersOfferedAndThoseAListThatFillsItselfKeeps() {

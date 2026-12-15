@@ -298,7 +298,16 @@ public struct XtreamClient: Sendable {
             return url
         }
         let trailer = TrailerPreviewRoute.preferredURL(from: candidates)
-        return IPTVDetails(synopsis: value("plot","description","overview"), year: value("year","releaseDate","release_date","releasedate","air_date"), duration: value("duration","episode_run_time"), rating: value("rating","rating_5based"), genre: value("genre"), cast: value("cast","actors"), director: value("director","directors"), trailerURL: trailer,
+        // A rating out of ten; some providers give it out of five only, which
+        // the screens and the groups of the ratings double, as the page does.
+        func rating() -> String? {
+            if let given = value("rating"), CatalogGrouping.ratingTenths(given) != nil { return given }
+            if let five = value("rating_5based").flatMap({ Double($0.replacingOccurrences(of: ",", with: ".")) }), five > 0, five <= 5 {
+                return String(format: "%.1f", five * 2)
+            }
+            return value("rating")
+        }
+        return IPTVDetails(synopsis: value("plot","description","overview"), year: value("year","releaseDate","release_date","releasedate","air_date"), duration: value("duration","episode_run_time"), rating: rating(), genre: value("genre"), cast: value("cast","actors"), director: value("director","directors"), trailerURL: trailer,
                            originalTitle: value("o_name","original_name","original_title"), tmdbID: value("tmdb_id","tmdb").flatMap(Self.filmNumber))
     }
 

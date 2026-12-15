@@ -1547,7 +1547,7 @@ struct FluxScreen: View, Equatable {
         .onChange(of: catalogScrollAxis) { _, _ in recenterCatalogSelection() }
         .onChange(of: catalogOrder) { _, _ in library.reorderCatalog() }
         .onChange(of: catalogGrouping) { _, _ in library.regroupCatalog() }
-        .onChange(of: catalogGroupOrder) { _, _ in library.regroupCatalog() }
+        .onChange(of: catalogGroupOrder) { _, _ in library.reorderCategories() }
         .onChange(of: catalogHorizontalRows) { _, _ in recenterCatalogSelection() }
         #if os(tvOS)
         .onChange(of: searchFocus) { _, focused in
@@ -2248,7 +2248,9 @@ struct FluxScreen: View, Equatable {
         .onChange(of: dockShown) { _, _ in updateColumns(geometry.size.width) }
         .onChange(of: shortcutDockVisible) { _, _ in updateColumns(geometry.size.width) }
         .onChange(of: density) { _, _ in updateColumns(geometry.size.width) }
-        .onChange(of: [catalogLook.rawValue, catalogSpacing.rawValue]) { _, _ in
+        // The names under the sleeves, and the size of their letters, make
+        // the cells taller: as many of them a row as two whole rows allow.
+        .onChange(of: [catalogLook.rawValue, catalogSpacing.rawValue, sleeveNames.rawValue, String(deskNameRoom)]) { _, _ in
             updateColumns(geometry.size.width)
             recenterCatalogSelection()
         }
@@ -3910,19 +3912,22 @@ struct FluxScreen: View, Equatable {
     /// `compact`: a key of the column, of the line above the catalogue or of
     /// the foot of a page, finer since the 0.9.18 (`LiveTVScopeLabel.font`):
     /// 44 points high instead of 62.
+    /// `verbatim`: the title is a name of the list, a category or a genre,
+    /// written as it is in every language of the interface.
     private func navButton(_ title: String, icon: String, id: String, active: Bool = false, iconOnly: Bool = false, compact: Bool = false, hold: (() -> Void)? = nil,
-                           action: @escaping () -> Void) -> some View {
+                           verbatim: Bool = false, action: @escaping () -> Void) -> some View {
         let radius = Desk.tv(compact ? 13 : 16)
+        let label = verbatim ? Text(verbatim: title) : Text(LocalizedStringKey(title))
         return FluxHoldButton(hold: hold, action: { pointerSelect(id); action() }) {
             FluxFocused(id: id, logical: selectedByKeyboard(id)) { focused in
                 HStack(spacing: Desk.tv(6)) {
                     Image(systemName: icon)
                     #if os(iOS)
-                    if !iconOnly && sizeClass != .compact { Text(LocalizedStringKey(title)).lineLimit(1) }
+                    if !iconOnly && sizeClass != .compact { label.lineLimit(1) }
                     #elseif os(macOS)
-                    if !iconOnly && (!compactChrome || id.hasPrefix("tab-") || id == "categories") { Text(LocalizedStringKey(title)).lineLimit(1) }
+                    if !iconOnly && (!compactChrome || id.hasPrefix("tab-") || id == "categories") { label.lineLimit(1) }
                     #else
-                    if !iconOnly { Text(LocalizedStringKey(title)).lineLimit(1) }
+                    if !iconOnly { label.lineLimit(1) }
                     #endif
                 }
                 // The keys of the desk are those of a television, at the size of the window.
@@ -3933,7 +3938,7 @@ struct FluxScreen: View, Equatable {
                 .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(FluxSelection.frame(focused, otherwise: Color.white.opacity(active ? 0.18 : 0.04)), lineWidth: focused ? FluxSelection.line : 1).allowsHitTesting(false))
                 .fluxFocusLift(focused, in: RoundedRectangle(cornerRadius: radius))
             }
-        }.buttonStyle(FluxBareButtonStyle()).fluxFocus(nativeFocus, id: id).id(id).accessibilityLabel(LocalizedStringKey(title)).fluxHelp(title)
+        }.buttonStyle(FluxBareButtonStyle()).fluxFocus(nativeFocus, id: id).id(id).accessibilityLabel(label).fluxHelp(title)
             .accessibilityIdentifier("navigation-\(id)")
     }
 
@@ -4583,7 +4588,8 @@ struct FluxScreen: View, Equatable {
                 if facetAvailable { liveCountryButton }
                 #endif
                 navButton("Toutes", icon: "square.grid.2x2", id: "group-all", active: showingAllCatalog) { showAllCatalog() }
-                navButton(group.map { library.groupTitle($0) } ?? "Catégories", icon: "line.3.horizontal.decrease", id: "categories", active: group != nil) { showingGroups = true }
+                navButton(group.map { library.groupTitle($0) } ?? "Catégories", icon: "line.3.horizontal.decrease", id: "categories", active: group != nil,
+                          verbatim: group != nil) { showingGroups = true }
                 if group != nil { Button { self.group = nil } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain).accessibilityLabel("Effacer le filtre") }
                 Spacer(minLength: 0)
                 if library.contentKind == .movie { navButton("À reprendre", icon: "clock.arrow.circlepath", id: "continue-only", active: continueOnly) { toggleResumeFilter() } }
@@ -11888,6 +11894,9 @@ extension FluxScreen {
             let item = entry.item
             let scale = !entry.focused ? 1 : item.kind == .live ? Desk.liveSelectionScale : catalogLook == .large ? Desk.largeSelectionScale : Desk.catalogSelectionScale
             let size = CGSize(width: cell.width * scale, height: cell.height * scale)
+            // With its name under it, the sleeve grows upward and to the
+            // sides: its foot stays where it was, above the first line.
+            let rise = item.kind != .live && sleeveNames == .shown ? (size.height - cell.height) / 2 : 0
             ZStack(alignment: .topTrailing) {
                 if item.kind == .live {
                     LiveTVChannelTile(item: item, number: (visibleSlice.index(of: item.id) ?? 0) + 1,
@@ -11936,9 +11945,9 @@ extension FluxScreen {
             .background(TVCatalogControlFrameProbe(identifier: "catalog-magnified", reportsGeometry: true).allowsHitTesting(false))
             #endif
             #if os(tvOS)
-            .position(liftCentre(of: cell, size: size, in: proxy))
+            .position(liftCentre(of: cell.offsetBy(dx: 0, dy: -rise), size: size, in: proxy))
             #else
-            .position(x: cell.midX, y: cell.midY)
+            .position(x: cell.midX, y: cell.midY - rise)
             #endif
         }
         #if os(tvOS)

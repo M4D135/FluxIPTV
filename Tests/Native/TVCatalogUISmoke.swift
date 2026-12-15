@@ -1820,10 +1820,12 @@ private enum JournalFixture {
         UserDefaults.standard.set(ProcessInfo.processInfo.environment["FLUX_UI_SCENARIO"] == "home-kept" ? "15;newFilms=dock" : nil,
                                   forKey: AutoShelves.storageKey)
         // And those that choose how the titles of the catalogue stand, unless
-        // the launch asks for a look: FLUX_UI_LOOK, FLUX_UI_SPACING, and how
-        // the column gathers them: FLUX_UI_GROUPING.
+        // the launch asks for a look: FLUX_UI_LOOK, FLUX_UI_SPACING, and
+        // the names under the sleeves. The column starts with the categories:
+        // the scenarios are ready as soon as they are built, and a way of
+        // gathering is read away from the screen (chosen at the remote instead).
         for (key, name) in [(CatalogLook.storageKey, "FLUX_UI_LOOK"), (CatalogSpacing.storageKey, "FLUX_UI_SPACING"), (CatalogOrder.storageKey, ""),
-                            (CatalogGrouping.storageKey, "FLUX_UI_GROUPING"), (CatalogGroupOrder.storageKey, ""),
+                            (CatalogGrouping.storageKey, ""), (CatalogGroupOrder.storageKey, ""),
                             (CatalogSleeveNames.storageKey, "FLUX_UI_SLEEVE_NAMES")] {
             UserDefaults.standard.set(ProcessInfo.processInfo.environment[name], forKey: key)
         }

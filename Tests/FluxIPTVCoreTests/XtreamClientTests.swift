@@ -179,6 +179,18 @@ final class XtreamClientTests: XCTestCase {
         XCTAssertEqual(XtreamClient.details(["youtube_trailer": "bad identifier", "trailer": "M7lc1UVf-VE"]).trailerURL?.absoluteString, expected)
     }
 
+    /// A rating out of ten, as the page reads it: a provider that rates out
+    /// of five only is doubled, which its films need to be gathered by rating.
+    func testARatingOutOfFiveOnlyIsDoubled() {
+        XCTAssertEqual(XtreamClient.details(["rating": "7.35", "rating_5based": 3.7]).rating, "7.35")
+        XCTAssertEqual(XtreamClient.details(["rating": "", "rating_5based": 4.5]).rating, "9.0")
+        XCTAssertEqual(XtreamClient.details(["rating": 0, "rating_5based": "4,1"]).rating, "8.2")
+        XCTAssertEqual(XtreamClient.details(["rating_5based": 4.1]).rating, "8.2")
+        XCTAssertEqual(XtreamClient.details(["rating": 0, "rating_5based": 0]).rating, "0")
+        XCTAssertNil(XtreamClient.details(["rating_5based": 9]).rating)
+        XCTAssertNil(XtreamClient.details([:]).rating)
+    }
+
     func testTheNumberOfAFilmIsReadFromWhatTheProviderWrites() {
         // « get_vod_info renvoie souvent tmdb_id et youtube_trailer — les lire
         // et les passer à TrailerFilm » (David, 7/12) : the number is what TMDB

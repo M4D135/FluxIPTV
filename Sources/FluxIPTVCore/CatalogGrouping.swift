@@ -6,7 +6,7 @@ import Foundation
 /// 15/12/2026: five photographs of the film settings of another application,
 /// for their ideas; nothing of it is copied). A title whose fact is unknown
 /// stands in a group of its own, at the end, until its provider gives it.
-public enum CatalogGrouping: String, CaseIterable, Identifiable, Sendable {
+public enum CatalogGrouping: String, CaseIterable, Identifiable, Codable, Sendable {
     case provider, letter, year, genre, rating, added
 
     public static let storageKey = "fluxiptv.catalog.grouping.v1"
@@ -93,7 +93,8 @@ public enum CatalogGrouping: String, CaseIterable, Identifiable, Sendable {
         return length == 4 && (1880...2100).contains(value) ? value : nil
     }
 
-    /// The last year a name gives between brackets: « FR - Dune (2021) (US) ».
+    /// The last year a name gives between brackets: « FR - Dune (2021) (US) »,
+    /// and « Dune (2021 VF) », where the labels of its file follow it.
     static func bracketedYear(_ name: String) -> Int? {
         var text = name
         return text.withUTF8 { bytes -> Int? in
@@ -103,28 +104,48 @@ public enum CatalogGrouping: String, CaseIterable, Identifiable, Sendable {
             while index + 5 < bytes.count {
                 let open = bytes[index]
                 if open == 40 || open == 91 {
-                    let close = bytes[index + 5]
-                    if close == 41 || close == 93 {
-                        var value = 0, figures = true
-                        for offset in 1...4 {
-                            let digit = bytes[index + offset] &- 48
-                            guard digit < 10 else { figures = false; break }
-                            value = value * 10 + Int(digit)
-                        }
-                        if figures, (1880...2100).contains(value) { found = value }
+                    var value = 0, figures = true
+                    for offset in 1...4 {
+                        let digit = bytes[index + offset] &- 48
+                        guard digit < 10 else { figures = false; break }
+                        value = value * 10 + Int(digit)
                     }
+                    if figures, (1880...2100).contains(value), closes(bytes, after: index + 5) { found = value }
                 }
                 index += 1
             }
             return found
         }
     }
+    /// Whether the bracket closes at `place`, or after a space and a few
+    /// labels of a file, « VF », « MULTI 4K », within sixteen bytes.
+    private static func closes(_ bytes: UnsafeBufferPointer<UInt8>, after place: Int) -> Bool {
+        guard place < bytes.count else { return false }
+        if bytes[place] == 41 || bytes[place] == 93 { return true }
+        guard bytes[place] == 32 else { return false }
+        var index = place + 1
+        while index < min(bytes.count, place + 17) {
+            let byte = bytes[index]
+            if byte == 41 || byte == 93 { return index > place + 1 }
+            // Letters, figures, spaces, « + », « - » and « . » only.
+            guard byte &- 65 < 26 || byte &- 97 < 26 || byte &- 48 < 10 || byte == 32 || byte == 43 || byte == 45 || byte == 46 else { return false }
+            index += 1
+        }
+        return false
+    }
 
-    /// A rating out of ten, in tenths: « 7.2 », « 7,2 » and « 72 » are 72.
+    /// A rating out of ten, in tenths, to the nearest: « 7.2 », « 7,2 » and
+    /// « 72 » are 72, « 7.96 » is 80, which the screens write « 8,0 ».
     /// Nothing for a zero, a word or a rating out of range.
     public static func ratingTenths(_ raw: String?) -> Int? {
+        ratingThousandths(raw).map { ($0 + 50) / 100 }
+    }
+
+    /// A rating out of ten, in thousandths, for the order of the best rated:
+    /// « 7.91 » comes after « 7.99 », which the tenths would tie.
+    public static func ratingThousandths(_ raw: String?) -> Int? {
         guard let raw else { return nil }
-        var whole = 0, tenths = 0, seenFigure = false, decimals = -1
+        var whole = 0, fraction = 0, seenFigure = false, decimals = -1
         for byte in raw.utf8 {
             if byte == 32, !seenFigure { continue }
             if byte &- 48 < 10 {
@@ -133,7 +154,7 @@ public enum CatalogGrouping: String, CaseIterable, Identifiable, Sendable {
                     guard whole < 1000 else { return nil }
                     whole = whole * 10 + Int(byte &- 48)
                 } else {
-                    if decimals == 0 { tenths = Int(byte &- 48) }
+                    if decimals < 3 { fraction = fraction * 10 + Int(byte &- 48) }
                     decimals += 1
                 }
                 continue
@@ -142,16 +163,30 @@ public enum CatalogGrouping: String, CaseIterable, Identifiable, Sendable {
             break
         }
         guard seenFigure else { return nil }
-        var value = whole * 10 + tenths
+        var places = max(0, decimals)
+        while places < 3 { fraction *= 10; places += 1 }
+        var value = whole * 1000 + fraction
         // « 72 » of a provider that rates out of a hundred.
-        if value > 100, value <= 1000, decimals < 0 { value /= 10 }
-        guard value > 0, value <= 100 else { return nil }
+        if decimals < 0, whole > 10, whole <= 100 { value = whole * 100 }
+        guard value > 0, value <= 10_000 else { return nil }
         return value
     }
 
     /// The first genre a provider gives to a title.
     public static func firstGenre(_ raw: String?) -> String? {
         TitleFacts.genres(raw, limit: 1).first
+    }
+
+    /// Which of two ways of writing one genre names its group, whatever the
+    /// order of the list: « Action » rather than « action » or « ACTION ».
+    /// The group a person chose keeps its name when the list comes again.
+    static func prefers(_ spelling: String, over other: String) -> Bool {
+        func rank(_ text: String) -> (Bool, Bool) {
+            (text.contains { $0.isLowercase }, text.first?.isUppercase ?? false)
+        }
+        let a = rank(spelling), b = rank(other)
+        if a != b { return a.0 != b.0 ? a.0 : a.1 }
+        return Array(spelling.utf8).lexicographicallyPrecedes(Array(other.utf8))
     }
 
     /// The month of a day counted from the first of January 2000, as the
@@ -235,7 +270,16 @@ public enum CatalogGrouping: String, CaseIterable, Identifiable, Sendable {
     /// space; `start` when it has none, or when nothing follows it.
     static func afterArticle(in bytes: UnsafeBufferPointer<UInt8>, from start: Int) -> Int {
         var index = start
-        while index < bytes.count, bytes[index] == 32 { index += 1 }
+        // Spaces and the signs that open a name: « « Le Parrain » » is filed under P.
+        while index < bytes.count {
+            let byte = bytes[index]
+            if byte == 32 || byte == 34 || byte == 39 || byte == 40 || byte == 91 { index += 1; continue }
+            // « « », « ¡ », « ¿ » and a space that does not break.
+            if byte == 0xC2, index + 1 < bytes.count, [0xAB, 0xA1, 0xBF, 0xA0].contains(bytes[index + 1]) { index += 2; continue }
+            // « “ », « ‘ » and a thin space that does not break.
+            if byte == 0xE2, index + 2 < bytes.count, bytes[index + 1] == 0x80, [0x9C, 0x98, 0xAF].contains(bytes[index + 2]) { index += 3; continue }
+            break
+        }
         // « L’ » and « L' », glued to the word that follows.
         if index + 2 < bytes.count, bytes[index] | 0x20 == 0x6C {
             var next = index + 1
@@ -260,10 +304,24 @@ public enum CatalogGrouping: String, CaseIterable, Identifiable, Sendable {
     /// « 4K-FR | »; nil when it has none. `isLanguage` says whether a label
     /// names a language, and a list asks it once per label.
     static func bareStart(of bytes: UnsafeBufferPointer<UInt8>, isLanguage: (String) -> Bool) -> Int? {
-        guard case .some(let label) = MediaLanguage.titleLabel(in: bytes, 0..<bytes.count) else { return nil }
-        guard isLanguage(String(decoding: UnsafeBufferPointer(rebasing: bytes[label]), as: UTF8.self)) else { return nil }
+        let end: Int
+        switch MediaLanguage.titleLabel(in: bytes, 0..<bytes.count) {
+        case .none:
+            return nil
+        case .some(let label):
+            guard isLanguage(String(decoding: UnsafeBufferPointer(rebasing: bytes[label]), as: UTF8.self)) else { return nil }
+            end = label.upperBound
+        case .unsure:
+            // Letters that the quick reading does not judge, « FR - Брат »:
+            // the long way, for these few names.
+            guard let label = MediaLanguage.slowTitleLabel(of: String(decoding: bytes, as: UTF8.self)), isLanguage(label) else { return nil }
+            var low = 0
+            while low < bytes.count, bytes[low] == 32 || bytes[low] == 9 { low += 1 }
+            end = low + label.utf8.count
+            guard end < bytes.count, bytes[end] == 32 || bytes[end] == 9 else { return nil }
+        }
         // The sign that ends the label, between two spaces.
-        var index = label.upperBound
+        var index = end
         while index < bytes.count, bytes[index] == 32 || bytes[index] == 9 { index += 1 }
         guard index < bytes.count else { return nil }
         if bytes[index] == 0xE2, index + 2 < bytes.count { index += 3 } else { index += 1 }

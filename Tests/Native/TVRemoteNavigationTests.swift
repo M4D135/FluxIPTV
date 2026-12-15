@@ -5181,6 +5181,15 @@ final class TVRemoteNavigationTests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label == %@", question + " : " + option)).firstMatch
     }
 
+    /// The remote, a key at a time, to the line of `target` in a panel, then along it.
+    private func walkPanel(to target: XCUIElement, presses: Int, in app: XCUIApplication) {
+        for _ in 0..<presses where !target.hasFocus {
+            let at = app.descendants(matching: .any).matching(NSPredicate(format: "hasFocus == true")).firstMatch.frame, to = target.frame
+            let level = at.maxY > to.minY + 2 && at.minY < to.maxY - 2
+            XCUIRemote.shared.press(level ? (to.minX > at.minX ? .right : .left) : (to.minY >= at.maxY - 2 ? .down : .up))
+        }
+    }
+
     /// A long press on a cover offers, above its lists, what can be done with
     /// the title and with the look of the catalogue, which changes behind the
     /// panel (David, 14/12).
@@ -5326,7 +5335,12 @@ final class TVRemoteNavigationTests: XCTestCase {
         // The categories of the provider have no order of their own to offer then.
         assertCondition("exists == false", on: choice("Ordre des catégories", "A à Z", in: app), in: app)
         retainScreenshot("regroupement-01-panneau", in: app)
-        XCUIRemote.shared.press(.menu)
+        // The panel runs down to its last key under the remote, which closes it.
+        let done = element("catalog-display-done", in: app)
+        walk(to: done, presses: 12)
+        assertCondition("hasFocus == true", on: done, in: app)
+        XCTAssertTrue(app.frame.contains(done.frame), "The last key of the panel stays out of the screen: \(done.frame)")
+        XCUIRemote.shared.press(.select)
         assertCondition("exists == false", on: years, in: app)
         assertFocus(card, logical: id, in: app)
 
@@ -5383,10 +5397,31 @@ final class TVRemoteNavigationTests: XCTestCase {
     @MainActor
     func testTheNamesStandUnderTheSleevesWhenAskedFor() {
         // The catalogue that says where its grid stands (FLUX_UI_SIDEBAR_FIXTURE), 120 films.
-        let app = launch("movies", environment: ["FLUX_UI_SIDEBAR_FIXTURE": "1", "FLUX_UI_SLEEVE_NAMES": "shown"])
+        let app = launch("movies", environment: ["FLUX_UI_SIDEBAR_FIXTURE": "1"])
         defer { app.terminate() }
-        let card = element("catalog-card-fixture-movie-1", in: app)
-        assertFocus(card, logical: "fixture-movie-1", in: app)
+        let id = "fixture-movie-1", card = element("catalog-card-" + id, in: app)
+        assertFocus(card, logical: id, in: app)
+        let bare = card.frame.size
+        XCTAssertLessThan(bare.height, bare.width * 1.5 + 20, "A name stands under the sleeve unasked: \(bare).")
+        // Asked for in the panel of a held cover, the catalogue behind it:
+        // the cells grow taller, and the rows stay whole.
+        let list = element("favorite-list-0", in: app), look = element("favorite-action-look", in: app)
+        let shown = choice("Noms sous les jaquettes", "Affichés", in: app)
+        XCUIRemote.shared.press(.select, forDuration: 0.9)
+        assertFocus(list, in: app)
+        XCUIRemote.shared.press(.up)
+        for _ in 0..<6 where !holdsFocus(look) { XCUIRemote.shared.press(.right) }
+        for _ in 0..<6 where !holdsFocus(look) { XCUIRemote.shared.press(.left) }
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(appears(shown), "The panel does not offer the names under the sleeves.")
+        walkPanel(to: shown, presses: 8, in: app)
+        assertCondition("hasFocus == true", on: shown, in: app)
+        XCUIRemote.shared.press(.select)
+        assertCondition("value == 'Sélectionné'", on: shown, in: app)
+        XCUIRemote.shared.press(.menu)
+        assertCondition("exists == false", on: shown, in: app)
+        assertFocus(card, logical: id, in: app)
+        Thread.sleep(forTimeInterval: 0.6)
         let size = card.frame.size
         XCTAssertGreaterThan(size.height, size.width * 1.5 + 40, "No room for the name under the sleeve: \(size).")
         let row = perRow("catalog-card-fixture-movie-", stride: 1, in: app)

@@ -788,7 +788,7 @@ struct PlaybackSettingsView: View {
                                selection: shownScrollAxis)
                 }
                 section("Catégories de la colonne", "Celles du fournisseur, ou les films et les séries rassemblés par lettre, année, genre, note ou date d’ajout. Un titre sans cette information attend dans un groupe à part.") {
-                    CatalogGroupingChoices()
+                    CatalogGroupingChoices(ordersAlways: true)
                 }
                 section("Ordre des titres", "La liste du fournisseur, les titres de A à Z, les plus récents d’abord quand le fournisseur les date, les dernières années ou les mieux notés d’abord.") {
                     DeskChoice(title: InterfaceLanguage.text("Ordre des titres"), options: CatalogOrder.allCases.map { ($0, InterfaceLanguage.text($0.title)) },
@@ -2064,7 +2064,9 @@ struct PlaybackSettingsView: View {
     }
 
     private func resetCatalogLook() {
-        for key in [FluxAppearance.densityKey, CatalogLook.storageKey, CatalogSpacing.storageKey] { UserDefaults.standard.removeObject(forKey: key) }
+        for key in [FluxAppearance.densityKey, CatalogLook.storageKey, CatalogSpacing.storageKey, CatalogSleeveNames.storageKey] {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
     }
 
     /// Full native language pills in the app's own style — the two interface
