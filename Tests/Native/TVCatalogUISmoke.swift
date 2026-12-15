@@ -1909,6 +1909,15 @@ private enum JournalFixture {
                 || (environment["FLUX_UI_SCENARIO"] ?? "").hasPrefix("home-full"),
             TrailerPreviewDelay.automaticKey: false
         ]) { _, base in base }, forName: UserDefaults.argumentDomain)
+        // FLUX_UI_LANGUAGE_FREE=1: the language is the one written by default, under what the
+        // settings write; held above them, a choice of language is never seen (15/12).
+        if environment["FLUX_UI_LANGUAGE_FREE"] == "1" {
+            var held = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
+            held.removeValue(forKey: InterfaceLanguage.preferenceKey)
+            UserDefaults.standard.setVolatileDomain(held, forName: UserDefaults.argumentDomain)
+            UserDefaults.standard.removeObject(forKey: InterfaceLanguage.preferenceKey)
+            UserDefaults.standard.register(defaults: [InterfaceLanguage.preferenceKey: language])
+        }
     }
 
     /// Write with one real library, then recreate another from the same

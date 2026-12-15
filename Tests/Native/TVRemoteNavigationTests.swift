@@ -3354,8 +3354,15 @@ final class TVRemoteNavigationTests: XCTestCase {
         XCTAssertFalse(icon("recent-fixture-guide-2").exists, "Three of them stand in the bar, as before.")
         move(.right, to: library, maximumPresses: 14, in: app)
         remote.press(.select, forDuration: 1.2)
-        assertFocus(element("settings-page-dock", in: app), in: app)
+        let page = element("settings-page-dock", in: app)
+        assertFocus(page, in: app)
+        // The page is there before Right goes into it, and Right leaves the column: what goes
+        // down then walks the page, not the column (a press given as the settings open, 0,4 s
+        // after the long press, stayed in the column, 15/12).
+        XCTAssertTrue(appears(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Derniers titres regardés : ")).firstMatch,
+                              timeout: 6 * Self.patience), "The page of the dock has no row for the titles watched last.")
         remote.press(.right)
+        assertCondition("hasFocus == false", on: page, in: app)
         // Down comes into a row of choices on the one that stands below.
         func choose(_ choice: String, of row: String) {
             let held = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@ AND hasFocus == true", row + " : ")).firstMatch
@@ -3840,6 +3847,46 @@ final class TVRemoteNavigationTests: XCTestCase {
         assertCondition("exists == true", on: filmCard, in: app)
         XCTAssertFalse(home.exists, "Leaving Recherche opened from Films must return to Films.")
         print("PASS: TV_REMOTE Home→Recherche→Back→Home(Recherche); Home→Séries→Recherche→Back→Séries→Précédent→Home; Home→Films→Recherche→Back→Films")
+    }
+
+    /// The language chosen writes the screens again in it at once, the column of the settings and
+    /// the page shown, and back: it is observed as every setting is, since `FluxSetting` took the
+    /// place of `@AppStorage` (0.9.71), and the remote stays where it was.
+    @MainActor
+    func testChoosingTheLanguageWritesTheScreensAgainInIt() {
+        // The fixture holds its language above the settings, unless it is told not to.
+        let app = launch("settings-appearance", environment: ["FLUX_UI_LANGUAGE_FREE": "1"])
+        defer { app.terminate() }
+        let remote = XCUIRemote.shared
+        let page = element("settings-page-appearance", in: app)
+        assertFocus(page, in: app)
+        remote.press(.right)
+        let system = element("settings-interface-language-system", in: app)
+        let english = element("settings-interface-language-en", in: app)
+        let french = element("settings-interface-language-fr", in: app)
+        assertFocus(system, in: app)
+        assertCondition("label CONTAINS 'Apparence'", on: page, in: app)
+        remote.press(.right)
+        assertFocus(english, in: app)
+        remote.press(.select)
+        // What is selected is told in the language of the screen.
+        assertCondition(NSPredicate(format: "value == %@", "Selected"), on: english, in: app)
+        assertCondition("label CONTAINS 'Appearance'", on: page, in: app)
+        assertCondition("label BEGINSWITH 'Language'", on: english, in: app)
+        assertFocus(english, in: app)
+        retainScreenshot("langue-01-anglais", in: app)
+        // Once the language changed, tvOS draws the frame where the remote moves it, and the
+        // selection acts on it, but it tells the accessibility so only at the next selection
+        // (15/12: the frame on « Français », nothing focused in the tree). What is asserted
+        // here is what the remote does: Right then Select chooses the French.
+        remote.press(.right)
+        remote.press(.select)
+        assertCondition("label CONTAINS 'Apparence'", on: page, in: app)
+        assertCondition("label BEGINSWITH 'Langue'", on: french, in: app)
+        assertCondition(NSPredicate(format: "value == %@", "Sélectionné"), on: french, in: app)
+        assertFocus(french, in: app)
+        retainScreenshot("langue-02-francais", in: app)
+        print("PASS: TV_REMOTE the language chosen wrote the column and the page again in it, and back, the remote in place")
     }
 
     @MainActor
