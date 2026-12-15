@@ -3,27 +3,17 @@
 /** The badge of an episode, « S2 · E5 », only when the list gives both numbers: a list without
     them made « S1 · Eundefined » (audit of 0.9.61, finding 5). */
 export function episodeCode(item) {
-  const number = value => typeof value === "number" ? value :
-    typeof value === "string" && /^\d+$/.test(value.trim()) ? Number(value) : NaN;
-  const season = number(item?.season), episode = number(item?.episode);
-  return Number.isInteger(season) && season >= 0 && season <= 10000 &&
-    Number.isInteger(episode) && episode > 0 && episode <= 100000
+  const season = Number(item?.season), episode = Number(item?.episode);
+  return item?.season != null && item?.episode != null && item?.season !== "" && item?.episode !== "" &&
+    Number.isInteger(season) && Number.isInteger(episode) && season >= 0 && episode > 0
     ? "S" + season + " · E" + episode : undefined;
-}
-
-// The progress map and the viewing history are written separately under quota.
-export function positionFromHistory(entry) {
-  if (!entry?.resumable || !Number.isFinite(entry.duration) || entry.duration > 604800 ||
-      !Number.isFinite(entry.fraction) || entry.fraction <= 0 || entry.fraction >= 0.95) return;
-  const seconds = Math.floor(entry.duration * entry.fraction + 1e-8);
-  if (seconds >= 30 && entry.duration - seconds >= 30) return seconds;
 }
 
 /** What a title marked « vu » keeps: seen to its end, nothing to resume, and the place it was being
     watched at (`kept`), for « non vu » to give it back — one mark made by mistake destroyed it
     (audit of 0.9.61, finding 4). `legacy` is the place an older version kept apart, in seconds. */
 export function watchedEntry(before, { code, seriesKey, legacy } = {}) {
-  const seconds = Number(legacy ?? positionFromHistory(before));
+  const seconds = Number(legacy);
   const oldSeconds = Number(before?.time);
   const kept = seconds >= 30 && seconds <= 604800 ? { time: seconds, ...(before?.fraction != null ? { fraction: before.fraction } : {}) }
     : before?.resumable && oldSeconds >= 30 && oldSeconds <= 604800 ? { time: oldSeconds, fraction: before.fraction }

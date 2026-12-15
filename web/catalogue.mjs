@@ -1,20 +1,11 @@
 import { t as uiText } from "./interface-language.mjs";
-import { durationMinutes } from "./catalog-discovery.mjs";
-import { filmMetadata, mediaYear, preferredTrailer, rating, seasonDetails, tmdbNumber } from "./metadata.mjs";
-
-// Xtream normally sends epoch seconds. Some panels already send milliseconds.
-function timestamp(value) {
-  if (typeof value !== "string" && typeof value !== "number") return NaN;
-  const stamp = Number(value);
-  if (!(stamp > 0 && stamp < 1e13)) return NaN;
-  return stamp < 1e11 ? stamp * 1000 : stamp;
-}
+import { filmMetadata, preferredTrailer, rating, seasonDetails } from "./metadata.mjs";
 
 /** What is kept of a subscription: no name and no password, only its end, its screens, a trial. */
 export function accountOf(value) {
   const expires = Number(value?.expires), connections = Number(value?.connections);
   return Object.fromEntries(Object.entries({
-    expires: Number.isFinite(expires) && expires > 946684800000 && expires < 1e13 ? expires : undefined,
+    expires: Number.isFinite(expires) && expires > 946684800000 ? expires : undefined,
     connections: Number.isInteger(connections) && connections > 0 && connections < 1000 ? connections : undefined,
     trial: value?.trial === true || undefined,
   }).filter(([, kept]) => kept !== undefined));
@@ -65,15 +56,24 @@ function m3uID(value) {
 }
 
 function entryInfo(line) {
-  // Only a quote at the start of an attribute value can protect a comma.
-  const attrs = Object.create(null);
-  const fields = /,|(?:^|\s)([\w-]+)\s*=\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^\s,]+))/g;
-  let match, comma = -1;
-  while ((match = fields.exec(line))) {
-    if (match[0] === ",") { comma = match.index; break; }
-    const value = match[2] ?? match[3];
-    attrs[match[1].toLowerCase()] = value === undefined ? match[4] : value.replace(/\\(["'\\])/g, "$1");
+  let quote = "",
+    comma = -1;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (quote) {
+      if (c === quote && line[i - 1] !== "\\") quote = "";
+    } else if (c === '"' || c === "'") quote = c;
+    else if (c === ",") {
+      comma = i;
+      break;
+    }
   }
+  const attrs = Object.create(null);
+  const before = comma < 0 ? line : line.slice(0, comma);
+  for (const m of before.matchAll(
+    /([\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s,]+))/g,
+  ))
+    attrs[m[1].toLowerCase()] = m[2] ?? m[3] ?? m[4] ?? "";
   return {
     attrs,
     title: (comma < 0 ? "" : line.slice(comma + 1)).trim() || attrs["tvg-name"],
@@ -112,8 +112,10 @@ function completeReplay(attrs, header) {
     attrs["catchup-days"] = header["catchup-days"];
   if (attrs["catchup-correction"] == null && header["catchup-correction"] != null) attrs["catchup-correction"] = header["catchup-correction"];
 }
-function* playlistRows(text, base, transportOrigin, counts) {
+export function parseM3U(text, base) {
   if (typeof text !== "string") throw new Error(uiText("Format M3U invalide."));
+  if (/^\s*#EXT-X-(TARGETDURATION|STREAM-INF|MEDIA-SEQUENCE):/im.test(text))
+    throw new Error(uiText("Ce fichier est un flux HLS."));
   if (/^\s*</.test(text))
     throw new Error(uiText("Cette adresse renvoie une page web."));
   const rows = [],
@@ -121,13 +123,8 @@ function* playlistRows(text, base, transportOrigin, counts) {
   let current = null,
     group = "",
     header = {};
-  const lines = /[^\r\n]+/g;
-  let match, index = 0;
-  while ((match = lines.exec(text))) {
-    if (++index % 1024 === 0) yield;
-    const line = match[0].trim();
-    if (/^#EXT-X-(TARGETDURATION|STREAM-INF|MEDIA-SEQUENCE):/i.test(line))
-      throw Object.assign(new Error(uiText("Ce fichier est un flux HLS.")), { hls: true });
+  for (let line of text.replace(/^\uFEFF/, "").split(/\r\n|[\n\r]/)) {
+    line = line.trim();
     if (!line) continue;
     if (/^#EXTINF:/i.test(line)) {
       current = entryInfo(line);
@@ -166,7 +163,7 @@ function* playlistRows(text, base, transportOrigin, counts) {
       title:
         title || url.pathname.split("/").filter(Boolean).at(-1) || "Chaîne",
       group: category || "",
-      art: artworkURL(attrs["tvg-logo"], base, transportOrigin),
+      art: address(attrs["tvg-logo"], base)?.href || "",
       url: url.href,
     };
     // The number of a channel and the days it can be watched again, when the list gives them
@@ -189,41 +186,8 @@ function* playlistRows(text, base, transportOrigin, counts) {
     const guide = typeof attrs["tvg-id"] === "string" ? attrs["tvg-id"].trim().slice(0, 80) : "";
     if (row.kind === "live" && guide) row.guide = guide;
     rows.push(row);
-    if (counts) counts[row.kind]++;
   }
-  return { items: rows, incomplete: !!current };
-}
-
-export function parseM3U(text, base) {
-  const run = playlistRows(text, base);
-  for (;;) {
-    const step = run.next();
-    if (step.done) return step.value.items;
-  }
-}
-
-// Yield to input without accumulating the nested timer delay of older WebViews.
-async function pauseList(signal) {
-  if (globalThis.scheduler?.yield) await globalThis.scheduler.yield();
-  else if (typeof window !== "undefined" && globalThis.MessageChannel) {
-    await new Promise(resolve => {
-      const { port1, port2 } = new MessageChannel();
-      port1.onmessage = () => { port1.close(); port2.close(); resolve(); };
-      port2.postMessage(null);
-    });
-  } else await new Promise(resolve => setTimeout(resolve, 0));
-  checkAbort(signal);
-}
-
-export async function readM3U(text, base, transportOrigin, signal) {
-  const counts = { live: 0, movie: 0, series: 0 };
-  const run = playlistRows(text, base, transportOrigin, counts);
-  checkAbort(signal);
-  for (;;) {
-    const step = run.next();
-    if (step.done) return { ...step.value, counts };
-    await pauseList(signal);
-  }
+  return rows;
 }
 
 const catalogTypes = [
@@ -261,7 +225,7 @@ function providerRows(data) {
     if (Array.isArray(data[key])) return data[key];
   }
   const values = Object.values(data);
-  if (values.length && values.every((v) => v && typeof v === "object" && !Array.isArray(v)))
+  if (values.every((v) => v && typeof v === "object" && !Array.isArray(v)))
     return values;
   throw new Error(uiText("Catalogue Xtream invalide."));
 }
@@ -269,7 +233,6 @@ function providerRows(data) {
 function providerID(value) {
   if (typeof value === "number" && Number.isSafeInteger(value) && value >= 0)
     return String(value);
-  if (typeof value === "string") value = value.trim();
   return typeof value === "string" && /^[a-z\d_-]+$/i.test(value)
     ? value
     : null;
@@ -279,24 +242,6 @@ function extension(value, fallback) {
     ? value
     : fallback;
 }
-function listText(value, limit) {
-  if (typeof value !== "string") return "";
-  const text = value.trim();
-  return /^null$/i.test(text) ? "" : text.slice(0, limit);
-}
-function checkAbort(signal) {
-  if (signal?.aborted) throw signal.reason || new DOMException("Aborted", "AbortError");
-}
-
-function retryDelay(signal) {
-  checkAbort(signal);
-  return new Promise((resolve, reject) => {
-    const cancel = () => { clearTimeout(timer); reject(signal.reason || new DOMException("Aborted", "AbortError")); };
-    const timer = setTimeout(() => { signal.removeEventListener("abort", cancel); resolve(); }, 500);
-    signal.addEventListener("abort", cancel, { once: true });
-  });
-}
-
 // `kept` is the list as it was read the last time ({ items, account }): nothing is then asked
 // of the provider until a film or a series is opened. `report` is told how far a list has come,
 // with the events of list-loading.mjs.
@@ -304,7 +249,6 @@ export async function loadXtream(
   { server, username, password, tvFormat = "m3u8", transportOrigin, androidMedia = false },
   signal, report, kept, shown,
 ) {
-  checkAbort(signal);
   const base = address(server);
   if (!base || !username || !password || base.username || base.password)
     throw new Error(uiText("Adresse ou identifiants Xtream invalides."));
@@ -333,7 +277,6 @@ export async function loadXtream(
   }
   const auth = new URLSearchParams({ username, password });
   async function request(action, params = {}, activeSignal = signal) {
-    checkAbort(activeSignal);
     const url = new URL("player_api.php", base);
     url.search = new URLSearchParams(auth).toString();
     if (action) url.searchParams.set("action", action);
@@ -362,9 +305,7 @@ export async function loadXtream(
         `Impossible de joindre le fournisseur en ${protocol}. Vérifiez l’adresse et l’autorisation d’accès depuis Dock IPTV.`,
       );
     }
-    checkAbort(activeSignal);
-    if (!response.ok || response.status === 206) {
-      response.body?.cancel?.().catch(() => {});
+    if (!response.ok) {
       // `refused` marks an account its provider turns away: no other way in is tried with it.
       if (!action && [401, 403, 511].includes(response.status))
         throw Object.assign(new Error(
@@ -375,74 +316,30 @@ export async function loadXtream(
       );
     }
     try {
-      const data = await response.json();
-      checkAbort(activeSignal);
-      return data;
+      return await response.json();
     } catch {
       if (activeSignal?.aborted) throw activeSignal.reason || new DOMException("Aborted", "AbortError");
       throw new Error(uiText("Le serveur a renvoyé une réponse Xtream illisible."));
     }
   }
   const seriesIDs = new Map();
-  const seriesAnswers = new Map(), pendingDetails = new Map();
-  const episodeBudget = 10000;
-  let cachedEpisodes = 0;
-  function dropSeries(id) {
-    cachedEpisodes -= seriesAnswers.get(id).count;
-    seriesAnswers.delete(id);
-  }
-  function rememberSeries(id, data, groups) {
-    let count = 0;
-    for (const key in groups) {
-      if (!Object.hasOwn(groups, key)) continue;
-      const records = groups[key];
-      if (Array.isArray(records)) count += records.length;
-      else if (records && typeof records === "object" &&
-          records.id == null && records.episode_id == null && records.stream_id == null) {
-        for (const name in records) if (Object.hasOwn(records, name) && ++count >= episodeBudget) break;
-      } else count++;
-      if (count >= episodeBudget) break;
-    }
-    if (!count) return;
-    // Keep a single oversized series for the sheet immediately following its episodes.
-    while (seriesAnswers.size && (seriesAnswers.size >= 30 || cachedEpisodes + count > episodeBudget))
-      dropSeries(seriesAnswers.keys().next().value);
-    seriesAnswers.set(id, { data, count });
-    cachedEpisodes += count;
-  }
-  const movies = new Map(), channels = new Map();
-  const endpoints = [base], prefixes = new Map();
+  const seriesAnswers = new Map();
+  const movies = new Map();
+  const endpoints = [base];
   // The subscription as the provider tells it at sign-in, kept with the list: until when, and
   // how many screens at once (Réglages › Sources).
-  let subscription = {}, providerClock;
-  function setTimeZone(zone) {
-    if (typeof zone !== "string" || !zone || zone.length > 100) return;
-    try {
-      providerClock = new Intl.DateTimeFormat("en-GB", { timeZone: zone, year: "numeric", month: "2-digit",
-        day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
-      subscription.timezone = zone;
-    } catch {}
-  }
-  async function indexTitles(items) {
-    for (let at = 0; at < items.length; at++) {
-      if (at && at % 4096 === 0) await pauseList(signal);
-      const item = items[at];
-      if (item.kind === "series") seriesIDs.set(item.id, item.id.slice("series-".length));
-      else if (item.kind === "movie") movies.set(item.id, item);
-      else if (item.kind === "live" && item.streamId) channels.set(item.id, item.streamId);
-    }
-  }
+  let subscription = {};
   if (kept) {
     subscription = accountOf(kept.account);
-    setTimeZone(kept.account?.timezone);
     // The other door of the provider, as it said it the day the list was read.
     for (const href of kept.account?.endpoints || []) {
       const endpoint = address(href);
-      if (endpoint && !endpoint.username && !endpoint.password && endpoint.protocol === base.protocol &&
-          endpoint.hostname === base.hostname && endpoint.pathname === base.pathname && !endpoint.search && !endpoint.hash &&
-          !endpoints.some(known => known.origin === endpoint.origin)) endpoints.push(endpoint);
+      if (endpoint && !endpoints.some(known => known.origin === endpoint.origin)) endpoints.push(endpoint);
     }
-    await indexTitles(kept.items);
+    for (const item of kept.items) {
+      if (item.kind === "series") seriesIDs.set(item.id, item.id.slice("series-".length));
+      else if (item.kind === "movie") movies.set(item.id, item);
+    }
     return catalogue(kept.items);
   }
   const info = await request();
@@ -452,13 +349,12 @@ export async function loadXtream(
     /^(disabled|banned|expired|inactive)$/i.test(info.user_info.status || "")
   )
     throw Object.assign(new Error(uiText("Le fournisseur a refusé cette connexion.")), { refused: true });
-  subscription = accountOf({ expires: timestamp(info.user_info.exp_date), connections: Number(info.user_info.max_connections),
+  subscription = accountOf({ expires: Number(info.user_info.exp_date) * 1000, connections: Number(info.user_info.max_connections),
     trial: [true, 1, "1"].includes(info.user_info.is_trial) });
-  setTimeZone(info.server_info?.timezone);
   const advertised = info.user_info.allowed_output_formats;
   const formats = Array.isArray(advertised)
     ? advertised.map((value) =>
-        String(value).trim().toLowerCase().replace(/^hls$/, "m3u8").replace(/^mpegts$/, "ts"),
+        String(value).toLowerCase().replace(/^hls$/, "m3u8"),
       )
     : [];
   const preferred = tvFormat === "ts" ? "ts" : "m3u8";
@@ -474,12 +370,8 @@ export async function loadXtream(
     if (endpoint.origin !== base.origin) endpoints.push(endpoint);
   }
   function mediaURLs(path, id, ext) {
-    if (!prefixes.has(path)) {
-      const directory = [path, username, password].map(encodeURIComponent).join("/") + "/";
-      prefixes.set(path, endpoints.map(endpoint => transport(new URL(directory, endpoint)).href));
-    }
-    // Both the ID and extension have already been restricted to path-safe characters.
-    return prefixes.get(path).map(prefix => prefix + id + "." + ext);
+    const relative = [path, username, password, id + "." + ext].map(encodeURIComponent).join("/");
+    return endpoints.map(endpoint => transport(new URL(relative, endpoint)).href);
   }
   function directURL(value) {
     const url = address(value, base);
@@ -509,60 +401,52 @@ export async function loadXtream(
     // est avisée et le catalogue est partiel : il est montré, et redemandé à l'ouverture
     // suivante.
     let degraded = false;
-    checkAbort(signal);
-    const job = new AbortController(), cancel = () => job.abort();
-    signal?.addEventListener("abort", cancel, { once: true });
-    const read = action => request(action, {}, job.signal).then(providerRows);
-    async function askedCategories() {
-      try { return await read(type.categories); }
-      catch { await retryDelay(job.signal); }
-      try { return await read(type.categories); }
-      catch { checkAbort(job.signal); degraded = true; return []; }
-    }
-    let categories, streams;
-    try {
-      [categories, streams] = await Promise.all([askedCategories(), read(type.streams)]);
-    } catch (error) {
-      cancel();
-      throw error;
-    } finally { signal?.removeEventListener("abort", cancel); }
-    checkAbort(signal);
-    const groups = new Map();
-    for (const category of categories) {
-      const id = category?.category_id ?? category?.id;
-      if (id != null && id !== "") groups.set(String(id), category);
-    }
-    const missingGroups = new Set();
-    let grouped = false;
+    const askedCategories = () => request(type.categories)
+      .then(providerRows)
+      .catch(async () => {
+        await new Promise(resolve => setTimeout(resolve, 500));
+        return request(type.categories)
+          .then(providerRows)
+          .catch(() => { degraded = true; return []; });
+      });
+    const [categories, streams] = await Promise.all([
+      askedCategories(),
+      request(type.streams).then(providerRows),
+    ]);
+    const groups = new Map(
+      categories.filter(Boolean).map((c) => [String(c.category_id ?? c.id), c]),
+    );
     const rows = [],
       seen = new Set();
-    for (let at = 0; at < streams.length; at++) {
-      if (at && at % 512 === 0) await pauseList(signal);
-      const stream = streams[at];
-      const title = typeof stream?.name === "string" && stream.name.trim() ||
-        typeof stream?.title === "string" && stream.title.trim();
-      if (!title) continue;
-      const id = providerID(type.kind === "series" ? stream.series_id : stream.stream_id) || providerID(stream.id);
+    for (const stream of streams) {
+      const title = stream?.name || stream?.title;
+      if (typeof title !== "string" || !title.trim()) continue;
+      const id = providerID(
+        (type.kind === "series" ? stream.series_id : stream.stream_id) ??
+          stream.id,
+      );
       if (!id || seen.has(id)) continue;
-      const categoryID = stream.category_id ?? stream.category;
-      const category = categoryID == null ? undefined : groups.get(String(categoryID));
-      const group = [category?.category_name, category?.name, stream.category_name]
-        .find(value => typeof value === "string" && value.trim()) || "";
-      if (group) grouped = true;
-      else if (shown?.length && categoryID != null && categoryID !== "") missingGroups.add(type.kind + "-" + id);
+      seen.add(id);
+      const category = groups.get(
+        String(stream.category_id ?? stream.category),
+      );
       const item = {
         id: type.kind + "-" + id,
         kind: type.kind,
-        title,
-        group,
+        title: title.trim(),
+        group:
+          category?.category_name ||
+          category?.name ||
+          stream.category_name ||
+          "",
         art: artwork(stream.stream_icon || stream.cover || stream.logo || category?.category_icon || category?.icon),
       };
       // What the list itself says of a title, small enough to be kept with it (« recupere le max
       // d'informations depuis le flux iptv, ne laisse rien passer », David, 10/12): when it came,
       // its mark, the number of a channel and the days it can be watched again, and for a series
       // its trailer and its number at TMDB.
-      const added = timestamp(stream.added) || timestamp(stream.last_modified);
-      if (added > 946684800000) item.added = added;
+      const added = Number(stream.added ?? stream.last_modified);
+      if (Number.isFinite(added) && added > 946684800) item.added = added * 1000;
       const mark = rating(stream);
       if (mark) item.rating = mark;
       if (type.kind === "live") {
@@ -580,22 +464,16 @@ export async function loadXtream(
       }
       // The number at TMDB, of a film too: it brings its versions together, and finds its trailer.
       if (type.kind !== "live") {
-        const tmdb = tmdbNumber(stream.tmdb) || tmdbNumber(stream.tmdb_id);
-        if (tmdb) item.tmdb = tmdb;
-        // Search the list itself without fetching sheets or changing the work key.
-        const genre = listText(stream.genre, 80);
-        if (genre) item.genre = genre;
-        const cast = listText(stream.cast, 256) || listText(stream.actors, 256);
-        const director = listText(stream.director, 128);
-        if (cast || director) item.people = (cast + " " + director).trim();
-        const seconds = stream.duration_secs;
-        const minutes = durationMinutes(stream.duration) ??
-          ((typeof seconds === "number" || typeof seconds === "string") && /^\d+$/.test(seconds) ? Math.floor(seconds / 60) : 0);
-        if (minutes > 0 && minutes <= 1440) item.minutes = minutes;
+        const tmdb = String(stream.tmdb ?? stream.tmdb_id ?? "").trim();
+        if (/^[1-9]\d{0,8}$/.test(tmdb)) item.tmdb = tmdb;
       }
       if (type.kind === "series") {
+        seriesIDs.set(item.id, id);
         const trailer = routeTrailer(preferredTrailer(stream));
         if (trailer) item.trailer = trailer;
+        if (typeof stream.genre === "string" && stream.genre.trim()) item.genre = stream.genre.trim().slice(0, 80);
+        const year = /^\d{4}/.exec(String(stream.releaseDate || stream.release_date || ""))?.[0];
+        if (year && !stream.year) item.year = year;
       }
       else {
         if (type.kind === "live") {
@@ -608,20 +486,14 @@ export async function loadXtream(
         } else {
           Object.assign(item, vodPlayback(type.path, id, stream));
           item.trailer = routeTrailer(preferredTrailer(stream));
+          movies.set(item.id, item);
         }
         item.streamId = id;
       }
-      const year = mediaYear(stream.year) || mediaYear(stream.releaseDate) || mediaYear(stream.release_date);
-      if (year) item.year = year;
+      if (stream.year) item.year = String(stream.year);
       if (typeof stream.plot === "string") item.synopsis = stream.plot;
-      seen.add(id);
       rows.push(item);
     }
-    // A nonempty reply without a usable row is not a deletion.
-    if (streams.length && !rows.length) degraded = true;
-    // A partial category table can also expose titles from a hidden group.
-    if (missingGroups.size && shown.some(item => item.kind === type.kind && item.group &&
-        (!grouped || missingGroups.has(item.id)))) degraded = true;
     return { rows, degraded };
   }
   const tell = event => { if (!signal?.aborted) report?.(event); };
@@ -647,9 +519,13 @@ export async function loadXtream(
     const rows = part.value?.rows || [];
     if (part.status === "fulfilled" && !part.value.degraded) return rows;
     const before = (shown || []).filter(item => item.kind === catalogTypes[n].kind);
-    return before.length ? before : rows;
+    if (!before.length) return rows;
+    for (const item of before) {
+      if (item.kind === "series") seriesIDs.set(item.id, item.id.slice("series-".length));
+      else if (item.kind === "movie") movies.set(item.id, item);
+    }
+    return before;
   });
-  await indexTitles(items);
   // A catalogue of which a part failed, or whose categories the provider refused, is shown, and
   // asked for again the next time.
   return { ...catalogue(items), partial: outcomes.some(part =>
@@ -662,53 +538,29 @@ export async function loadXtream(
       return new TextDecoder("utf-8", { fatal: true }).decode(bytes).trim();
     } catch { return value.trim(); }
   }
-  function moment(text) {
-    if (typeof text !== "string") return NaN;
-    const value = text.trim().replace(" ", "T");
-    const iso = /^(\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?)(Z|[+-]\d\d:?\d\d)?$/i.exec(value);
-    if (!iso) return Date.parse(value);
-    const civil = iso[1].slice(0, 23), wall = Date.parse(civil + "Z");
-    if (!Number.isFinite(wall) || !new Date(wall).toISOString().startsWith(civil)) return NaN;
-    if (iso[2] || !providerClock) return Date.parse(value);
-    // Convert the provider's wall time, checking the offset again across DST changes.
-    const milliseconds = new Date(wall).getUTCMilliseconds();
-    let instant = wall;
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const p = Object.fromEntries(providerClock.formatToParts(instant).map(part => [part.type, part.value]));
-      const local = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute, +p.second, milliseconds);
-      if (local === wall) return instant;
-      instant += wall - local;
-    }
-    return NaN;
+  function moment(seconds, text) {
+    const stamp = Number(seconds);
+    if (Number.isFinite(stamp) && stamp > 0) return stamp * 1000;
+    const read = typeof text === "string" ? Date.parse(text.trim().replace(" ", "T")) : NaN;
+    return Number.isFinite(read) ? read : NaN;
   }
-  // The last caller to leave cancels the shared request. Only series answers
-  // survive it: the movie sheet must ask for fresh playback addresses.
-  function sharedInfo(id, action, params, activeSignal) {
-    checkAbort(activeSignal);
-    const cached = seriesAnswers.get(id);
-    if (cached) {
-      seriesAnswers.delete(id);
-      seriesAnswers.set(id, cached);
-      return Promise.resolve(cached.data);
-    }
-    let answer = pendingDetails.get(id);
-    const forget = () => { if (pendingDetails.get(id) === answer) pendingDetails.delete(id); };
+  // The answer of get_series_info serves the episodes and the sheet of the series: asked once.
+  // A caller that leaves does not take the answer from the others: the sheet opened while the
+  // background read the same series lost its episodes with it. The last one to leave cancels it.
+  function seriesInfo(id, activeSignal) {
+    const series = seriesIDs.get(id);
+    if (!series) return Promise.resolve(null);
+    let answer = seriesAnswers.get(id);
+    const forget = () => { if (seriesAnswers.get(id) === answer) seriesAnswers.delete(id); };
     if (!answer) {
-      const job = new AbortController();
-      answer = { job, callers: 0, done: false };
-      pendingDetails.set(id, answer);
-      answer.data = request(action, params, job.signal).then(data => {
-        answer.done = true;
-        forget();
-        checkAbort(job.signal);
-        const groups = Array.isArray(data) ? data : data?.episodes;
-        if (action === "get_series_info" && groups && typeof groups === "object" && !data.error)
-          rememberSeries(id, data, groups);
-        return data;
-      }, error => { forget(); throw error; });
+      if (seriesAnswers.size >= 30) seriesAnswers.delete(seriesAnswers.keys().next().value);
+      const job = new AbortController(), made = (answer = { job, callers: 0, done: false });
+      seriesAnswers.set(id, made);
+      made.data = request("get_series_info", { series_id: series }, job.signal)
+        .then(data => { made.done = true; return data; }, error => { forget(); throw error; });
     }
     answer.callers++;
-    if (!activeSignal) return answer.data;
+    if (answer.done || !activeSignal) return answer.data;
     return new Promise((resolve, reject) => {
       const leave = () => {
         if (--answer.callers === 0 && !answer.done) { forget(); answer.job.abort(); }
@@ -718,46 +570,32 @@ export async function loadXtream(
       if (activeSignal.aborted) leave(); else activeSignal.addEventListener("abort", leave, { once: true });
     });
   }
-  function seriesInfo(id, activeSignal) {
-    const series = seriesIDs.get(id);
-    return series ? sharedInfo(id, "get_series_info", { series_id: series }, activeSignal) : null;
-  }
   // An episode's mark, date, and what its stream holds in picture and sound.
   function episodeExtras(info) {
-    if (!info || typeof info !== "object") return {};
-    const details = filmMetadata(info);
+    const details = filmMetadata(info && typeof info === "object" ? info : {});
     return Object.fromEntries(["rating", "released", "technical"].filter(key => details[key]).map(key => [key, details[key]]));
   }
-  function catalogue(items) { return {
+  function catalogue(items) { let channels; return {
     items,
     account: { endpoints: endpoints.map(endpoint => endpoint.href), ...subscription },
     // The guide of a channel, asked of the provider when the channel is watched and not with
     // the list: "guide des programme aussi on active ou pas car ça fait charger longtemps la
     // playlist" (David, 2/12). What is on, and what follows.
     async programmes(id, guideSignal, archives=false) {
-      checkAbort(guideSignal);
+      channels ||= new Map(items.filter(item=>item.kind==="live" && item.streamId).map(item=>[item.id,item.streamId]));
       const stream=channels.get(id);
       if (!stream) return [];
       const data=await request(archives ? "get_simple_data_table" : "get_short_epg", {stream_id:stream,...(archives ? {} : {limit:6})},guideSignal);
       const rows=Array.isArray(data?.epg_listings) ? data.epg_listings : [];
-      const shows = [];
-      for (let at = 0; at < Math.min(rows.length, 2000); at++) {
-        if (at && at % 128 === 0) await pauseList(guideSignal);
-        const row = rows[at];
-        const start = timestamp(row?.start_timestamp), end = timestamp(row?.stop_timestamp);
-        const from = start || moment(row?.start), until = end || moment(row?.end ?? row?.stop);
-        if (!(from < until)) continue;
-        const title = said(row?.title);
-        if (title) shows.push({ title, description: said(row.description), start: from, end: until, archiveClock: !!(start && end) });
-      }
-      checkAbort(guideSignal);
-      return shows.sort((a,b) => a.start - b.start);
+      return rows.slice(0,2000).map(row=>({title:said(row?.title),description:said(row?.description),
+        start:moment(row?.start_timestamp,row?.start),end:moment(row?.stop_timestamp,row?.end ?? row?.stop),
+        archiveClock: Number(row?.start_timestamp)>0 && Number(row?.stop_timestamp)>0}))
+        .filter(p=>p.title && p.start<p.end).sort((a,b)=>a.start-b.start);
     },
     async details(id, detailSignal) {
       const item = movies.get(id);
       if (!item) return null;
-      const data = await sharedInfo(id, "get_vod_info", { vod_id: item.streamId }, detailSignal);
-      checkAbort(detailSignal);
+      const data = await request("get_vod_info", { vod_id: item.streamId }, detailSignal);
       const metadata = filmMetadata(data?.info || {});
       if (transportOrigin) {
         if (metadata.backdrop) metadata.backdrop = artwork(metadata.backdrop);
@@ -775,7 +613,6 @@ export async function loadXtream(
         number at TMDB, wide picture, and each season's name, summary, picture and date. */
     async seriesDetails(id, detailSignal) {
       const data = await seriesInfo(id, detailSignal);
-      checkAbort(detailSignal);
       if (!data) return null;
       const details = filmMetadata(data.info || {});
       if (details.backdrop) details.backdrop = artwork(details.backdrop);
@@ -786,25 +623,26 @@ export async function loadXtream(
     async episodes(id, episodeSignal) {
       const series = seriesIDs.get(id);
       const data = await seriesInfo(id, episodeSignal);
-      checkAbort(episodeSignal);
       if (!data) return [];
       const groups = Array.isArray(data) ? data : data?.episodes;
       if (!groups || typeof groups !== "object") return [];
       const episodes = [],
         seen = new Set();
-      const number = value => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value :
-        typeof value === "string" && /^\d+$/.test(value.trim()) && Number.isSafeInteger(+value) ? +value : undefined;
       const add = (record, seasonNumber) => {
-        const id = providerID(record?.id) || providerID(record?.episode_id) || providerID(record?.stream_id);
+        const id = providerID(
+          record?.id ?? record?.episode_id ?? record?.stream_id,
+        );
         if (!id || seen.has(id)) return;
         seen.add(id);
-        const season = number(record.season) ?? number(seasonNumber) ?? 0;
-        const episode = number(record.episode_num) ?? number(record.episode) ?? number(record.episode_number) ?? 0;
-        const title = [record.title, record.name].find(value => typeof value === "string" && value.trim());
+        const season = Number(record.season ?? seasonNumber) || 0,
+          episode =
+            Number(
+              record.episode_num ?? record.episode ?? record.episode_number,
+            ) || 0;
         episodes.push({
           id: "episode-" + series + "-" + id,
           kind: "series",
-          title: title || "Épisode " + episode,
+          title: record.title || record.name || "Épisode " + episode,
           season,
           episode,
           art: artwork(record.info?.movie_image || record.cover || record.info?.cover),
@@ -815,33 +653,21 @@ export async function loadXtream(
         });
       };
       const listed = Array.isArray(groups);
-      let processed = 0;
-      for (const key in groups) {
-        if (!Object.hasOwn(groups, key)) continue;
-        if (++processed % 256 === 0) await pauseList(episodeSignal);
-        const records = groups[key];
+      for (const [key, records] of Object.entries(groups)) {
         // A list of lists holds one season in each, from the first.
         const season = listed ? Number(key) + 1 : key;
-        if (Array.isArray(records)) {
-          for (const record of records) {
-            if (++processed % 256 === 0) await pauseList(episodeSignal);
-            add(record, season);
-          }
-        } else if (records && typeof records === "object") {
+        if (Array.isArray(records))
+          for (const record of records) add(record, season);
+        else if (records && typeof records === "object") {
           if (
             records.id != null ||
             records.episode_id != null ||
             records.stream_id != null
           )
             add(records, listed ? 0 : season);
-          else for (const name in records) {
-            if (!Object.hasOwn(records, name)) continue;
-            if (++processed % 256 === 0) await pauseList(episodeSignal);
-            add(records[name], season);
-          }
+          else for (const record of Object.values(records)) add(record, season);
         }
       }
-      if (!episodes.length && seriesAnswers.get(id)?.data === data) dropSeries(id);
       return episodes.sort(
         (a, b) => a.season - b.season || a.episode - b.episode,
       );

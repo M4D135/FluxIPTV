@@ -1,45 +1,28 @@
 import { declaredGuide,playlistGuide } from "./playlist-guide.mjs";
-import { canSaveSource, saveSource, forgetSource } from "./saved-source.mjs";
+import { canSaveSource, saveSource, forgetSource, hasSavedSource } from "./saved-source.mjs";
 import { t as uiText, interfaceLocale } from "./interface-language.mjs";
 import { advanceList, beginList, listFraction, listStatus, listSteps } from "./list-loading.mjs";
 import { button, el, icon, rooms } from "./desktop.mjs";
-function checkAbort(signal) {
-  if (signal?.aborted) throw signal.reason || new DOMException("Aborted", "AbortError");
-}
-
 // Whether anything answers over TLS at this address. The application of Android asks it of an
 // address typed without a protocol, before it falls back on HTTP. An answer the page may not
 // read is an answer: nothing is read from it.
 export async function reachesHTTPS(url, signal, patience = 6000) {
-  checkAbort(signal);
   const controller = new AbortController();
   const cancel = () => controller.abort();
-  signal?.addEventListener("abort", cancel, { once: true });
+  if (signal?.aborted) cancel();
+  else signal?.addEventListener("abort", cancel, { once: true });
   const timeout = setTimeout(cancel, patience);
   try {
     await fetch(url, { mode: "no-cors", signal: controller.signal, credentials: "omit", cache: "no-store",
       referrerPolicy: "no-referrer" });
-    checkAbort(signal);
-    return !controller.signal.aborted;
+    return true;
   } catch {
     if (signal?.aborted) throw signal.reason || new DOMException("Aborted", "AbortError");
     return false;
   } finally {
     clearTimeout(timeout);
-    // The headers are enough. Stop even an opaque response with no readable body.
-    controller.abort();
     signal?.removeEventListener("abort", cancel);
   }
-}
-
-function probeAddress(url) {
-  const probe = new URL(url);
-  probe.search = probe.hash = "";
-  probe.pathname =
-    probe.pathname
-      .replace(/\/(player_api|get)\.php\/?$/i, "")
-      .replace(/\/+$/, "") + "/player_api.php";
-  return probe;
 }
 
 // Some Xtream APIs return an empty authentication challenge even over valid TLS.
@@ -47,11 +30,15 @@ export async function probeXtreamHTTPS(url, signal) {
   const secure = new URL(url);
   secure.protocol = "https:";
   secure.search = secure.hash = "";
-  const probe = probeAddress(secure);
-  checkAbort(signal);
+  const probe = new URL(secure);
+  probe.pathname =
+    probe.pathname
+      .replace(/\/(player_api|get)\.php\/?$/i, "")
+      .replace(/\/+$/, "") + "/player_api.php";
   const controller = new AbortController();
   const cancel = () => controller.abort();
-  signal?.addEventListener("abort", cancel, { once: true });
+  if (signal.aborted) cancel();
+  else signal.addEventListener("abort", cancel, { once: true });
   const timeout = setTimeout(cancel, 8000);
   try {
     const response = await fetch(probe, {
@@ -61,8 +48,6 @@ export async function probeXtreamHTTPS(url, signal) {
       referrerPolicy: "no-referrer",
       redirect: "error",
     });
-    checkAbort(signal);
-    if (controller.signal.aborted) return null;
     if (
       [401, 403, 511].includes(response.status) &&
       /^application\/json(?:\s*;|$)/i.test(
@@ -70,17 +55,12 @@ export async function probeXtreamHTTPS(url, signal) {
       )
     )
       return secure;
-    if (response.ok) {
-      const data = await response.json();
-      checkAbort(signal);
-      if (!controller.signal.aborted && data?.user_info) return secure;
-    }
+    if (response.ok && (await response.json())?.user_info) return secure;
   } catch {
-    checkAbort(signal);
+    if (signal.aborted) throw signal.reason || new DOMException("Aborted", "AbortError");
   } finally {
     clearTimeout(timeout);
-    controller.abort();
-    signal?.removeEventListener("abort", cancel);
+    signal.removeEventListener("abort", cancel);
   }
   return null;
 }
@@ -88,10 +68,9 @@ export async function probeXtreamHTTPS(url, signal) {
 // The address a user types keeps the slips of the keystroke: « http//hôte » and « HTTP :/hôte »
 // name the http address they mean (David, 5/12). A host named « http » or « https » is a slip
 // that went nowhere: it is an error, never an address.
-const typedProtocol = /^https?[\s;:/]+/i;
 export function usableURL(value) {
   let text = String(value ?? "").trim();
-  const slip = text.match(typedProtocol);
+  const slip = text.match(/^https?[\s;:/]+/i);
   if (slip) {
     const scheme = slip[0].match(/^https?/i)[0].toLowerCase();
     text = scheme + "://" + text.slice(slip[0].length).replace(/^\s+/, "");
@@ -125,7 +104,7 @@ export function xtreamAccountFromLink(address) {
       !/\/get\.php$/i.test(url.pathname)) return null;
   const username = url.searchParams.get("username"), password = url.searchParams.get("password");
   if (!username || !password) return null;
-  const output = (url.searchParams.get("output") || "").trim().toLowerCase();
+  const output = (url.searchParams.get("output") || "").toLowerCase();
   return {
     server: url.origin + url.pathname.replace(/get\.php$/i, ""),
     username, password,
@@ -284,52 +263,11 @@ export function sourceLoading({ cancel, plain = false }) {
   };
 }
 
-// Prefer valid UTF-8 even when a server advertises its default legacy charset.
-function playlistText(buffer, contentType) {
-  const bytes = new Uint8Array(buffer);
-  if (bytes[0] === 255 && bytes[1] === 254) return new TextDecoder("utf-16le").decode(bytes);
-  if (bytes[0] === 254 && bytes[1] === 255) return new TextDecoder("utf-16be").decode(bytes);
-  try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
-  catch {
-    const header = new TextDecoder().decode(bytes.subarray(0, 512));
-    const label = /^#EXTENC:\s*([\w.-]+)/im.exec(header)?.[1]
-      || /charset\s*=\s*["']?([\w.-]+)/i.exec(contentType)?.[1];
-    if (label) {
-      try { return new TextDecoder(label, { fatal: true }).decode(bytes); } catch {}
-    }
-    return new TextDecoder("windows-1252").decode(bytes);
-  }
-}
-
-// Old lists lack a fingerprint. Even newer ones keep the same profile key
-// across password changes, while the actual stream addresses do change.
-function matchesSource(config, kept, transportOrigin) {
-  if (config.format !== "xtream") return !kept.account?.endpoints && !/^(?:movie|series|live)-/.test(kept.items[0]?.id);
-  if (/^m3u-/.test(kept.items[0]?.id)) return false;
-  const base = usableURL(config.endpoint || config.server);
-  base.pathname = base.pathname.replace(/\/(player_api|get)\.php\/?$/i, "").replace(/\/+$/, "") + "/";
-  base.search = base.hash = "";
-  const endpoint = kept.account?.endpoints?.[0];
-  if (endpoint && endpoint !== base.href) return false;
-  const origin = transportOrigin || base.origin;
-  const account = [config.username, config.password].map(encodeURIComponent).join("/") + "/";
-  for (const item of kept.items) {
-    if (!item?.streamId || (item.kind !== "movie" && item.kind !== "live")) continue;
-    const prefix = origin + base.pathname + item.kind + "/";
-    const routes = [item.url, ...(Array.isArray(item.alternatives) ? item.alternatives : [])].filter(value =>
-      typeof value === "string" && value.startsWith(prefix) && value.includes("/" + item.streamId + "."));
-    if (routes.length) return routes.some(value => value.startsWith(prefix + account));
-  }
-  return true;
-}
-
 // `kept` is the list this source gave the last time it was read ({ items, account,
 // transportOrigin }): the source opens with it, and its provider is asked nothing.
 // With `keptOnly`, its provider is not asked even when that list cannot be used.
 export async function openPlaylist(config, signal, transportOrigin, report, kept, keptOnly = false) {
-  checkAbort(signal);
-  const { loadXtream, readM3U } = await import("./catalogue.mjs");
-  checkAbort(signal);
+  const { loadXtream, parseM3U, artworkURL } = await import("./catalogue.mjs");
   const { format, name } = config;
   let key = "m3u", label, type, refresh, restoredGrant;
   if (format === "xtream") {
@@ -372,11 +310,9 @@ export async function openPlaylist(config, signal, transportOrigin, report, kept
       route.pathname = url.pathname;
       route.search = url.search;
     }
-    refresh = async (signal, report, kept, shown) => {
-      checkAbort(signal);
+    refresh = async (signal, report, kept) => {
       if (kept) return { items: kept.items,...playlistGuide(kept.guideURL || declaredGuide(config.text),kept.items) };
       report?.({ type: "list" });
-      checkAbort(signal);
       let text = config.text, base;
       if (url) {
         let response;
@@ -390,66 +326,36 @@ export async function openPlaylist(config, signal, transportOrigin, report, kept
             : "Vérifiez l’adresse et l’autorisation d’accès depuis Dock IPTV, ou importez le fichier M3U.";
           throw new Error(uiText("Playlist inaccessible.") + " " + uiText(hint));
         }
-        checkAbort(signal);
-        if (!response.ok || response.status === 206) {
-          response.body?.cancel?.().catch(() => {});
+        if (!response.ok)
           throw new Error(uiText("Le fournisseur a refusé la playlist ou ne la trouve pas.") + " (HTTP " + response.status + ")");
-        }
-        const bytes = await response.arrayBuffer();
-        checkAbort(signal);
-        text = playlistText(bytes, response.headers.get("Content-Type"));
+        text = await response.text();
         // The titles of a list read through the application keep the addresses their provider gave them.
-        base = route === url && response.url ? response.url : url.href;
+        base = route === url ? response.url : url.href;
       }
-      let items, counts, incomplete;
-      try { ({ items, counts, incomplete } = await readM3U(text, base, transportOrigin, signal)); }
-      catch (error) {
-        checkAbort(signal);
-        if (error.hls) throw new Error(uiText("Ce fichier est un flux HLS. Importez une playlist M3U de titres qui contient son adresse."));
-        throw new Error(uiText("La playlist M3U est illisible."));
-      }
-      // An HTTP 200 body can still end between EXTINF and the stream URL.
-      const partial = !!url && incomplete;
-      if (partial && shown?.length) throw new Error(uiText("La playlist M3U est illisible."));
-      for (const kind of ["live", "movie", "series"]) {
-        checkAbort(signal);
-        report?.({ type: "part", kind, state: "done", count: counts[kind] });
-      }
-      checkAbort(signal);
-      return { items, partial, ...playlistGuide(declaredGuide(text,base), items) };
+      if (/^[ \t]*#EXT-X-(TARGETDURATION|STREAM-INF|MEDIA-SEQUENCE):/im.test(text))
+        throw new Error(uiText("Ce fichier est un flux HLS. Importez une playlist M3U de titres qui contient son adresse."));
+      let items;
+      try { items = parseM3U(text, base); }
+      catch { throw new Error(uiText("La playlist M3U est illisible.")); }
+      // The images of the list follow the way its provider was granted: through the application
+      // of Android, and for an image on another http origin, its image relay.
+      for (const item of items) item.art = artworkURL(item.art, base, transportOrigin);
+      for (const kind of ["live", "movie", "series"])
+        report?.({ type: "part", kind, state: "done", count: items.reduce((count, item) => count + Number(item.kind === kind), 0) });
+      return { items,...playlistGuide(declaredGuide(text,base),items) };
     };
   }
   try {
     const filterID = await digest(format === "xtream" ? key : format === "url" ? config.address : config.text);
-    checkAbort(signal);
     // The titles of a kept list carry the way the application of Android lent their provider
     // that day: with another way, the list is read again. So is the one of another source.
-    const usable = Array.isArray(kept?.items) && kept.items.length &&
-      (kept.transportOrigin || "") === (transportOrigin || "") && (!kept.source || kept.source === filterID) &&
-      matchesSource(config, kept, transportOrigin) ? kept : undefined;
+    const usable = kept?.items?.length && (kept.transportOrigin || "") === (transportOrigin || "") &&
+      (!kept.source || kept.source === filterID) ? kept : undefined;
     if (keptOnly && !usable) throw new DOMException("Kept list", "AbortError");
     const data = await refresh(signal, report, usable);
-    checkAbort(signal);
     if (!data.items?.length) throw new Error(uiText("Cette source ne contient aucun titre lisible."));
     if (restoredGrant) androidHTTP("commit", restoredGrant, true);
-    // A manual refresh can overtake a background one on this same source.
-    let pending;
-    async function update(signal, report, shown) {
-      checkAbort(signal);
-      pending?.abort();
-      const job = pending = new AbortController();
-      const cancel = () => job.abort();
-      signal?.addEventListener("abort", cancel, { once: true });
-      try {
-        const result = await refresh(job.signal, report, undefined, shown);
-        checkAbort(job.signal);
-        return result;
-      } finally {
-        signal?.removeEventListener("abort", cancel);
-        if (pending === job) pending = undefined;
-      }
-    }
-    return { source: { ...data, label: name || label, type, refresh: update, filterID,
+    return { source: { ...data, label: name || label, type, refresh: (signal, report, shown) => refresh(signal, report, undefined, shown), filterID,
       transportOrigin: transportOrigin || "" }, key, kept: Boolean(usable) };
   } catch (error) {
     if (restoredGrant) androidHTTP("discard", restoredGrant);
@@ -643,11 +549,10 @@ export function bindSourceForm(setSource, openLoading) {
         if (androidApp()) {
           // An address typed with its protocol is used as typed. One typed without is tried
           // over HTTPS, then over HTTP, where most providers are.
-          if (!typedProtocol.test(account.server) && !(await reachesHTTPS(probeAddress(u), job.signal))) {
+          if (!account.server.includes("://") && !(await reachesHTTPS(new URL("player_api.php", u), job.signal))) {
             endpoint = new URL(u);
             endpoint.protocol = "http:";
           }
-          checkAbort(job.signal);
           if (endpoint.protocol === "http:") reachDirectly(endpoint.origin);
         } else if (
           location.protocol === "https:" &&
@@ -670,23 +575,15 @@ export function bindSourceForm(setSource, openLoading) {
         // A file moved since it was chosen is refused in the words of the browser, in its own language.
         config.text = await new Promise((resolve, reject) => {
           const reader = new FileReader();
-          const cancel = () => reader.abort();
-          reader.onload = () => {
-            try { resolve(playlistText(reader.result, file.type)); }
-            catch { reject(new Error(uiText("La playlist M3U est illisible."))); }
-          };
+          reader.onload = () => resolve(reader.result);
           reader.onerror = () => reject(new Error(uiText("La playlist M3U est illisible.")));
-          reader.onabort = () => reject(new DOMException("Aborted", "AbortError"));
-          reader.onloadend = () => job.signal.removeEventListener("abort", cancel);
-          reader.readAsArrayBuffer(file);
-          job.signal.addEventListener("abort", cancel, { once: true });
+          reader.readAsText(file);
         });
       } else {
         const address = usableURL(link);
         config.address = address.href;
         if (androidApp() && address.protocol === "http:") reachDirectly(address.origin);
       }
-      checkAbort(job.signal);
       let opened;
       try {
         opened = await openPlaylist(config, job.signal, transportOrigin, report);
@@ -703,11 +600,9 @@ export function bindSourceForm(setSource, openLoading) {
       if (job.signal.aborted || pending !== job) return;
       // The source is kept in the page and, on Android, in the private file of the application:
       // « Déconnecter la source » empties both, and an eviction of the page leaves the vault.
-      if (remember) await saveSource(config, job.signal);
-      else if (canSaveSource) await forgetSource(job.signal);
+      if (remember) { await saveSource(config, job.signal); vaultSaveSource(config); }
+      else { if (canSaveSource && await hasSavedSource()) await forgetSource(job.signal); vaultForgetSource(); }
       if (job.signal.aborted || pending !== job) return;
-      if (remember) vaultSaveSource(config);
-      else vaultForgetSource();
       if (candidateOrigin) {
         androidHTTP("commit", candidateOrigin, remember);
         candidateOrigin = undefined;

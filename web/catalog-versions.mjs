@@ -66,31 +66,14 @@ function* prepareVersions(items, { sourceID = "current", previous } = {}) {
     byID.set(item.id, item);
     const info = identity(item, sourceID);
     if (!info) continue;
+    if (!buckets.has(info.base)) buckets.set(info.base, { rows: [], years: new Set(), directors: new Set() });
     const bucket = buckets.get(info.base);
-    if (!bucket) { buckets.set(info.base, { item, info }); continue; }
-    // Most films have only one version. Allocate conflict tables on the second.
-    if (!bucket.rows) {
-      bucket.rows = [{ item: bucket.item, info: bucket.info }];
-      bucket.years = new Set();
-      bucket.directors = new Set();
-      if (bucket.info.year != null) bucket.years.add(bucket.info.year);
-      if (bucket.info.director) bucket.directors.add(bucket.info.director);
-    }
     bucket.rows.push({ item, info });
     if (info.year != null) bucket.years.add(info.year);
     if (info.director) bucket.directors.add(info.director);
   }
-  const groups = new Map(), aliases = new Map(), workByID = new Map();
-  const representativeByKey = previous?.sourceID === sourceID ? new Map() : null;
+  const partitions = new Map();
   for (const [base, bucket] of buckets) {
-    if (!bucket.rows) {
-      if (++work % 512 === 0) yield;
-      const key = JSON.stringify([base, bucket.info.year ?? "?", bucket.info.director ?? "?"]);
-      workByID.set(bucket.item.id, key);
-      representativeByKey?.set(key, bucket.item.id);
-      continue;
-    }
-    const partitions = new Map();
     for (const { item, info } of bucket.rows) {
       if (++work % 512 === 0) yield;
       const year = bucket.years.size > 1 ? info.year ?? "id:" + item.id : bucket.years.values().next().value ?? "?";
@@ -99,19 +82,19 @@ function* prepareVersions(items, { sourceID = "current", previous } = {}) {
       if (!partitions.has(key)) partitions.set(key, []);
       partitions.get(key).push(item);
     }
-    for (const [key, rows] of partitions) {
-      const representative = rows.reduce((first, item) => item.id < first.id ? item : first);
-      representativeByKey?.set(key, representative.id);
-      if (rows.length > 1) groups.set(representative.id, rows);
-      for (const item of rows) {
-        if (++work % 512 === 0) yield;
-        workByID.set(item.id, key);
-        if (item.id !== representative.id) aliases.set(item.id, representative.id);
-      }
+  }
+  const groups = new Map(), aliases = new Map(), workByID = new Map(), representativeByKey = new Map();
+  for (const [key, rows] of partitions) {
+    const representative = rows.reduce((first, item) => item.id < first.id ? item : first);
+    representativeByKey.set(key, representative.id);
+    if (rows.length > 1) groups.set(representative.id, rows);
+    for (const item of rows) {
+      if (++work % 512 === 0) yield;
+      workByID.set(item.id, key);
+      if (item.id !== representative.id) aliases.set(item.id, representative.id);
     }
   }
-  if (representativeByKey) for (const [id, key] of previous.workByID) {
-    if (++work % 512 === 0) yield;
+  if (previous?.sourceID === sourceID) for (const [id, key] of previous.workByID) {
     if (byID.has(id)) continue;
     const current = representativeByKey.get(key);
     if (current) { aliases.set(id, current); workByID.set(id, key); }
@@ -170,16 +153,14 @@ export function setVersionPreference(preferences, item, id, index) {
   return next;
 }
 export function chooseVersion(item, index, preferences, preferredLanguages = []) {
-  const representative = index?.representative(item?.id);
-  if (!representative) return item;
-  const options = index.groups.get(representative.id);
-  if (!options) return representative;
+  const options = index?.variants(item?.id) ?? [];
+  if (!options.length) return item;
   const key = index.key(item.id), chosen = preferences?.version === 1 && Object.hasOwn(preferences.choices ?? {}, key) ? preferences.choices[key] : null;
-  if (chosen && index.key(chosen) === key && index.byID.has(chosen)) return index.byID.get(chosen);
-  if (!preferredLanguages.length) return representative;
+  const explicit = options.find(option => option.id === chosen);
+  if (explicit) return explicit;
   const wanted = new Set(preferredLanguages);
   const language = value => /^(?:\[|\|)?([a-z]{2})(?:\]|\||\s*[-:–—])/i.exec(String(value ?? ""))?.[1]?.toLowerCase();
-  return options.find(option => wanted.has(language(option.title ?? option.name)) || wanted.has(language(option.group))) ?? representative;
+  return options.find(option => wanted.has(language(option.title ?? option.name)) || wanted.has(language(option.group))) ?? index.representative(item.id) ?? options[0];
 }
 
 /** Remap IDs in an organisation snapshot without discarding unknown entries. */

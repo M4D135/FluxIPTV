@@ -116,65 +116,36 @@ export function openItemTools(ctx) {
 function collectionEditor(ctx, collection) {
   const p = dialog(collection.name), ids = [...collection.itemIDs], rows = el("div"); p.body.append(rows);
   const summary=el("p");p.body.prepend(summary);
-  const titles = new Map(), seen = new Set();
-  function updateSummary() {
-    const next = ids.find(id => titles.has(id) && !seen.has(id));
-    summary.textContent = t("%@ vus sur %@", seen.size, titles.size) + (next ? " · " + t("À suivre") + " · " + titles.get(next) : "");
+  function draw(focusIndex) {
+    rows.replaceChildren();
+    const available=ids.filter(id=>ctx.title(id)), next=available.find(id=>!ctx.completed(id));
+    summary.textContent=t("%@ vus sur %@",available.filter(ctx.completed).length,available.length)+(next ? " · "+t("À suivre")+" · "+ctx.title(next) : "");
+    ids.forEach((id,index) => {
+      const row = el("div",null,"personal-order"); rows.append(row);
+      row.append(el("span",ctx.title(id) || t("Absent de cette source") + " · " + id));
+      for (const [offset,label] of [[-1,"Monter"],[1,"Descendre"]]) {
+        const b = p.action(t(label), () => { const at = index+offset; [ids[index],ids[at]]=[ids[at],ids[index]]; draw(at); }, row);
+        b.disabled = index+offset < 0 || index+offset >= ids.length;
+      }
+      p.action(t("Retirer"), () => { ids.splice(index,1); draw(Math.min(index,ids.length-1)); },row);
+    });
+    if (focusIndex >= 0) rows.children[focusIndex]?.querySelector("button:not(:disabled)")?.focus();
   }
-  function focusRow(index) {
-    updateSummary();
-    if (index < 0) { save.focus(); return; }
-    rows.children[index].replaceWith(makeRow(index));
-    rows.children[index].querySelector("button:not(:disabled)")?.focus();
-  }
-  function makeRow(index) {
-    const id = ids[index], row = el("div", null, "personal-order");
-    row.append(el("span", titles.get(id) || t("Absent de cette source") + " · " + id));
-    for (const [offset, label] of [[-1,"Monter"],[1,"Descendre"]]) {
-      const b = p.action(t(label), () => {
-        // A removal above this row may have changed its position.
-        const from = ids.indexOf(id), at = from + offset;
-        if (from < 0 || at < 0 || at >= ids.length) return;
-        [ids[from], ids[at]] = [ids[at], id];
-        row.replaceWith(makeRow(from));
-        focusRow(at);
-      }, row);
-      b.disabled = index + offset < 0 || index + offset >= ids.length;
-    }
-    p.action(t("Retirer"), () => {
-      const from = ids.indexOf(id);
-      if (from < 0) return;
-      ids.splice(from, 1); titles.delete(id); seen.delete(id); row.remove();
-      focusRow(Math.min(from, ids.length - 1));
-    }, row);
-    return row;
-  }
-  ids.forEach((id, index) => {
-    const title = ctx.title(id);
-    if (title) { titles.set(id, title); if (ctx.completed(id)) seen.add(id); }
-    rows.append(makeRow(index));
-  });
-  updateSummary();
-  const save = p.action(t("Enregistrer"), async () => { ctx.library.updateCollection(collection.id,{itemIDs:ids}); p.close(); await ctx.changed(); });
+  draw();
+  p.action(t("Enregistrer"), async () => { ctx.library.updateCollection(collection.id,{itemIDs:ids}); p.close(); await ctx.changed(); });
   p.action(t("Supprimer cette collection"), async () => { ctx.library.deleteCollection(collection.id); p.close(); await ctx.changed(); });
 }
 
 const sections = {continue:"À reprendre", followed:"Séries suivies", favorites:"Favoris", recent:"Films et découvertes", live:"En direct", collections:"Collections", smart:"Dossiers intelligents"};
 export function openProfilePanel(ctx) {
   const lib = ctx.library, p = lib.activeProfile, panel = dialog(t("Profils") + " · " + p.name);
-  const current = () => panel.box.open && lib.activeProfileID === p.id;
-  const reopen = async () => {
-    if (!current()) return;
-    panel.close();
-    await ctx.changed();
-    if (lib.activeProfileID === p.id) ctx.open();
-  };
+  const reopen = async () => { panel.close(); await ctx.changed(); ctx.open(); };
   const profiles = lib.document.profiles, target = panel.choice(t("Profil"),profiles.map(p => [p.id,p.name]),p.id);
   const pin = panel.field(t("Code parental"),"", "password");
   panel.action(t("Ouvrir le profil"), () => ctx.switchProfile(target.value,pin.value));
   if (p.isChild) return;
   if (lib.hasParentalPIN && !lib.managementUnlocked) {
-    panel.action(t("Déverrouiller"), async () => { if (!await lib.unlock(pin.value, current)) throw Error(t("Code parental incorrect.")); await reopen(); }); return;
+    panel.action(t("Déverrouiller"), async () => { if (!await lib.unlock(pin.value)) throw Error(t("Code parental incorrect.")); await reopen(); }); return;
   }
   const name = panel.field(t("Nom du profil")); name.maxLength = 60;
   const child = panel.choice(t("Type de profil"),[["adult",t("Adulte")],["child",t("Enfant")]],"adult");
@@ -185,7 +156,7 @@ export function openProfilePanel(ctx) {
     confirm.action(t("Confirmer la suppression"), async () => { lib.deleteProfile(target.value); confirm.close(); await reopen(); });
   });
   const newPIN = panel.field(t("Nouveau code parental (4 à 12 chiffres)"),"","password");
-  panel.action(t("Enregistrer le code parental"), async () => { await lib.setParentalPIN(newPIN.value,pin.value,current); await reopen(); });
+  panel.action(t("Enregistrer le code parental"), async () => { await lib.setParentalPIN(newPIN.value,pin.value); await reopen(); });
   panel.body.append(el("h3",t("Accueil")));
   const order = [...p.preferences.homeSections,...Object.keys(sections).filter(k=>!p.preferences.homeSections.includes(k))];
   const rows = el("div"), toggles = new Map(); panel.body.append(rows);
@@ -203,25 +174,11 @@ export function openProfilePanel(ctx) {
     lib.setPreferences({homeSections:[...rows.children].map(r=>r.dataset.section).filter(k=>toggles.get(k).checked),availableMinutes:Number(mins.value),textScale:Number(scale.value),...Object.fromEntries(Object.entries(switches).map(([k,v])=>[k,v.value==="on"]))});
     await reopen();
   });
-  // Editors can save a new document while this panel stays open.
-  for (const c of p.collections) panel.action(t("Organiser") + " · " + c.name, () => {
-    if (!current()) return;
-    const latest = lib.activeProfile.collections.find(value => value.id === c.id);
-    if (latest) collectionEditor(ctx, latest);
-    else return reopen();
-  });
+  for (const c of p.collections) panel.action(t("Organiser") + " · " + c.name, () => collectionEditor(ctx,c));
   for (const rule of p.smartShelves) {
-    panel.action(t("Modifier") + " · " + rule.name, () => {
-      if (!current()) return;
-      const latest = lib.activeProfile.smartShelves.find(value => value.id === rule.id);
-      return latest ? ctx.editRule(latest) : reopen();
-    });
+    panel.action(t("Modifier") + " · " + rule.name, () => ctx.editRule(rule));
     panel.action(t(ctx.disabled.includes(rule.id) ? "Activer" : "Désactiver") + " · " + rule.name, async () => { await ctx.toggleRule(rule.id); await reopen(); });
-    panel.action(t("Supprimer") + " · " + rule.name, async () => {
-      if (!current()) return;
-      lib.setSmartShelves(lib.activeProfile.smartShelves.filter(r => r.id !== rule.id));
-      await reopen();
-    });
+    panel.action(t("Supprimer") + " · " + rule.name, async () => { lib.setSmartShelves(p.smartShelves.filter(r=>r.id!==rule.id)); await reopen(); });
   }
   for (const id of p.hiddenIDs) panel.action(t("Afficher de nouveau") + " · " + (ctx.rawTitle(id) || id), async () => { lib.hideItems([id],false); await reopen(); });
   for (const g of p.hiddenGroups) panel.action(t("Afficher de nouveau") + " · " + g.name, async () => { lib.hideGroup(g.sourceID,g.name,false); await reopen(); });
@@ -235,20 +192,11 @@ export function openProfilePanel(ctx) {
   const file = panel.field(t("Fichier de sauvegarde"),"","file"); file.accept="application/json,.json";
   panel.action(t("Aperçu avant import"), async () => {
     if (!file.files[0] || file.files[0].size > MAX_BACKUP_BYTES) throw Error(t("Choisissez un fichier de 2 Mio au maximum."));
-    const reader = new FileReader(), cancel = () => reader.abort();
-    panel.box.addEventListener("close", cancel, { once: true });
-    const data = await new Promise((resolve, reject) => {
-      reader.onload = () => resolve(reader.result);
-      reader.onerror = () => reject(reader.error);
-      reader.onabort = () => resolve(null);
-      reader.readAsText(file.files[0]);
-    }).finally(() => panel.box.removeEventListener("close", cancel));
-    if (data === null || !current() || !lib.managementUnlocked) return;
-    const preview = ctx.preview(data), inspect = dialog(t("Aperçu avant import"));
+    const data = await file.files[0].text(), preview = ctx.preview(data), inspect = dialog(t("Aperçu avant import"));
     const alias = inspect.choice(t("Source sauvegardée à associer à la source ouverte"),[["",t("Aucune")],...preview.aliases.map(id=>[id,id])],"");
     const summary = el("p"); inspect.body.append(summary,el("p",t("Les profils sont ajoutés. Les profils existants sont conservés.")));
-    let chosen; const refresh = () => { chosen = alias.value ? ctx.preview(data,alias.value) : preview; summary.textContent=t("%@ profils · %@ correspondances · %@ absences",chosen.summary.profiles,chosen.found,chosen.missing); };
-    alias.onchange=refresh; refresh(); inspect.action(t("Ajouter les profils"), async () => { if (!current()) return; lib.importBackup(chosen.text); inspect.close(); await reopen(); });
+    let chosen; const refresh = () => { chosen = ctx.preview(data,alias.value); summary.textContent=t("%@ profils · %@ correspondances · %@ absences",chosen.summary.profiles,chosen.found,chosen.missing); };
+    alias.onchange=refresh; refresh(); inspect.action(t("Ajouter les profils"), async () => { lib.importBackup(chosen.text); inspect.close(); await reopen(); });
   });
 }
 

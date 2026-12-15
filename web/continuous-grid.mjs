@@ -197,8 +197,8 @@ export function mountContinuousGrid(grid, {kind, axis = "vertical", createItem, 
     origin = {left: box.left + grid.clientLeft, top: box.top + grid.clientTop};
     frame = {left: box.left, top: box.top, right: box.right, bottom: box.bottom};
     readOffset();
+    renderWindow();
     if (center) ensureVisible(selectedIndex(), true);
-    else renderWindow();
   }
   function focusIndex(index, from) {
     if (!rows[index]) return false;
@@ -244,17 +244,11 @@ export function mountContinuousGrid(grid, {kind, axis = "vertical", createItem, 
   grid.addEventListener("wheel", wheel, {passive:false});
   const observer = new win.ResizeObserver(() => layout(true));
   observer.observe(grid);
-  function clearTiles() {
-    for (const [id, tile] of mounted) { removeItem(id, tile); tile.remove(); }
-    mounted.clear();
-    indices.clear();
-  }
   const controller = {
     setItems(items, preferredID) {
-      if (disposed) return;
-      clearTiles();
-      rows = items;
-      for (let i = 0; i < rows.length; i++) indices.set(rows[i].id, i);
+      for (const [id, tile] of mounted) { removeItem(id, tile); tile.remove(); }
+      mounted.clear(); rows = items;
+      indices = new Map(rows.map((item, index) => [item.id, index]));
       selectedID = indices.has(preferredID) ? preferredID : rows[0]?.id;
       layout(true);
     },
@@ -275,13 +269,8 @@ export function mountContinuousGrid(grid, {kind, axis = "vertical", createItem, 
     handleKey,
     get selectedID() { return selectedID; },
     destroy() {
-      if (disposed) return;
       disposed = true; observer.disconnect(); win.cancelAnimationFrame(pending);
       grid.removeEventListener("scroll", scroll); grid.removeEventListener("wheel", wheel);
-      clearTiles();
-      rows = [];
-      selectedID = undefined;
-      extent.remove();
       delete grid.fluxCatalog;
     },
   };

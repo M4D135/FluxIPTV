@@ -4,7 +4,7 @@
 // le fournisseur donne ; demandé à l'ouverture d'une fiche, une fois, avec cache sur l'appareil,
 // jamais pour les tuiles d'une grille. Seuls le titre, l'année et les numéros publics du titre
 // sortent de l'appareil.
-import { comparable, matchByYear, readableName, words } from "./film-names.mjs";
+import { comparable, readableName } from "./film-names.mjs";
 import { tmdbDetails, tmdbFacts, tmdbKey, tmdbMatch, tmdbSearch } from "./tmdb.mjs";
 import { filmOf, identifyFilm } from "./trailers.mjs";
 
@@ -16,7 +16,7 @@ export function summaryAddress(language, title) {
   const code = String(language || "").toLowerCase().split("-")[0];
   const article = String(title || "").trim();
   if (!/^[a-z]{2}$/.test(code) || article.length < 2 || article.length > 200) return null;
-  return `https://${code}.wikipedia.org/api/rest_v1/page/summary/` + encodeURIComponent(article.replace(/ /g, "_"));
+  return `https://${code}.wikipedia.org/api/rest_v1/page/summary/` + encodeURIComponent(article.replaceAll(" ", "_"));
 }
 /** L'article de la langue de l'interface sur l'entité Wikidata, ou rien : le site de la langue
     exacte seulement, jamais un autre. */
@@ -50,21 +50,24 @@ export function searchAddress(name) {
 }
 /** Les épisodes d'une série. */
 export function episodesAddress(id) {
-  return (typeof id === "number" || typeof id === "string") && /^[1-9]\d{0,7}$/.test(id)
-    ? `${tvmaze}/shows/${id}/episodes` : null;
+  return /^[1-9]\d{0,7}$/.test(String(id || "")) ? `${tvmaze}/shows/${id}/episodes` : null;
 }
 /** La série de ce nom parmi les réponses d'une recherche : son nom, et son année give or take
     un — la même règle que TMDB, mieux pas d'épisodes que ceux d'une autre série. */
 export function showFromSearch(answer, names, year) {
   const wanted = new Set(names.map(comparable).filter(Boolean));
   const shown = (Array.isArray(answer) ? answer : []).map(hit => hit?.show)
-    .filter(show => typeof show?.name === "string" && episodesAddress(show.id));
-  const named = shown.filter(show => wanted.has(comparable(show.name)));
-  return matchByYear(named, year, show => show.premiered);
+    .filter(show => show && /^[1-9]\d{0,7}$/.test(String(show.id || "")));
+  const named = shown.filter(show => [...wanted].some(name => comparable(show.name) === name));
+  if (!named.length) return null;
+  const dated = named.filter(show => {
+    const when = Number(String(show.premiered || "").slice(0, 4));
+    return !year || (when && Math.abs(when - year) <= 1);
+  });
+  if (!dated.length || (!year && dated.length > 1)) return null;
+  return dated[0];
 }
 const withoutTags = text => String(text || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
-const ordinal = value => typeof value === "number" || (typeof value === "string" && /^\d+$/.test(value))
-  ? Number(value) : NaN;
 /** Les épisodes tels que la fiche les lit : une image de TVmaze seulement, le résumé d'une
     interface anglaise seulement. */
 export function episodeFacts(answer, language) {
@@ -72,46 +75,28 @@ export function episodeFacts(answer, language) {
   const summaries = String(language || "").toLowerCase().split("-")[0] === "en";
   const kept = [];
   for (const episode of answer) {
-    const season = ordinal(episode?.season), number = ordinal(episode?.number);
-    if (!Number.isSafeInteger(season) || season < 0 || !Number.isSafeInteger(number) || number < 1) continue;
-    const picture = [episode.image?.medium, episode.image?.original].find(url =>
-      typeof url === "string" && /^https:\/\/static\.tvmaze\.com\//.test(url));
-    if (!picture) continue;
-    const synopsis = summaries && typeof episode.summary === "string" ? withoutTags(episode.summary) : "";
-    kept.push({ season, number, image: picture, synopsis: synopsis || undefined,
+    const season = Number(episode?.season), number = Number(episode?.number);
+    const picture = episode?.image?.medium || episode?.image?.original;
+    if (!Number.isFinite(season) || !Number.isFinite(number) || !/^https:\/\/static\.tvmaze\.com\//.test(String(picture || ""))) continue;
+    const synopsis = summaries ? withoutTags(episode?.summary) : "";
+    kept.push({ season, number, image: String(picture), synopsis: synopsis || undefined,
       title: typeof episode?.name === "string" && episode.name.trim() ? episode.name.trim() : undefined });
   }
   return kept;
 }
 /** L'épisode de la série qui correspond à un épisode du fournisseur : sa saison et son numéro,
     puis son nom. */
-const episodeIndexes = new WeakMap();
 export function episodeOf(facts, episode) {
-  if (!Array.isArray(facts) || !facts.length) return null;
-  let index = episodeIndexes.get(facts);
-  if (!index) {
-    const byNumber = new Map(), byTitle = new Map();
-    for (const fact of facts) {
-      if (!fact) continue;
-      const key = fact.season + ":" + fact.number;
-      byNumber.set(key, byNumber.has(key) ? null : fact);
-      const title = comparable(fact.title);
-      if (title) byTitle.set(title, byTitle.has(title) ? null : fact);
-    }
-    index = { byNumber, byTitle };
-    episodeIndexes.set(facts, index);
-  }
-  const season = ordinal(episode?.season ?? 1), number = ordinal(episode?.episode ?? episode?.number);
-  const numbered = index.byNumber.get(season + ":" + number);
-  if (numbered) return numbered;
-  const named = index.byTitle.get(comparable(episode?.title));
-  if (numbered === null && (named?.season !== season || named?.number !== number)) return null;
-  return named || null;
+  const list = Array.isArray(facts) ? facts : [];
+  const season = Number(episode?.season ?? 1), number = Number(episode?.episode ?? episode?.number);
+  return list.find(one => one.season === season && one.number === number)
+    || (episode?.title ? list.find(one => comparable(one.title) === comparable(episode.title)) : null)
+    || null;
 }
 
 // ---- TMDB, avec la clé de l'utilisateur seulement, comme les bandes-annonces : le numéro que le
 // fournisseur ou Wikidata a donné, sinon le nom et l'année (MISSION.md, lot 2).
-export function ficheFacts(fetched = fetchJSON, onFailure = () => {}) {
+export function ficheFacts(fetched = fetchJSON) {
   const body = async address => {
     const answer = address && await fetched(address);
     return answer?.status === 200 ? answer.data : undefined;
@@ -126,7 +111,7 @@ export function ficheFacts(fetched = fetchJSON, onFailure = () => {}) {
     const lookup = known && lookupAddress(known.imdb);
     if (lookup) {
       const answer = await body(lookup);
-      if (episodesAddress(answer?.id) && typeof answer.name === "string" && comparable(answer.name) === comparable(name)) show = answer;
+      if (answer && /^[1-9]\d{0,7}$/.test(String(answer.id || "")) && comparable(answer.name) === comparable(name)) show = answer;
     }
     if (!show) {
       const answer = await body(searchAddress(titles[0] || name));
@@ -145,7 +130,7 @@ export function ficheFacts(fetched = fetchJSON, onFailure = () => {}) {
   /** Tout ce que la fiche peut combler de l'extérieur, en une ouverture : une seule question à
       Wikidata sert le résumé, les épisodes et le numéro TMDB. */
   async function fill(film, titles, name, language, key) {
-    const known = await identifyFilm(fetched, film, name, language).catch(() => { onFailure(); return null; });
+    const known = await identifyFilm(fetched, film, name, language).catch(() => null);
     const [story, facts, episodeList] = await Promise.all([
       synopsis(language, known),
       tmdb(film, titles, language, key, known?.film),
@@ -163,17 +148,8 @@ function kept() {
   try { return JSON.parse(localStorage.getItem("flux.web.fiche-facts")) || {}; } catch { return {}; }
 }
 function keep(key, entry) {
-  const all = Object.entries(kept()).filter(([id, value]) => id !== key && Number.isFinite(value?.asked) && value.result)
-    .sort((a, b) => b[1].asked - a[1].asked).slice(0, 299);
-  all.unshift([key, entry]);
-  // Large episode lists may reach the storage quota before the title count.
-  for (;;) {
-    try { localStorage.setItem("flux.web.fiche-facts", JSON.stringify(Object.fromEntries(all))); return; }
-    catch (error) {
-      if (error?.name !== "QuotaExceededError" || all.length <= 1) return;
-      all.length = Math.ceil(all.length / 2);
-    }
-  }
+  const all = Object.entries({ ...kept(), [key]: entry }).sort((a, b) => b[1].asked - a[1].asked).slice(0, 300);
+  try { localStorage.setItem("flux.web.fiche-facts", JSON.stringify(Object.fromEntries(all))); } catch {}
 }
 const something = result => Boolean(result?.synopsis || result?.art || result?.backdrop || result?.episodes?.length);
 const running = new Map();
@@ -184,11 +160,7 @@ export async function followFacts(item, language, key, signal) {
   const film = filmOf(item), name = readableName(film.name);
   if (!name) return null;
   const titles = [...new Set([name, film.originalTitle].filter(Boolean))];
-  // Matching can ignore articles. A cache entry must keep the actual search names.
-  const names = new Set([words(name).join(" "), words(readableName(film.originalTitle)).join(" ")]);
-  names.delete("");
-  if (!names.size) return null;
-  const asked = [[...names].join("/"), film.year || "", film.tmdb || "", language, film.series ? "série" : "", tmdbKey(key) ? "tmdb" : ""].join("|");
+  const asked = [comparable(name), film.year || "", film.tmdb || "", language, film.series ? "série" : "", tmdbKey(key) ? "tmdb" : ""].join("|");
   if (running.has(asked)) return readFacts(running.get(asked), signal);
   const known = kept()[asked], age = Date.now() - known?.asked;
   if (known?.result && age >= 0 && age < (something(known.result) ? 30 : 3) * day) return known.result;
@@ -198,7 +170,6 @@ export async function followFacts(item, language, key, signal) {
     const reply = await fetchJSON(address, job.controller.signal);
     if (!reply || (reply.status !== 200 && reply.status !== 404)) failed = true;
     if (reply?.status === 200) {
-      // Some services return an error document under a successful HTTP status.
       const data = reply.data;
       // Readers can skip malformed hits, but an unreadable list is not
       // evidence that the film is absent for the next three days.
@@ -211,7 +182,7 @@ export async function followFacts(item, language, key, signal) {
       }
     }
     return reply;
-  }, () => { failed = true; });
+  });
   job.result = lookup.fill(film, titles, name, language, key).then(facts => {
     if (!failed && !job.controller.signal.aborted) keep(asked, { asked: Date.now(), result: facts });
     return facts;

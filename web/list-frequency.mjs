@@ -17,7 +17,6 @@ export function listAge(choice) {
 
 // Whether the provider is due for a list read at `listDate` (milliseconds, as Date.now).
 export function isDue(listDate, choice, now = Date.now()) {
-  if (choice === "launch") return true;
   const age = now - listDate;
   // A clock set back since the list was read says nothing of its age.
   if (age < -60000) return true;

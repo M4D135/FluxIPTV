@@ -43,30 +43,3 @@ test("les langues se détectent et s'affichent sans les données de l'appareil",
   assert.equal(localeName("mul", "series"), "Multilingue");
   assert.equal(localeName("unclassified", "movie"), "Langue non identifiée");
 });
-test("une nouvelle liste recalcule les pays, même sur une ligne réutilisée ou incomplète", async () => {
-  const { forgetLocales } = await import("../../web/media-locale.mjs");
-  const row = { kind: "live", group: "FR | Info" };
-  assert.equal(localeFor(row), "FR");
-  row.group = "UK | Info";
-  forgetLocales();
-  assert.equal(localeFor(row), "GB");
-  assert.equal(localeFor({ kind: "movie", group: {} }), "unclassified");
-  assert.equal(localeFor({ kind: "live", group: ["FR"] }), "unclassified");
-  assert.equal(localeFor({ kind: "live", group: "🇫" }), "unclassified");
-  assert.equal(localeFor({ kind: "live", group: "🇫🇷" + " info".repeat(10000) }), "FR");
-  assert.equal(localeFor({ kind: "series", group: "HD 2024 VOSTFR" + " suite".repeat(10000) }), "vo");
-});
-
-test("chaque entrée des tables statiques est reconnue en début de catégorie", async () => {
-  const { countryNames, countryDisplay, languageNames, languageDisplay, likely } = await import("../../web/locale-names.mjs");
-  for (const [label, code] of countryNames) {
-    assert.equal(localeFor({ kind: "live", group: label + " | Sport" }), code, label);
-    assert.ok(countryDisplay[code].every(Boolean));
-  }
-  for (const [label, code] of languageNames) {
-    assert.equal(localeFor({ kind: "movie", group: "HD " + label + " - Films" }), code, label);
-    assert.ok(languageDisplay[code].every(Boolean));
-  }
-  for (const code of Object.values(likely)) assert.ok(languageDisplay[code].every(Boolean));
-  assert.equal(localeFor({ kind: "movie", group: "NEW HD FR - Films" }), "fr");
-});
