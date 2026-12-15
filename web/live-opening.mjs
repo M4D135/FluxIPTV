@@ -28,8 +28,10 @@ export function liveOrder(attempts, remembered) {
     seen.add(key);
   }
   const plan = [...first, ...rest];
-  const known = remembered ? plan.filter(attempt => choiceOf(attempt) === remembered) : [];
-  return [...known, ...plan.filter(attempt => !known.includes(attempt))];
+  if (!remembered) return plan;
+  const known = [], others = [];
+  for (const attempt of plan) (choiceOf(attempt) === remembered ? known : others).push(attempt);
+  return [...known, ...others];
 }
 
 /** Seconds without one byte received. The last attempt has all its time. */
