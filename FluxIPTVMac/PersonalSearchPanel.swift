@@ -17,18 +17,11 @@ struct PersonalSearchPanel: View {
     @State private var message = ""
     @State private var undo: (() throws -> Void)?
     @State private var pending = true
-    @State private var displayed: Input?
 
     private struct Input: Equatable {
         let kind: IPTVMediaKind, query: CatalogQuery, years: [String], minutes: [String], languages: Set<String>, source: UUID?, profile: UUID, revision: UUID, order: CatalogOrder
-        let history: Int
-        let ready: Bool
     }
-    private var input: Input {
-        Input(kind: kind, query: query, years: years, minutes: minutes, languages: languages,
-              source: library.selectedSourceID, profile: library.personalSession, revision: library.personalRevision,
-              order: order, history: query.watched == .any ? 0 : playback.historyRevision, ready: library.browsingCatalogReady)
-    }
+    private var input: Input { Input(kind: kind, query: query, years: years, minutes: minutes, languages: languages, source: library.selectedSourceID, profile: library.personalSession, revision: library.personalRevision, order: order) }
     private var compiled: CatalogQuery? {
         let values = years + minutes
         guard values.allSatisfy({ $0.isEmpty || Int($0) != nil }) else { return nil }
@@ -107,18 +100,13 @@ struct PersonalSearchPanel: View {
         }
         .personalListSurface()
         .navigationTitle(personalText("Recherche et dossiers", "Search and folders"))
-        .onChange(of: library.selectedSourceID) { _, _ in undo = nil }
-        .task(id: input) { [request = input] in
-            // Going back from a title keeps the selection and page of an unchanged search.
-            guard !Task.isCancelled, request == input, displayed != request else { return }
-            displayed = nil
+        .task(id: input) {
             pending = true; page = 0; selected = []; results = CatalogSlice()
-            guard let compiled, request.ready else { pending = false; return }
+            guard let compiled else { pending = false; return }
             do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
-            guard request == input else { return }
-            let found = await library.searchPersonal(kind: request.kind, query: compiled, languages: request.languages, order: request.order)
-            guard !Task.isCancelled, request == input else { return }
-            results = found; displayed = request; pending = false
+            let found = await library.searchPersonal(kind: kind, query: compiled, languages: languages, order: order)
+            guard !Task.isCancelled else { return }
+            results = found; pending = false
         }
     }
 
@@ -132,7 +120,6 @@ struct PersonalSearchPanel: View {
                 do { try library.editProfile { p in
                     if let n = p.smartShelves.firstIndex(where: { $0.id == rule.id }) {
                         rule.enabled = p.smartShelves[n].enabled
-                        rule.sourceID = p.smartShelves[n].sourceID
                         p.smartShelves[n] = rule
                     } else { p.smartShelves.append(rule) }
                 }; editing = nil; name = "" } catch { message = error.localizedDescription }
@@ -148,10 +135,7 @@ struct PersonalSearchPanel: View {
                     Toggle(personalText("Afficher dans le Dock", "Show in Dock"), isOn: Binding(get: { library.ruleEnabled(rule) },
                                                                                              set: { library.setRuleEnabled(rule, $0) }))
                     Button(personalText("Supprimer", "Delete"), role: .destructive) {
-                        do {
-                            try library.editProfile { $0.smartShelves.removeAll { $0.id == rule.id } }
-                            if editing == rule.id { editing = nil; name = "" }
-                        } catch { message = error.localizedDescription }
+                        do { try library.editProfile { $0.smartShelves.removeAll { $0.id == rule.id } } } catch { message = error.localizedDescription }
                     }
                 }.buttonStyle(.borderless)
             }
@@ -179,33 +163,9 @@ struct PersonalSearchPanel: View {
             }
             ForEach([true, false], id: \.self) { viewed in
                 Button(viewed ? personalText("Marquer vus", "Mark watched") : personalText("Marquer non vus", "Mark unwatched")) {
-                    let ids = Set(selected.lazy.compactMap { results.item(id: $0) }.map { library.historyID(for: $0) })
-                    guard !ids.isEmpty else { return }
+                    let ids = Set(selected.compactMap { results.item(id: $0) }.map { library.historyID(for: $0) })
                     let saved = playback.history
-                    var changed = saved
-                    for id in ids {
-                        if viewed { changed.markWatched(id: id) }
-                        else { changed.markUnwatched(id: id) }
-                    }
-                    #if os(tvOS)
-                    // The same domain budget as an imported profile.
-                    if viewed {
-                        let defaults = PersonalProfileStorage.defaults
-                        let other = ["fluxiptv.favoritePresets.v2", DockShelf.storageKey, "fluxiptv.playback.settings.v1"]
-                            .reduce(0) { $0 + (defaults.data(forKey: $1)?.count ?? 0) }
-                        guard let data = try? JSONEncoder().encode(changed),
-                              data.count + other <= PersonalLibraryStore.preferencesBudget else {
-                            message = InterfaceLanguage.text("Écriture du profil impossible.")
-                            return
-                        }
-                    }
-                    #endif
-                    // Only the playing title can have pending progress or a pending resume.
-                    var batch = ids
-                    if let playing = playback.playingItem.map(playback.historyIDForItem), batch.remove(playing) != nil {
-                        playback.setWatched(playing, viewed)
-                    }
-                    if !batch.isEmpty { playback.restoreHistoryEntries(batch, from: changed) }
+                    for id in ids { playback.setWatched(id, viewed) }
                     undo = { playback.restoreHistoryEntries(ids, from: saved) }; selected = []
                 }
             }
@@ -222,36 +182,9 @@ struct PersonalAddedTitles: View {
     @ObservedObject var library: IPTVLibrary
     let changes: PersonalCatalogueChanges
     @State private var titles: [IPTVItem] = []
-    @State private var displayed: Request?
-
-    private struct Request: Equatable {
-        let source: UUID
-        let session: UUID
-        let revision: UUID
-        let observedAt: Date
-    }
-
-    private var request: Request? {
-        guard !library.personalProfile.isChild, library.browsingCatalogReady,
-              let source = library.selectedSourceID, source.uuidString == changes.sourceID else { return nil }
-        return Request(source: source, session: library.personalSession, revision: library.personalRevision,
-                       observedAt: changes.observedAt)
-    }
-
     var body: some View {
-        let current = request
-        return List(current != nil && displayed == current ? titles : []) { item in
-            Button(item.name) { library.presentPersonalItem(item) }
-        }
-            .navigationTitle(personalText("Ajouts", "Additions"))
+        List(titles) { item in Button(item.name) { library.presentPersonalItem(item) } }.navigationTitle(personalText("Ajouts", "Additions"))
             .personalListSurface()
-            .task(id: current) {
-                guard !Task.isCancelled, displayed != current else { return }
-                displayed = nil; titles = []
-                guard let current, current == request else { return }
-                let found = await library.changedItems(changes)
-                guard !Task.isCancelled, current == request else { return }
-                titles = found; displayed = current
-            }
+            .task(id: changes.observedAt) { titles = await library.changedItems(changes) }
     }
 }

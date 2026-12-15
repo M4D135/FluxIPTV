@@ -85,20 +85,13 @@ struct FluxContinuousCatalogGrid<Cell: View>: View {
     /// The pictures of the strips next to one that has come on the screen.
     private func prepare(around strip: Int) {
         guard artworkEnabled else { return }
-        ArtworkAhead.prepare(size: artwork) { [items, span] in
-            var urls: [URL] = []
-            var seen = Set<String>()
-            for offset in [1, 2, -1, -2] {
-                let first = (strip + offset) * span
-                guard first >= 0, first < items.count else { continue }
-                for index in first..<min(items.count, first + span) {
-                    if let url = items[index].logoURL, seen.insert(url.absoluteString).inserted {
-                        urls.append(url)
-                    }
-                }
-            }
-            return urls
-        }
+        ArtworkAhead.prepare([1, 2, -1, -2].flatMap { pictures(in: strip + $0) }, size: artwork)
+    }
+
+    private func pictures(in strip: Int) -> [URL] {
+        let first = strip * span
+        guard strip >= 0, first < items.count else { return [] }
+        return (first..<min(items.count, first + span)).compactMap { items[$0].logoURL }
     }
 
     private func cells(in strip: Int) -> some View {

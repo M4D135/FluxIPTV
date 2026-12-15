@@ -139,14 +139,14 @@ struct CatalogDisplayPanel: View {
             #if os(tvOS)
             .environment(\.deskPointerFocus, $focus)
             .focusSection()
-            .task { await Task.yield(); if !Task.isCancelled { focus = entry } }
+            .onAppear { Task { @MainActor in await Task.yield(); focus = entry } }
             #else
             .environment(keys)
             .coordinateSpace(name: DeskKeys.space)
             .onPreferenceChange(DeskTargetFrames.self) { [keys] in keys.update($0) }
             .focusable().focused($hasKeys).focusEffectDisabled()
             .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow, .return, .space, .escape]) { press in key(press) }
-            .task { await Task.yield(); if !Task.isCancelled { hasKeys = true } }
+            .onAppear { Task { @MainActor in await Task.yield(); hasKeys = true } }
             #endif
     }
 
@@ -156,14 +156,12 @@ struct CatalogDisplayPanel: View {
     private func key(_ press: KeyPress) -> KeyPress.Result {
         let action: RemoteAction
         switch press.key {
-        case .escape: if press.phase == .down { close() }; return .handled
+        case .escape: close(); return .handled
         case .upArrow: action = .up
         case .downArrow: action = .down
         case .leftArrow: action = .left
         case .rightArrow: action = .right
-        default:
-            guard press.phase == .down else { return .handled }
-            return keys.activate() ? .handled : .ignored
+        default: return keys.activate() ? .handled : .ignored
         }
         if keys.focus == nil { keys.place(entry, acting: false) }
         else if let next = keys.neighbour(action) { keys.place(next) }

@@ -20,12 +20,8 @@ struct CatalogTitleCard: View {
     /// What was read of the title, as it was then: one that its user corrects
     /// is read again.
     @State private var read: Read?
-    private struct Read {
-        let item: IPTVItem
-        var info: IPTVTitleInfo?
-        var picture: (url: URL, bitmap: FluxBitmap)?
-    }
-    private struct Reading: Equatable { let item: IPTVItem; let details: IPTVDetails?; let backdrop: URL? }
+    private struct Read { let item: IPTVItem; var info: IPTVTitleInfo?; var picture: FluxBitmap? }
+    private struct Reading: Equatable { let item: IPTVItem; let artwork: Bool }
     @Environment(\.fluxArtwork) private var artworkEnabled
 
     static var radius: CGFloat { Desk.tv(12) }
@@ -34,23 +30,17 @@ struct CatalogTitleCard: View {
     static func sleeveWidth(height: CGFloat) -> CGFloat { max(1, (height - 2 * margin) / 1.5) }
 
     private var current: Read { read.flatMap { $0.item == item ? $0 : nil } ?? Read(item: item) }
-    // The fiche may have renewed an expired disk copy while this card stayed mounted.
-    private var shown: IPTVTitleInfo? { library.knownInfo(for: item) ?? current.info }
-    private func backdrop(_ info: IPTVTitleInfo?) -> URL? {
-        wide && artworkEnabled ? (info?.backdropURL ?? item.backdropURL) : nil
-    }
+    private var shown: IPTVTitleInfo { current.info ?? library.knownInfo(for: item) ?? IPTVTitleInfo(item: item) }
     /// The wide picture of the title, when the device has it or brings it.
-    private func scene(_ url: URL?) -> FluxBitmap? {
-        guard let url else { return nil }
-        if let picture = current.picture, picture.url == url { return picture.bitmap }
-        return ArtworkLoader.cached(url, size: .finest) ?? ArtworkLoader.anyCached(url)
+    private func scene(_ shown: IPTVTitleInfo) -> FluxBitmap? {
+        guard wide, artworkEnabled, let url = shown.backdropURL ?? item.backdropURL else { return nil }
+        return current.picture ?? ArtworkLoader.cached(url, size: .finest) ?? ArtworkLoader.anyCached(url)
     }
 
     var body: some View {
         let shown = shown, shape = RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
-        let details = shown?.details ?? item.details, url = backdrop(shown)
         Group {
-            if let scene = scene(url) { picture(scene, details) } else { sleeveAndWords(details) }
+            if let scene = scene(shown) { picture(scene, shown.details) } else { sleeveAndWords(shown.details) }
         }
         .frame(maxWidth: .infinity, alignment: .leading).frame(height: height)
         .background(.black.opacity(selected ? 0.62 : 0.46))
@@ -64,32 +54,28 @@ struct CatalogTitleCard: View {
         .overlay(shape.strokeBorder(.white.opacity(selected ? 0 : 0.10), lineWidth: 1).allowsHitTesting(false))
         .overlay { if selected { FluxSelectionFrame(radius: Self.radius) } }
         .foregroundStyle(.white)
-        .task(id: Reading(item: item, details: shown?.details, backdrop: url)) { await complete(for: url, info: shown) }
-        .onDisappear { if read?.picture != nil { read?.picture = nil } }
+        .task(id: Reading(item: item, artwork: artworkEnabled)) { await complete() }
         .accessibilityHidden(true)
     }
 
     /// What the disk knows of the title, then its wide picture.
-    private func complete(for url: URL?, info: IPTVTitleInfo?) async {
-        guard !Task.isCancelled else { return }
-        if let picture = read?.picture, picture.url != url { read?.picture = nil }
+    private func complete() async {
         var current = current
-        if let info {
-            if current.info != info { current.info = info; read = current }
-        } else if current.info == nil {
-            // Nothing is read of a list that is running past.
-            try? await Task.sleep(for: .milliseconds(140))
-            guard !Task.isCancelled else { return }
-            let kept = await library.keptInfo(for: item)
-            guard !Task.isCancelled else { return }
-            current.info = library.knownInfo(for: item) ?? kept
-            if current.info != nil { read = current; return }
+        if current.info == nil {
+            if let known = library.knownInfo(for: item) { current.info = known }
+            else {
+                // Nothing is read of a list that is running past.
+                try? await Task.sleep(for: .milliseconds(140))
+                guard !Task.isCancelled else { return }
+                current.info = await library.keptInfo(for: item)
+                guard !Task.isCancelled else { return }
+            }
+            if current.info != nil { read = current }
         }
-        // A cache hit must stay visible too, even if the cache is purged.
-        // A newly discovered URL starts its own task.
-        guard let url, url == backdrop(current.info), !Task.isCancelled, current.picture == nil,
+        guard wide, artworkEnabled, !Task.isCancelled, let url = shown.backdropURL ?? item.backdropURL,
+              ArtworkLoader.cached(url, size: .finest) == nil,
               let picture = await ArtworkLoader.load(url, size: .finest), !Task.isCancelled else { return }
-        current.picture = (url, picture)
+        current.picture = picture
         read = current
     }
 

@@ -75,24 +75,6 @@ struct MediaDetailPresentation: View {
     /// What was learnt on line about the trailer of this title (`TrailerFinder`).
     @State private var trailerPlan: TrailerPlan?
     @State private var seasons: [IPTVSeason] = []
-    @State private var progress = SeasonProgress()
-    // The same lookup serves the rail, the keys and the selected episode's facts.
-    private final class EpisodePositions {
-        private var previous: [IPTVItem] = []
-        private var index: [String: Int] = [:]
-
-        func position(_ id: String, in episodes: [IPTVItem]) -> Int? {
-            if previous != episodes {
-                index.removeAll(keepingCapacity: true)
-                for (offset, episode) in episodes.enumerated() where index[episode.id] == nil {
-                    index[episode.id] = offset
-                }
-            }
-            previous = episodes
-            return index[id]
-        }
-    }
-    @State private var positions = EpisodePositions()
     @State private var selectedEpisodeID: String?
     /// The rail is to come to the selected episode, whose card took the place of another one.
     @State private var railAsked = 0
@@ -116,14 +98,10 @@ struct MediaDetailPresentation: View {
     @State private var keyboardSelection = false
     #if os(macOS)
     @State private var episodePointerPosition = NSEvent.mouseLocation
-    @State private var compactSeriesShown = false
-    #else
-    private let compactSeriesShown = false
     #endif
     #if os(tvOS)
     /// Control that is being handed the remote, until it says it has it.
     @State private var claiming: String?
-    @State private var focusTask: Task<Void, Never>?
     #endif
 
     init(item: IPTVItem, details: IPTVDetails, close: @escaping () -> Void,
@@ -184,9 +162,7 @@ struct MediaDetailPresentation: View {
     }
     private func askFavorites() { favorite(item.isSeriesCollection ? selectedEpisode : nil) }
     private var selectedEpisode: IPTVItem? {
-        let list = episodes
-        guard let id = selectedEpisodeID, let index = positions.position(id, in: list) else { return list.first }
-        return list[index]
+        episodes.first(where: { $0.id == selectedEpisodeID }) ?? episodes.first
     }
     private var synopsis: String {
         let value = details.synopsis?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -225,7 +201,7 @@ struct MediaDetailPresentation: View {
         guard item.isSeriesCollection else { return item.kind == .live ? "Regarder la chaîne" : "Voir le film" }
         guard let episode = selectedEpisode else { return "Choisir un épisode" }
         let season = episode.seasonNumber ?? selectedSeason?.number ?? 1
-        let number = episodeNumber(episode)
+        let number = episode.episodeNumber ?? ((episodes.firstIndex(where: { $0.id == episode.id }) ?? 0) + 1)
         // An episode left on the way says so on the key that goes on with it.
         let resumable = playback.history.entries[episode.id]?.resumable == true
         return InterfaceLanguage.format(resumable ? "Reprendre S%lld · E%lld" : "Voir S%lld · E%lld", season, number)
@@ -341,8 +317,8 @@ struct MediaDetailPresentation: View {
             guard !preheating else { return }
             scheduleTrailer()
         }
-        .task(id: compactSeriesShown ? nil : trailerLookupKey) {
-            guard !preheating, !compactSeriesShown else { return }
+        .task(id: trailerLookupKey) {
+            guard !preheating else { return }
             await lookUpTrailer()
         }
         .onChange(of: initialSeasons) { _, value in
@@ -350,20 +326,20 @@ struct MediaDetailPresentation: View {
             // The episodes of the provider replace those the device kept: the one chosen stays
             // chosen, by its number if its provider names it otherwise.
             let chosen = selectedEpisode
+            let held = chosen.map { focusedID == "episode:" + $0.id } ?? false
             seasons = value
             if !episodes.contains(where: { $0.id == selectedEpisodeID }) {
-                if compactSeriesShown { keyboardSelection = true }
                 selectedEpisodeID = (episodes.first { $0.episodeNumber != nil && $0.episodeNumber == chosen?.episodeNumber && $0.seasonNumber == chosen?.seasonNumber }
                                      ?? episodes.first)?.id
+                // Its card goes with its name: the remote goes to the one that takes its place.
+                if held, let id = selectedEpisodeID {
+                    setFocus("episode:" + id)
+                    #if os(tvOS)
+                    railAsked &+= 1
+                    claimFocus()
+                    #endif
+                }
             }
-        }
-        .onChange(of: playback.history.entries.count) { old, new in
-            // A removed entry is absent from the completion changes reported by the library.
-            guard new < old, !seasons.isEmpty, library.personalProfile.preferences.hideSpoilers else { return }
-            seasons = library.presentedSeasons(seasons, of: item)
-        }
-        .onChange(of: SeasonControls(seasons: seasons, loading: seasonLoading, failed: seasonFailed)) { _, _ in
-            repairSeasonFocus()
         }
         .onChange(of: titleCredits.cast.isEmpty) { _, empty in
             guard empty else { return }
@@ -402,7 +378,7 @@ struct MediaDetailPresentation: View {
             guard !preheating else { return }
             if phase != .active { suspendTrailer(); cancelHandoff() }
             #if os(tvOS)
-            if phase == .active { claimFocus() } else { cancelFocusClaim() }
+            if phase == .active { claimFocus() }
             #endif
         }
         .onChange(of: suspended) { _, value in
@@ -411,7 +387,7 @@ struct MediaDetailPresentation: View {
             #if os(tvOS)
             // A panel above the fiche has closed: the remote returns to the
             // control it left.
-            if value { cancelFocusClaim() } else { claimFocus() }
+            if !value { claimFocus() }
             #endif
         }
         #if os(tvOS)
@@ -423,7 +399,7 @@ struct MediaDetailPresentation: View {
         .onChange(of: expanded) { _, value in
             // Closing, the sheet lets the remote go to the sleeve that takes
             // it back, and stops claiming it for one of its controls.
-            guard value else { cancelFocusClaim(); return }
+            guard value else { claiming = nil; return }
             focusedID = openingFocus
             claimFocus()
         }
@@ -446,13 +422,7 @@ struct MediaDetailPresentation: View {
             if expanded { claimFocus() }
             #endif
         }
-        .onDisappear {
-            #if os(tvOS)
-            cancelFocusClaim()
-            #endif
-            cancelHandoff()
-            trailer.stop()
-        }
+        .onDisappear { cancelHandoff(); trailer.stop() }
     }
 
     #if !os(tvOS)
@@ -481,7 +451,6 @@ struct MediaDetailPresentation: View {
                         Text(seasonTitle(season)).tag(season.number)
                     }
                 }.pickerStyle(.menu)
-                .focused($nativeFocus, equals: "season:\(selectedSeason?.number ?? 1)")
             } else if let season = selectedSeason {
                 Text(seasonTitle(season)).font(.headline)
             }
@@ -494,27 +463,13 @@ struct MediaDetailPresentation: View {
                         }
                     }
                 }
-                .onAppear { if let id = selectedEpisode?.id { reader.scrollTo(id, anchor: .center) } }
-                .onChange(of: selectedEpisodeID) { _, id in
-                    guard keyboardSelection, let id else { return }
-                    reader.scrollTo(id, anchor: .center)
+                .task(id: selectedEpisodeID) {
+                    if let id = selectedEpisodeID { reader.scrollTo("episode:\(id)", anchor: .center) }
                 }
             }
         }
         .padding(.horizontal, metrics.horizontalPadding).padding(.vertical, metrics.verticalPadding)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        #if os(macOS)
-        .onAppear {
-            guard !preheating else { return }
-            // This layout has no surface for a trailer.
-            compactSeriesShown = true
-            trailer.stop()
-            if !["back", "favorite", "personal"].contains(focusedID), !focusedID.hasPrefix("episode:") {
-                setFocus(openingFocus)
-            }
-        }
-        .onDisappear { compactSeriesShown = false }
-        #endif
     }
 
     private func wideLayout(_ metrics: MediaDetailMetrics) -> some View {
@@ -681,7 +636,7 @@ struct MediaDetailPresentation: View {
         let id = "episode:\(episode.id)"
         let selected = episode.id == selectedEpisodeID
         let highlighted = focusedID == id
-        let number = episodeNumber(episode)
+        let number = episode.episodeNumber ?? ((episodes.firstIndex(where: { $0.id == episode.id }) ?? 0) + 1)
         return Button {
             selectedEpisodeID = episode.id; setFocus(id); startPlayback()
         } label: {
@@ -893,7 +848,6 @@ struct MediaDetailPresentation: View {
             if openedFor == opening, episodes.contains(where: { $0.id == selectedEpisodeID }) { return }
             openedFor = opening
             // The episode asked for; else the one to go on with in this season.
-            if compactSeriesShown { keyboardSelection = true }
             selectedEpisodeID = episodes.first(where: { $0.id == initialEpisodeID })?.id
                 ?? playback.history.episodeToResume(among: episodes.map(\.id)) ?? episodes.first?.id
         } catch {
@@ -901,38 +855,6 @@ struct MediaDetailPresentation: View {
             seasonLoading = false; seasonFailed = true
         }
     }
-    private struct SeasonControls: Equatable {
-        let seasons: [IPTVSeason]
-        let loading: Bool, failed: Bool
-    }
-
-    // Retry, a season or its last visible episode may have disappeared.
-    private func repairSeasonFocus() {
-        guard !seasonLoading else { return }
-        let target: String
-        if focusedID == "retry-episodes", !seasonFailed {
-            target = openingFocus
-        } else if focusedID.hasPrefix("episode:") {
-            target = seasonFailed && !compactSeriesShown ? "retry-episodes"
-                : selectedEpisode.map { "episode:" + $0.id } ?? openingFocus
-        } else if focusedID.hasPrefix("season:") {
-            if compactSeriesShown && seasons.count < 2 { target = openingFocus }
-            else {
-                if let number = Int(focusedID.dropFirst("season:".count)), seasons.contains(where: { $0.number == number }) { return }
-                target = selectedSeason.map { "season:\($0.number)" } ?? openingFocus
-            }
-        } else if (focusedID == "watched" || focusedID == "play"), selectedEpisode == nil {
-            target = openingFocus
-        } else { return }
-        guard focusedID != target else { return }
-        guard expanded, !suspended, !personalSheet, scenePhase == .active else { focusedID = target; return }
-        setFocus(target)
-        #if os(tvOS)
-        if target.hasPrefix("episode:") { railAsked &+= 1 }
-        claimFocus()
-        #endif
-    }
-
     private func setFocus(_ id: String) {
         #if os(macOS)
         episodePointerPosition = NSEvent.mouseLocation
@@ -957,17 +879,8 @@ struct MediaDetailPresentation: View {
     #endif
     /// The control that a fiche opens on: what plays the title, or Back
     /// while a series has no episode to play yet.
-    private var openingFocus: String {
-        if compactSeriesShown { return selectedEpisode.map { "episode:" + $0.id } ?? "back" }
-        return item.isSeriesCollection && selectedEpisode == nil ? "back" : "play"
-    }
+    private var openingFocus: String { item.isSeriesCollection && selectedEpisode == nil ? "back" : "play" }
     #if os(tvOS)
-    private func cancelFocusClaim() {
-        focusTask?.cancel()
-        focusTask = nil
-        claiming = nil
-    }
-
     /// Gives the remote to the selected control, again while the system
     /// declines it: a control that is still appearing cannot take the
     /// focus, and a request the system declined still reads as granted.
@@ -975,32 +888,25 @@ struct MediaDetailPresentation: View {
     /// control it finds, which must not be read as a move of the user:
     /// the request is held until the control itself says it has the remote.
     private func claimFocus() {
-        cancelFocusClaim()
-        guard expanded, !suspended, scenePhase == .active else { return }
         let id = focusedID
         claiming = id
-        focusTask = Task { @MainActor in
+        Task { @MainActor in
             for _ in 0..<12 {
                 await Task.yield()
-                guard !Task.isCancelled, claiming == id, focusedID == id else { break }
+                guard claiming == id, focusedID == id, !suspended else { break }
                 if FluxFocusLedger.shared.real == "fiche-" + id { break }
                 nativeFocus = nil
                 await Task.yield()
-                guard !Task.isCancelled, claiming == id, focusedID == id else { break }
+                guard claiming == id, focusedID == id, !suspended else { break }
                 nativeFocus = id
                 try? await Task.sleep(nanoseconds: 100_000_000)
             }
-            guard !Task.isCancelled else { return }
-            claiming = nil
-            focusTask = nil
+            if claiming == id { claiming = nil }
         }
     }
     /// A control of the fiche says when it really has the remote.
     private func focusReport(_ id: String) -> some View {
-        DeskFocusReport { focused in
-            FluxFocusLedger.shared.report("fiche-" + id, focused: focused)
-            if focused, claiming == id { cancelFocusClaim() }
-        }
+        DeskFocusReport { FluxFocusLedger.shared.report("fiche-" + id, focused: $0) }
     }
     #endif
     private func closeDescription() {
@@ -1064,7 +970,7 @@ struct MediaDetailPresentation: View {
             case "cast-previous": moveCast(-1)
             case "cast-next": moveCast(1)
             case "description": descriptionChunk = 0; expandedDescription = true; setFocus("description-back")
-            case "retry-episodes": if seasonFailed { seasonReload = UUID() }
+            case "retry-episodes": seasonReload = UUID()
             default: startPlayback()
             }
         default: break
@@ -1112,45 +1018,33 @@ struct MediaDetailPresentation: View {
     /// trailer becomes known. What is learnt on line meanwhile does not start
     /// it again: it plays the best one known when it ends.
     private var trailerScheduleKey: String {
-        "\(item.id)|\((details.trailerURL ?? item.details.trailerURL)?.absoluteString ?? "")|\(expanded)|\(suspended)|\(scenePhase == .active)|\(automaticTrailerCancelled)|\(compactSeriesShown)|\(!trailerRoutes.isEmpty)"
+        "\(item.id)|\((details.trailerURL ?? item.details.trailerURL)?.absoluteString ?? "")|\(expanded)|\(suspended)|\(scenePhase == .active)|\(automaticTrailerCancelled)|\(!trailerRoutes.isEmpty)"
     }
 
     private func scheduleTrailer() {
         guard item.kind == .movie || item.isSeriesCollection, expanded, !suspended, scenePhase == .active,
-              !automaticTrailerCancelled, !expandedDescription, !compactSeriesShown,
+              !automaticTrailerCancelled, !expandedDescription,
               !trailerRoutes.isEmpty else { trailer.cancelCountdown(); return }
         trailer.schedule { trailerRoutes }
     }
 
-    // The provider may identify the film after the fiche opens, without
-    // changing the trailer address. A season change keeps the same series.
-    private struct TrailerLookupKey: Equatable {
-        let id: String, name: String, language: String
-        let originalTitle: String?, year: String?, tmdbID: String?
-        let trailer: URL?
-        let series: Bool, expanded: Bool
-    }
-
-    private var trailerLookupKey: TrailerLookupKey {
-        TrailerLookupKey(id: item.id, name: item.name, language: trailerLanguage,
-                         originalTitle: details.originalTitle ?? item.details.originalTitle,
-                         year: details.year ?? item.details.year, tmdbID: details.tmdbID ?? item.details.tmdbID,
-                         trailer: details.trailerURL ?? item.details.trailerURL, series: item.isSeriesCollection, expanded: expanded)
+    /// One question per film, asked once the fiche has settled. Series are
+    /// not asked for: the collection of the archive holds trailers of films.
+    private var trailerLookupKey: String {
+        "\(item.id)|\((details.trailerURL ?? item.details.trailerURL)?.absoluteString ?? "")|\(expanded)"
     }
 
     private func lookUpTrailer() async {
-        guard !Task.isCancelled else { return }
         if trailerPlan != nil { trailerPlan = nil }
         guard item.kind == .movie || item.isSeriesCollection, expanded, TrailerFinder.enabled else { return }
         let provider = providerTrailer
         if case .native = provider { return }
         try? await Task.sleep(nanoseconds: 350_000_000)
         guard !Task.isCancelled else { return }
-        let key = trailerLookupKey
-        let film = TrailerFilm(name: key.name, originalTitle: key.originalTitle,
-                               year: TrailerTitleMatch.year(in: key.year ?? "") ?? TrailerTitleMatch.bracketedYear(ofCatalogueName: key.name),
-                               tmdbID: key.tmdbID, series: key.series)
-        await TrailerFinder.shared.follow(provider: provider, film: film, interfaceLanguage: key.language,
+        let film = TrailerFilm(name: item.name, originalTitle: details.originalTitle ?? item.details.originalTitle,
+                               year: TrailerTitleMatch.year(in: details.year ?? item.details.year ?? "") ?? TrailerTitleMatch.bracketedYear(ofCatalogueName: item.name),
+                               tmdbID: details.tmdbID ?? item.details.tmdbID, series: item.isSeriesCollection)
+        await TrailerFinder.shared.follow(provider: provider, film: film, interfaceLanguage: trailerLanguage,
                                           playsYouTube: TrailerPreviewController.playsYouTube) { plan in
             if trailerPlan != plan { trailerPlan = plan }
         }
@@ -1169,7 +1063,6 @@ struct MediaDetailPresentation: View {
     }
 
     private func operateTrailer() {
-        guard !compactSeriesShown else { return }
         // As the key says it, « Revoir la jaquette »: after a trailer that did
         // not answer, it tried the same one again and nothing left it.
         if trailer.isPresented { returnFromTrailer(); return }
@@ -1273,7 +1166,6 @@ struct MediaDetailPresentation: View {
     private func castPortrait(_ person: IPTVPersonCredit, index: Int, width: CGFloat, imageHeight: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: Desk.tv(4)) {
             FilmCastPhoto(person: person, index: index)
-                .id(person)
                 #if os(macOS) || os(tvOS)
                 .frame(width: min(width, imageHeight), height: imageHeight)
                 .clipShape(Circle())
@@ -1938,7 +1830,7 @@ extension MediaDetailPresentation {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .deskFocusSection()
-            progressNote(for: library.historyID(for: item))
+            progressNote(for: item.id)
             Divider().overlay(.white.opacity(0.18))
             filmSynopsisReader.frame(minHeight: Desk.tv(150), maxHeight: .infinity).layoutPriority(1)
             filmCrew
@@ -2176,38 +2068,13 @@ extension MediaDetailPresentation {
         namedSeason(selectedSeason) + " · " + InterfaceLanguage.format("Épisode %lld", episodeNumber(episode))
     }
 
-    // A move changes the focus, not the counts on all the season tabs.
-    private final class SeasonProgress {
-        private weak var owner: PlaybackController?
-        private var revision = 0
-        private var previous: [IPTVSeason] = []
-        private var watched: [Int: Int] = [:]
-
-        @MainActor func counts(for seasons: [IPTVSeason], playback: PlaybackController) -> [Int: Int] {
-            if owner === playback, revision == playback.historyRevision, previous == seasons { return watched }
-            let history = playback.history
-            owner = playback; revision = playback.historyRevision; previous = seasons
-            watched = [:]
-            for season in seasons {
-                var count = 0
-                for episode in season.episodes where history.entries[episode.id]?.completed == true { count += 1 }
-                watched[season.number] = count
-            }
-            return watched
-        }
-    }
-
     /// The seasons, in a line: the one in use is tinted, and moving along
     /// the line shows the episodes of each at once.
     private var seasonTabs: some View {
-        let watched = progress.counts(for: seasons, playback: playback)
-        let selected = selectedSeason?.number
-        return ScrollViewReader { reader in
+        ScrollViewReader { reader in
             ScrollView(.horizontal) {
                 HStack(spacing: Desk.tv(10)) {
-                    ForEach(seasons) { season in
-                        seasonTab(season, selected: season.number == selected, seen: watched[season.number] ?? 0)
-                    }
+                    ForEach(seasons) { season in seasonTab(season) }
                 }
                 .padding(.horizontal, Self.lineBleed).padding(.vertical, Self.lineInset)
             }
@@ -2222,11 +2089,13 @@ extension MediaDetailPresentation {
         }
     }
 
-    private func seasonTab(_ season: IPTVSeason, selected: Bool, seen: Int) -> some View {
+    private func seasonTab(_ season: IPTVSeason) -> some View {
         let id = "season:\(season.number)"
+        let selected = season.number == selectedSeason?.number
         let focused = focusedID == id
         let shape = Capsule()
         // How much of the season was watched: a tick when all of it was.
+        let seen = season.episodes.filter { playback.history.entries[$0.id]?.completed == true }.count
         let whole = !season.episodes.isEmpty && seen == season.episodes.count
         return Button { enterSeason(season.number) } label: {
             HStack(spacing: Desk.tv(10)) {
@@ -2299,12 +2168,12 @@ extension MediaDetailPresentation {
     private func enterSeason(_ number: Int) {
         chooseSeason(number)
         guard let season = seasons.first(where: { $0.number == number }), !season.episodes.isEmpty else { setFocus("season:\(number)"); return }
-        let id = season.episodes.first(where: { $0.id == selectedEpisodeID })?.id
-            ?? playback.history.episodeToResume(among: season.episodes.map(\.id))
-            ?? season.episodes[0].id
-        selectedEpisodeID = id
+        let episode = season.episodes.first(where: { $0.id == selectedEpisodeID })
+            ?? season.episodes.first(where: { $0.id == playback.history.episodeToResume(among: season.episodes.map(\.id)) })
+            ?? season.episodes[0]
+        selectedEpisodeID = episode.id
         keyboardSelection = true
-        setFocus("episode:\(id)")
+        setFocus("episode:\(episode.id)")
         #if os(tvOS)
         claimFocus()
         #endif
@@ -2323,11 +2192,10 @@ extension MediaDetailPresentation {
                 Text("Aucun épisode fourni pour cette saison.").font(Desk.font(.body)).foregroundStyle(.secondary)
                     .padding(.horizontal, Self.lineBleed).padding(.vertical, Self.lineInset)
             } else {
-                let selected = selectedEpisode?.id
                 ScrollViewReader { reader in
                     ScrollView(.horizontal) {
                         LazyHStack(alignment: .top, spacing: Desk.tv(18)) {
-                            ForEach(episodes) { episode in episodeCard(episode, selected: episode.id == selected) }
+                            ForEach(episodes) { episode in episodeCard(episode) }
                         }
                         .padding(.horizontal, Self.lineBleed).padding(.vertical, Self.lineInset)
                     }
@@ -2368,7 +2236,7 @@ extension MediaDetailPresentation {
     }
 
     private func episodeNumber(_ episode: IPTVItem) -> Int {
-        episode.episodeNumber ?? ((positions.position(episode.id, in: episodes) ?? 0) + 1)
+        EpisodeFacts.number(episode, in: episodes)
     }
 
 
@@ -2376,11 +2244,11 @@ extension MediaDetailPresentation {
     /// One episode of the rail: its picture with its number and what was
     /// watched of it, then its name and its length. The card itself is the
     /// one the banner of the player draws over the picture (R3, David, 11/12).
-    private func episodeCard(_ episode: IPTVItem, selected: Bool) -> some View {
+    private func episodeCard(_ episode: IPTVItem) -> some View {
         let id = "episode:\(episode.id)"
-        let number = episodeNumber(episode)
+        let selected = episode.id == selectedEpisode?.id
         let focused = focusedID == id
-        return EpisodeRailCard(episode: episode, series: item, number: number,
+        return EpisodeRailCard(episode: episode, series: item, number: episodeNumber(episode),
                                history: playback.history.entries[episode.id],
                                selected: selected, focused: focused, tint: sectionTint) {
             selectedEpisodeID = episode.id; setFocus(id); startPlayback()
@@ -2399,7 +2267,7 @@ extension MediaDetailPresentation {
         .id(id)
         .zIndex(focused ? 1 : 0)
         .accessibilityIdentifier("media-detail-episode-\(episode.id)")
-        .accessibilityLabel("Épisode \(number), \(episode.name)")
+        .accessibilityLabel("Épisode \(episodeNumber(episode)), \(episode.name)")
         .accessibilityHint("Lire cet épisode.")
         .accessibilityAddTraits(selected ? .isSelected : [])
         #if os(macOS)
@@ -2434,13 +2302,14 @@ extension MediaDetailPresentation {
     /// Back, the actions, the seasons and the episodes are four lines: up and
     /// down change line, left and right move along it.
     func deskSeriesMove(_ action: RemoteAction) {
-        // The narrow sheet has one header, an optional menu and a vertical list.
-        let compact = compactSeriesShown
-        let actions = compact ? ["back", "favorite", "personal"] : detailActionRow
-        let season = compact && seasons.count < 2 ? nil : selectedSeason.map { "season:\($0.number)" }
-        let episode = seasonFailed && !compact ? "retry-episodes" : selectedEpisode.map { "episode:\($0.id)" }
+        let seasonIDs = seasons.map { "season:\($0.number)" }
+        let episodeIDs = episodes.map { "episode:\($0.id)" }
+        let actions = (startingPlayback || selectedEpisode == nil ? [] : ["play"]) + ["favorite"]
+            + (selectedEpisode == nil ? [] : ["watched"]) + ["description", "personal"]
+        let season = selectedSeason.map { "season:\($0.number)" } ?? seasonIDs.first
+        let episode = selectedEpisodeID.map { "episode:\($0)" }.flatMap { episodeIDs.contains($0) ? $0 : nil } ?? episodeIDs.first
         var target = focusedID
-        if !compact && focusedID == "back" {
+        if focusedID == "back" {
             if action == .down || action == .right { target = actions.first ?? season ?? "back" }
         } else if let index = actions.firstIndex(of: focusedID) {
             switch action {
@@ -2450,26 +2319,19 @@ extension MediaDetailPresentation {
             case .right: target = actions[min(actions.count - 1, index + 1)]
             default: break
             }
-        } else if focusedID == "retry-episodes" {
-            if action == .up { target = season ?? actions.first ?? "back" }
-        } else if focusedID.hasPrefix("season:"), let number = Int(focusedID.dropFirst("season:".count)),
-                  let index = seasons.firstIndex(where: { $0.number == number }) {
+        } else if let index = seasonIDs.firstIndex(of: focusedID) {
             switch action {
             case .up: target = actions.first ?? "back"
             case .down: target = episode ?? focusedID
-            case .left: target = "season:\(seasons[max(0, index - 1)].number)"
-            case .right: target = "season:\(seasons[min(seasons.count - 1, index + 1)].number)"
+            case .left: target = seasonIDs[max(0, index - 1)]
+            case .right: target = seasonIDs[min(seasonIDs.count - 1, index + 1)]
             default: break
             }
-        } else if focusedID.hasPrefix("episode:") {
-            let id = String(focusedID.dropFirst("episode:".count))
-            guard let index = positions.position(id, in: episodes) else { setFocus(openingFocus); return }
+        } else if let index = episodeIDs.firstIndex(of: focusedID) {
             switch action {
-            case .up where compact && index > 0: target = "episode:\(episodes[index - 1].id)"
-            case .down where compact && index + 1 < episodes.count: target = "episode:\(episodes[index + 1].id)"
             case .up: target = season ?? actions.first ?? "back"
-            case .left: target = "episode:\(episodes[max(0, index - 1)].id)"
-            case .right: target = "episode:\(episodes[min(episodes.count - 1, index + 1)].id)"
+            case .left: target = episodeIDs[max(0, index - 1)]
+            case .right: target = episodeIDs[min(episodeIDs.count - 1, index + 1)]
             default: break
             }
         } else {
@@ -2496,7 +2358,7 @@ private struct FilmCastPhoto: View {
 
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
-            if artworkEnabled, let bitmap {
+            if let bitmap {
                 Image(decorative: bitmap.image, scale: 1).resizable().scaledToFill()
                     .accessibilityElement().accessibilityLabel("Portrait de \(person.name)")
                     .accessibilityIdentifier("media-detail-cast-portrait-\(index)")
@@ -2512,7 +2374,6 @@ private struct FilmCastPhoto: View {
             }
         }
         .task(id: artworkEnabled ? person : nil) {
-            guard !Task.isCancelled else { return }
             bitmap = nil
             fromDirectory = false
             guard artworkEnabled else { return }
@@ -2522,7 +2383,7 @@ private struct FilmCastPhoto: View {
             }
             #if !FLUX_CATALOG_UI_TESTING
             guard !Task.isCancelled, let url = await FilmCastDirectory.shared.photo(named: person.name),
-                  !Task.isCancelled, let picture = await ArtworkLoader.load(url), !Task.isCancelled else { return }
+                  let picture = await ArtworkLoader.load(url), !Task.isCancelled else { return }
             fromDirectory = true
             bitmap = picture
             #endif
@@ -2543,13 +2404,7 @@ actor FilmCastDirectory {
         }
         let person: Person
     }
-    private let session: URLSession = {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.urlCache = nil
-        configuration.timeoutIntervalForRequest = 12
-        configuration.timeoutIntervalForResource = 20
-        return URLSession(configuration: configuration)
-    }()
+    private let session = URLSession(configuration: .ephemeral)
     /// The names being asked for, once each, and two at a time; how many wait for each.
     private var asking: [String: Task<URL?, Never>] = [:]
     private var waiting: [String: Int] = [:]
@@ -2562,13 +2417,11 @@ actor FilmCastDirectory {
             text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))
                 .filter { $0.isLetter || $0.isNumber }
         }
-        guard !Task.isCancelled, name.count <= 100,
-              name.rangeOfCharacter(from: CharacterSet(charactersIn: "/@?=:#")) == nil else { return nil }
         let wanted = normalized(name)
-        guard !wanted.isEmpty else { return nil }
         // Two names that differ by an accent or a space may be two persons: what
         // was answered for the one is not kept for the other.
         let key = name.precomposedStringWithCanonicalMapping.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard !wanted.isEmpty, name.count <= 100, name.rangeOfCharacter(from: CharacterSet(charactersIn: "/@?=:#")) == nil else { return nil }
         func safe(_ image: URL?) -> URL? { image?.scheme == "https" && image?.host == "static.tvmaze.com" ? image : nil }
         if let known = Self.memory.address(of: key) { return safe(known) }
         if let running = asking[key] { return await wait(for: running, key: key) }
@@ -2580,22 +2433,16 @@ actor FilmCastDirectory {
             guard await gate.acquire() else { return nil }
             defer { Task { await gate.release() } }
             guard resting < Date() else { return nil }
-            let transfer = ArtworkTransfer(limit: 1024 * 1024)
-            let answer = await transfer.data(from: url, using: session)
+            let answer = try? await session.data(from: url)
             // Its fiche was closed: the question stops, and says nothing of the directory.
             guard !Task.isCancelled else { return nil }
-            guard let data = answer, transfer.isOK,
+            guard let (data, response) = answer, (response as? HTTPURLResponse)?.statusCode == 200,
                   let hits = try? JSONDecoder().decode([Hit].self, from: data) else {
                 resting = Date().addingTimeInterval(60)
                 return nil
             }
-            var match: Hit?
-            for hit in hits where normalized(hit.person.name) == wanted {
-                if match != nil { match = nil; break }
-                match = hit
-            }
-            guard !Task.isCancelled else { return nil }
-            let image = safe(match?.person.image?.medium)
+            let exact = hits.filter { normalized($0.person.name) == wanted }
+            let image = safe(exact.count == 1 ? exact[0].person.image?.medium : nil)
             Self.memory.keep(image, of: key)
             return image
         }
