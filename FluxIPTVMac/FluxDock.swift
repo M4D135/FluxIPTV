@@ -368,7 +368,11 @@ struct DockFan: Equatable {
     /// that has the remote does what holding the button of the remote does.
     func holdFocusedIcon() -> Bool {
         guard let holder, holder.id == FluxFocusLedger.shared.real else { return false }
-        holder.hold()
+        // Once the router has recorded the hold: the router of 0.9.75 writes
+        // the key back after this call, and a panel opened during it could
+        // leave the key down for the next press.
+        let hold = holder.hold
+        Task { @MainActor in hold() }
         return true
     }
 }
