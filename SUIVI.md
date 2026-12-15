@@ -1,5 +1,72 @@
 # Suivi du travail — Dock IPTV (anciennement FLUX IPTV)
 
+## 15 décembre, nuit · 0.9.71 (114), installée sur « Chambre », non publiée — réserve sur l'appareil, rien de rechargé pour rien, présentations du catalogue
+
+David, 14/12 : les idées tirées d'iPlayTV (« il enregistre les chaînes, films, séries etc., intéressant peut-être les
+jaquettes et histoire afin de mettre en cache permanent »), puis « optimise encore un max la fluidité et evite le
+gaspillage de ressource, met en cache au max, evite de recharger pour rien […] on doit être comme une liseuse ».
+Enregistré en local seulement : ni poussé, ni publié.
+
+**Réserve sur l'appareil**
+- Jaquettes, résumés et saisons sont gardés sur l'appareil : un seul fichier SQLite scellé par le compte, au lieu de
+  300 fichiers JSON en clair. Les jaquettes s'affichent sans réseau ; les plus anciennes partent quand la place choisie
+  est pleine.
+- La réserve se remplit quand rien ne joue et que la télécommande se repose, et s'arrête quand le fournisseur refuse.
+  Ce qui n'est plus dans la liste s'en va. Réglages › Bibliothèque : place, profondeur, avancement, pause, vider.
+
+**Comme une liseuse : rien de rechargé pour rien**
+- La liste gardée s'ouvre tout de suite, quel que soit son âge ; le fournisseur est interrogé derrière elle, une fois,
+  jamais pendant une vidéo. Écrite à plat, elle pèse 8,7 Mo au lieu de 42 pour 91 758 titres et se relit en 60 ms au
+  lieu de 440 à 740 ; l'index entier se fait en 200 ms au lieu de 800 à 940.
+- Au repos, rien ne tourne : le guide a son propre état, la position d'un film s'écrit une fois par minute hors du fil
+  principal, un film en pause ne réveille le lecteur que toutes les cinq secondes, l'aperçu VLC laisse la télévision se
+  mettre en veille, les préférences s'écrivent au plus toutes les dix secondes.
+- Ne sont plus redemandés à chaque lancement : les programmes (gardés avec leur date), les images absentes (un jour, une
+  semaine, un mois), les portraits des acteurs (soixante jours), les saisons d'une série. Le dossier des jaquettes est
+  compté une fois par semaine ; favoris, dock et historique sont décodés une fois. Logos à 256 points sur un appareil
+  modeste.
+- Accueil et catalogue restent en place sous une fiche ou une vidéo : le retour ne refait plus les étagères.
+- Direct : rien n'est écrit sur la mémoire flash tant que la mémoire vive suffit (32 Mo).
+- Bande-annonce YouTube : une seule connexion, réponses lues par blocs, le script du lecteur (2 Mo) seulement s'il sert.
+- Télécommande : un appui ne parcourt plus toute la grille (24 665 chaînes, 58 093 films). Au simulateur, sur ce Mac :
+  retour d'une chaîne 236 → 71 ms, d'une série 178 → 84 ms, ouverture d'un titre de l'accueil 280 → 100 ms, retour à
+  l'accueil 97 → 50 ms, un pas dans la colonne 23 → 18 ms.
+- Réglages observés un par un : écrire un réglage ne redessine plus tous les écrans. La langue est observée de même.
+
+**Présentations du catalogue** (idée d'iPlayTV, sans rien copier) : mosaïque, grandes jaquettes, cartes larges, liste,
+et trois espacements, dans Réglages › Apparence et dans « Affichage ». L'appui long sur une jaquette ouvre : lire ou
+reprendre, fiche, marquer vu, guide, suivre la série, masquer, affichage.
+
+**Relecture.** Onze vagues de relecture par Codex en lecture seule, chaque constat retenu cherché dans le code puis
+corrigé, avec un essai et une contre-épreuve quand c'était possible. Surtout le profil enfant : un titre autorisé est
+reconnu par ce que ses listes en ont dit (nom, année, numéro TMDB) ; une autre année ou un autre numéro sous son numéro
+est un autre titre, fermé jusqu'à une nouvelle autorisation ; ses clés suivent le titre comme pour un adulte. Ce qui a
+été écarté, et pourquoi : `~/Projects/FluxIPTV-travail/revue-0971/decisions.md`.
+
+**Vérifié.**
+- Parcours à la télécommande sur Apple TV simulée, en deux moitiés : 113 des 133 parcours passés, 19 mesures qui ne
+  tournent que sur un banc. Un raté, le choix des derniers titres du dock : un appui donné pendant l'ouverture des
+  réglages restait dans la colonne. Le parcours attend désormais sa page : passé cinq fois seul.
+- Nouveau parcours : la langue choisie (English, puis Français) réécrit la colonne et la page, à la télécommande. Passé
+  deux fois. Après un changement de langue, le cadre suit la télécommande et la sélection agit, mais l'accessibilité
+  (VoiceOver) n'apprend où est le cadre qu'à la sélection suivante. Cause non cherchée.
+- Toutes les portes : 658 essais du cœur (2 ignorés, sans réseau), 246 essais de la page web, JVM, Android, Mac, iPhone
+  et Apple TV compilés, premier démarrage sur Apple TV neuve. Chargement d'une liste : passé.
+- Écrans du Mac (fenêtre hors de l'écran) : 115 captures, 23 vérifications passées. La marche jusqu'au bas d'Apparence
+  comptait 23 flèches ; il en faut 25 depuis les deux rangées de présentation : corrigé dans le test. L'écran du Mac
+  dormait : les défilements animés restent figés dans les captures. Vérifié sans animation que la page descend jusqu'au
+  dernier bouton.
+
+**Installation.** Sur « Chambre » le 15/12 à 5 h 09, par-dessus la 0.9.70 (113), sans la lancer, écran éteint. « Séjour » garde
+la 0.9.69 (112) : l'appli y tournait, écran éteint, et rien n'a été fermé.
+
+**Non vérifié.**
+- Rien de ce lot n'a tourné sur une vraie Apple TV, ni avec le fournisseur de David. Les mesures viennent du simulateur
+  sur ce Mac : la fluidité sur « Chambre » (Apple TV HD) reste à juger sur place.
+- Les écrans de l'iPhone ne sont pas couverts par les parcours.
+- La réserve, réglée par défaut sur « Mes titres », demande au fournisseur quelques centaines de fiches au repos, une
+  fois.
+
 ## 14 décembre, soir · 0.9.70 (113), installée sur « Chambre », non publiée — lecteur Apple sans image, derniers vus et dossiers en grand, bibliothèques automatiques
 
 David, 14/12 : « le apple integré pour lelecteur vidéo ne marche pas, il sort que le son », puis quatre demandes à
