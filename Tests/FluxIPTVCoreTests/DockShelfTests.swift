@@ -237,6 +237,35 @@ final class DockShelfTests: XCTestCase {
         XCTAssertEqual(original.televisionOrder(saved).televisionOrder(saved), original.televisionOrder(saved))
     }
 
+    func testEveryTVIconCanMoveToEverySlotAndSurviveAMissingShortcut() {
+        let destinations: [DockEntry] = [.live, .movie, .series, .search, .settings, .favorites].map(DockEntry.destination)
+        let extras: [DockEntry] = [
+            .shortcut(DockShortcut(item: item("pin", .live)), section: "pins"),
+            .folder(sectionID: "folder"), .stack(listID: "list"), .more,
+            .resume(DockShortcut(item: item("film", .movie))),
+            .recent(DockShortcut(item: item("channel", .live)))
+        ]
+        let original = destinations + extras
+        for start in original.indices {
+            for target in original.indices {
+                var preview = original
+                let moved = preview.remove(at: start)
+                preview.insert(moved, at: target)
+                let saved = DockArrangement.tvSlots(preview, original: original)
+                // Settings restore destinations separately from the other slots.
+                let places = preview.filter { if case .destination = $0 { return true }; return false }
+                let bar = DockArrangement(groups: [places, extras])
+                XCTAssertEqual(bar.televisionOrder(saved).entries, preview)
+                // A source change or a smaller screen can remove any extra.
+                // All remaining entries must still appear once, in order.
+                for missing in extras {
+                    let smaller = DockArrangement(groups: [places, extras.filter { $0 != missing }])
+                    XCTAssertEqual(smaller.televisionOrder(saved).entries, preview.filter { $0 != missing })
+                }
+            }
+        }
+    }
+
     func testABarThatIsTooLongLosesItsRecentsThenFoldsItsLastShortcuts() {
         var shelf = DockShelf()
         for id in ["a", "b", "c"] { shelf.assign(DockShortcut(item: item(id, .live)), to: [DockShelf.defaultSectionID]) }
