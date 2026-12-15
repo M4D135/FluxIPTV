@@ -69,9 +69,14 @@ class SiteTests(unittest.TestCase):
         self.assertIn('header @releaseManifest Access-Control-Allow-Origin "*"', CADDY)
         self.assertIn('Cache-Control "no-cache"', CADDY)
 
-    def test_package_root_follows_site_root_in_literal_order(self):
+    def test_package_root_matches_before_site_fallback_in_literal_route(self):
         route = CADDY.split("route {", 1)[1].split("\n    }", 1)[0]
-        self.assertRegex(route, r"root \* (\S+)/current\s+@downloads path /telechargements/\*\s+root @downloads \1\s")
+        roots = re.findall(r"^\s*root\s+(\S+)\s+(\S+)", route, re.MULTILINE)
+        self.assertIn("@downloads path /telechargements/*", route)
+        self.assertEqual(roots, [
+            ("@downloads", "/home/ddd/apps/fluxiptv-web"),
+            ("*", "/home/ddd/apps/fluxiptv-web/current"),
+        ])
 
     def test_installed_ports_match_the_manifest_used_for_downloads(self):
         from xml.etree import ElementTree

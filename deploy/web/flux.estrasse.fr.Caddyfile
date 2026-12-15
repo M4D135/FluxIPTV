@@ -17,10 +17,10 @@ flux.estrasse.fr {
         # The addresses of the versions gone, kept on a television or a phone, lead to the downloads.
         @gone path /lg /lg/ /lg.html /iphone /iphone/
         redir @gone / 302
-        # Set the default first, then override it only for the separate package tree.
-        root * /home/ddd/apps/fluxiptv-web/current
+        # In a literal route, Caddy uses the first matching root in the group.
         @downloads path /telechargements/*
         root @downloads /home/ddd/apps/fluxiptv-web
+        root * /home/ddd/apps/fluxiptv-web/current
         header @downloads Content-Disposition attachment
         header @downloads >Cache-Control "private, no-store"
     }
