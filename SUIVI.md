@@ -1,5 +1,41 @@
 # Suivi du travail — Dock IPTV (anciennement FLUX IPTV)
 
+## 15 décembre, matin · 0.9.73 (116), installée sur « Chambre », non publiée — plus d'iPhone, de LG ni d'application dans le navigateur
+
+David, 15/12 : « version lg ne fait plus vire la c inutile faut le store, iphone aussi, on garde macosx, appletv,
+androidtv, windows, linux / web, iphone , lg, android, vire ça pas la peine / web juste le site de telechargement ça
+ira ». Enregistré en local seulement : ni poussé, ni publié.
+
+**Retiré.**
+- iPhone et iPad : la cible, son schéma, l'icône, les essais tactiles et le code propre à iOS du code commun. Le Mac et
+  l'Apple TV gardent tout le reste, à l'identique.
+- LG : le portage webOS, sa page et son paquet.
+- Android : plus de version pour téléphone. L'application est toujours en mode télévision, même sur une box qui ne se
+  déclare pas comme telle.
+- Le site n'héberge plus l'application. Il ne sert plus que les téléchargements (macOS, Apple TV, Android TV, Windows,
+  Linux), et ce que les applications installées lisent : `version.json`, l'annonce Sparkle du Mac, `/tv`,
+  `/mises-a-jour/`. `/lg` et `/iphone` renvoient à l'accueil. Le site sort désormais de `site/`, avec une CSP stricte.
+  Sa mise en ligne attend le go de David.
+- Publication : cinq paquets au lieu de six, onze fichiers déposés. Scripts mis à jour, anciennes versions dans
+  `publication/anciens/avant-0973/`.
+
+**Corrigé au passage** (deux bancs du navigateur échouaient depuis le 12/12, sur le web comme sur Android TV).
+- Après « Actualiser » dans les Réglages, ou une relecture de la liste en arrière-plan, la télécommande tombait sur la
+  page (Windows, Linux) ou sautait en tête des Réglages (Android TV). Elle reste sur sa touche.
+- Une recherche effacée repassait sur toute la liste pour ne rien trier : la grille restait vide un moment et l'appui
+  suivant se perdait. Elle revient tout de suite.
+- Relecture Codex en lecture seule (`revue-0972/rapports/codex-05-plateformes.md`) : quatre constats, trois corrigés
+  (la télécommande revient aussi sur « Mettre à jour maintenant » et sur l'axe du catalogue, jamais par-dessus un
+  choix fait entre-temps). Le quatrième existait avant : Retour depuis l'accueil peut rouvrir l'écran où la liste a
+  été chargée au premier lancement. Son remède rendait un banc instable ; à reprendre seul.
+
+**Vérifié.** Mac et Apple TV compilés ; cœur : 679 essais ; web : 246 essais et huit bancs du navigateur (web,
+Android TV, anciens moteurs Android TV) ; APK construit, essais Java ; projets Xcode régénérés (normal et App Store) ;
+premier démarrage de l'Apple TV au simulateur.
+
+**Installation.** Sur « Chambre » le 15/12 à 8 h 07, par-dessus la 0.9.72 (115), sans la lancer, écran éteint. « Séjour »
+reste en 0.9.69 (112) : l'appli y tourne en arrière-plan, écran éteint ; rien n'a été fermé.
+
 ## 15 décembre, matin · 0.9.72 (115), installée sur « Chambre », non publiée — regroupement de la colonne, noms sous les jaquettes
 
 David, 15/12 : cinq photos des réglages du film d'iPlayTV (mode d'affichage, filtre, groupe, tri des groupes, tri des
