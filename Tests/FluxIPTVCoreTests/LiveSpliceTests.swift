@@ -85,17 +85,30 @@ private struct Station {
 }
 
 final class LiveSpliceTests: XCTestCase {
+    private typealias SeenPacket = (pid: Int, at: Int, starts: Bool, carries: Bool, clock: Int64?, picture: Int64?)
+
     /// Every packet of a body: its PID, its offset, and what it carries.
-    private func packets(_ body: Data) -> [(pid: Int, at: Int, starts: Bool, carries: Bool, clock: Int64?, picture: Int64?)] {
+    private func packets(_ body: Data) -> [SeenPacket] {
         let bytes = [UInt8](body)
         precondition(bytes.count % 188 == 0)
-        return bytes.withUnsafeBufferPointer { p in
-            stride(from: 0, to: p.count, by: 188).map { i in
-                let field = p[i+3] & 0x20 != 0 ? 1 + Int(p[i+4]) : 0, carries = p[i+3] & 0x10 != 0, starts = p[i+1] & 0x40 != 0
-                let timed = field >= 8 && p[i+5] & 0x10 != 0
-                let clock = timed ? Int64(p[i+6]) << 25 | Int64(p[i+7]) << 17 | Int64(p[i+8]) << 9 | Int64(p[i+9]) << 1 | Int64(p[i+10] >> 7) : nil
-                let pid = Int(p[i+1] & 0x1f) << 8 | Int(p[i+2])
-                let picture = pid == Station.pictures && starts ? TransportTables.pictureTime(p, payload: i + 4 + field, limit: i + 188) : nil
+        // Typed and in parts: the compiler of the CI (Swift 6.2 on Linux) gave up on the whole.
+        return bytes.withUnsafeBufferPointer { (p: UnsafeBufferPointer<UInt8>) -> [SeenPacket] in
+            stride(from: 0, to: p.count, by: 188).map { (i: Int) -> SeenPacket in
+                let field: Int = p[i+3] & 0x20 != 0 ? 1 + Int(p[i+4]) : 0
+                let carries: Bool = p[i+3] & 0x10 != 0
+                let starts: Bool = p[i+1] & 0x40 != 0
+                let timed: Bool = field >= 8 && p[i+5] & 0x10 != 0
+                var clock: Int64?
+                if timed {
+                    let high: Int64 = Int64(p[i+6]) << 25 | Int64(p[i+7]) << 17
+                    let low: Int64 = Int64(p[i+8]) << 9 | Int64(p[i+9]) << 1 | Int64(p[i+10] >> 7)
+                    clock = high | low
+                }
+                let pid: Int = Int(p[i+1] & 0x1f) << 8 | Int(p[i+2])
+                var picture: Int64?
+                if pid == Station.pictures && starts {
+                    picture = TransportTables.pictureTime(p, payload: i + 4 + field, limit: i + 188)
+                }
                 return (pid, i, starts, carries, clock, picture)
             }
         }
