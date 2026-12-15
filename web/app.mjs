@@ -2834,7 +2834,14 @@ async function seriesScreen(i) {
   const keys = new Map();
   entries.forEach((ep, index) => keys.set(ep.id, resolved[index]));
   if (entries.length && library.activeProfile.followedSeries.some(s => s.id === reference(i))) {
-    library.observeEpisodes(reference(i), entries.map(ep => itemReference(sourceScope(), ep.id)));
+    // A failed follow update must not leave the episode picker on its loading screen.
+    const scope = sourceScope();
+    try {
+      library.observeEpisodes(reference(i), entries.map(ep => itemReference(scope, ep.id)));
+    } catch (error) {
+      if (error?.name === "QuotaExceededError") keptOrTold(false);
+      else notice(uiText("Bibliothèque"), uiText("Impossible de garder les modifications."));
+    }
   }
   const legacy = storeGet("progress", {});
   const state = ep => viewed[keys.get(ep.id)] || { resumable: Number(legacy[keys.get(ep.id)]) >= 30 };
