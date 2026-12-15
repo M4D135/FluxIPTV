@@ -91,3 +91,30 @@ export function importedReferences(absent, viewed) {
   }
   return Object.fromEntries(refs);
 }
+
+// Key derivation may go through the device crypto queue. Let Back and profile changes
+// stop the next batch, even when all of the current promises were cached.
+export async function historyKeys(items, keyFor, current, pause) {
+  const keys = [];
+  for (let at = 0; at < items.length; at += 128) {
+    if (at) await pause();
+    if (!current()) return null;
+    const batch = await Promise.all(items.slice(at, at + 128).map(keyFor));
+    if (!current()) return null;
+    keys.push(...batch);
+  }
+  return keys;
+}
+
+export function firstEpisode(ordered, state) {
+  let resume, unwatched, latest;
+  for (const ep of ordered) {
+    const entry = state(ep);
+    if (!unwatched && !entry.completed) unwatched = ep;
+    if (entry.resumable && (!resume || (entry.time || 0) > latest)) {
+      resume = ep;
+      latest = entry.time || 0;
+    }
+  }
+  return resume || unwatched || ordered[0];
+}

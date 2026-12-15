@@ -36,7 +36,10 @@ import { isDue, isDueWhileOpen, listAge as frequencyAge } from "./list-frequency
 import { observeCastPortrait, ownSeasonName } from "./metadata.mjs";
 import { filmPreview } from "./film-preview.mjs";
 import { tmdbKey } from "./tmdb.mjs";
-import { episodeCode, importedReferences, keptMarks, rememberEpisodes, trimHistory, unwatchedEntry, watchedEntry } from "./watched.mjs";
+import {
+  episodeCode, firstEpisode, historyKeys, importedReferences, keptMarks,
+  rememberEpisodes, trimHistory, unwatchedEntry, watchedEntry,
+} from "./watched.mjs";
 import { READING, resumeCandidates, resumeSaid } from "./resume.mjs";
 import { logoAddress, rememberMiss } from "./channel-logo.mjs";
 import { episodeOf, followFacts } from "./fiche-facts.mjs";
@@ -1979,10 +1982,12 @@ function offerNextEpisode() {
 }
 // The episodes of the series on screen, beside the picture, as the channels of the television
 // (David, 9/12): a season at a time, the one playing first; OK plays, Back closes.
-let episodePanelLauncher;
+let episodePanelLauncher, pendingEpisodePanel;
 function closeEpisodePanel() {
   const panel = $("#episode-panel");
-  if (panel.hidden) return false;
+  const pending = !!pendingEpisodePanel;
+  pendingEpisodePanel = null;
+  if (panel.hidden) { episodePanelLauncher = null; return pending; }
   const held = panel.contains(document.activeElement), launcher = episodePanelLauncher;
   panel.hidden = true;
   panel.replaceChildren();
@@ -1999,8 +2004,15 @@ async function openEpisodePanel(season, markIndex) {
   const seasons = [...new Set(item.sequence.map(ep => String(ep.season ?? 1)))];
   const shown = season ?? String(item.season ?? seasons[0]);
   const list = item.sequence.filter(ep => String(ep.season ?? 1) === shown);
-  const keys = await Promise.all(list.map(ep => keyFor(ep)));
-  if (nowPlaying !== item || !playDialog.open) return;
+  const request = pendingEpisodePanel = {};
+  const stillOpen = () => pendingEpisodePanel === request && nowPlaying === item && playDialog.open;
+  let keys;
+  try {
+    keys = await historyKeys(list, keyFor, stillOpen, pause);
+    if (!keys || !stillOpen()) return;
+  } finally {
+    if (pendingEpisodePanel === request) pendingEpisodePanel = null;
+  }
   const at = seasons.indexOf(shown);
   const head = el("div", null, "episode-panel-head");
   const step = delta => button("", () => openEpisodePanel(seasons[(at + delta + seasons.length) % seasons.length]), delta < 0 ? "back" : "next");
@@ -2082,7 +2094,8 @@ async function offerEarlierEpisodes(item) {
   const index = item.sequence.findIndex(ep => ep.id === item.id);
   const earlier = item.sequence.slice(0, Math.max(0, index)).filter(ep => String(ep.season ?? 1) === season);
   if (!earlier.length) return;
-  const keys = await Promise.all(earlier.map(ep => keyFor(ep)));
+  const keys = await historyKeys(earlier, keyFor, () => nowPlaying === item && playDialog.open, pause);
+  if (!keys) return;
   const unseen = earlier.filter((ep, n) => !viewed[keys[n]]?.completed);
   if (!unseen.length || nowPlaying !== item || !playDialog.open) return;
   // The answer is written last and bounded like the marks (audit of 0.9.61, finding 7).
@@ -2295,8 +2308,10 @@ function keepEpisodeReferences(items, keys) {
 }
 async function changeWatched(items, watched) {
   const origin=source,active=library.activeProfileID;
-  const keys=await Promise.all(items.map(keyFor));
-  if (source!==origin || library.activeProfileID!==active) return;
+  const catalog = projection;
+  const currentProfile = () => source === origin && projection === catalog && library.activeProfileID === active;
+  const keys = await historyKeys(items, keyFor, currentProfile, pause);
+  if (!keys || !currentProfile()) return;
   const before={...viewed}, progress=storeGet("progress",{}), next={...before}, positions={...progress};
   items.forEach((item,index)=>{
     const key=keys[index], old=before[key];
@@ -2811,9 +2826,13 @@ async function seriesScreen(i) {
     seasons.get(n).push(ep);
   }
   const numbers = [...seasons.keys()].sort((a,b) => Number(a) - Number(b));
+  const catalog = projection;
+  const stillOpen = () => !job.signal.aborted && detail.open && projection === catalog;
   const seriesKey = await keyFor(i);
-  const keys = new Map(await Promise.all(entries.map(async ep => [ep.id, await keyFor(ep)])));
-  if (job.signal.aborted || !detail.open) return;
+  const resolved = await historyKeys(entries, keyFor, stillOpen, pause);
+  if (!resolved || !stillOpen()) return;
+  const keys = new Map();
+  entries.forEach((ep, index) => keys.set(ep.id, resolved[index]));
   if (entries.length && library.activeProfile.followedSeries.some(s => s.id === reference(i))) {
     library.observeEpisodes(reference(i), entries.map(ep => itemReference(sourceScope(), ep.id)));
   }
@@ -2821,8 +2840,7 @@ async function seriesScreen(i) {
   const state = ep => viewed[keys.get(ep.id)] || { resumable: Number(legacy[keys.get(ep.id)]) >= 30 };
   const ordered = numbers.flatMap(number => seasons.get(number));
   const episodeItem = ep => ({ ...cleanEpisode(ep, keys.get(ep.id)), kind: "episode", seriesKey, sequence: ordered });
-  const resume = ordered.filter(ep => state(ep).resumable).sort((a,b) => (state(b).time || 0) - (state(a).time || 0))[0];
-  const first = resume || ordered.find(ep => !state(ep).completed) || ordered[0];
+  const first = firstEpisode(ordered, state);
   box.replaceChildren();
   const art = safeImage(series.backdrop || series.art);
   if (art) box.append(image(art, "detail-bg season-bg"));
