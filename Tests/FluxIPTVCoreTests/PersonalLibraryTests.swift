@@ -43,6 +43,23 @@ final class PersonalLibraryTests: XCTestCase {
         }
     }
 
+    func testTenThousandBookmarksFitAndRetainTheOrderOfNearbyUpdates() throws {
+        var profile = PersonalProfile(id: "principal", name: "Profil")
+        let start = Date(timeIntervalSince1970: 1_798_000_000)
+        let prefix = "11111111-2222-4333-8444-555555555555:movie-"
+        profile.portableState.history = (0..<10000).map {
+            PersonalProgress(id: prefix + String($0), seconds: 123, duration: 5400, completed: false,
+                             updated: start.addingTimeInterval(Double($0) / 1000))
+        }
+        let data = try PersonalBackup(profiles: [profile], now: start).encoded()
+        XCTAssertLessThanOrEqual(data.count, PersonalBackup.maximumBytes)
+        let history = try PersonalBackup.preview(data).profiles[0].portableState.history
+        XCTAssertEqual(history.count, 10000)
+        XCTAssertEqual(history[1].updated.timeIntervalSince(start), 0.001, accuracy: 0.00001)
+        XCTAssertTrue(zip(history, history.dropFirst()).allSatisfy { $0.updated < $1.updated })
+        XCTAssertThrowsError(try PersonalBackup.preview(Data(repeating: 32, count: PersonalBackup.maximumBytes + 1)))
+    }
+
     func testBackupRoundTripsOrderedCollectionsAndProgress() throws {
         var profile = PersonalProfile(id: "principal", name: "Principal")
         profile.collections = [PersonalCollection(id: "saga", name: "Saga", itemIDs: ["two", "one"])]

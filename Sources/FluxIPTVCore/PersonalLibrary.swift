@@ -328,7 +328,18 @@ public struct PersonalBackup: Codable, Equatable, Sendable {
     public func encoded() throws -> Data {
         let encoder = Self.encoder(); let data = try encoder.encode(self); _ = try Self.preview(data); return data
     }
-    public static func encoder() -> JSONEncoder { let e = JSONEncoder(); e.dateEncodingStrategy = .iso8601; e.outputFormatting = [.prettyPrinted, .sortedKeys]; return e }
+    public static func encoder() -> JSONEncoder {
+        let encoder = JSONEncoder()
+        // Keep the 2 MiB budget for data, including the order of updates within a second.
+        encoder.outputFormatting = [.sortedKeys]
+        encoder.dateEncodingStrategy = .custom { date, encoder in
+            var value = encoder.singleValueContainer()
+            // The format style truncates fractions. Round to the nearest millisecond.
+            try value.encode(fractionalSeconds.format(date.addingTimeInterval(0.0005)))
+        }
+        return encoder
+    }
+
     // Foundation accepts a valid prefix and rolls impossible dates into the next month.
     // Check the whole web timestamp before parsing it with a reusable value type.
     private static let timestamp = try! NSRegularExpression(
