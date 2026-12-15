@@ -54,7 +54,7 @@ import { automaticPreset, effectivePreset, followsPreset, isTelevision, machineP
   presetSettings } from "./device-quality.mjs";
 
 import { portableScope, capturePortable, restorePortable, inspectReferences } from "./personal-backup.mjs";
-import { createSleepTimer,archiveItem,framePreviews,movieResumeKey,sameCut } from "./playback-experience.mjs";
+import { createSleepTimer,archiveItem,framePreviews,movieResumeKey,versionRecovery } from "./playback-experience.mjs";
 import { timerPanel,diagnosticPanel,audioPanel } from "./playback-panels.mjs";
 import { personalLibrary as library } from "./profile-session.mjs";
 import { reconcileKeys } from "./profile-aliases.mjs";
@@ -471,19 +471,34 @@ function remainingVersions() {
   return projection.versions.variants(nowPlaying.id).filter(i=>permitted(i) && !triedVersions.has(i.id) && i.id!==nowPlaying.id);
 }
 function offerVersion() {
-  const alternatives=remainingVersions(); if(!alternatives.length) return;
-  const exact=physicalRef;
-  const duration=measuredDurations[exact(nowPlaying)], position=player.lastPosition;
-  const compatible=i=>sameCut(duration,measuredDurations[exact(i)]) && position>=1 && position<duration-2;
-  const actions=alternatives.map(i=>[i.title+" · "+(compatible(i) ? uiText("Reprendre à %@",playbackTime(position)) : uiText("Lire depuis le début")),()=>{
-    if(!permitted(i)) return;
-    triedVersions.add(nowPlaying.id);triedVersions.add(i.id);
-    const sharing=compatible(i);
-    startPlayer(i,sharing ? resumeKey : separateRef(i),sharing ? position : 0,true);
-  }]);
-  const panel=openPersonalList(uiText("Autre version"),[],openItem,actions);
-  panel.body.prepend(el("p",uiText("Ce choix s’applique à cette lecture.")));
-
+  const alternatives = remainingVersions();
+  if (!alternatives.length) return;
+  const from = measuredDurations[physicalRef(nowPlaying)], position = player.lastPosition;
+  const serial = playbackSerial, origin = source, catalog = projection, request = playRequest;
+  const progress = storeGet("progress", {});
+  const current = () => playDialog.open && serial === playbackSerial && source === origin &&
+    catalog === projection && request === playRequest;
+  const actions = alternatives.map(i => {
+    const separate = separateRef(i);
+    const plan = saved => versionRecovery({
+      from, to: measuredDurations[physicalRef(i)], position, saved: Number(saved[separate]),
+      resumable: prefs.resume === "on" && (viewed[separate]?.resumable ?? true)
+    });
+    const {seconds} = plan(progress);
+    const label = seconds ? uiText("Reprendre à %@", playbackTime(seconds)) : uiText("Lire depuis le début");
+    return [i.title + " · " + label, async () => {
+      if (!current() || !permitted(i)) return;
+      const shared = await keyFor(i);
+      if (!current() || !panel.box.open || !permitted(i)) return;
+      const saved = storeGet("progress", {}), recovery = plan(saved);
+      const key = recovery.compatible ? playableKey(i, shared, saved) : separate;
+      triedVersions.add(nowPlaying.id);
+      triedVersions.add(i.id);
+      startPlayer(i, key, recovery.seconds, true);
+    }];
+  });
+  const panel = openPersonalList(uiText("Autre version"), [], openItem, actions);
+  panel.body.prepend(el("p", uiText("Ce choix s’applique à cette lecture.")));
 }
 async function archiveGuide() {
   const item=nowPlaying;
