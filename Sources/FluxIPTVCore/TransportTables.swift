@@ -58,7 +58,11 @@ public struct TransportTables: Sendable {
         guard given >= 2 else { return nil }
         let at = payload + (given == 3 ? 14 : 9)
         guard at + 5 <= limit else { return nil }
-        return Int64((p[at] >> 1) & 7) << 30 | Int64(p[at+1]) << 22 | Int64(p[at+2] >> 1) << 15 | Int64(p[at+3]) << 7 | Int64(p[at+4] >> 1)
+        // In three parts: the compilers of the CI (Xcode 26.3, Swift on Linux) gave up on the whole.
+        let high: Int64 = Int64((p[at] >> 1) & 7) << 30
+        let middle: Int64 = Int64(p[at+1]) << 22 | Int64(p[at+2] >> 1) << 15
+        let low: Int64 = Int64(p[at+3]) << 7 | Int64(p[at+4] >> 1)
+        return high | middle | low
     }
 
     private mutating func readProgrammes(_ p: UnsafeBufferPointer<UInt8>, at i: Int, from start: Int, limit: Int) {
