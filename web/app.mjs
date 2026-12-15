@@ -538,12 +538,31 @@ async function rebuildProjection(observe = false) {
     } else observation = await readObservation(watchKey);
     if (job.signal.aborted || source !== origin) return;
     if (observe) void observeFollowed(origin,scope);
-    prepareIndex(); render();
+    prepareIndex(); render(false, sameKey());
   } catch (error) {
     if (job.signal.aborted) return;
     if (!projection) notice(uiText("Bibliothèque"), uiText("Impossible de préparer le catalogue local."));
-    else { keptOrTold(false); prepareIndex(); render(); }
+    else { keptOrTold(false); prepareIndex(); render(false, sameKey()); }
   }
+}
+/**
+ * The key that has the remote, to be found again in the same screen drawn anew. The catalogue is
+ * made after the list is read — « Actualiser », a check in the background, another profile —
+ * and draws the screen a second time: the remote stays on its key, not on the page.
+ */
+function sameKey() {
+  const at = document.activeElement;
+  if (!at || !main.contains(at)) return undefined;
+  const tile = at.closest(".media-item")?.dataset.favoriteKey;
+  // The page of the Réglages is drawn again the same: its keys keep their order.
+  const keys = "button, input, select, a[href], [tabindex]";
+  const place = route() === "reglages" ? [...main.querySelectorAll(keys)].indexOf(at) : -1;
+  const again = tile ? () => main.querySelector('.media-item[data-favorite-key="' + CSS.escape(tile) + '"]')
+    : at.dataset.refresh !== undefined ? () => main.querySelector("[data-refresh]")
+      : at.id ? () => document.getElementById(at.id)
+        : place >= 0 ? () => main.querySelectorAll(keys)[place] : undefined;
+  // A key the new drawing kept — the field of the search — is left as it is.
+  return again && (() => (at.isConnected ? undefined : again()));
 }
 function spoiler(ep, key) {
   return profileSettings().hideSpoilers && !viewed[key]?.completed && !revealedEpisodes.has(key);
@@ -684,7 +703,7 @@ async function profileChanged() {
   comfortSettings = null; applyComfort();
   cancelNextEpisode(); stopPreview(); detailJob?.abort();
   if (detail.open) detail.close();
-  await rebuildProjection(); if(nowPlaying && !permitted(nowPlaying)) playDialog.close(); render();
+  await rebuildProjection(); if(nowPlaying && !permitted(nowPlaying)) playDialog.close(); render(false, sameKey());
 }
 function itemTools(item, episodes) {
   if (!permitted(item)) return;
@@ -3486,8 +3505,11 @@ async function browse(path) {
     const base=preordered ? await catalog.sortedKind(kind,sortOrder,pause,current) : subset;
     if (!current()) return;
     const candidates=needle && previousSearch && needle.startsWith(previousSearch.needle) ? previousSearch.results : base;
-    const matches=[];
-    for (let at=0; at<candidates.length; at++) {
+    // Nothing to sort out — a search just cleared — is no pass over the whole list: the grid comes
+    // back at once, and the key pressed after it finds its titles.
+    const sorting=Boolean(subgroup || needle || queryLanguages.length || filtersActive);
+    const matches=sorting ? [] : candidates;
+    for (let at=0; sorting && at<candidates.length; at++) {
       if (at && at % 768 === 0) { await pause(); if (!current()) return; }
       const i=candidates[at];
       if ((!subgroup || i.group===subgroup) && (!needle || catalog?.searchKey(i).includes(needle)) && (!queryLanguages.length || queryLanguages.includes(localeFor(i))) && (!filtersActive || matchesQuery(i))) matches.push(i);
