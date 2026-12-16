@@ -3,13 +3,13 @@ import XCTest
 
 /// The libraries that fill themselves, and where they are shown.
 final class AutoShelfTests: XCTestCase {
-    func testOnlyCatalogueArrivalsStayOutOfFavorites() {
-        let lists = AutoShelf.allCases.map {
-            FavoritePreset(id: $0.listID, kind: $0.kind, name: $0.title, itemIDs: [], isDefault: false)
-        }
-        XCTAssertEqual(lists.filter(\.isArrivalList).map(\.id), [AutoShelf.newFilms.listID, AutoShelf.newSeries.listID])
-        let personal = FavoritePreset(id: "personal", kind: .movie, name: AutoShelf.newFilms.title, itemIDs: [], isDefault: false)
-        XCTAssertFalse(personal.isArrivalList)
+    func testRetiredArrivalShortcutsDoNotReturnFromOlderSettings() {
+        let saved = AutoShelves(rawValue: "20;newFilms=dock;watchedFilms=dock;newSeries=off;resumeSeries=off")
+        XCTAssertEqual(saved?.rawValue, "20;watchedFilms=dock;resumeSeries=off")
+        XCTAssertNil(AutoShelf(listID: "auto:newFilms"))
+        XCTAssertNil(AutoShelf(listID: "auto:newSeries"))
+        let personal = FavoritePreset(id: "personal", kind: .movie, name: "Derniers films ajoutés", itemIDs: [], isDefault: false)
+        XCTAssertFalse(personal.isAutomatic)
     }
 
     func testEachLibraryIsFoundByTheNameOfItsList() {
@@ -36,14 +36,14 @@ final class AutoShelfTests: XCTestCase {
         // What is remembered is enough for the largest of them.
         XCTAssertGreaterThanOrEqual(DockShelf.recentLimit, AutoShelves.largest)
         XCTAssertEqual(AutoShelves(rawValue: ""), chosen)
-        chosen.put(.watchedFilms, .dock); chosen.put(.newSeries, .off); chosen.count = 30
+        chosen.put(.watchedFilms, .dock); chosen.put(.resumeSeries, .off); chosen.count = 30
         let read = AutoShelves(rawValue: chosen.rawValue)
         XCTAssertEqual(read, chosen)
         XCTAssertEqual(read?.place(of: .watchedFilms), .dock)
-        XCTAssertEqual(read?.place(of: .newSeries), .off)
-        XCTAssertEqual(read?.place(of: .newFilms), .lists)
+        XCTAssertEqual(read?.place(of: .resumeSeries), .off)
+        XCTAssertEqual(read?.place(of: .resumeFilms), .lists)
         // The choice by default leaves nothing behind it.
-        chosen.put(.watchedFilms, .lists); chosen.put(.newSeries, .lists); chosen.count = AutoShelves.countDefault
+        chosen.put(.watchedFilms, .lists); chosen.put(.resumeSeries, .lists); chosen.count = AutoShelves.countDefault
         XCTAssertEqual(chosen, AutoShelves())
         XCTAssertEqual(chosen.rawValue, AutoShelves().rawValue)
     }

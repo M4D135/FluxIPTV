@@ -27505,18 +27505,18 @@
     }
    }
   },
-  "Les derniers ajouts restent dans Films et Séries. Les titres déjà vus ou à reprendre figurent aussi dans Favoris. Vous pouvez ajouter chaque liste au dock.": {
+  "Les listes des derniers visionnages et des titres à reprendre figurent dans les catalogues et dans Favoris. Vous pouvez les ajouter au dock.": {
    "localizations": {
     "fr": {
      "stringUnit": {
       "state": "translated",
-      "value": "Les derniers ajouts restent dans Films et Séries. Les titres déjà vus ou à reprendre figurent aussi dans Favoris. Vous pouvez ajouter chaque liste au dock."
+      "value": "Les listes des derniers visionnages et des titres à reprendre figurent dans les catalogues et dans Favoris. Vous pouvez les ajouter au dock."
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "New arrivals stay in Movies and Series. Watched and unfinished titles also appear in Favorites. You can add any of these lists to the dock."
+      "value": "Recently watched and unfinished titles appear in the catalogs and in Favorites. You can add these lists to the dock."
      }
     }
    }
@@ -27629,38 +27629,6 @@
      "stringUnit": {
       "state": "translated",
       "value": "Series to continue"
-     }
-    }
-   }
-  },
-  "Derniers films ajoutés": {
-   "localizations": {
-    "fr": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Derniers films ajoutés"
-     }
-    },
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Films added last"
-     }
-    }
-   }
-  },
-  "Dernières séries ajoutées": {
-   "localizations": {
-    "fr": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Dernières séries ajoutées"
-     }
-    },
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Series added last"
      }
     }
    }
@@ -28285,22 +28253,6 @@
      "stringUnit": {
       "state": "translated",
       "value": "The device could not keep the details: preparation has stopped."
-     }
-    }
-   }
-  },
-  "Cette source ne dit pas quand ses titres sont arrivés : « %@ » reste vide.": {
-   "localizations": {
-    "fr": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Cette source ne dit pas quand ses titres sont arrivés : « %@ » reste vide."
-     }
-    },
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "This source does not say when its titles came: “%@” stays empty."
      }
     }
    }

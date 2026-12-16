@@ -1318,7 +1318,7 @@ struct PlaybackSettingsView: View {
                     }
                 }
             }
-            section("Bibliothèques automatiques", "Les derniers ajouts restent dans Films et Séries. Les titres déjà vus ou à reprendre figurent aussi dans Favoris. Vous pouvez ajouter chaque liste au dock.") {
+            section("Bibliothèques automatiques", "Les listes des derniers visionnages et des titres à reprendre figurent dans les catalogues et dans Favoris. Vous pouvez les ajouter au dock.") {
                 let chosen = library.autoShelves
                 DeskChoice(title: "Titres dans chacune", options: AutoShelves.counts.map { ($0, String($0)) },
                            selection: Binding(get: { chosen.count }, set: { count in
@@ -1333,10 +1333,6 @@ struct PlaybackSettingsView: View {
                                    next.put(shelf, place)
                                    library.setAutoShelves(next)
                                }))
-                }
-                ForEach([AutoShelf.newFilms, .newSeries].filter { chosen.place(of: $0) != .off && !library.tellsArrivals($0.kind) }) { shelf in
-                    Text(verbatim: InterfaceLanguage.format("Cette source ne dit pas quand ses titres sont arrivés : « %@ » reste vide.", InterfaceLanguage.text(shelf.title)))
-                        .font(Desk.font(.caption)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 settingsKey("Bibliothèques par défaut") { library.setAutoShelves(AutoShelves()) }
             }

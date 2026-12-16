@@ -1,15 +1,11 @@
 import Foundation
 
-/// A library that fills itself: what was watched last, what was left
-/// unfinished, what has just come. "les bibliotheques auto […] on doit
-/// choisir les combien de n derniers on affiche aussi dans le dock" (David,
-/// 14/12/2026). The catalogue and dock can show every library. Arrivals
-/// describe the provider's catalogue and stay out of Favourites.
+/// Viewing history and unfinished titles, grouped by media kind.
 public enum AutoShelf: String, CaseIterable, Identifiable, Sendable {
-    case watchedChannels, watchedFilms, watchedSeries, resumeFilms, resumeSeries, newFilms, newSeries
+    case watchedChannels, watchedFilms, watchedSeries, resumeFilms, resumeSeries
 
     /// What it is filled from.
-    public enum Content: Sendable { case watched, unfinished, newest }
+    public enum Content: Sendable { case watched, unfinished }
 
     public static let listPrefix = "auto:"
     public var id: String { rawValue }
@@ -30,15 +26,14 @@ public enum AutoShelf: String, CaseIterable, Identifiable, Sendable {
     public var kind: IPTVMediaKind {
         switch self {
         case .watchedChannels: .live
-        case .watchedFilms, .resumeFilms, .newFilms: .movie
-        case .watchedSeries, .resumeSeries, .newSeries: .series
+        case .watchedFilms, .resumeFilms: .movie
+        case .watchedSeries, .resumeSeries: .series
         }
     }
     public var content: Content {
         switch self {
         case .watchedChannels, .watchedFilms, .watchedSeries: .watched
         case .resumeFilms, .resumeSeries: .unfinished
-        case .newFilms, .newSeries: .newest
         }
     }
     public var title: String {
@@ -48,15 +43,12 @@ public enum AutoShelf: String, CaseIterable, Identifiable, Sendable {
         case .watchedSeries: "Dernières séries vues"
         case .resumeFilms: "Films à reprendre"
         case .resumeSeries: "Séries à reprendre"
-        case .newFilms: "Derniers films ajoutés"
-        case .newSeries: "Dernières séries ajoutées"
         }
     }
     public var symbol: String {
         switch content {
         case .watched: "clock.arrow.circlepath"
         case .unfinished: "play.circle.fill"
-        case .newest: "sparkles"
         }
     }
 }
@@ -110,9 +102,6 @@ public struct AutoShelves: Equatable, Sendable, RawRepresentable {
 }
 
 extension FavoritePreset {
-    /// Identify the built-in lists by stable ID. A user can name a list anything.
-    public var isArrivalList: Bool { AutoShelf(listID: id)?.content == .newest }
-
     /// Filled by the application, from a rule or from what is watched: it has
     /// no title to add or to take out, and no name to change.
     public var isAutomatic: Bool { [AutoShelf.listPrefix, "smart:", "collection:"].contains(where: id.hasPrefix) }

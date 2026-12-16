@@ -254,7 +254,9 @@ final class TVRemoteNavigationTests: XCTestCase {
         let app = launch("home-kept")
         defer { app.terminate() }
         assertFocus(element("navigation-tab-live", in: app), logical: "tab-live", in: app)
-        move(.right, to: element("navigation-dock-stack-auto:newFilms", in: app), maximumPresses: 16, in: app)
+        XCTAssertFalse(element("navigation-dock-stack-auto:newFilms", in: app).exists)
+        XCTAssertFalse(element("navigation-dock-stack-auto:newSeries", in: app).exists)
+        move(.right, to: element("navigation-dock-stack-auto:resumeFilms", in: app), maximumPresses: 16, in: app)
         move(.left, to: element("navigation-tab-favorites", in: app), maximumPresses: 12, in: app)
         XCUIRemote.shared.press(.select)
         assertCondition("exists == true", on: app.buttons["Nouvelle liste"].firstMatch, in: app)
@@ -266,11 +268,11 @@ final class TVRemoteNavigationTests: XCTestCase {
     }
 
     @MainActor
-    func testCatalogueArrivalsAreTheLastShortcutBeforeCategories() {
+    func testOnlyTheProviderOffersArrivalCategories() {
         let remote = XCUIRemote.shared
-        for (kind, all, title, list, category) in [
-            ("movie", "Tous les films", "Derniers films ajoutés", "newFilms", "FR | DERNIERS AJOUTS"),
-            ("series", "Toutes les séries", "Dernières séries ajoutées", "newSeries", "FR | SÉRIES")
+        for (kind, all, title, category) in [
+            ("movie", "Tous les films", "Derniers films ajoutés", "FR | DERNIERS AJOUTS"),
+            ("series", "Toutes les séries", "Dernières séries ajoutées", "FR | SÉRIES")
         ] {
             let app = launch("home-kept")
             defer { app.terminate() }
@@ -280,23 +282,19 @@ final class TVRemoteNavigationTests: XCTestCase {
             assertFocus(element("catalog-card-home-\(kind)-0", in: app), in: app)
             remote.press(.left)
             assertFocus(app.buttons[all].firstMatch, logical: "group-all", in: app)
-            let arrivals = app.buttons[title].firstMatch
+            XCTAssertFalse(app.buttons[title].firstMatch.exists)
             let firstCategory = app.buttons[category].firstMatch
-            if kind == "movie" {
-                let resume = app.buttons["À reprendre"].firstMatch
-                move(.down, to: resume, maximumPresses: 6, in: app)
-                XCTAssertLessThan(resume.frame.maxY, arrivals.frame.minY)
-                remote.press(.down)
-            } else {
-                move(.down, to: arrivals, maximumPresses: 6, in: app)
-            }
-            assertFocus(arrivals, logical: "live-preset-auto:" + list, in: app)
-            XCTAssertLessThan(arrivals.frame.maxY, firstCategory.frame.minY)
-            retainScreenshot("ordre-ajouts-" + kind, in: app)
-            remote.press(.down)
+            move(.down, to: firstCategory, maximumPresses: 7, in: app)
             assertFocus(firstCategory, logical: "live-category-" + category, in: app)
-            remote.press(.up)
-            assertFocus(arrivals, logical: "live-preset-auto:" + list, in: app)
+            retainScreenshot("catalogue-sans-doublon-" + kind, in: app)
+            if kind == "movie" {
+                remote.press(.up)
+                assertFocus(app.buttons["À reprendre"].firstMatch, logical: "continue-only", in: app)
+                remote.press(.down)
+                assertFocus(firstCategory, in: app)
+            }
+            remote.press(.select)
+            assertFocus(element("catalog-card-home-\(kind)-0", in: app), in: app)
         }
     }
 
@@ -3400,19 +3398,19 @@ final class TVRemoteNavigationTests: XCTestCase {
         remote.press(.menu)
         assertFocus(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "navigation-dock-folder-")).firstMatch, in: app)
 
-        // A library that fills itself, in the bar: the films that came last.
-        move(.right, to: icon("stack-auto:newFilms"), maximumPresses: 3, in: app)
-        let newest = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@ AND identifier ENDSWITH %@", "home-tile-list.", "-home-movie-0")).firstMatch
-        XCTAssertTrue(appears(newest))
+        // A library that fills itself, in the bar: unfinished films.
+        move(.right, to: icon("stack-auto:resumeFilms"), maximumPresses: 3, in: app)
+        let unfinished = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@ AND identifier ENDSWITH %@", "home-tile-list.", "-home-movie-8")).firstMatch
+        XCTAssertTrue(appears(unfinished))
         retainScreenshot("accueil-37-bibliotheque", in: app)
         remote.press(.up)
-        assertFocus(newest, in: app)
+        assertFocus(unfinished, in: app)
 
         // The destinations keep their own shelves.
         remote.press(.down)
         walkDock(to: element("navigation-tab-movie", in: app), in: app)
         XCTAssertTrue(appears(category))
-        assertCondition("exists == false", on: newest, in: app)
+        assertCondition("exists == false", on: unfinished, in: app)
         print("PASS: TV_REMOTE above each icon kept in the bar the home screen showed what was watched last, or what its folder held; the remote walked it and came back to it")
     }
 
@@ -3426,7 +3424,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         defer { app.terminate() }
         let remote = XCUIRemote.shared
         func icon(_ name: String) -> XCUIElement { element("navigation-dock-" + name, in: app) }
-        let library = icon("stack-auto:newFilms")
+        let library = icon("stack-auto:resumeFilms")
         assertFocus(element("navigation-tab-live", in: app), logical: "tab-live", in: app)
         XCTAssertFalse(icon("recent-fixture-guide-2").exists, "Three of them stand in the bar, as before.")
         move(.right, to: library, maximumPresses: 14, in: app)

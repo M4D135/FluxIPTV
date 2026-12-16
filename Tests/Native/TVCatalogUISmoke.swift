@@ -1830,7 +1830,7 @@ private enum JournalFixture {
         }
         UserDefaults.standard.set(ProcessInfo.processInfo.environment["FLUX_UI_NO_POINTER_HOLD"] != "1", forKey: FluxRemoteMode.toggleKey)
         UserDefaults.standard.removeObject(forKey: DockShelf.recentCountKey)
-        UserDefaults.standard.set(ProcessInfo.processInfo.environment["FLUX_UI_SCENARIO"] == "home-kept" ? "15;newFilms=dock" : nil,
+        UserDefaults.standard.set(ProcessInfo.processInfo.environment["FLUX_UI_SCENARIO"] == "home-kept" ? "15;newFilms=dock;newSeries=dock;resumeFilms=dock" : nil,
                                   forKey: AutoShelves.storageKey)
         // And those that choose how the titles of the catalogue stand, unless
         // the launch asks for a look: FLUX_UI_LOOK, FLUX_UI_SPACING, and

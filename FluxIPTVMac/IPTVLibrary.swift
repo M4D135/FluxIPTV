@@ -252,13 +252,6 @@ final class IPTVLibrary: ObservableObject {
             restoringBrowsing = false
             browsingFilterChanged()
             updateResults(clear: true)
-            // The last titles that came are those of the languages kept: the
-            // list is looked through again once the choice is over.
-            autoNewestDelay?.cancel()
-            autoNewestDelay = Task { [weak self] in
-                do { try await Task.sleep(nanoseconds: 1_500_000_000) } catch { return }
-                self?.rebuildAutoLists()
-            }
         }
     }
 
@@ -399,18 +392,12 @@ final class IPTVLibrary: ObservableObject {
     @Published var advancedQuery = CatalogQuery() { didSet { if oldValue != advancedQuery { updateResults(clear: true) } } }
     @Published private(set) var ruleLists: [FavoritePreset] = [] { didSet { favoriteCounts.removeAll() } }
     private var ruleOrder: [String: [String]] = [:]
-    /// The libraries that fill themselves with what was watched last, what
-    /// was left unfinished and what has just come (`AutoShelf`), each in its
-    /// order. One that holds nothing is not shown.
+    /// Watched and unfinished titles in viewing order. Empty lists stay hidden.
     @Published private(set) var autoLists: [FavoritePreset] = [] { didSet { favoriteCounts.removeAll() } }
     private var autoOrder: [String: [String]] = [:]
     /// Moves with every change of those libraries, that of an order too.
     private(set) var autoRevision = 0
     @Published private(set) var autoShelves = AutoShelves()
-    /// What has come last, of each kind, for the state of the list it was picked from.
-    private var autoNewest: [IPTVMediaKind: (source: HomeSource, ids: [String])] = [:]
-    private var autoNewestTasks: [IPTVMediaKind: (source: HomeSource, task: Task<Void, Never>)] = [:]
-    private var autoNewestDelay: Task<Void, Never>?
     private var rulesTask: Task<Void, Never>?
     @Published private(set) var catalogueChanges: PersonalCatalogueChanges?
     private var followRefresh: Task<Void, Never>?
@@ -418,7 +405,7 @@ final class IPTVLibrary: ObservableObject {
     private let observations = CatalogObservationStore()
     var allDisplayLists: [FavoritePreset] { presets.lists + autoLists + ruleLists }
     func automaticFavorites(for kind: IPTVMediaKind) -> [FavoritePreset] {
-        autoLists.filter { $0.kind == kind && !$0.isArrivalList }
+        autoLists.filter { $0.kind == kind }
     }
     func displayList(id: String) -> FavoritePreset? {
         presets.list(id: id) ?? autoLists.first { $0.id == id } ?? ruleLists.first { $0.id == id }
@@ -522,9 +509,6 @@ final class IPTVLibrary: ObservableObject {
     private static func storedAutoShelves(_ defaults: UserDefaults) -> AutoShelves {
         defaults.string(forKey: AutoShelves.storageKey).flatMap(AutoShelves.init(rawValue:)) ?? AutoShelves()
     }
-    /// Whether the list on screen says when its titles came. Without it the
-    /// libraries of what is new stay empty.
-    func tellsArrivals(_ kind: IPTVMediaKind) -> Bool { !browsingCatalogReady || !loadedKinds.contains(kind) || catalogIndex.isDated(kind) }
     func setAutoShelves(_ next: AutoShelves) {
         guard next != autoShelves else { return }
         autoShelves = next
@@ -538,14 +522,12 @@ final class IPTVLibrary: ObservableObject {
     func rebuildAutoLists() {
         guard browsingCatalogReady, personalStoreError == nil else { return }
         let limit = autoShelves.count, shown = AutoShelf.allCases.filter { autoShelves.place(of: $0) != .off && loadedKinds.contains($0.kind) }
-        pickNewest(for: Set(shown.filter { $0.content == .newest }.map(\.kind)))
         let unfinished = shown.contains { $0.content == .unfinished } ? unfinishedTitles(history: sessionHistory) : []
         var lists: [FavoritePreset] = [], order: [String: [String]] = [:]
         for shelf in shown {
             let ids: [String] = switch shelf.content {
             case .watched: watchedTitles(shelf.kind, history: sessionHistory, limit: limit).compactMap { $0.item?.id }
             case .unfinished: unfinished.compactMap(\.item).filter { $0.kind == shelf.kind }.prefix(limit).map(\.id)
-            case .newest: (autoNewest[shelf.kind]?.ids ?? []).lazy.compactMap { self.catalogItem(id: $0)?.id }.prefix(limit).map { $0 }
             }
             // The one on screen stays, emptied, until it is left.
             guard !ids.isEmpty || selectedPresetIDs[shelf.kind] == shelf.listID else { continue }
@@ -560,30 +542,8 @@ final class IPTVLibrary: ObservableObject {
         autoLists = lists
         if moved, !restoringBrowsing { updateResults() }
     }
-    /// The last titles that came, for those kinds: the whole list is looked
-    /// through apart from the screen, once for each state of it.
-    private func pickNewest(for kinds: Set<IPTVMediaKind>) {
-        for kind in [IPTVMediaKind.movie, .series] {
-            var wanted = kinds.contains(kind) && catalogIndex.isDated(kind) ? homeSource(kind, language: Self.currentGuideLanguage()) : nil
-            wanted?.minutes = 0
-            guard let source = wanted else {
-                autoNewestTasks[kind]?.task.cancel(); autoNewestTasks[kind] = nil; autoNewest[kind] = nil
-                continue
-            }
-            guard autoNewest[kind]?.source != source, autoNewestTasks[kind]?.source != source else { continue }
-            autoNewestTasks[kind]?.task.cancel()
-            autoNewestTasks[kind] = (source, Task { [weak self] in
-                guard let found = await self?.homeTitles(kind, from: source), !Task.isCancelled, let self else { return }
-                self.autoNewest[kind] = (source, found.newest ? found.items.map(\.id) : [])
-                self.autoNewestTasks[kind] = nil
-                self.rebuildAutoLists()
-            })
-        }
-    }
     private func clearAutoLists() {
-        autoNewestDelay?.cancel()
-        for (_, pending) in autoNewestTasks { pending.task.cancel() }
-        autoNewestTasks = [:]; autoNewest = [:]; homePicks = []
+        homePicks = []
         autoOrder = [:]; autoRevision &+= 1
         if !autoLists.isEmpty { autoLists = [] }
     }
@@ -1347,10 +1307,6 @@ final class IPTVLibrary: ObservableObject {
     }
     /// The films or the series that the home screen offers, read apart from
     /// the screen: the whole list is looked through.
-    ///
-    /// The libraries of new titles ask for the same: the list is looked
-    /// through once for both. The last ones that came are as many as such a
-    /// library may hold; the home screen shows the first of them.
     func homeTitles(_ kind: IPTVMediaKind, from source: HomeSource) async -> (items: [IPTVItem], newest: Bool) {
         if let kept = homePicks.first(where: { $0.kind == kind && $0.source == source }) { return await kept.task.value }
         let index = catalogIndex
@@ -1362,13 +1318,12 @@ final class IPTVLibrary: ObservableObject {
                     guard let minutes = CatalogQuery.minutes(item.details.duration) else { return false }
                     return minutes <= source.minutes && (source.codes.isEmpty || index.includes(item, codes: source.codes))
                 }
-                return HomePicks.titles(of: fitting, day: day, newest: AutoShelves.largest)
+                return HomePicks.titles(of: fitting, day: day)
             }
-            return HomePicks.titles(of: all, day: day, newest: AutoShelves.largest,
+            return HomePicks.titles(of: all, day: day,
                                     accepts: source.codes.isEmpty ? nil : { index.includes($0, codes: source.codes) })
         }
-        // One for the home screen, and one that no time available shortens.
-        homePicks.removeAll { $0.kind == kind && ($0.source.minutes == 0) == (source.minutes == 0) }
+        homePicks.removeAll { $0.kind == kind }
         homePicks.append((kind, source, task))
         return await task.value
     }

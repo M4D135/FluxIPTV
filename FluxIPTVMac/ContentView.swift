@@ -9066,13 +9066,8 @@ extension FluxScreen {
         dockFan = nil
         guard id.hasPrefix(DockEntry.stackPrefix),
               let list = library.displayList(id: String(id.dropFirst(DockEntry.stackPrefix.count))) else { return }
-        if list.isArrivalList {
-            showSection(list.kind)
-            selectLivePreset(list.id)
-        } else {
-            enterFavorites()
-            selectFavoriteList(list)
-        }
+        enterFavorites()
+        selectFavoriteList(list)
         #if os(tvOS)
         restoreBrowsingContext()
         #endif
@@ -9666,8 +9661,6 @@ extension FluxScreen {
         library.wantProgrammes(for: [])
         library.leaveSearchScreen()
         favoritesMode = true
-        // Opening Favourites from a catalogue must not restore a hidden row.
-        if library.selectedPreset?.isArrivalList == true { library.selectedPresetID = nil }
         if library.selectedPresetID == nil, library.favoriteDockSectionID == nil {
             let kinds = [library.contentKind] + IPTVMediaKind.allCases.filter { $0 != library.contentKind }
             let filled = kinds.lazy.compactMap { kind in library.presets.lists(for: kind).first(where: { (library.favoriteCount($0) ?? 0) > 0 }) }.first
@@ -9734,7 +9727,7 @@ extension FluxScreen {
             return true
         }
         if id.hasPrefix("favorite-list-") {
-            if let preset = library.displayList(id: String(id.dropFirst("favorite-list-".count))), !preset.isArrivalList { selectFavoriteList(preset) }
+            if let preset = library.displayList(id: String(id.dropFirst("favorite-list-".count))) { selectFavoriteList(preset) }
             return true
         }
         if id.hasPrefix(Self.favoriteShelfPrefix) {
@@ -9790,28 +9783,6 @@ extension FluxScreen {
 
     // MARK: Keyboard and remote
 
-    private enum CatalogShortcut: Identifiable {
-        case preset(FavoritePreset)
-        case resumeFilms
-
-        var id: String {
-            switch self {
-            case .preset(let list): "live-preset-\(list.id)"
-            case .resumeFilms: "continue-only"
-            }
-        }
-    }
-
-    /// The column and the remote share one order. Catalogue arrivals always
-    /// close the shortcut block, after personal lists and the film filter.
-    private var catalogShortcuts: [CatalogShortcut] {
-        let lists = library.currentPresets
-        var rows = lists.filter { !$0.isArrivalList }.map(CatalogShortcut.preset)
-        if library.contentKind == .movie { rows.append(.resumeFilms) }
-        rows.append(contentsOf: lists.filter(\.isArrivalList).map(CatalogShortcut.preset))
-        return rows
-    }
-
     private var deskSidebarIDs: [String] {
         guard page == .catalogue, !library.sources.isEmpty else { return [] }
         if library.searchScreen { return searchSidebarIDs }
@@ -9831,7 +9802,8 @@ extension FluxScreen {
         if library.contentKind == .live { ids.append("live-guide") }
         if facetAvailable { ids.append("countries") }
         ids.append("group-all")
-        ids.append(contentsOf: catalogShortcuts.map(\.id))
+        ids.append(contentsOf: library.currentPresets.map { "live-preset-\($0.id)" })
+        if library.contentKind == .movie { ids.append("continue-only") }
         ids.append(contentsOf: liveGroups.map { "live-category-\($0)" })
         return ids
     }
@@ -10991,16 +10963,15 @@ extension FluxScreen {
                     liveScopeButton(kind == .live ? "Toutes les chaînes" : kind == .movie ? "Tous les films" : "Toutes les séries",
                                     symbol: "square.grid.2x2", id: "group-all",
                                     count: library.scopeCount(), family: .function) { showAllCatalog() }
-                    ForEach(catalogShortcuts) { shortcut in
-                        switch shortcut {
-                        case .preset(let preset):
-                            liveScopeButton(preset.name, symbol: preset.symbol, id: shortcut.id,
-                                            count: library.favoriteCount(preset), family: .function, starred: preset.isDefault) {
-                                selectLivePreset(preset.id)
-                            }
-                        case .resumeFilms:
-                            liveScopeButton("À reprendre", symbol: "clock.arrow.circlepath", id: shortcut.id, family: .function) { toggleResumeFilter() }
+                    ForEach(library.currentPresets) { preset in
+                        liveScopeButton(preset.name, symbol: preset.symbol,
+                                        id: "live-preset-\(preset.id)", count: library.favoriteCount(preset),
+                                        family: .function, starred: preset.isDefault) {
+                            selectLivePreset(preset.id)
                         }
+                    }
+                    if kind == .movie {
+                        liveScopeButton("À reprendre", symbol: "clock.arrow.circlepath", id: "continue-only", family: .function) { toggleResumeFilter() }
                     }
                     // The categories of the provider, or the groups of a fact
                     // of the titles (Réglages › Bibliothèque, 15/12).
