@@ -160,8 +160,16 @@ export async function remoteSettingsSmoke(page, {screenshots, prefix = "web"} = 
   await page.locator(".media-item").first().focus();
   await page.keyboard.press("Control+m");
   assert.equal(await page.evaluate(() => location.hash), "#films");
+  // A horizontal catalogue fills each column from the top. Test the actual
+  // neighbour on screen independently from the layout's reported lane count.
+  const origin=await page.locator(".media-item:focus").boundingBox();
   await page.keyboard.press("ArrowRight");
-  assert.equal(await page.locator(".media-item").nth(1).evaluate(node => node === document.activeElement), true);
+  const right=await page.locator(".media-item:focus").boundingBox();
+  assert.ok(right && origin && Math.abs(right.y-origin.y)<1 &&
+    right.x>=origin.x+origin.width-1 && right.x<origin.x+2*origin.width,
+    "Right selects the adjacent title in the same row");
+  await page.keyboard.press("ArrowLeft");
+  assert.equal(await page.locator(".media-item").first().evaluate(node=>node===document.activeElement),true);
   await openSettings();
   await assign("right", "F3");
   await page.keyboard.press("F2");
