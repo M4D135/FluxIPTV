@@ -549,24 +549,27 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             // a fresh press. The television starts on its first channel, as
             // the screen asks since the 0.9.12 (up to the 0.9.11 the first
             // focus of the window put it in the column): Left goes to the
-            // column, Left again to Back, and Up from Back returns to the row
-            // that was left.
+            // column, then the pinned guide, then Back. Down from Back
+            // returns to the top of the column.
             // Past one end of the bar comes the other, both ways. Right past
             // the actions of a channel and Up past the line of the search go
             // to the icon of the screen; Down from the bar leads to the
             // search, and Left from the column of the settings to Back.
-            Scenario(kind: .live, filename: "keys-edge-back.png", actions: [.left, .left],
+            Scenario(kind: .live, filename: "keys-edge-back.png", actions: [.left, .left, .left],
                      expectedFocus: DeskZone.backID, defaults: [Self.keyGap: 0.6]),
-            Scenario(kind: .live, filename: "keys-edge-back-down.png", actions: [.left, .left, .down],
-                     expectedFocus: "countries", defaults: [Self.keyGap: 0.6]),
+            Scenario(kind: .live, filename: "keys-edge-back-down.png", actions: [.left, .left, .left, .down],
+                     expectedFocus: "live-guide", defaults: [Self.keyGap: 0.6]),
             Scenario(kind: .live, filename: "keys-edge-ring.png", zone: .content, actions: [.down, .left],
                      expectedFocus: FluxDockItem.settings.focusID, defaults: [Self.keyGap: 0.6]),
             Scenario(kind: .live, filename: "keys-edge-ring-back.png", zone: .content, actions: [.down, .left, .right],
                      expectedFocus: FluxDockItem.live.focusID, defaults: [Self.keyGap: 0.6]),
-            // A run of presses stops at the edge: the second Left, close
-            // behind the first that reached the column, stays in it.
+            // Two distinct presses work even in quick succession.
             Scenario(kind: .live, filename: "keys-edge-run.png", actions: [.left, .left],
+                     expectedFocus: "live-guide"),
+            Scenario(kind: .live, filename: "keys-guide-cancel.png", actions: [.left, .left, .right],
                      expectedFocus: "group-all"),
+            Scenario(kind: .live, filename: "keys-guide-return.png", actions: [.left, .left, .select, .back],
+                     expectedFocus: "group-all", defaults: [Self.keyGap: 0.6]),
             // The channels stand in tiles since the 0.9.18, without the
             // preview beside them and its key that folded it: Right walks a
             // row, then goes on to the first tile of the next one, however
