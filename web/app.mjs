@@ -2,7 +2,7 @@ import {desktopNetwork,networkProfiles} from "./stream-policy.mjs";
 import { t as uiText, interfaceLocale, setInterfaceLanguage, staticTranslations } from "./interface-language.mjs";
 import {checkPlatformUpdate, installedRelease} from "./platform-update.mjs";
 import {displayDefaults, deskScale, posterLayout, channelLayout, catalogGroups, catalogComparator, headings} from "./windows-display.mjs";
-import {historyRows,showGuide,displayPanel} from "./windows-catalog.mjs";
+import {historyRows,showGuide,guideShortcuts,displayPanel} from "./windows-catalog.mjs";
 import {
   readSections,
   saveSections,
@@ -666,7 +666,7 @@ function rememberGuide(item,list) {
 function desktopGuide(channels,selected) {
   const origin=source, version=projection;
   stopPreview();
-  showGuide({channels,selected,programmes:origin?.programmes?.bind(origin),
+  return showGuide({channels,selected,programmes:origin?.programmes?.bind(origin),
     replay:archiveItem,remember:rememberGuide,
     play:item=>{if(origin===source && projection===version && permitted(item)) void openPlayer(item);}});
 }
@@ -3134,7 +3134,7 @@ function sideRow(label, fn, sym, selected = false, n = null, family = "") {
   if (selected) b.append(icon("check"));
   return b;
 }
-async function browse(path) {
+async function browse(path, previousRow) {
   catalogGrid?.destroy(); catalogGrid = null;
   gridObserver?.disconnect();
   clearCatalogFront();
@@ -3327,13 +3327,18 @@ async function browse(path) {
   const personalFolder = sublist.startsWith("personal:") && path === "favoris";
   const keysNeeded = !watched && !resume && !personalFolder && (Boolean(sublist) || path === "favoris");
   const listRows = el("div");
+  let rows = [];
   side.append(listRows);
   function choose(fn) {
     stopPreview();
     page = 0;
     lastFocus = "";
     fn();
-    browse(path).then(() => keepRemote(".side-row.selected"));
+    const active=document.activeElement;
+    const anchor=listRows.classList.contains("guide-scopes") && listRows.contains(active)
+      ? active.getBoundingClientRect().top-listRows.getBoundingClientRect().top : undefined;
+    browse(path, anchor)
+      .then(() => keepRemote(".side-row.selected"));
   }
   const favoriteKeys = new Map(Object.keys(favorites).map(name => [name, savedKeys(name)]));
   const hasFavorites = [...favoriteKeys.values()].some(keys => keys.length);
@@ -3551,8 +3556,11 @@ async function browse(path) {
     catInput.setAttribute("aria-label", catInput.placeholder);
     // The filter above the countries: "filtre au-dessus de langue" (David, 2/12). The remote
     // goes from the list to the countries and back without crossing a field of text.
-    if (windowsRoom && kind==="live") {
-      listRows.append(button(uiText("Guide TV"),()=>desktopGuide(currentRows,lastFocus),"guide","open-guide"));
+    if (path==="direct" && (windowsRoom || tvRemote)) {
+      side.classList.add("guide-column");
+      listRows.classList.add("guide-scopes");
+      const guide=guideShortcuts(frame,()=>desktopGuide(rows,lastFocus),windowsRoom);
+      sideTop.after(guide);
     }
     listRows.append(catInput, lang);
     listRows.append(
@@ -3717,7 +3725,6 @@ async function browse(path) {
     if (!fluid()) dress(scope, i.backdrop || i.art);
   }
   const tileMap = new Map();
-  let rows = [];
   let drawRequest=0, previousSearch;
   async function draw() {
     const request=++drawRequest, catalog=projection;
@@ -3876,6 +3883,20 @@ async function browse(path) {
   gridObserver.observe(stage);
   redrawSearch = draw;
   draw();
+  if (typeof previousRow==="number" && listRows.classList.contains("guide-scopes")) {
+    // Off-screen rows have estimated heights. Keep the chosen button at the
+    // same screen coordinate as its neighbours acquire their real heights.
+    const row=listRows.querySelector(".side-row.selected");
+    if (row && document.activeElement===document.body) {
+      row.focus({preventScroll:true});
+      const align=()=>{
+        if (document.activeElement!==row) return;
+        listRows.scrollTop+=row.getBoundingClientRect().top-listRows.getBoundingClientRect().top-previousRow;
+      };
+      align();
+      requestAnimationFrame(align);
+    }
+  }
   if (path === "recherche" && !query) search.focus();
 }
 function preferredDockItem() {

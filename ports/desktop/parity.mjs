@@ -91,6 +91,17 @@ export async function desktopParity(page, directory) {
   await page.locator(".channels [data-catalog-index='14']").waitFor();
   await capture("catalog-tv");
   sizes.tv=await frame(first);
+  const recent=page.locator(".guide-scopes .watched");
+  await recent.focus();
+  await page.keyboard.press("ArrowLeft");
+  await page.locator(".open-guide:focus").waitFor();
+  await page.keyboard.press("ArrowRight");
+  await page.locator(".watched:focus").waitFor();
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("Enter");
+  await page.locator('.guide-row [aria-current="true"]:focus').waitFor();
+  await page.keyboard.press("Escape");
+  await page.locator(".watched:focus").waitFor();
   // Measured by AppKit at 1366 × 768 with a bottom dock and vertical scrolling.
   const mac={tv:[280.5,101,207,148.5],movieBox:[740,27,377,528],seriesBox:[850,31,323.5,453.5]};
   console.log("Dock geometry "+JSON.stringify(sizes));
@@ -100,6 +111,18 @@ export async function desktopParity(page, directory) {
   await page.keyboard.press("ArrowDown");
   await page.locator('[data-catalog-index="5"]:focus').waitFor();
   await page.keyboard.press("End");
+  await page.locator('[data-catalog-index="23"]:focus').waitFor();
+  await page.keyboard.press("g");
+  await page.locator('.guide-row [aria-current="true"]:focus').waitFor();
+  await page.keyboard.press("ArrowLeft");
+  await page.locator(".guide-days button:first-child:focus").waitFor();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("ArrowDown");
+  await page.locator('.guide-row [aria-current="true"]:focus').waitFor();
+  await page.keyboard.press("PageUp");
+  await page.locator(".guide-row:nth-child(6) > button:focus").waitFor();
+  await page.keyboard.press("Escape");
   await page.locator('[data-catalog-index="23"]:focus').waitFor();
   for(const [width,height] of [[1024,640],[1920,1080],[1366,768]]) {
     await page.setViewportSize({width,height});

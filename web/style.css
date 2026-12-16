@@ -1603,7 +1603,21 @@ html.windows-desktop #play-dialog .play-actions .new-group {
     position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%);
   }
 }
-html.windows-desktop .sidebar .open-guide {
+.catalog:not(.folded) .guide-column {
+  display:flex;
+  flex-direction:column;
+  overflow:hidden;
+}
+.guide-column > :is(.side-title,.open-guide) { flex:none; }
+.guide-scopes {
+  min-height:0;
+  overflow:auto;
+  scrollbar-width:none;
+  padding:.32em;
+  margin:-.32em;
+  scroll-padding:.32em;
+}
+.sidebar .open-guide {
   background: linear-gradient(115deg,#ffdb85,#ffb54f);
   color:#291805;
   font-weight:700;
@@ -1612,7 +1626,7 @@ html.windows-desktop .sidebar .open-guide {
   padding:.55em;
   margin-bottom:.55em;
 }
-html.windows-desktop .sidebar .open-guide:focus-visible {
+.sidebar .open-guide:focus-visible {
   outline:var(--selection-line) solid var(--selection);
   outline-offset:2px;
 }
@@ -1645,6 +1659,7 @@ html.windows-desktop .side-row.watched {
 .guide-rows {display:grid; grid-template-rows:repeat(9,minmax(3.2em,1fr)); gap:.32em; overflow-y:auto}
 .guide-row {display:grid; grid-template-columns:var(--channel-width) minmax(0,1fr); min-height:0}
 .guide-row>button {margin-right:.45em; overflow:hidden; text-align:left; justify-content:start; font-weight:600; font-size:.92em; padding:.5em}
+.guide-row>button[aria-current="true"] {background:#0d78b5; border-color:#64dcff}
 .guide-track {position:relative; border-radius:.6em; background:#ffffff0b; overflow:hidden}
 .guide-track>span {display:block; padding:.9em; color:#bdd1e2}
 .guide-track button {position:absolute; inset-block:0; border-radius:.55em; flex-direction:column; gap:.1em; align-items:start; padding:.2em .6em; overflow:hidden; background:#43598066}

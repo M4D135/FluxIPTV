@@ -32,6 +32,49 @@ export function guideWindow(rows, start) {
   return cells;
 }
 
+// The button lives outside the scroll area. Only keep an origin for the
+// current visit, never carry it across a catalogue or profile change.
+export function guideShortcuts(frame,open,keyboard) {
+  let origin;
+  const restore=node=>{
+    if (!node?.isConnected || !frame.contains(node) || document.querySelector("dialog[open]")) return;
+    node.focus({preventScroll:true});
+  };
+  function launch() {
+    const target=origin || document.activeElement;
+    origin=null;
+    open().addEventListener("close",()=>restore(target),{once:true});
+  }
+  const guide=button(t("Guide TV"),launch,"guide","open-guide");
+  if (keyboard) {
+    guide.title=t("Guide TV")+" (G)";
+    guide.setAttribute("aria-keyshortcuts","G");
+  }
+  guide.addEventListener("blur",()=>{origin=null;});
+  frame.addEventListener("keydown",event=>{
+    const {target,key}=event;
+    if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey ||
+        event.shiftKey || target.isContentEditable || target.closest("input,textarea,select") ||
+        document.querySelector("dialog[open]")) return;
+    const left=document.documentElement.dir==="rtl" ? "ArrowRight" : "ArrowLeft";
+    const right=left==="ArrowLeft" ? "ArrowRight" : "ArrowLeft";
+    let act;
+    if (((keyboard && key==="g") || key==="Guide") && target.closest(".sidebar,.media-grid")) {
+      act=launch;
+    } else if (key===left && target.matches(".side-row,.region")) {
+      act=()=>{origin=target; guide.focus({preventScroll:true});};
+    } else if (key===right && target===guide && origin) {
+      act=()=>restore(origin);
+    } else if (event.repeat && key===left && target===guide) {
+      act=()=>{};
+    } else return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!event.repeat) act();
+  });
+  return guide;
+}
+
 // Each page has a bounded number of channels. Changing days reuses their
 // schedules instead of asking the server once for each day or time slot.
 export function showGuide({channels, selected, programmes, play, replay, remember}) {
@@ -41,7 +84,7 @@ export function showGuide({channels, selected, programmes, play, replay, remembe
   const grid=el("div",null,"guide-rows"), footer=el("footer"), range=el("span");
   const pageSize=9, cache=new Map();
   let first=Math.floor(Math.max(0,channels.findIndex(i=>i.id===selected))/pageSize)*pageSize;
-  let step=0, job;
+  let step=0, job, dayReturn;
   const today=new Date();
   const stamps=Array.from({length:8},(_,d)=>new Date(today.getFullYear(),today.getMonth(),today.getDate()+d).getTime());
   const time=new Intl.DateTimeFormat(interfaceLocale,{hour:"2-digit",minute:"2-digit"});
@@ -110,6 +153,7 @@ export function showGuide({channels, selected, programmes, play, replay, remembe
       const row=el("div",null,"guide-row"), track=el("div",null,"guide-track");
       const channel=button(item.title,()=>choose(item));
       channel.title=item.title;
+      if(item.id===selected) channel.setAttribute("aria-current","true");
       row.append(channel,track); grid.append(row);
       if(cache.has(item.id) || !programmes) draw(track,item,cache.get(item.id)||[]);
       else { track.append(el("span",t("Chargement…"))); pending.push({item,track}); }
@@ -136,30 +180,51 @@ export function showGuide({channels, selected, programmes, play, replay, remembe
     if (Date.now()-(grid.lastPage||0)>240) { grid.lastPage=Date.now(); page(direction); }
   },{passive:false});
   dialog.addEventListener("keydown",event=>{
-    const key=event.key;
+    const key=document.documentElement.dir==="rtl" ?
+      ({ArrowLeft:"ArrowRight",ArrowRight:"ArrowLeft"}[event.key] || event.key) : event.key;
     if(!["ArrowUp","ArrowDown","ArrowLeft","ArrowRight","PageDown","PageUp"].includes(key)) return;
     event.preventDefault(); event.stopPropagation();
     const row=event.target.closest(".guide-row");
     const controls=[header,days,...grid.querySelectorAll(".guide-row"),footer];
     const section=row || controls.find(s=>s.contains(event.target));
     const focus=(block,n)=>{const keys=block?.querySelectorAll("button:enabled"); keys?.[Math.min(n,keys.length-1)]?.focus();};
-    if(key==="PageDown" || key==="PageUp") {
-      page(key==="PageDown"?1:-1); focus(grid,0); return;
-    }
     const keys=[...section?.querySelectorAll("button:enabled")||[]], index=keys.indexOf(event.target);
+    if(key==="PageDown" || key==="PageUp") {
+      const slot=Math.max(0,[...grid.children].indexOf(row));
+      page(key==="PageDown"?1:-1);
+      focus(grid.children[Math.min(slot,grid.children.length-1)],Math.max(0,index)); return;
+    }
     if(key==="ArrowLeft" || key==="ArrowRight") {
       const delta=key==="ArrowLeft"?-1:1;
       if(keys[index+delta]) keys[index+delta].focus();
+      else if(row && delta<0 && index===0) {
+        dayReturn=[...grid.children].indexOf(row);
+        days.children[step].focus();
+      }
       else if(row) {const n=[...grid.children].indexOf(row);shift(delta);focus(grid.children[n],1);}
     } else {
-      const block=controls[controls.indexOf(section)+(key==="ArrowUp"?-1:1)];
+      const up=key==="ArrowUp";
+      if (section===days && !up && grid.querySelector(".guide-row")) {
+        focus(grid.children[dayReturn] || grid.querySelector('[aria-current="true"]')?.closest(".guide-row") ||
+          grid.firstElementChild,0);
+        dayReturn=undefined;
+        return;
+      }
+      if (row && ((up && row===grid.firstElementChild && !previous.disabled) ||
+                  (!up && row===grid.lastElementChild && !next.disabled))) {
+        page(up?-1:1);
+        focus(up?grid.lastElementChild:grid.firstElementChild,Math.max(0,index)); return;
+      }
+      const block=controls[controls.indexOf(section)+(up?-1:1)];
       if(block===days) days.children[step].focus();
       else focus(block, Math.max(0,index));
     }
   });
   dialog.addEventListener("close",()=>{job?.abort();dialog.remove();},{once:true});
   document.body.append(dialog);
-  render(); showDialog(dialog); days.firstChild.focus();
+  render(); showDialog(dialog);
+  (grid.querySelector('[aria-current="true"]') || days.firstChild).focus();
+  return dialog;
 }
 
 export function displayPanel(body, prefs, save, options) {
