@@ -155,7 +155,7 @@ struct HomeTileFocus: Equatable {
             switch AutoShelf(listID: listID)?.content {
             case .watched: return (list, (seen[list.kind] ?? []).filter { $0.item.map { list.itemIDs.contains($0.id) } ?? false }.prefix(limit).map { $0 })
             case .unfinished: return (list, unfinished.filter { $0.item.map { list.itemIDs.contains($0.id) } ?? false }.prefix(limit).map { $0 })
-            case .newest, nil: break
+            case nil: break
             }
             let items = library.listOrder(listID).map { $0.lazy.compactMap { library.catalogItem(id: $0) }.prefix(limit).map { $0 } }
                 ?? contents(of: list, library, limit: limit)
