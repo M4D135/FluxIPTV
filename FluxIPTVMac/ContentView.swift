@@ -383,6 +383,8 @@ struct FluxScreen: View, Equatable {
     #if os(macOS) || os(tvOS)
     @State private var programmeGuide: ProgrammeGuideRequest?
     @State private var showingLiveGuide = false
+    // A shortcut remembers the highlighted row, which need not be the applied filter.
+    @State private var guideReturnRow: String?
     @State private var guideController = ProgrammeGuideController()
     /// That of the guide that opens above a screen: the one beside the column may be open under it.
     @State private var overGuide = ProgrammeGuideController()
@@ -1432,7 +1434,10 @@ struct FluxScreen: View, Equatable {
                 sendRemote(to: target, reader: reader) { caseToken == token && heldItem == nil && page != .player && !searchFocus }
             }
         }
-        .onChange(of: focusChange) { _, change in
+        .onChange(of: focusChange) { old, change in
+            #if os(macOS) || os(tvOS)
+            if old.id == "live-guide", change.id != "live-guide", !showingLiveGuide { guideReturnRow = nil }
+            #endif
             // A quiet move has done all this already, and the focus it left
             // is the one this move comes from.
             let previous = browse.handledFocusID
@@ -1626,6 +1631,10 @@ struct FluxScreen: View, Equatable {
             handEdge(to: kept)
             return
         }
+        // A swipe may move UIKit directly, without an intervening key-down.
+        if focusID == "live-guide", guideReturnRow != nil, columnEntryRequest == nil,
+           let id, visibleSlice.item(id: id) != nil, !voiceOverEnabled,
+           FluxPointerState.shared.movesSelection, liveGuideShortcut(.right) { return }
         // And the catalogue is entered from the column on the title that
         // was left there, not on the one that faces the row of the column.
         if let id, columnEntryRequest == nil, !pendingBrowseRestore, page == .catalogue, heldItem == nil, !modalOpen,
@@ -2462,6 +2471,10 @@ struct FluxScreen: View, Equatable {
             if phase == .nativePress || phase == .press {
                 if returnFromHeldDock(direction) { return true }
                 catalogDirectionOriginID = visibleSlice.item(id: focusID)?.id
+                #if os(tvOS)
+                if phase == .nativePress, FluxPointerState.shared.movesSelection, !voiceOverEnabled,
+                   FluxFocusLedger.shared.real == focusID, liveGuideShortcut(direction) { return true }
+                #endif
             }
             if phase == .nativePress { return false }
             if phase == .hold {
@@ -2785,6 +2798,9 @@ struct FluxScreen: View, Equatable {
             }
         }
         .onChange(of: catalogFocusContext) { _, context in
+            #if os(macOS) || os(tvOS)
+            guideReturnRow = nil
+            #endif
             if let request = pendingCatalogFocus, request != context { pendingCatalogFocus = nil }
             if let request = columnGridRequest, request != context { columnGridRequest = nil }
             #if os(tvOS)
@@ -3386,18 +3402,41 @@ struct FluxScreen: View, Equatable {
     }
     #endif
 
+    /// Left in the TV column reaches its pinned key without walking the list.
+    /// Leave the next Left to the usual Back/Dock route.
+    private func liveGuideShortcut(_ action: RemoteAction) -> Bool {
+        guard action == .left || action == .right, page == .catalogue, library.contentKind == .live,
+              !showingLiveGuide, !sidebarCountries, !columnFolded, !library.searchScreen, !favoritesMode,
+              !searchFocus, !liveGroupSearchFocus, heldItem == nil, !modalOpen, !deskCovered,
+              dockFan == nil, !zoneMode, let id = focusID else { return false }
+        if id == "live-guide", action == .right { return restoreGuideRow() }
+        guard action == .left, id != "live-guide", isDeskSidebarID(id) else { return false }
+        guideReturnRow = id
+        #if os(tvOS)
+        enterColumn(on: "live-guide")
+        #else
+        handDeskFocus(to: "live-guide")
+        #endif
+        return true
+    }
+
+    private func restoreGuideRow() -> Bool {
+        guard let row = guideReturnRow else { return false }
+        guideReturnRow = nil
+        guard isDeskSidebarID(row) else { return false }
+        #if os(tvOS)
+        enterColumn(on: row)
+        #else
+        handDeskFocus(to: row)
+        #endif
+        return true
+    }
+
     private func openOrToggleLiveGuide() {
-        if showingLiveGuide {
-            showingLiveGuide = false
-            guideController.leave()
-            // The tiles show no programme: nothing is asked for them.
-            library.wantProgrammes(for: [])
-            focusID = "live-guide"
-        } else {
-            livePreview.stop()
-            showingLiveGuide = true
-            enterLiveGuideGrid()
-        }
+        if showingLiveGuide { closeLiveGuide(); return }
+        livePreview.stop()
+        showingLiveGuide = true
+        enterLiveGuideGrid()
     }
 
     /// - Parameter channel: the one that is asked for, rather than the one that the guide was on.
@@ -3426,6 +3465,7 @@ struct FluxScreen: View, Equatable {
         cancelBrowsingRestore()
         showingLiveGuide = false
         library.wantProgrammes(for: [])
+        if restoreGuideRow() { return }
         focusID = "live-guide"
         #if os(tvOS)
         systemFocus = "live-guide"
@@ -3913,9 +3953,10 @@ struct FluxScreen: View, Equatable {
         .fluxFocus(nativeFocus, id: id)
         .id(id)
         #if os(tvOS)
-        .onMoveCommand(perform: hasGrid ? { direction in
+        .onMoveCommand(perform: hasGrid || guideReturnRow != nil ? { direction in
             if FluxRemoteKeys.shared.receiveMove(direction) { return }
             if direction == .right, FluxPointerState.shared.movesSelection {
+                if !voiceOverEnabled, liveGuideShortcut(.right) { return }
                 requestColumnGridEntry()
             }
         } : nil)
@@ -4018,6 +4059,8 @@ struct FluxScreen: View, Equatable {
                 #if os(tvOS)
                 .onMoveCommand(perform: key.hasGrid ? { direction in
                     if FluxRemoteKeys.shared.receiveMove(direction) { return }
+                    if direction == .left, focusID == id, !voiceOverEnabled, FluxPointerState.shared.movesSelection,
+                       liveGuideShortcut(.left) { return }
                     if direction == .right, FluxPointerState.shared.movesSelection {
                         requestColumnGridEntry()
                     }
@@ -7701,6 +7744,10 @@ struct FluxScreen: View, Equatable {
         #endif
         switch action {
         case .up, .down, .left, .right:
+            #if os(macOS) || os(tvOS)
+            if !held, liveGuideShortcut(action) { return }
+            if held, action == .left, focusID == "live-guide", guideReturnRow != nil { return }
+            #endif
             #if os(macOS)
             // Rows scroll under a still pointer during keyboard navigation;
             // remember where it rests so that only a real move selects a row.

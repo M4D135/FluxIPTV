@@ -322,6 +322,40 @@ final class TVRemoteNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testTVGuideShortcutRestoresDeepCategory() {
+        let app = launch("live", environment: ["FLUX_UI_SIDEBAR_FIXTURE": "1", "FLUX_UI_LONG_COLUMN": "1"])
+        defer { app.terminate() }
+        let remote = XCUIRemote.shared
+        let guide = app.buttons["live-guide"].firstMatch
+        let row = app.buttons["Groupe 18"].firstMatch
+        let grid = element("live-programme-guide", in: app)
+        assertFocus(element("live-channel-fixture-live-0", in: app), logical: "fixture-live-0", in: app)
+        remote.press(.left)
+        assertFocus(app.buttons["Toutes les chaînes"].firstMatch, logical: "group-all", in: app)
+        move(.down, to: row, maximumPresses: 24, in: app)
+        assertFocus(row, logical: "live-category-Groupe 18", in: app)
+        let y = row.frame.midY
+        retainScreenshot("guide-deep-category", in: app)
+        remote.press(.left)
+        assertFocus(guide, logical: "live-guide", in: app)
+        XCTAssertFalse(grid.exists)
+        XCTAssertEqual(row.frame.midY, y, accuracy: 3)
+        retainScreenshot("guide-shortcut", in: app)
+        remote.press(.right)
+        assertFocus(row, logical: "live-category-Groupe 18", in: app)
+        remote.press(.left)
+        assertFocus(guide, logical: "live-guide", in: app)
+        remote.press(.select)
+        assertCondition("exists == true", on: grid, in: app)
+        remote.press(.menu)
+        assertCondition("exists == false", on: grid, in: app)
+        assertFocus(row, logical: "live-category-Groupe 18", in: app)
+        XCTAssertEqual(row.frame.midY, y, accuracy: 3)
+        XCTAssertTrue(element("live-channel-fixture-live-0", in: app).exists)
+        retainScreenshot("guide-return-category", in: app)
+    }
+
+    @MainActor
     func testTheTelevisionSidebarStaysVisibleWhileBrowsingChannels() {
         verifyStableSidebar(scenario: "live", prefix: "live-channel-fixture-live-",
                              logicalPrefix: "fixture-live-", allLabel: "Toutes les chaînes",

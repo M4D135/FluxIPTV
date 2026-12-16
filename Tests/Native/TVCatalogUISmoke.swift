@@ -1066,7 +1066,10 @@ private enum JournalFixture {
             let prefix: String
             let categories: [String]
             switch scenario {
-            case "live": kind = .live; prefix = "live"; categories = ["Actualités", "Sports"]
+            case "live":
+                kind = .live; prefix = "live"
+                categories = ProcessInfo.processInfo.environment["FLUX_UI_LONG_COLUMN"] == "1"
+                    ? (1...40).map { String(format: "Groupe %02d", $0) } : ["Actualités", "Sports"]
             case "movies": kind = .movie; prefix = "movie"; categories = ["Aventure", "Drame"]
             case "series-many": kind = .series; prefix = "show"; categories = ["Comédie", "Drame"]
             default: throw TVCatalogUIFailure.assertion("The sidebar fixture requires live, movies or series-many.")
