@@ -49,13 +49,13 @@ jobs:
       - if: runner.os == 'Windows' && always()
         uses: actions/upload-artifact@v4
         with:
-          name: windows-catalog-demo
+          name: windows-catalog-demo-${{ github.run_attempt }}
           path: ports/desktop/out/parity/
           retention-days: 7
           if-no-files-found: ignore
       - if: runner.os == 'Windows' && github.ref == 'refs/heads/work/codex-0981'
         uses: actions/upload-artifact@v4
         with:
-          name: dock-windows-preview
+          name: dock-windows-preview-${{ github.run_attempt }}
           path: ports/desktop/out/downloads/FLUX-Windows-x64.zip
           retention-days: 7
