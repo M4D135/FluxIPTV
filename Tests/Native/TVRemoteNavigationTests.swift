@@ -266,6 +266,41 @@ final class TVRemoteNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testCatalogueArrivalsAreTheLastShortcutBeforeCategories() {
+        let remote = XCUIRemote.shared
+        for (kind, all, title, list, category) in [
+            ("movie", "Tous les films", "Derniers films ajoutés", "newFilms", "FR | DERNIERS AJOUTS"),
+            ("series", "Toutes les séries", "Dernières séries ajoutées", "newSeries", "FR | SÉRIES")
+        ] {
+            let app = launch("home-kept")
+            defer { app.terminate() }
+            assertFocus(element("navigation-tab-live", in: app), logical: "tab-live", in: app)
+            move(.right, to: element("navigation-tab-" + kind, in: app), maximumPresses: 3, in: app)
+            remote.press(.select)
+            assertFocus(element("catalog-card-home-\(kind)-0", in: app), in: app)
+            remote.press(.left)
+            assertFocus(app.buttons[all].firstMatch, logical: "group-all", in: app)
+            let arrivals = app.buttons[title].firstMatch
+            let firstCategory = app.buttons[category].firstMatch
+            if kind == "movie" {
+                let resume = app.buttons["À reprendre"].firstMatch
+                move(.down, to: resume, maximumPresses: 6, in: app)
+                XCTAssertLessThan(resume.frame.maxY, arrivals.frame.minY)
+                remote.press(.down)
+            } else {
+                move(.down, to: arrivals, maximumPresses: 6, in: app)
+            }
+            assertFocus(arrivals, logical: "live-preset-auto:" + list, in: app)
+            XCTAssertLessThan(arrivals.frame.maxY, firstCategory.frame.minY)
+            retainScreenshot("ordre-ajouts-" + kind, in: app)
+            remote.press(.down)
+            assertFocus(firstCategory, logical: "live-category-" + category, in: app)
+            remote.press(.up)
+            assertFocus(arrivals, logical: "live-preset-auto:" + list, in: app)
+        }
+    }
+
+    @MainActor
     func testTheTelevisionSidebarStaysVisibleWhileBrowsingChannels() {
         verifyStableSidebar(scenario: "live", prefix: "live-channel-fixture-live-",
                              logicalPrefix: "fixture-live-", allLabel: "Toutes les chaînes",
