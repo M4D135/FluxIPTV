@@ -43,4 +43,5 @@ jobs:
       - if: runner.os == 'Windows'
         run: |
           python -m zipfile -e out/downloads/FLUX-Windows-x64.zip out/installation
+          node update-smoke.cjs 'out/installation/Dock IPTV/resources/DockUpdate.exe'
           node smoke.mjs 'out/installation/Dock IPTV/Dock IPTV.exe'

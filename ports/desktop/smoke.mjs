@@ -36,6 +36,16 @@ try {
     await page.locator(".welcome-load").waitFor();
     assert.equal(await page.evaluate(async () => (await import("./desktop.mjs")).storeGet("progress",{}).legacy),53);
     await page.evaluate(async () => (await import("./desktop.mjs")).storePlayback({},{}));
+    const manifest="https://flux.estrasse.fr/version.json";
+    await page.route(manifest,route=>route.fulfill({
+      headers:{"access-control-allow-origin":"*"},json:{version:"99.0.0",build:999999}
+    }));
+    await page.evaluate(async()=>{await (await import("./platform-update.mjs")).checkPlatformUpdate({manual:true});});
+    const offer=page.locator("dialog[aria-labelledby=platform-update-title]");
+    await offer.getByRole("button",{name:"Mettre à jour",exact:true}).waitFor();
+    assert.equal(await offer.locator("a").count(),0);
+    await offer.getByRole("button",{name:"Plus tard",exact:true}).click();
+    await page.unroute(manifest);
   }
   assert(await page.locator("#dock").evaluate(dock => getComputedStyle(dock).backdropFilter !== "none"));
   assert.equal(await page.locator("#wall").evaluate(wall => getComputedStyle(wall).filter), "none");
