@@ -1,5 +1,16 @@
 # Suivi du travail — Dock IPTV (anciennement FLUX IPTV)
 
+## 16 décembre · 0.9.78 (122) — Favoris et catalogues
+
+Sur Apple TV et Mac, « Derniers films ajoutés » et « Dernières séries ajoutées »
+restent dans leurs catalogues et dans le dock si on les y a placés. Favoris conserve
+les listes personnelles, y compris les homonymes, les derniers titres regardés
+et les reprises. Ouvrir un dossier de nouveautés du dock mène à son catalogue.
+
+Dans TV, Films et Séries, la colonne passe des listes aux catégories sans le bouton
+« Gérer les listes ». La création et la gestion des listes restent dans Favoris.
+La même simplification s’applique à l’interface web et à ses versions embarquées.
+
 ## 15 décembre, soirée · 0.9.77 (121) — qualité du plein écran
 
 Sur une Apple TV 4K réglée en 1080p, un flux HLS proposant seulement 720p et 2160p
