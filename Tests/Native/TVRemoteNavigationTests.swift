@@ -250,6 +250,22 @@ final class TVRemoteNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testFavoritesExcludeCatalogueArrivals() {
+        let app = launch("home-kept")
+        defer { app.terminate() }
+        assertFocus(element("navigation-tab-live", in: app), logical: "tab-live", in: app)
+        move(.right, to: element("navigation-dock-stack-auto:newFilms", in: app), maximumPresses: 16, in: app)
+        move(.left, to: element("navigation-tab-favorites", in: app), maximumPresses: 12, in: app)
+        XCUIRemote.shared.press(.select)
+        assertCondition("exists == true", on: app.buttons["Nouvelle liste"].firstMatch, in: app)
+        XCTAssertTrue(element("favorite-list-auto:watchedChannels", in: app).exists)
+        for id in ["newFilms", "newSeries"] {
+            XCTAssertFalse(element("favorite-list-auto:" + id, in: app).exists)
+        }
+        retainScreenshot("favoris-sans-ajouts", in: app)
+    }
+
+    @MainActor
     func testTheTelevisionSidebarStaysVisibleWhileBrowsingChannels() {
         verifyStableSidebar(scenario: "live", prefix: "live-channel-fixture-live-",
                              logicalPrefix: "fixture-live-", allLabel: "Toutes les chaînes",
@@ -287,6 +303,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         let other = app.buttons[nextCategory].firstMatch
         assertFocus(title(initialIndex), logical: "\(logicalPrefix)\(initialIndex)", in: app)
         XCTAssertTrue(appears(sidebar), "The section starts with its category column visible.")
+        XCTAssertFalse(app.buttons["Gérer les listes"].firstMatch.exists)
         let shownWidth = firstRowBounds(prefix, in: app).width
 
         move(.left, to: title(0), maximumPresses: initialIndex + 1, in: app)

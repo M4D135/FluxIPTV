@@ -417,6 +417,9 @@ final class IPTVLibrary: ObservableObject {
     private var changesTask: Task<Void, Never>?
     private let observations = CatalogObservationStore()
     var allDisplayLists: [FavoritePreset] { presets.lists + autoLists + ruleLists }
+    func automaticFavorites(for kind: IPTVMediaKind) -> [FavoritePreset] {
+        autoLists.filter { $0.kind == kind && !$0.isArrivalList }
+    }
     func displayList(id: String) -> FavoritePreset? {
         presets.list(id: id) ?? autoLists.first { $0.id == id } ?? ruleLists.first { $0.id == id }
     }

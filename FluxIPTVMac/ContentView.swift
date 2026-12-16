@@ -3937,7 +3937,7 @@ struct FluxScreen: View, Equatable {
     }
     private var liveSidebarIDs: [String] {
         ["countries", "group-all"] + library.currentPresets.map { "live-preset-\($0.id)" }
-            + ["live-manage-lists"] + liveGroups.map { "live-category-\($0)" }
+            + liveGroups.map { "live-category-\($0)" }
     }
     private func selectLiveGroup(_ name: String) {
         library.selectedPresetID = nil
@@ -4076,7 +4076,6 @@ struct FluxScreen: View, Equatable {
                         ForEach(library.currentPresets) { preset in
                             liveScopeButton(preset.name, symbol: preset.symbol, id: "live-preset-\(preset.id)", count: library.favoriteCount(preset), family: .function, starred: preset.isDefault) { selectLivePreset(preset.id) }
                         }
-                        liveScopeButton("Gérer les listes", symbol: "slider.horizontal.3", id: "live-manage-lists", family: .function) { presentLists() }
                         sidebarSectionTitle("CATÉGORIES")
                         ForEach(liveGroups, id: \.self) { name in
                             liveScopeButton(name, symbol: "folder", id: "live-category-\(name)", count: library.scopeCount(group: name)) { selectLiveGroup(name) }
@@ -7822,7 +7821,6 @@ struct FluxScreen: View, Equatable {
         case "live-favorite": if let item = previewItem { chooseFavorites(item) }
         case "live-preview-mute": livePreview.toggleMuted()
         case "navigation-more": showingNavigationMenu = true
-        case "live-manage-lists": presentLists()
         case "live-reset": showAllCatalog()
         case "catalog-axis": toggleCatalogAxis()
         case "hero-play": if let item=previewItem { openItem(item) }
@@ -9068,8 +9066,13 @@ extension FluxScreen {
         dockFan = nil
         guard id.hasPrefix(DockEntry.stackPrefix),
               let list = library.displayList(id: String(id.dropFirst(DockEntry.stackPrefix.count))) else { return }
-        enterFavorites()
-        selectFavoriteList(list)
+        if list.isArrivalList {
+            showSection(list.kind)
+            selectLivePreset(list.id)
+        } else {
+            enterFavorites()
+            selectFavoriteList(list)
+        }
         #if os(tvOS)
         restoreBrowsingContext()
         #endif
@@ -9663,6 +9666,8 @@ extension FluxScreen {
         library.wantProgrammes(for: [])
         library.leaveSearchScreen()
         favoritesMode = true
+        // Opening Favourites from a catalogue must not restore a hidden row.
+        if library.selectedPreset?.isArrivalList == true { library.selectedPresetID = nil }
         if library.selectedPresetID == nil, library.favoriteDockSectionID == nil {
             let kinds = [library.contentKind] + IPTVMediaKind.allCases.filter { $0 != library.contentKind }
             let filled = kinds.lazy.compactMap { kind in library.presets.lists(for: kind).first(where: { (library.favoriteCount($0) ?? 0) > 0 }) }.first
@@ -9729,7 +9734,7 @@ extension FluxScreen {
             return true
         }
         if id.hasPrefix("favorite-list-") {
-            if let preset = library.displayList(id: String(id.dropFirst("favorite-list-".count))) { selectFavoriteList(preset) }
+            if let preset = library.displayList(id: String(id.dropFirst("favorite-list-".count))), !preset.isArrivalList { selectFavoriteList(preset) }
             return true
         }
         if id.hasPrefix(Self.favoriteShelfPrefix) {
@@ -9791,7 +9796,7 @@ extension FluxScreen {
         if favoritesMode {
             return IPTVMediaKind.allCases.flatMap { kind in
                 library.presets.lists(for: kind).map { "favorite-list-\($0.id)" } + ["favorite-new-\(kind.rawValue)"]
-                    + library.autoLists.filter { $0.kind == kind }.map { "favorite-list-\($0.id)" }
+                    + library.automaticFavorites(for: kind).map { "favorite-list-\($0.id)" }
                     + favoriteShelves(kind).compactMap { favoriteShelfID(kind, $0.section.id) }
             }
         }
@@ -9804,7 +9809,6 @@ extension FluxScreen {
         if library.contentKind == .live { ids.append("live-guide") }
         ids.append(contentsOf: library.currentPresets.map { "live-preset-\($0.id)" })
         if library.contentKind == .movie { ids.append("continue-only") }
-        ids.append("live-manage-lists")
         ids.append(contentsOf: liveGroups.map { "live-category-\($0)" })
         return ids
     }
@@ -9824,7 +9828,7 @@ extension FluxScreen {
         switch id {
         case "countries": return facetAvailable
         case "live-guide": return library.contentKind == .live
-        case "group-all", "live-manage-lists": return true
+        case "group-all": return true
         case "continue-only": return library.contentKind == .movie
         default: break
         }
@@ -10975,7 +10979,6 @@ extension FluxScreen {
                     if kind == .movie {
                         liveScopeButton("À reprendre", symbol: "clock.arrow.circlepath", id: "continue-only", family: .function) { toggleResumeFilter() }
                     }
-                    liveScopeButton("Gérer les listes", symbol: "slider.horizontal.3", id: "live-manage-lists", family: .function) { presentLists() }
                     // The categories of the provider, or the groups of a fact
                     // of the titles (Réglages › Bibliothèque, 15/12).
                     sidebarSectionTitle(library.scopeGrouping.heading)
@@ -11139,7 +11142,7 @@ extension FluxScreen {
                         }
                         newListRow(kind)
                         // The libraries that fill themselves.
-                        ForEach(library.autoLists.filter { $0.kind == kind }) { list in
+                        ForEach(library.automaticFavorites(for: kind)) { list in
                             liveScopeButton(list.name, symbol: list.symbol, id: "favorite-list-\(list.id)", count: library.favoriteCount(list),
                                             identified: true) { selectFavoriteList(list) }
                         }

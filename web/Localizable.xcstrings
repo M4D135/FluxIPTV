@@ -7809,22 +7809,6 @@
     }
    }
   },
-  "Gérer les listes": {
-   "localizations": {
-    "fr": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Gérer les listes"
-     }
-    },
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Manage lists"
-     }
-    }
-   }
-  },
   "HD équilibré": {
    "localizations": {
     "fr": {
@@ -27505,18 +27489,18 @@
     }
    }
   },
-  "Elles se remplissent toutes seules : ce que vous avez regardé en dernier, ce qui reste à finir, ce qui vient d’arriver. Chacune se trouve dans la colonne de son catalogue et dans Favoris. Dans le dock, elle est un dossier de plus, et l’accueil montre ses titres en grand.": {
+  "Les derniers ajouts restent dans Films et Séries. Les titres déjà vus ou à reprendre figurent aussi dans Favoris. Vous pouvez ajouter chaque liste au dock.": {
    "localizations": {
     "fr": {
      "stringUnit": {
       "state": "translated",
-      "value": "Elles se remplissent toutes seules : ce que vous avez regardé en dernier, ce qui reste à finir, ce qui vient d’arriver. Chacune se trouve dans la colonne de son catalogue et dans Favoris. Dans le dock, elle est un dossier de plus, et l’accueil montre ses titres en grand."
+      "value": "Les derniers ajouts restent dans Films et Séries. Les titres déjà vus ou à reprendre figurent aussi dans Favoris. Vous pouvez ajouter chaque liste au dock."
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "They fill themselves: what you watched last, what is left to finish, what has just arrived. Each one is in the column of its catalogue and in Favorites. In the dock it is one more folder, and Home shows its titles in large."
+      "value": "New arrivals stay in Movies and Series. Watched and unfinished titles also appear in Favorites. You can add any of these lists to the dock."
      }
     }
    }

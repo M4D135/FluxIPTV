@@ -3,6 +3,15 @@ import XCTest
 
 /// The libraries that fill themselves, and where they are shown.
 final class AutoShelfTests: XCTestCase {
+    func testOnlyCatalogueArrivalsStayOutOfFavorites() {
+        let lists = AutoShelf.allCases.map {
+            FavoritePreset(id: $0.listID, kind: $0.kind, name: $0.title, itemIDs: [], isDefault: false)
+        }
+        XCTAssertEqual(lists.filter(\.isArrivalList).map(\.id), [AutoShelf.newFilms.listID, AutoShelf.newSeries.listID])
+        let personal = FavoritePreset(id: "personal", kind: .movie, name: AutoShelf.newFilms.title, itemIDs: [], isDefault: false)
+        XCTAssertFalse(personal.isArrivalList)
+    }
+
     func testEachLibraryIsFoundByTheNameOfItsList() {
         for shelf in AutoShelf.allCases {
             XCTAssertEqual(AutoShelf(listID: shelf.listID), shelf)

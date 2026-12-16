@@ -3,8 +3,8 @@ import Foundation
 /// A library that fills itself: what was watched last, what was left
 /// unfinished, what has just come. "les bibliotheques auto […] on doit
 /// choisir les combien de n derniers on affiche aussi dans le dock" (David,
-/// 14/12/2026). It is shown as the lists of the user are: in the column of
-/// its catalogue, among the favourites, and in the dock as a folder.
+/// 14/12/2026). The catalogue and dock can show every library. Arrivals
+/// describe the provider's catalogue and stay out of Favourites.
 public enum AutoShelf: String, CaseIterable, Identifiable, Sendable {
     case watchedChannels, watchedFilms, watchedSeries, resumeFilms, resumeSeries, newFilms, newSeries
 
@@ -66,7 +66,7 @@ public enum AutoShelf: String, CaseIterable, Identifiable, Sendable {
 public struct AutoShelves: Equatable, Sendable, RawRepresentable {
     public enum Place: String, CaseIterable, Sendable {
         case off
-        /// In the column of its catalogue and among the favourites.
+        /// In the catalogue, and in Favourites for watched and unfinished titles.
         case lists
         /// There, and in the dock as a folder.
         case dock
@@ -110,6 +110,9 @@ public struct AutoShelves: Equatable, Sendable, RawRepresentable {
 }
 
 extension FavoritePreset {
+    /// Identify the built-in lists by stable ID. A user can name a list anything.
+    public var isArrivalList: Bool { AutoShelf(listID: id)?.content == .newest }
+
     /// Filled by the application, from a rule or from what is watched: it has
     /// no title to add or to take out, and no name to change.
     public var isAutomatic: Bool { [AutoShelf.listPrefix, "smart:", "collection:"].contains(where: id.hasPrefix) }

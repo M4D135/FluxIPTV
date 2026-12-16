@@ -1318,7 +1318,7 @@ struct PlaybackSettingsView: View {
                     }
                 }
             }
-            section("Bibliothèques automatiques", "Elles se remplissent toutes seules : ce que vous avez regardé en dernier, ce qui reste à finir, ce qui vient d’arriver. Chacune se trouve dans la colonne de son catalogue et dans Favoris. Dans le dock, elle est un dossier de plus, et l’accueil montre ses titres en grand.") {
+            section("Bibliothèques automatiques", "Les derniers ajouts restent dans Films et Séries. Les titres déjà vus ou à reprendre figurent aussi dans Favoris. Vous pouvez ajouter chaque liste au dock.") {
                 let chosen = library.autoShelves
                 DeskChoice(title: "Titres dans chacune", options: AutoShelves.counts.map { ($0, String($0)) },
                            selection: Binding(get: { chosen.count }, set: { count in

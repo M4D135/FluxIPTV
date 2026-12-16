@@ -3388,20 +3388,7 @@ async function browse(path) {
           "function",
         ),
       );
-    listRows.append(
-      sideRow(
-        uiText("Gérer les listes"),
-        () => {
-          activeScope = scope;
-          location.hash = "favoris";
-        },
-        "list",
-        false,
-        null,
-        "function",
-      ),
-      el("h3", uiText("Catégories"), "eyebrow"),
-    );
+    listRows.append(el("h3", uiText("Catégories"), "eyebrow"));
     const cats = el("div");
     listRows.append(cats);
     function categories() {
