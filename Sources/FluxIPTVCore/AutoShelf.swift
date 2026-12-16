@@ -38,7 +38,7 @@ public enum AutoShelf: String, CaseIterable, Identifiable, Sendable {
     }
     public var title: String {
         switch self {
-        case .watchedChannels: "Dernières chaînes regardées"
+        case .watchedChannels: "Chaînes récentes"
         case .watchedFilms: "Derniers films vus"
         case .watchedSeries: "Dernières séries vues"
         case .resumeFilms: "Films à reprendre"

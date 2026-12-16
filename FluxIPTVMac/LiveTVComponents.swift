@@ -703,11 +703,14 @@ struct LiveGuideButtonLabel: View {
         HStack(spacing: Desk.tv(10)) {
             Image(systemName: "calendar.day.timeline.left")
             Text(InterfaceLanguage.text("Guide TV")).lineLimit(1)
-            if selected { Image(systemName: "checkmark").accessibilityHidden(true) }
         }
         .font(LiveTVScopeLabel.font(20, .callout, .semibold))
-        .foregroundStyle(FluxSelection.ink(focused, otherwise: Color(red: 0.11, green: 0.09, blue: 0.05)))
         .frame(maxWidth: .infinity, minHeight: Desk.tv(50))
+        .overlay(alignment: .trailing) {
+            Image(systemName: "checkmark").font(LiveTVScopeLabel.font(15, .caption, .bold))
+                .padding(.trailing, Desk.tv(16)).opacity(selected ? 1 : 0).accessibilityHidden(true)
+        }
+        .foregroundStyle(FluxSelection.ink(focused, otherwise: Color(red: 0.11, green: 0.09, blue: 0.05)))
         .background(FluxSelection.fill(focused, otherwise: gold), in: shape)
         .overlay { shape.strokeBorder(.selectionFrame.opacity(focused ? 1 : 0), lineWidth: FluxSelection.line).allowsHitTesting(false) }
         .contentShape(shape)

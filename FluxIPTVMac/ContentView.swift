@@ -3995,11 +3995,10 @@ struct FluxScreen: View, Equatable {
     }
     /// `identified`: the row carries its id for the tests, where no other
     /// control of the screen can carry the same one.
-    private func liveScopeButton(_ name: String, symbol: String, id: String, count: Int? = nil, identified: Bool = false,
+    private func liveScopeButton(_ title: String, symbol: String, id: String, count: Int? = nil, identified: Bool = false,
                                  family: LiveTVScopeLabel.Family = .category, starred: Bool = false,
                                  action: @escaping () -> Void) -> some View {
         let recent = id == "live-preset-\(AutoShelf.watchedChannels.listID)" || id == "favorite-list-\(AutoShelf.watchedChannels.listID)"
-        let title = recent ? InterfaceLanguage.text("Chaînes récentes") : name
         let key = ScopeKey(title: title, symbol: symbol, id: id, count: count, selected: liveScopeSelected(id),
                            keyboard: selectedByKeyboard(id), hasGrid: !visible.isEmpty, theme: theme)
         return FluxStable(key) {
@@ -10902,7 +10901,10 @@ extension FluxScreen {
     @ViewBuilder private var scopeSidebar: some View {
         let kind = library.contentKind
         sidebarHeading(kind == .live ? InterfaceLanguage.text("TÉLÉVISION") : kind == .movie ? InterfaceLanguage.text("FILMS") : InterfaceLanguage.text("SÉRIES"))
-        if kind == .live { liveGuideButton }
+        if kind == .live {
+            // tvOS gives the native text field a taller focus area than its visible frame.
+            liveGuideButton.padding(.bottom, Desk.tv(7))
+        }
         // The filter of the categories above the countries, on every
         // screen: "filtre au-dessus de langue", then "fais pareil partout
         // toutes versions" (David, 2/12). The list and the countries are
