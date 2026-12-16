@@ -46,11 +46,6 @@ function connectWindows(win) {
   });
   for (const event of ["enter-full-screen", "leave-full-screen"])
     win.on(event, () => contents.send("window-state", win.isFullScreen()));
-  contents.on("before-input-event", (event, input) => {
-    if (input.key !== "F11" && !(input.control && input.shift && input.code === "KeyF")) return;
-    event.preventDefault();
-    if (input.type === "keyDown" && !input.isAutoRepeat) win.setFullScreen(!win.isFullScreen());
-  });
   contents.on("did-start-navigation", (_event, _url, inPlace, mainFrame) => {
     if (mainFrame && !inPlace) { update?.abort(); playback(false); }
   });

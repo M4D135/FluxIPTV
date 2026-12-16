@@ -1565,6 +1565,97 @@ html.windows-desktop #play-dialog.hide-controls :is(.player-head, .play-tray) {
   opacity: 0;
   pointer-events: none;
 }
+html.windows-desktop #play-dialog:not(.hide-controls)::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(#0008,transparent 23% 69%,#0009);
+}
+html.windows-desktop #play-dialog :is(.player-head,.play-tray) {
+  transition: opacity .16s ease-out;
+}
+html.windows-desktop #play-dialog .play-tray {
+  max-width: 96vw;
+  bottom: clamp(10px, 2.5vw, 36px);
+  width: max-content;
+}
+html.windows-desktop #play-dialog .play-actions {
+  gap: .25em;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+html.windows-desktop #play-dialog .play-actions button {
+  flex: 1;
+  white-space: nowrap;
+  min-width: max-content;
+  padding: 0 .45em;
+  font-size: .9em;
+}
+html.windows-desktop #play-dialog .play-actions .new-group {
+  margin-left: .55em;
+  border-left: 1px solid #ffffff47;
+  padding-left: 1.1em;
+  border-radius: 0;
+}
+@media (max-width: 940px) {
+  html.windows-desktop #play-dialog .play-actions button span {
+    position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%);
+  }
+}
+html.windows-desktop .sidebar .open-guide {
+  background: linear-gradient(115deg,#ffdb85,#ffb54f);
+  color:#291805;
+  font-weight:700;
+  justify-content:center;
+  border-radius:3em;
+  padding:.55em;
+  margin-bottom:.55em;
+}
+html.windows-desktop .sidebar .open-guide:focus-visible {
+  outline:var(--selection-line) solid var(--selection);
+  outline-offset:2px;
+}
+html.windows-desktop .side-row.watched {
+  white-space:nowrap; gap:.3em; font-size:clamp(12px,1vw,18px);
+}
+.desktop-guide[open] {
+  width:min(94vw,1650px);
+  height:92dvh;
+  display:grid;
+  grid-template-rows:auto auto auto minmax(0,1fr) auto;
+  gap:.7em;
+  padding:clamp(12px,1.7vw,32px);
+  background:linear-gradient(145deg,#172e49f7,#0b131ff7);
+  border:1px solid #a2dcff70;
+  border-radius:1.55em;
+  --channel-width:clamp(135px,18%,310px);
+}
+.desktop-guide :is(header,footer,.guide-days) {
+  display:flex; align-items:center; gap:.55em;
+}
+.desktop-guide header h2 {margin:0 auto 0 .3em; white-space:nowrap}
+.desktop-guide footer {justify-content:space-between}
+.desktop-guide button {border-radius:.9em; min-width:0}
+.desktop-guide button:focus-visible {outline:3px solid var(--selection); outline-offset:-3px}
+.desktop-guide .guide-days {overflow-x:auto; padding:.15em}
+.desktop-guide .guide-days button {flex:none; text-transform:capitalize}
+.desktop-guide [aria-pressed=true] {background:#0d78b5; border-color:#64dcff; font-weight:700}
+.desktop-guide .guide-hours {display:grid; grid-template-columns:var(--channel-width) repeat(4,1fr); font-variant-numeric:tabular-nums; color:#bcd8ed}
+.guide-rows {display:grid; grid-template-rows:repeat(9,minmax(3.2em,1fr)); gap:.32em; overflow-y:auto}
+.guide-row {display:grid; grid-template-columns:var(--channel-width) minmax(0,1fr); min-height:0}
+.guide-row>button {margin-right:.45em; overflow:hidden; text-align:left; justify-content:start; font-weight:600; font-size:.92em; padding:.5em}
+.guide-track {position:relative; border-radius:.6em; background:#ffffff0b; overflow:hidden}
+.guide-track>span {display:block; padding:.9em; color:#bdd1e2}
+.guide-track button {position:absolute; inset-block:0; border-radius:.55em; flex-direction:column; gap:.1em; align-items:start; padding:.2em .6em; overflow:hidden; background:#43598066}
+.guide-track button.on-air {background:#26629299; border-color:#65d5fd9c}
+.guide-track :is(span,small) {white-space:nowrap; text-overflow:ellipsis; max-width:100%; overflow:hidden}
+.guide-track small {color:#b4e2ff}
+@media(max-width:780px) {
+  .desktop-guide header {flex-wrap:wrap}
+  .desktop-guide header h2 {font-size:1.1em}
+  .desktop-guide button {font-size:.9em; padding:.4em}
+}
 /* The picture of the player of the device (Android) is drawn under the page: while it plays,
    whatever is not a command of the player lets it through. */
 html.device-video,

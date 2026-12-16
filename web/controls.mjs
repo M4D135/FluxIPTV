@@ -12,7 +12,7 @@ export function mountControls(
   dialog,
   video,
   controller,
-  { favorites, quickFavorite, settings, channels, changeChannel, skipSeconds, episodes, hasEpisodes = () => false, remote = false, timer:openTimer, timerLabel, diagnostic, archive, recoveryVersion, canChangeVersion, canArchive, seekPreview },
+  { favorites, quickFavorite, settings, channels, guide, changeChannel, skipSeconds, episodes, adjacent, changeEpisode, hasEpisodes = () => false, remote = false, timer:openTimer, timerLabel, diagnostic, archive, recoveryVersion, canChangeVersion, canArchive, seekPreview },
 ) {
   const head = dialog.querySelector(".player-head");
   const native = globalThis.dockWindows;
@@ -83,11 +83,19 @@ export function mountControls(
     const shown = dragRange ? dragRange[0] + Number(scrub.value) * (dragRange[1] - dragRange[0]) / 1000 : clock();
     progress.hidden = live && !range;
     channelList.hidden = !live;
+    if (guideButton) guideButton.hidden = !live;
     episodeList.hidden = live || !hasEpisodes();
-    previous.hidden = next.hidden = !live;
+    previous.hidden = !live && !(native && adjacent?.(-1));
+    next.hidden = !live && !(native && adjacent?.(1));
+    if (native) {
+      previous.lastChild.textContent = live ? uiText("Précédente") : uiText("Précédent");
+      next.lastChild.textContent = live ? uiText("Suivante") : uiText("Suivant");
+      dialog.querySelector("#player-next").hidden = true;
+    }
     rewind.hidden = forward.hidden = live && !range;
+    if (native && live) forward.hidden = true;
     direct.hidden = !live || !range;
-    archiveButton.hidden=!canArchive?.();fallbackButton.hidden=!failedVersion();
+    archiveButton.hidden=!!native || !canArchive?.();fallbackButton.hidden=!failedVersion();
     if(timerButton && timerLabel) {const label=timerLabel();timerButton.lastChild.textContent=label;timerButton.setAttribute("aria-label",label);}
     rewind.lastChild.textContent = "−" + skipSeconds() + " s";
     forward.lastChild.textContent = "+" + skipSeconds() + " s";
@@ -173,17 +181,24 @@ export function mountControls(
     return key;
   }
   const channelList = control("Chaînes", icon("list"), channels);
+  const guideButton = native ? control("Guide TV", icon("guide"),guide) : null;
   const episodeList = control("Épisodes", icon("list"), () => episodes?.());
-  const previous = control("Précédente", "◀", () => changeChannel(-1));
+  const step = direction => video.dataset.kind === "live" ? changeChannel(direction) : changeEpisode?.(direction);
+  const previous = control("Précédente", "◀", () => step(-1));
   const rewind = seekButton("−15 s", "↶", -1);
   const playback = control("Lecture", "▶", toggle);
-  const next = control("Suivante", "▶", () => changeChannel(1));
+  const next = control("Suivante", "▶", () => step(1));
   const forward = seekButton("+15 s", "↷", 1);
   const direct = control("Revenir au direct", "●", () => {
     const range = controller.liveRange();
     if (range) { applySeek(range[1], range); video.play().catch(() => {}); }
   });
-  onHold(control("Favori", icon("star"), favorites), quickFavorite);
+  const favorite=control("Favori", icon("star"), favorites);
+  onHold(favorite, quickFavorite);
+  if (native) {
+    actions.insertBefore(next,favorite);
+    favorite.classList.add("new-group");
+  }
   control("Langues", icon("list"), () => {
     const d = document.querySelector("#message-dialog"),
       box = document.querySelector("#message-body");
@@ -215,13 +230,14 @@ export function mountControls(
   const failedVersion=()=>video.dataset.failed==="true" && canChangeVersion?.();
   const fallbackButton=control("Autre version",icon("list"),()=>recoveryVersion?.());
   const archiveButton=control("Guide et replay",icon("clock"),()=>archive?.());
-  const timerButton=openTimer ? control("Minuterie",icon("clock"),openTimer) : null;
-  if (diagnostic) control("Diagnostic de lecture",icon("list"),diagnostic);
+  const timerButton=openTimer && !native ? control("Minuterie",icon("clock"),openTimer) : null;
+  if (diagnostic && !native) control("Diagnostic de lecture",icon("list"),diagnostic);
   control("Réglages", icon("gear"), settings);
   const sound = control("Son", icon("audio"), () => {
     video.muted = !video.muted;
     refresh();
   });
+  if (native) for (const node of actions.children) node.title=node.lastChild.textContent;
   const thumbnail=el("div",null,"seek-thumbnail");thumbnail.hidden=true;
   const clearThumbnail=()=>{clearTimeout(previewHideTimer);thumbnail.hidden=true;thumbnail.replaceChildren();};
   function showThumbnail(time) {
@@ -293,16 +309,27 @@ export function mountControls(
     refresh();
   });
   video.controls = false;
-  let clickTimer;
   video.addEventListener("click", event => {
-    wake();
-    if (!native || !event.detail) return toggle();
-    clearTimeout(clickTimer);
-    if (event.detail === 1) clickTimer = setTimeout(toggle, 300);
+    if (!native) { wake(); toggle(); return; }
+    if (event.detail > 1) return;
+    if (dialog.classList.contains("hide-controls")) wake();
+    else { clearTimeout(timer); dialog.classList.add("hide-controls"); }
   });
   if (native) video.addEventListener("dblclick", () => {
-    clearTimeout(clickTimer);
+    wake();
     native.toggleFullscreen();
+  });
+  if (native) dialog.addEventListener("keydown", event => {
+    if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey ||
+        event.target.closest("input,select,textarea,#episode-panel,#episode-offer,#next-episode")) return;
+    switch (event.key) {
+      case " ": if (!event.repeat) toggle(); break;
+      case "ArrowLeft": case "ArrowRight":
+        if (event.target.closest("button:focus-visible") && !dialog.classList.contains("hide-controls")) return;
+        seek((event.key==="ArrowLeft" ? -1 : 1)*skipSeconds()); break;
+      default: return;
+    }
+    event.preventDefault(); event.stopPropagation(); wake();
   });
   dialog.addEventListener("pointermove", wake);
   dialog.addEventListener("keydown", wake);
@@ -323,7 +350,6 @@ export function mountControls(
     });
   dialog.addEventListener("close", () => {
     clearTimeout(timer);
-    clearTimeout(clickTimer);
     dragRange = null; pendingSeek = null;
     dialog.classList.remove("hide-controls");
   });

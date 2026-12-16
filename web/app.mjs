@@ -1,5 +1,6 @@
 import { t as uiText, interfaceLocale, setInterfaceLanguage, staticTranslations } from "./interface-language.mjs";
 import {checkPlatformUpdate, installedRelease} from "./platform-update.mjs";
+import {historyRows,showGuide} from "./windows-catalog.mjs";
 import {
   readSections,
   saveSections,
@@ -638,6 +639,46 @@ function rememberGuide(item,list) {
   if (!permitted(item) || !Array.isArray(list)) return;
   if (guideCache.size >= 128 && !guideCache.has(item.id)) guideCache.delete(guideCache.keys().next().value);
   guideCache.set(item.id,list);
+}
+function desktopGuide(channels,selected) {
+  const origin=source, version=projection;
+  stopPreview();
+  showGuide({channels,selected,programmes:origin?.programmes?.bind(origin),
+    replay:archiveItem,remember:rememberGuide,
+    play:item=>{if(origin===source && projection===version && permitted(item)) void openPlayer(item);}});
+}
+function playingChannels() {
+  return currentRows.some(i=>i.kind==="live" && i.id===nowPlaying?.id) ?
+    currentRows.filter(i=>i.kind==="live") : projection?.byKind.live || [];
+}
+function channelPicker() {
+  const pool=playingChannels();
+  const list=openPersonalList(uiText("Liste des chaînes"),[],openItem);
+  list.body.replaceChildren();
+  const search=list.field(uiText("Rechercher une chaîne"));
+  const rows=el("div",null,"windows-channels");
+  list.body.append(rows);
+  let matches=pool;
+  function draw(from) {
+    rows.replaceChildren();
+    const start=Math.max(0,Math.min(from,Math.max(0,matches.length-50)));
+    if(start>0) rows.append(button(uiText("Précédente"),()=>draw(start-50),"back"));
+    for (const item of matches.slice(start,start+50)) {
+      const current=item.id===nowPlaying?.id;
+      const key=button(item.title,()=>{
+        list.close(); if(!current && permitted(item)) void openPlayer(item);
+      },current?"check":"live","side-row"+(current?" selected":""));
+      rows.append(key);
+    }
+    if(start+50<matches.length) rows.append(button(uiText("Suivante"),()=>draw(start+50),"next"));
+  }
+  search.oninput=()=>{
+    const term=normalized(search.value.trim());
+    matches=term ? pool.filter(i=>normalized(i.title).includes(term)) : pool;
+    draw(0);
+  };
+  draw(pool.findIndex(item=>item.id===nowPlaying?.id)-4);
+  (rows.querySelector(".selected") || search).focus();
 }
 function programmeSearch() {
   const panel=openPersonalList(uiText("Rechercher dans le guide"),[],openItem);
@@ -1858,7 +1899,7 @@ async function buildHome(map) {
   };
 }
 function homeHeading(group) {
-  const kinds = group.part === "watched" ? { live: "Dernières chaînes regardées", movie: "Derniers films vus", series: "Dernières séries vues" }
+  const kinds = group.part === "watched" ? { live: globalThis.dockWindows ? "Chaînes récentes" : "Dernières chaînes regardées", movie: "Derniers films vus", series: "Dernières séries vues" }
     : { live: "Chaînes", movie: "Films", series: "Séries" };
   return { resume: uiText("À reprendre"), channels: uiText("Vos chaînes"), live: group.name || uiText("En direct"),
     newest: uiText("Derniers ajouts"), discover: uiText("À découvrir"), list: group.name,
@@ -1921,10 +1962,10 @@ function episodeOrder(entries) {
   return [...seasons.keys()].sort((a, b) => Number(a) - Number(b)).flatMap(n => seasons.get(n));
 }
 /** The episode after the one on screen, in its series; none outside a series or at its end. */
-function nextEpisode(item = nowPlaying) {
+function nextEpisode(item = nowPlaying, step = 1) {
   if (item?.kind !== "episode" || !Array.isArray(item.sequence)) return null;
   const index = item.sequence.findIndex(ep => ep.id === item.id);
-  const next = index >= 0 ? item.sequence[index + 1] : null;
+  const next = index >= 0 ? item.sequence[index + step] : null;
   return next ? { ...next, kind: "episode", seriesKey: item.seriesKey, sequence: item.sequence, followed: true } : null;
 }
 // « Enchaîner les épisodes » (David, 9/12): at the end of an episode the next one is told, then
@@ -3126,8 +3167,11 @@ async function browse(path) {
   side.append(sideTop);
   const items = projection?.byKind[kind] || [];
   let subset = items;
+  const windowsRoom = !!globalThis.dockWindows && !!rooms[path]?.kind;
+  const watched = windowsRoom && sublist === ":watched";
+  const resume = windowsRoom && kind === "movie" && sublist === ":recents";
   const personalFolder = sublist.startsWith("personal:") && path === "favoris";
-  const keysNeeded = !personalFolder && (Boolean(sublist) || path === "favoris");
+  const keysNeeded = !watched && !resume && !personalFolder && (Boolean(sublist) || path === "favoris");
   const listRows = el("div");
   side.append(listRows);
   function choose(fn) {
@@ -3347,6 +3391,9 @@ async function browse(path) {
     catInput.setAttribute("aria-label", catInput.placeholder);
     // The filter above the countries: "filtre au-dessus de langue" (David, 2/12). The remote
     // goes from the list to the countries and back without crossing a field of text.
+    if (windowsRoom && kind==="live") {
+      listRows.append(button(uiText("Guide TV"),()=>desktopGuide(currentRows,lastFocus),"guide","open-guide"));
+    }
     listRows.append(catInput, lang);
     listRows.append(
       sideRow(
@@ -3374,6 +3421,28 @@ async function browse(path) {
         "function starred",
       ),
     );
+    if (windowsRoom) {
+      const label = {live:"Chaînes récentes",movie:"Derniers films vus",series:"Dernières séries vues"}[kind];
+      const history=sideRow(uiText(label),()=>choose(()=>{sublist=":watched";subgroup="";}),
+        "clock",watched,0,"function watched");
+      listRows.append(history);
+      if (recent.length || Object.keys(viewed).length) {
+        const load=async()=>{
+          const index=await indexItems();
+          if(gen!==viewGeneration || route()!==path) return;
+          const rows=historyRows(kind,index,recent,viewed);
+          history.querySelector("small").textContent=String(rows.length);
+          if(watched) subset=rows;
+          if(resume) subset=historyRows(kind,index,recent,viewed,true);
+        };
+        if(watched || resume) {
+          await load();
+          if(gen!==viewGeneration || route()!==path) return;
+        } else void load().catch(()=>{history.querySelector("small").hidden=true;});
+      } else if (watched || resume) subset=[];
+      if (watched || resume) header.textContent=watched ? uiText(label) : uiText("À reprendre");
+      else if (sublist==="Favoris") header.textContent=uiText("Favoris");
+    }
     if (kind === "movie")
       listRows.append(
         sideRow(
@@ -3817,10 +3886,18 @@ mountControls(
     recoveryVersion:offerVersion,canChangeVersion:()=>remainingVersions().length>0,seekPreview:t=>thumbnails.nearest(t),
     skipSeconds: () => Number(prefs.skipSeconds) || 15,
     remote: tvRemote,
-    channels: () => { playDialog.close(); if (route() !== "direct") location.hash = "direct"; },
+    channels: () => {
+      if (globalThis.dockWindows) return channelPicker();
+      playDialog.close(); if (route() !== "direct") location.hash = "direct";
+    },
+    guide:()=>desktopGuide(playingChannels(),nowPlaying?.id),
+    adjacent: step=>!!nextEpisode(nowPlaying,step),
+    changeEpisode: step=>{
+      const item=nextEpisode(nowPlaying,step);
+      if (item) { cancelNextEpisode(); void openPlayer(item); }
+    },
     changeChannel(step) {
-      const pool = currentRows.some(i => i.kind === "live" && i.id === nowPlaying?.id)
-        ? currentRows.filter(i => i.kind === "live") : projection?.byKind.live || [];
+      const pool = playingChannels();
       const index = pool.findIndex(i => i.id === nowPlaying?.id);
       if (index >= 0 && pool.length > 1) openPlayer(pool[(index + step + pool.length) % pool.length]);
     },
@@ -3841,6 +3918,17 @@ mountControls(
       rate.value = String(video.playbackRate);
       rate.onchange = () => (video.playbackRate = Number(rate.value));
       row.append(rate);
+      if (globalThis.dockWindows) {
+        const tools=el("div",null,"inline");
+        tools.append(button(uiText("Minuterie"),()=>{
+          d.close(); timerPanel(sleepTimer,nowPlaying,syncSleep);
+        },"clock"),button(uiText("Diagnostic de lecture"),()=>{
+          d.close(); diagnosticPanel(player.report());
+        },"list"));
+        if(nowPlaying?.parentalChannel || (nowPlaying?.kind==="live" && source?.programmes))
+          tools.append(button(uiText("Guide et replay"),()=>{d.close();void archiveGuide();},"guide"));
+        b.append(tools);
+      }
       b.append(
         row,
         button(uiText("Fermer"), () => d.close()),

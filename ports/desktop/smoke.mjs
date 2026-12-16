@@ -61,6 +61,10 @@ try {
   assert.equal(await settingsLink.count(), 1);
   assert.equal(await page.getByRole("button", {name:"Réglages", exact:true}).count(), 0);
   await page.locator(".room-home #dock [data-room=films]").click();
+  if (process.platform === "win32") {
+    await page.getByRole("button",{name:/Derniers films vus/}).waitFor();
+    assert.equal(await page.locator(".open-guide").count(),0);
+  }
   await page.locator(".media-grid .media-item").first().click();
   const star = page.locator("#detail-dialog .favorite-control");
   const assignment = page.locator("#lists-dialog");
@@ -83,6 +87,16 @@ try {
   await page.getByRole("button", {name:"Retour au catalogue"}).click();
   await page.locator(".screen-navigation").getByRole("button", {name:"Accueil", exact:true}).click();
   await page.locator("#dock [data-room=direct]").click();
+  if (process.platform === "win32") {
+    await page.locator(".open-guide").click();
+    const days=page.locator(".guide-days button");
+    assert.equal(await days.count(),7);
+    await days.nth(1).click();
+    assert.equal(await days.nth(1).getAttribute("aria-pressed"),"true");
+    assert.equal(await page.locator(".guide-row").count(),9);
+    await page.keyboard.press("Escape");
+    await page.locator(".desktop-guide").waitFor({state:"detached"});
+  }
   await page.locator(".media-grid .media-item").first().click();
   await page.waitForFunction(() => {
     const video = document.querySelector("#player");
@@ -90,7 +104,7 @@ try {
   });
   if (process.platform === "win32") {
     async function checkFull(expected) {
-      await page.waitForFunction(value => document.querySelector("#play-dialog").classList.contains("native-fullscreen") === value,expected);
+      await page.waitForFunction(value => document.querySelector("#play-dialog").classList.contains("native-fullscreen") === value,expected,{timeout:6000});
       assert.equal(await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].isFullScreen()),expected);
       assert.ok(await page.locator("#play-dialog").isVisible());
       assert.ok(await page.evaluate(() => {
@@ -103,12 +117,18 @@ try {
     await checkFull(true);
     await page.keyboard.press("Escape");
     await checkFull(false);
+    await page.locator("#player").focus();
     await page.keyboard.press("F11");
     await checkFull(true);
     await page.mouse.move(158,125);
     await page.getByRole("button",{name:"Quitter le plein écran",exact:true}).click();
     await checkFull(false);
     await page.locator("#player").dblclick();
+    await checkFull(true);
+    await page.locator(".play-actions").getByRole("button",{name:"Guide TV",exact:true}).click();
+    await page.locator(".desktop-guide").waitFor();
+    await page.keyboard.press("Escape");
+    await page.locator(".desktop-guide").waitFor({state:"detached"});
     await checkFull(true);
     await page.locator("#play-dialog [data-dismiss]").first().click();
     await page.locator("#play-dialog").waitFor({state:"hidden"});
