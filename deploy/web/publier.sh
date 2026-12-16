@@ -28,7 +28,7 @@ flock 9
 hostfile="$HOME/apps/caddy-shared/vhosts.d/flux.estrasse.fr.Caddyfile"
 candidate="$hostfile.new-${tmp##*.}"
 release="$root/releases/$rev"
-for file in .vhost index.html introuvable.html site.css version.json mac-appcast.xml assets/flux.png assets/app-192.png; do
+for file in .vhost index.html introuvable.html site.css version.json windows-update.json mac-appcast.xml assets/flux.png assets/app-192.png; do
   [[ -f "$tmp/$file" && -s "$tmp/$file" && ! -L "$tmp/$file" ]] || { echo "Fichier absent ou invalide : $file" >&2; exit 1; }
 done
 # The packages arrive separately. Check the exact bytes clients will receive before switching.
@@ -58,6 +58,17 @@ fi
     sums+=("$package.sha256")
   done
   cat "${sums[@]}" | cmp - SHA256SUMS
+  python3 - "$tmp" <<'WINDOWS'
+import json, sys
+from pathlib import Path
+stage = Path(sys.argv[1])
+release = json.loads((stage / "version.json").read_text())
+win = json.loads((stage / "windows-update.json").read_text())
+zipfile = Path("FLUX-Windows-x64.zip")
+if (any(win.get(k) != release[k] for k in ("version", "build")) or not win.get("signature")
+        or win["size"] != zipfile.stat().st_size or win["sha256"] != Path(str(zipfile)+".sha256").read_text().split()[0]):
+    raise SystemExit("Annonce Windows incompatible avec le paquet")
+WINDOWS
 )
 conf_changed=0
 site_changed=0

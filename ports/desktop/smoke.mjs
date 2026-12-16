@@ -17,6 +17,28 @@ try {
   await page.reload();
   await page.locator(".welcome-load").waitFor();
   assert.equal(await page.evaluate(() => typeof window.require), "undefined");
+  if (process.platform === "win32") {
+    assert.equal(await page.evaluate(() => typeof window.dockWindows?.update), "function");
+    const stored = await page.evaluate(async () => {
+      const {storePut,storeGet,storePlayback} = await import("./desktop.mjs");
+      localStorage.setItem("flux.web.progress",JSON.stringify({legacy:48}));
+      const legacy = storeGet("progress",{}).legacy;
+      const fill = "a".repeat(256*1024);
+      let n=0, full=false;
+      try { for (;n<100;n++) localStorage.setItem("test-quota-"+n,fill); }
+      catch (error) { full = error.name === "QuotaExceededError"; }
+      const blocked = !storePut("test-web-quota",fill);
+      const kept = storePlayback({legacy:{resumable:true}},{legacy:legacy+5});
+      for (let i=0;i<n;i++) localStorage.removeItem("test-quota-"+i);
+      localStorage.removeItem("flux.web.test-web-quota");
+      return {legacy,blocked,full,kept};
+    });
+    assert.deepEqual(stored,{legacy:48,blocked:true,full:true,kept:true});
+    await page.reload();
+    await page.locator(".welcome-load").waitFor();
+    assert.equal(await page.evaluate(async () => (await import("./desktop.mjs")).storeGet("progress",{}).legacy),53);
+    await page.evaluate(async () => (await import("./desktop.mjs")).storePlayback({},{}));
+  }
   assert(await page.locator("#dock").evaluate(dock => getComputedStyle(dock).backdropFilter !== "none"));
   assert.equal(await page.locator("#wall").evaluate(wall => getComputedStyle(wall).filter), "none");
   assert.equal(await page.locator("body").getAttribute("data-focus-look"), "halo");
@@ -68,6 +90,34 @@ try {
     const video = document.querySelector("#player");
     return video?.currentTime > 0.25 && video.videoWidth > 0;
   });
+  if (process.platform === "win32") {
+    async function checkFull(expected) {
+      await page.waitForFunction(value => document.querySelector("#play-dialog").classList.contains("native-fullscreen") === value,expected);
+      assert.equal(await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].isFullScreen()),expected);
+      assert.ok(await page.locator("#play-dialog").isVisible());
+      assert.ok(await page.evaluate(() => {
+        const dialog=document.querySelector("#play-dialog"), video=document.querySelector("#player");
+        return dialog.clientWidth===innerWidth && dialog.clientHeight===innerHeight &&
+          video.clientWidth===innerWidth && video.clientHeight===innerHeight &&
+          dialog.scrollHeight===dialog.clientHeight && getComputedStyle(video).objectFit==="contain";
+      }));
+    }
+    await checkFull(true);
+    await page.keyboard.press("Escape");
+    await checkFull(false);
+    await page.keyboard.press("F11");
+    await checkFull(true);
+    await page.mouse.move(158,125);
+    await page.getByRole("button",{name:"Quitter le plein écran",exact:true}).click();
+    await checkFull(false);
+    await page.locator("#player").dblclick();
+    await checkFull(true);
+    await page.locator("#play-dialog [data-dismiss]").first().click();
+    await page.locator("#play-dialog").waitFor({state:"hidden"});
+    await page.waitForFunction(() => !document.querySelector("#play-dialog").classList.contains("native-fullscreen"));
+    assert.equal(await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].isFullScreen()),false);
+    console.log("Fenêtre native, Échap, F11, bouton, double clic, retour et quota vérifiés");
+  }
   // Only a source that supplies a distinct trailer should enable the control.
   // Intercept the synthetic provider before entering its dummy account.
   const trailer=await readFile(new URL("../../web/assets/series.mp4",import.meta.url));

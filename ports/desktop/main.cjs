@@ -14,6 +14,20 @@ function connectWindows(win) {
     event.returnValue = trusted(event) ? history(profile, changes) : null;
   });
   let prior = null;
+  let update;
+  ipcMain.handle("update-windows", async (event, expected) => {
+    if (!trusted(event) || prior !== null || update || process.arch !== "x64") return "aborted";
+    update = new AbortController();
+    try {
+      return await require("./windows-update.cjs").install({
+        app, fetch:(...args) => net.fetch(...args), signal:update.signal, expected,
+        canRestart:() => !contents.isDestroyed() && prior === null && trusted(event),
+        notify:status => { if (!contents.isDestroyed()) contents.send("update-progress",status); },
+      });
+    } finally { update = null; }
+  });
+  ipcMain.on("cancel-update", event => { if (trusted(event)) update?.abort(); });
+  contents.on("destroyed", () => update?.abort());
   function playback(open) {
     if (open && prior === null) {
       prior = win.isFullScreen();
@@ -38,7 +52,7 @@ function connectWindows(win) {
     if (input.type === "keyDown" && !input.isAutoRepeat) win.setFullScreen(!win.isFullScreen());
   });
   contents.on("did-start-navigation", (_event, _url, inPlace, mainFrame) => {
-    if (mainFrame && !inPlace) playback(false);
+    if (mainFrame && !inPlace) { update?.abort(); playback(false); }
   });
   contents.on("render-process-gone", () => playback(false));
 }
@@ -55,7 +69,8 @@ function openWindow() {
     width: 1280, height: 820, backgroundColor: "#090a0f", title: "Dock IPTV",
     icon: path.join(__dirname, "web", "assets", "flux.png"),
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false,
-      ...(windows && {preload: path.join(__dirname, "preload.cjs")}) }
+      ...(windows && {preload: path.join(__dirname, "preload.cjs"),
+        additionalArguments:process.argv.includes("--update-rolled-back") ? ["--update-rolled-back"] : []}) }
   });
   if (windows) connectWindows(win);
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));

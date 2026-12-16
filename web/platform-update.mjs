@@ -126,6 +126,61 @@ export function updateStatusText(status, asked = false) {
 }
 
 let installed;
+export function windowsFailureText(reason) {
+  switch (reason) {
+    case "proof": return t("La signature ou le contenu de la mise à jour est invalide. La version installée est conservée.");
+    case "storage": return t("Espace insuffisant pour la mise à jour. Libérez de la place et réessayez.");
+    case "permission": return t("Impossible de modifier le dossier de Dock IPTV. Placez-le dans un dossier accessible en écriture et réessayez.");
+    case "network": return updateFailureText({ok:true,state:"failed",reason:"network"});
+    default: return t("La mise à jour n’a pas pu être installée.");
+  }
+}
+
+function windowsControls(dialog, latest, later, native) {
+  const status = el("p",t("Dock IPTV redémarrera après la mise à jour."));
+  status.setAttribute("role","status");
+  const meter = el("progress");
+  meter.hidden = true;
+  const keys = el("div",null,"inline");
+  let busy = false, restarting = false;
+  const cancel = button(t("Annuler"), () => {
+    if (restarting) return;
+    cancel.disabled = true;
+    native.cancelUpdate();
+  });
+  cancel.hidden = true;
+  const update = button(t("Mettre à jour"), async () => {
+    if (busy) return;
+    busy = update.hidden = later.hidden = true;
+    meter.hidden = cancel.hidden = cancel.disabled = false;
+    meter.removeAttribute("value");
+    cancel.focus();
+    status.textContent = t("Vérification de la mise à jour…");
+    let result;
+    try {
+      result = await native.update(latest.version,latest.build,progress => {
+        restarting = progress.state === "installing";
+        if (restarting) cancel.hidden = true;
+        meter.hidden = progress.state !== "downloading";
+        if (!meter.hidden) meter.value = progress.received / progress.size;
+        status.textContent = progress.state === "verifying" ? t("Vérification de la mise à jour…")
+          : updateStatusText({...progress,ok:true});
+      });
+    } catch { result = "installation"; }
+    if (result === "installing") return;
+    busy = restarting = update.hidden = later.hidden = false;
+    meter.hidden = cancel.hidden = true;
+    if (result === "aborted") return dialog.close();
+    status.textContent = windowsFailureText(result);
+    update.focus();
+  }, "refresh","action");
+  dialog.addEventListener("cancel", event => {
+    if (busy) { event.preventDefault(); cancel.click(); }
+  });
+  dialog.addEventListener("close", () => { if (busy && !restarting) native.cancelUpdate(); }, {once:true});
+  keys.append(update,later,cancel);
+  dialog.append(status,meter,keys);
+}
 export function installedRelease() {
   if (!installed) installed = readRelease("./version.json").catch(error => {
     installed = undefined;
@@ -182,6 +237,8 @@ export async function checkPlatformUpdate({ manual = false } = {}) {
   const direct = android ? androidUpdater() : null;
   if (hosted) {
     dialog.append(button(t("Actualiser"), () => location.reload(), "refresh", "action"));
+  } else if (desktop && globalThis.dockWindows) {
+    windowsControls(dialog,latest,later,globalThis.dockWindows);
   } else {
     const download = el("a", t("Télécharger la mise à jour"), "action");
     download.href = android ? "https://flux.estrasse.fr/tv" : downloadPage;

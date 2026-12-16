@@ -2,7 +2,7 @@ name: Dock IPTV Windows et Linux
 on:
   workflow_dispatch:
   push:
-    branches: [work/fluxiptv-web, main]
+    branches: [work/fluxiptv-web, work/codex-0980, main]
     paths: ['web/**', 'ports/desktop/**', 'scripts/web-tv/**', 'Tests/Web/**', '.gitattributes', '.github/workflows/ports-desktop.yml']
 permissions:
   contents: read
@@ -25,6 +25,14 @@ jobs:
         with:
           node-version: '24'
       - run: npm ci --ignore-scripts
+      - if: runner.os == 'Windows'
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: ports/desktop/update/go.mod
+          cache: false
+      - if: runner.os == 'Windows'
+        run: cd update && go test ./...
+      - run: node --test *.test.cjs
       - run: node --test ../../Tests/Web/*.test.mjs
       - run: npm run package -- ${{ matrix.platform }} x64 out
       - run: python archive.py "out/Dock IPTV-${{ matrix.platform }}-x64" out/downloads

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sign the Mac archive and feed, and create checksums for every download."""
+"""Sign the Mac and portable Windows releases and checksum every download."""
 import argparse
 from contextlib import ExitStack
 import hashlib
@@ -78,6 +78,7 @@ with ExitStack() as stack:
     subprocess.run(signer + [str(feed)], check=True)
     subprocess.run(signer + ["--verify", str(feed)], check=True)
     outputs = []
+    windows = []
     if not args.appcast_only:
         stage = Path(stack.enter_context(TemporaryDirectory(dir=args.packages)))
         sums = []
@@ -87,6 +88,23 @@ with ExitStack() as stack:
                 for chunk in iter(lambda: blob.read(1024 * 1024), b""):
                     digest.update(chunk)
             entry = f"{digest.hexdigest()}  {path.name}\n"
+            if path.name == "FLUX-Windows-x64.zip":
+                with zipfile.ZipFile(path) as archive:
+                    for member in ("Dock IPTV.exe", "resources/app.asar", "resources/DockUpdate.exe"):
+                        if not archive.getinfo("Dock IPTV/" + member).file_size:
+                            parser.error("Paquet Windows incomplet.")
+                    expanded = sum(member.file_size for member in archive.infolist())
+                site = web.parent / "site"
+                work = Path(stack.enter_context(TemporaryDirectory(dir=site)))
+                manifest = dict(release, size=path.stat().st_size, expanded=expanded, sha256=digest.hexdigest())
+                message = work / "windows.txt"
+                message.write_bytes(("Dock IPTV Windows x64\n{version}\n{build}\n{size}\n"
+                                     "{expanded}\n{sha256}\n").format(**manifest).encode("ascii"))
+                manifest["signature"] = subprocess.check_output(signer + ["-p", str(message)], text=True).strip()
+                subprocess.run(signer + ["--verify", str(message), manifest["signature"]], check=True)
+                announcement = work / "windows-update.json"
+                announcement.write_text(json.dumps(manifest, separators=(",", ":")) + "\n", encoding="ascii")
+                windows.append((announcement, site / announcement.name))
             proof = stage / (path.name + ".sha256")
             proof.write_text(entry, encoding="ascii")
             outputs.append(proof)
@@ -99,4 +117,4 @@ with ExitStack() as stack:
     if any(snapshot(path) != original[path] for path in paths):
         parser.error("Un fichier de distribution a changé pendant la préparation.")
     destinations = [(output, args.packages / output.name) for output in outputs]
-    install([*destinations, (feed, web / feed.name)])
+    install([*destinations, *windows, (feed, web / feed.name)])

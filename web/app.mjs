@@ -3754,6 +3754,9 @@ playDialog.addEventListener("close", () => {
   if (homeShelf) void readHome();
 });
 const video = $("#player");
+if (globalThis.dockWindows?.rolledBack) {
+  notice(uiText("Dock IPTV"),uiText("La mise à jour a échoué. La version précédente a été restaurée."));
+}
 video.addEventListener("ended", recordPosition);
 video.addEventListener("ended",()=>{
   if (!playDialog.open || !nowPlaying || !video.ended) return;
