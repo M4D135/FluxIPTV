@@ -1,5 +1,17 @@
 # Suivi du travail — Dock IPTV (anciennement FLUX IPTV)
 
+## 16 décembre · 0.9.79 (123) — Colonne TV et catégories du fournisseur
+
+Sur Apple TV et Mac, un bouton doré ouvre le guide au-dessus du filtre des
+catégories. Il reste visible quand on fait défiler les chaînes. « Chaînes
+récentes » tient sur une ligne.
+
+Les listes automatiques des derniers films et des dernières séries ajoutés
+sont retirées des colonnes, du dock et de ses réglages. Le lecteur ne parcourt
+plus les catalogues en arrière-plan pour les remplir. Les catégories du
+fournisseur, les listes personnelles, l’historique, les reprises et les
+suggestions de l’accueil restent disponibles.
+
 ## 16 décembre · 0.9.78 (122) — Favoris et catalogues
 
 Sur Apple TV et Mac, « Derniers films ajoutés » et « Dernières séries ajoutées »
