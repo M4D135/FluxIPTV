@@ -690,8 +690,36 @@ enum DeskColumnInk {
     static let function = Color(red: 0.42, green: 0.91, blue: 0.88)
 }
 
-/// Sidebar rows use one enclosing glass surface rather than a glass effect
-/// for every category. Labels remain readable while scrolling a large list.
+/// A persistent action above the catalogue filters, distinct from a list.
+struct LiveGuideButtonLabel: View {
+    let selected: Bool
+    let focused: Bool
+
+    var body: some View {
+        let shape = Capsule()
+        let gold = LinearGradient(colors: [Color(red: 1, green: 0.86, blue: 0.52),
+                                           Color(red: 1, green: 0.71, blue: 0.31)],
+                                  startPoint: .topLeading, endPoint: .bottomTrailing)
+        HStack(spacing: Desk.tv(10)) {
+            Image(systemName: "calendar.day.timeline.left")
+            Text(InterfaceLanguage.text("Guide TV")).lineLimit(1)
+            if selected { Image(systemName: "checkmark").accessibilityHidden(true) }
+        }
+        .font(LiveTVScopeLabel.font(20, .callout, .semibold))
+        .foregroundStyle(FluxSelection.ink(focused, otherwise: Color(red: 0.11, green: 0.09, blue: 0.05)))
+        .frame(maxWidth: .infinity, minHeight: Desk.tv(50))
+        .background(FluxSelection.fill(focused, otherwise: gold), in: shape)
+        .overlay { shape.strokeBorder(.selectionFrame.opacity(focused ? 1 : 0), lineWidth: FluxSelection.line).allowsHitTesting(false) }
+        .contentShape(shape)
+        #if os(tvOS)
+        .focusEffectDisabled()
+        #else
+        .fluxFocusLift(focused, in: shape, grow: 1.03, angle: 2)
+        #endif
+    }
+}
+
+/// Sidebar rows use one enclosing glass surface for the category list.
 struct LiveTVScopeLabel: View {
     enum Family { case function, category }
 
@@ -701,6 +729,7 @@ struct LiveTVScopeLabel: View {
     var family: Family = .category
     /// The list of the favourites: its star alone is yellow.
     var starred = false
+    var singleLine = false
     let selected: Bool
     let focused: Bool
     let accent: Color
@@ -716,7 +745,8 @@ struct LiveTVScopeLabel: View {
             (family == .function ? Text(LocalizedStringKey(title)) : Text(verbatim: title))
                 .font(Self.font(20, .callout, selected ? .semibold : .regular))
                 .foregroundStyle(FluxSelection.ink(focused, otherwise: own))
-                .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+                .lineLimit(singleLine ? 1 : 2).minimumScaleFactor(singleLine ? 0.78 : 1)
+                .frame(maxWidth: .infinity, alignment: .leading)
             if let count {
                 Text("\(count)").font(Self.font(16, .caption).monospacedDigit())
                     .foregroundStyle(FluxSelection.ink(focused, otherwise: own.opacity(0.6)))

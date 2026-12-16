@@ -4657,6 +4657,22 @@
     }
    }
   },
+  "Chaînes récentes": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Chaînes récentes"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Recent channels"
+     }
+    }
+   }
+  },
   "Choisir les favoris et les listes": {
    "localizations": {
     "fr": {

@@ -301,6 +301,29 @@ final class TVRemoteNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testTVGuideAboveFilterAndRecentChannelsOnOneLine() {
+        let app = launch("home-kept")
+        defer { app.terminate() }
+        let remote = XCUIRemote.shared
+        let guide = app.buttons["live-guide"].firstMatch
+        let filter = element("live-category-filter", in: app)
+        let all = app.buttons["Toutes les chaînes"].firstMatch
+        let recent = app.buttons["Chaînes récentes"].firstMatch
+        assertFocus(element("navigation-tab-live", in: app), logical: "tab-live", in: app)
+        remote.press(.select)
+        assertCondition("exists == true", on: recent, in: app)
+        assertCondition("exists == true", on: filter, in: app)
+        XCTAssertLessThanOrEqual(guide.frame.maxY, filter.frame.minY)
+        XCTAssertEqual(recent.frame.height, all.frame.height, accuracy: 2)
+        move(.left, to: all, maximumPresses: 6, in: app)
+        move(.down, to: recent, maximumPresses: 3, in: app)
+        assertFocus(recent, logical: "live-preset-auto:watchedChannels", in: app)
+        retainScreenshot("tv-guide-et-chaines-recentes", in: app)
+        move(.up, to: guide, maximumPresses: 6, in: app)
+        assertFocus(guide, logical: "live-guide", in: app)
+    }
+
+    @MainActor
     func testTheTelevisionSidebarStaysVisibleWhileBrowsingChannels() {
         verifyStableSidebar(scenario: "live", prefix: "live-channel-fixture-live-",
                              logicalPrefix: "fixture-live-", allLabel: "Toutes les chaînes",
@@ -3753,8 +3776,8 @@ final class TVRemoteNavigationTests: XCTestCase {
         remote.press(.menu)
         assertFocus(element("live-channel-fixture-guide-1", in: app), logical: "fixture-guide-1", in: app)
         move(.left, to: groups, maximumPresses: 4, in: app)
-        remote.press(.down)
-        assertFocus(guideButton, in: app)
+        move(.up, to: guideButton, maximumPresses: 4, in: app)
+        assertFocus(guideButton, logical: "live-guide", in: app)
         remote.press(.select)
         // The guide lives IN the TV room beside the desk column, with compact day pills.
         assertCondition("exists == true", on: guideContainer, in: app)

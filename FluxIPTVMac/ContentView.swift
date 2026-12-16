@@ -1499,8 +1499,7 @@ struct FluxScreen: View, Equatable {
             }
         }
         .onChange(of: liveGroupSearchFocus) { _, focused in
-            // The filter of the categories is the control nearest to the top
-            // of the catalogue: it is reached from the column, not from a title.
+            // Reach the category filter from the column, not from a title.
             if focused, deskReturnTarget == nil, remoteHold == nil, columnEntryRequest == nil,
                !pendingBrowseRestore, page == .catalogue, heldItem == nil, !modalOpen,
                !FluxPointerState.shared.active, visibleSlice.item(id: focusID) != nil { enterColumn() }
@@ -1770,7 +1769,7 @@ struct FluxScreen: View, Equatable {
     /// the name given to the row, it builds every one before it, or finds none.
     private func centreColumn(on id: String) {
         // A folded column has no list, and these keys stand above it.
-        guard !columnFolded, !["countries", "countries-back", "countries-find"].contains(id) else { return }
+        guard !columnFolded, !["live-guide", "countries", "countries-back", "countries-find"].contains(id) else { return }
         let prefix = ["live-category-", "country-"].first { id.hasPrefix($0) && id != "country-all" }
         scrolls.column?.scrollTo(prefix.map { String(id.dropFirst($0.count)) } ?? id, anchor: .center)
     }
@@ -3904,8 +3903,7 @@ struct FluxScreen: View, Equatable {
             openOrToggleLiveGuide()
         } label: {
             FluxFocused(id: id, logical: selectedByKeyboard(id)) { focused in
-                LiveTVScopeLabel(title: InterfaceLanguage.text("Guide TV"), symbol: "calendar.day.timeline.left",
-                                 family: .function, selected: selected, focused: focused, accent: themeAccent)
+                LiveGuideButtonLabel(selected: selected, focused: focused)
             }
             #if os(tvOS)
             .background(DeskFocusReport { focused in if focused, columnEntryRequest == id { columnEntryRequest = nil } })
@@ -3997,9 +3995,11 @@ struct FluxScreen: View, Equatable {
     }
     /// `identified`: the row carries its id for the tests, where no other
     /// control of the screen can carry the same one.
-    private func liveScopeButton(_ title: String, symbol: String, id: String, count: Int? = nil, identified: Bool = false,
+    private func liveScopeButton(_ name: String, symbol: String, id: String, count: Int? = nil, identified: Bool = false,
                                  family: LiveTVScopeLabel.Family = .category, starred: Bool = false,
                                  action: @escaping () -> Void) -> some View {
+        let recent = id == "live-preset-\(AutoShelf.watchedChannels.listID)" || id == "favorite-list-\(AutoShelf.watchedChannels.listID)"
+        let title = recent ? InterfaceLanguage.text("Chaînes récentes") : name
         let key = ScopeKey(title: title, symbol: symbol, id: id, count: count, selected: liveScopeSelected(id),
                            keyboard: selectedByKeyboard(id), hasGrid: !visible.isEmpty, theme: theme)
         return FluxStable(key) {
@@ -4008,7 +4008,7 @@ struct FluxScreen: View, Equatable {
                 if entersGridFromScope(id) { requestColumnGridEntry() }
             } label: {
                 FluxFocused(id: id, logical: key.keyboard) { focused in
-                    LiveTVScopeLabel(title: title, symbol: symbol, count: count, family: family, starred: starred,
+                    LiveTVScopeLabel(title: title, symbol: symbol, count: count, family: family, starred: starred, singleLine: recent,
                                      selected: key.selected, focused: focused, accent: themeAccent)
                 }
                 #if os(tvOS)
@@ -9827,8 +9827,10 @@ extension FluxScreen {
         if sidebarCountries && facetAvailable {
             return ["countries-back", "countries-find", "country-all"] + facetEntries.map { "country-\($0.code)" }
         }
-        var ids = facetAvailable ? ["countries", "group-all"] : ["group-all"]
+        var ids: [String] = []
         if library.contentKind == .live { ids.append("live-guide") }
+        if facetAvailable { ids.append("countries") }
+        ids.append("group-all")
         ids.append(contentsOf: catalogShortcuts.map(\.id))
         ids.append(contentsOf: liveGroups.map { "live-category-\($0)" })
         return ids
@@ -10928,6 +10930,7 @@ extension FluxScreen {
     @ViewBuilder private var scopeSidebar: some View {
         let kind = library.contentKind
         sidebarHeading(kind == .live ? InterfaceLanguage.text("TÉLÉVISION") : kind == .movie ? InterfaceLanguage.text("FILMS") : InterfaceLanguage.text("SÉRIES"))
+        if kind == .live { liveGuideButton }
         // The filter of the categories above the countries, on every
         // screen: "filtre au-dessus de langue", then "fais pareil partout
         // toutes versions" (David, 2/12). The list and the countries are
@@ -10940,6 +10943,7 @@ extension FluxScreen {
             TextField("Filtrer les catégories", text: $library.groupSearch,
                       prompt: Text("Filtrer les catégories").font(LiveTVScopeLabel.font(19, .callout))
                         .foregroundStyle(liveGroupSearchFocus ? Color.black.opacity(0.55) : DeskColumnInk.function.opacity(0.85)))
+                .accessibilityIdentifier("live-category-filter")
                 .textFieldStyle(.plain).font(LiveTVScopeLabel.font(19, .callout))
                 .frame(height: Self.fineFieldHeight)
                 .focused($liveGroupSearchFocus)
@@ -10987,9 +10991,6 @@ extension FluxScreen {
                     liveScopeButton(kind == .live ? "Toutes les chaînes" : kind == .movie ? "Tous les films" : "Toutes les séries",
                                     symbol: "square.grid.2x2", id: "group-all",
                                     count: library.scopeCount(), family: .function) { showAllCatalog() }
-                    if kind == .live {
-                        liveGuideButton
-                    }
                     ForEach(catalogShortcuts) { shortcut in
                         switch shortcut {
                         case .preset(let preset):
