@@ -28832,6 +28832,198 @@
      }
     }
    }
+  },
+  "Enregistrement impossible": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Enregistrement impossible"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Could not save changes"
+     }
+    }
+   }
+  },
+  "Les dernières modifications n’ont pas été enregistrées. Vérifiez l’espace disponible et les droits d’écriture.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Les dernières modifications n’ont pas été enregistrées. Vérifiez l’espace disponible et les droits d’écriture."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Your latest changes were not saved. Check free space and write permissions."
+     }
+    }
+   }
+  },
+  "Vérification de la mise à jour…": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Vérification de la mise à jour…"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Verifying the update…"
+     }
+    }
+   }
+  },
+  "La signature ou le contenu de la mise à jour est invalide. La version installée est conservée.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "La signature ou le contenu de la mise à jour est invalide. La version installée est conservée."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The update signature or contents are invalid. Your installed version has been kept."
+     }
+    }
+   }
+  },
+  "Espace insuffisant pour la mise à jour. Libérez de la place et réessayez.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Espace insuffisant pour la mise à jour. Libérez de la place et réessayez."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "There is not enough space for the update. Free up some space and try again."
+     }
+    }
+   }
+  },
+  "Impossible de modifier le dossier de Dock IPTV. Placez-le dans un dossier accessible en écriture et réessayez.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Impossible de modifier le dossier de Dock IPTV. Placez-le dans un dossier accessible en écriture et réessayez."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Cannot update the Dock IPTV folder. Move it to a writable location and try again."
+     }
+    }
+   }
+  },
+  "La mise à jour a échoué. La version précédente a été restaurée.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "La mise à jour a échoué. La version précédente a été restaurée."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The update failed. The previous version has been restored."
+     }
+    }
+   }
+  },
+  "Dock IPTV redémarrera après la mise à jour.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Dock IPTV redémarrera après la mise à jour."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Dock IPTV will restart after the update."
+     }
+    }
+   }
+  },
+  "Jour précédent": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Jour précédent"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Previous day"
+     }
+    }
+   }
+  },
+  "Jour suivant": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Jour suivant"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Next day"
+     }
+    }
+   }
+  },
+  "Heure précédente": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Heure précédente"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Previous hour"
+     }
+    }
+   }
+  },
+  "Heure suivante": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Heure suivante"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Next hour"
+     }
+    }
+   }
   }
  },
  "version": "1.0"

@@ -95,6 +95,8 @@ const shapes = {
   play: '<path fill="currentColor" d="M5 3v18l16-9Z"/>',
   layout:
     '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M8 4v16"/>',
+  expand: '<path d="M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6"/>',
+  contract: '<path d="M3 9h6V3m6 0v6h6M3 15h6v6m6 0v-6h6"/>',
   remote: '<path d="m4 6 8 6-8 6Zm12 0v12m5-12v12"/>',
   grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
   folder: '<path d="M2 6h7l2 2h11v12H2Z"/>',
@@ -227,6 +229,28 @@ export function normalized(s) {
 }
 // A page keeps its storage namespace for its lifetime, including pagehide callbacks.
 let storageProfile = "principal";
+const playbackFields = new Set(["viewed","progress","recents","episodeRefs","measuredDurations","trackChoices"]);
+const snapshots = new Map();
+function historyForProfile() {
+  if (!snapshots.has(storageProfile)) {
+    const existing = globalThis.dockWindows.history(storageProfile);
+    if (!existing) return null;
+    snapshots.set(storageProfile, existing);
+  }
+  return snapshots.get(storageProfile);
+}
+function saveHistory(changes) {
+  try {
+    const existing = historyForProfile(), copy = JSON.parse(JSON.stringify(changes));
+    if (!existing || !globalThis.dockWindows.history(storageProfile, copy)) return false;
+    snapshots.set(storageProfile, {...existing,...copy});
+    // Older versions used the shared web quota. Retire only successfully migrated entries.
+    for (const key of Object.keys(copy)) {
+      try { localStorage.removeItem(profileStorageKey(key)); } catch {}
+    }
+    return true;
+  } catch { return false; }
+}
 export function useStorageProfile(id) { storageProfile = id; }
 export function profileStorageKey(key, profile = storageProfile) {
   const personal = ["collections", "sections", "raccourcis", "viewed", "progress", "recents",
@@ -236,6 +260,10 @@ export function profileStorageKey(key, profile = storageProfile) {
 }
 export function storeGet(key, fallback) {
   try {
+    if (globalThis.dockWindows && playbackFields.has(key)) {
+      const saved = historyForProfile()?.[key];
+      if (saved != null) return JSON.parse(JSON.stringify(saved));
+    }
     const name = profileStorageKey(key), raw = localStorage.getItem(name);
     if (raw != null) {
       const kept = JSON.parse(raw) ?? fallback;
@@ -252,10 +280,19 @@ export function storeGet(key, fallback) {
   }
 }
 export function storePut(key, value) {
+  if (globalThis.dockWindows && playbackFields.has(key)) return saveHistory({[key]:value});
   try {
     localStorage.setItem(profileStorageKey(key), JSON.stringify(value));
     return true;
   } catch { return false; }
+}
+export function storePlayback(viewed, progress) {
+  if (globalThis.dockWindows) return saveHistory({viewed,progress});
+  const prior = storeGet("progress",{});
+  if (!storePut("progress",progress)) return false;
+  if (storePut("viewed",viewed)) return true;
+  storePut("progress",prior);
+  return false;
 }
 export function textCount(n, one, many) {
   return n.toLocaleString(interfaceLocale) + " " + uiText(n === 1 ? one : many);

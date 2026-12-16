@@ -24,6 +24,7 @@ import {
   storeGet,
   storePut,
   profileStorageKey,
+  storePlayback,
   useStorageProfile,
   textCount,
   showDialog,
@@ -532,17 +533,19 @@ async function rebuildProjection(observe = false) {
     await migrateVariantKeys(made,job);
     if (job.signal.aborted || source !== origin) return;
     projection = made; visibleItems = made.rows; indexed = null;
-    if (made.ledger.length) void saveAliases(aliasKey, made.ledger).catch(() => keptOrTold(false));
-    if (observe && !origin.partial && made.rows.length) {
-      observation = await recordObservation(watchKey, made.collapse(made.rows).map(i => made.stableID(i.id)));
-    } else observation = await readObservation(watchKey);
+    if (made.ledger.length) void saveAliases(aliasKey, made.ledger).catch(() => {
+      if (!job.signal.aborted) console.warn("Catalogue : index des variantes indisponible.");
+    });
+    const changes = await (observe && !origin.partial && made.rows.length
+      ? recordObservation(watchKey, made.collapse(made.rows).map(i => made.stableID(i.id)))
+      : readObservation(watchKey)).catch(() => undefined);
     if (job.signal.aborted || source !== origin) return;
+    observation = changes;
     if (observe) void observeFollowed(origin,scope);
     prepareIndex(); render(false, sameKey());
   } catch (error) {
     if (job.signal.aborted) return;
-    if (!projection) notice(uiText("Bibliothèque"), uiText("Impossible de préparer le catalogue local."));
-    else { keptOrTold(false); prepareIndex(); render(false, sameKey()); }
+    notice(uiText("Bibliothèque"), uiText("Impossible de préparer le catalogue local."));
   }
 }
 /**
@@ -2241,7 +2244,7 @@ let storageTold = false;
 function keptOrTold(kept) {
   if (kept || storageTold) return kept;
   storageTold = true;
-  notice(uiText("Stockage plein"), uiText("Les marques de lecture n’ont pas pu être gardées : le stockage de l’appareil est plein."));
+  notice(uiText("Enregistrement impossible"), uiText("Les dernières modifications n’ont pas été enregistrées. Vérifiez l’espace disponible et les droits d’écriture."));
   return kept;
 }
 function keepViewed() {
@@ -2257,9 +2260,7 @@ function watchMarker(node, key) {
 }
 /** An episode or a film marked by hand (David, 9/12): watched, or neither watched nor to resume. */
 function writeWatchMaps(next, positions) {
-  const prior=storeGet("progress",{});
-  if (!storePut("progress",positions)) return false;
-  if (!storePut("viewed",next)) { storePut("progress",prior);return false; }
+  if (!storePlayback(next,positions)) return false;
   for(const key of Object.keys(viewed)) delete viewed[key];
   Object.assign(viewed,next);shelfCache=new Map();
   for(const node of document.querySelectorAll("[data-watch-key]")) watchMarker(node,node.dataset.watchKey);
@@ -2332,8 +2333,7 @@ function recordPosition() {
   delete viewed[resumeKey];
   viewed[resumeKey] = { ...(nowPlaying?.kind==="movie" && !nowPlaying.parentalChannel ? {physicalID:physicalRef(nowPlaying)} : {}), seriesKey: nowPlaying?.seriesKey, code, completed: before?.completed || complete, resumable, fraction: media.currentTime / media.duration, duration: media.duration, time: Date.now() };
   keepViewed();
-  keptOrTold(storePut("progress", keptMarks(saved, MARKS_KEPT)));
-  keptOrTold(storePut("viewed", viewed));
+  keptOrTold(storePlayback(viewed, keptMarks(saved, MARKS_KEPT)));
   for (const marker of document.querySelectorAll("[data-watch-key]")) {
     if (marker.dataset.watchKey === resumeKey) watchMarker(marker, resumeKey);
   }
@@ -2458,6 +2458,7 @@ function startPlayer(i, key, seconds, fallback=false) {
   $("#play-status").textContent = "";
   showProgramme(i);
   $("#player-next").hidden = !nextEpisode(i);
+  if (!playDialog.open) globalThis.dockWindows?.playback(true);
   showDialog(playDialog);
   void offerEarlierEpisodes(i);
   const v = $("#player");
@@ -3733,6 +3734,7 @@ detail.addEventListener("close", () => {
 });
 playDialog.addEventListener("close", () => {
   if(playDialog.open) return;
+  globalThis.dockWindows?.playback(false);
   // A channel asked for just before the player was left does not open it again.
   playRequest++;
   sleepTimer.cancel();clearTimeout(timerAlarm);thumbnails.clear();playbackPolicy=null;
@@ -3770,7 +3772,11 @@ function closeOverPlayer() {
 }
 window.addEventListener("keydown", event => {
   if (!(event.key === "Escape" || event.key === "BrowserBack" || event.key === "GoBack" || event.keyCode === 461)) return;
-  if (!closeOverPlayer()) return;
+  if (!closeOverPlayer()) {
+    if (event.key !== "Escape" || !globalThis.dockWindows || !playDialog.open ||
+        frontDialog() !== playDialog || !playDialog.classList.contains("native-fullscreen")) return;
+    globalThis.dockWindows.exitFullscreen();
+  }
   event.preventDefault();
   event.stopImmediatePropagation();
 }, true);

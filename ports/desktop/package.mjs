@@ -13,6 +13,10 @@ try {
   const { devDependencies, scripts, ...release } = pkg;
   await fs.writeFile(path.join(temp, "package.json"), JSON.stringify(release));
   await fs.copyFile(path.join(here, "main.cjs"), path.join(temp, "main.cjs"));
+  if (platform === "win32") {
+    for (const file of ["preload.cjs", "history.cjs"])
+      await fs.copyFile(path.join(here, file), path.join(temp, file));
+  }
   // The files of the site stay out of the application, and so do the 1920 pictures made for the
   // televisions (« c lourd comme app , on doit l'alleger », David, 10/12).
   const web = path.resolve(here, "../../web");

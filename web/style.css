@@ -1553,6 +1553,18 @@ fieldset {
   height: 100%;
   object-fit: contain;
 }
+html.windows-desktop:has(#play-dialog[open]),
+html.windows-desktop:has(#play-dialog[open]) body,
+html.windows-desktop #play-dialog {
+  overflow: hidden;
+  scrollbar-gutter: auto;
+}
+html.windows-desktop #play-dialog > video { display: block; }
+html.windows-desktop #play-dialog.hide-controls { cursor: none; }
+html.windows-desktop #play-dialog.hide-controls :is(.player-head, .play-tray) {
+  opacity: 0;
+  pointer-events: none;
+}
 /* The picture of the player of the device (Android) is drawn under the page: while it plays,
    whatever is not a command of the player lets it through. */
 html.device-video,

@@ -1,8 +1,47 @@
-const { app, BrowserWindow, Menu, protocol, net, session, shell } = require("electron");
+const { app, BrowserWindow, Menu, protocol, net, session, shell, ipcMain } = require("electron");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const host = "app";
 const scheme = "flux";
+const windows = process.platform === "win32";
+const home = "flux://app/index.html";
+function connectWindows(win) {
+  const contents = win.webContents;
+  const trusted = event => !win.isDestroyed() && event.sender === contents &&
+    event.senderFrame === contents.mainFrame && contents.getURL().split("#")[0] === home;
+  const history = require("./history.cjs").historyStore(path.join(app.getPath("userData"), "playback"));
+  ipcMain.on("playback-history", (event, profile, changes) => {
+    event.returnValue = trusted(event) ? history(profile, changes) : null;
+  });
+  let prior = null;
+  function playback(open) {
+    if (open && prior === null) {
+      prior = win.isFullScreen();
+      if (!prior) win.setFullScreen(true);
+    } else if (!open && prior !== null) {
+      win.setFullScreen(prior);
+      prior = null;
+    }
+  }
+  ipcMain.on("player-window", (event, command) => {
+    if (!trusted(event)) return;
+    if (command === "enter" || command === "leave") playback(command === "enter");
+    if (command === "toggle") win.setFullScreen(!win.isFullScreen());
+    if (command === "restore") win.setFullScreen(false);
+    contents.send("window-state", win.isFullScreen());
+  });
+  for (const event of ["enter-full-screen", "leave-full-screen"])
+    win.on(event, () => contents.send("window-state", win.isFullScreen()));
+  contents.on("before-input-event", (event, input) => {
+    if (input.key !== "F11" && !(input.control && input.shift && input.code === "KeyF")) return;
+    event.preventDefault();
+    if (input.type === "keyDown" && !input.isAutoRepeat) win.setFullScreen(!win.isFullScreen());
+  });
+  contents.on("did-start-navigation", (_event, _url, inPlace, mainFrame) => {
+    if (mainFrame && !inPlace) playback(false);
+  });
+  contents.on("render-process-gone", () => playback(false));
+}
 protocol.registerSchemesAsPrivileged([{ scheme, privileges: {
   standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true,
 } }]);
@@ -15,19 +54,27 @@ function openWindow() {
   const win = new BrowserWindow({
     width: 1280, height: 820, backgroundColor: "#090a0f", title: "Dock IPTV",
     icon: path.join(__dirname, "web", "assets", "flux.png"),
-    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false }
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false,
+      ...(windows && {preload: path.join(__dirname, "preload.cjs")}) }
   });
+  if (windows) connectWindows(win);
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", (event, address) => {
     const target = new URL(address);
     if (target.protocol === scheme + ":" && target.hostname === host) return;
     event.preventDefault();
-    if (target.href === "https://flux.estrasse.fr/applications.html")
+    if (!windows && target.href === "https://flux.estrasse.fr/applications.html")
       shell.openExternal(target.href).catch(() => {});
   });
-  win.loadURL("flux://app/index.html");
+  win.loadURL(home);
 }
-app.whenReady().then(() => {
+if (windows && !app.requestSingleInstanceLock()) app.quit();
+else app.whenReady().then(() => {
+  if (windows) app.on("second-instance", () => {
+    const win = BrowserWindow.getAllWindows()[0];
+    if (win?.isMinimized()) win.restore();
+    win?.focus();
+  });
   const root = path.join(__dirname, "web");
   protocol.handle(scheme, async request => {
     const url = new URL(request.url);

@@ -15,17 +15,33 @@ export function mountControls(
   { favorites, quickFavorite, settings, channels, changeChannel, skipSeconds, episodes, hasEpisodes = () => false, remote = false, timer:openTimer, timerLabel, diagnostic, archive, recoveryVersion, canChangeVersion, canArchive, seekPreview },
 ) {
   const head = dialog.querySelector(".player-head");
+  const native = globalThis.dockWindows;
   head.querySelector("#player-fav").remove();
   const full = namedButton(
     uiText("Plein écran"),
     () => {
+      if (native) return native.toggleFullscreen();
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
       else if (dialog.requestFullscreen)
         dialog.requestFullscreen().catch(() => {});
       else video.webkitEnterFullscreen?.();
     },
-    "layout",
+    native ? "expand" : "layout",
   );
+  function labelFull(active) {
+    const label = active ? uiText("Quitter le plein écran") : uiText("Plein écran");
+    full.title = label + (native ? " (F11)" : "");
+    full.setAttribute("aria-label", label);
+    if (native) full.replaceChildren(icon(active ? "contract" : "expand"));
+  }
+  if (native) {
+    document.documentElement.classList.add("windows-desktop");
+    full.setAttribute("aria-keyshortcuts", "F11 Control+Shift+F");
+    native.onFullscreen(active => {
+      dialog.classList.toggle("native-fullscreen", active);
+      labelFull(active);
+    });
+  }
   const time = el("span", null, "pill");
   head.append(full, time);
   const foot = el("div", null, "play-tray glass"),
@@ -241,7 +257,7 @@ export function mountControls(
       timer = setTimeout(() => {
         if (
           dialog.open &&
-          (remote || !foot.matches(":focus-within")) &&
+          (native || remote || !foot.matches(":focus-within")) &&
           !dialog.querySelector("#play-status")?.textContent
         )
           dialog.classList.add("hide-controls");
@@ -272,15 +288,21 @@ export function mountControls(
   }
   document.addEventListener("flux-language-change", () => {
     for (const [node, key] of controlLabels) node.lastChild.textContent = uiText(key);
-    full.title = uiText("Plein écran");
-    full.setAttribute("aria-label", full.title);
+    labelFull(dialog.classList.contains("native-fullscreen"));
     scrub.setAttribute("aria-label", uiText("Position de lecture"));
     refresh();
   });
   video.controls = false;
-  video.addEventListener("click", () => {
+  let clickTimer;
+  video.addEventListener("click", event => {
     wake();
-    toggle();
+    if (!native || !event.detail) return toggle();
+    clearTimeout(clickTimer);
+    if (event.detail === 1) clickTimer = setTimeout(toggle, 300);
+  });
+  if (native) video.addEventListener("dblclick", () => {
+    clearTimeout(clickTimer);
+    native.toggleFullscreen();
   });
   dialog.addEventListener("pointermove", wake);
   dialog.addEventListener("keydown", wake);
@@ -301,6 +323,7 @@ export function mountControls(
     });
   dialog.addEventListener("close", () => {
     clearTimeout(timer);
+    clearTimeout(clickTimer);
     dragRange = null; pendingSeek = null;
     dialog.classList.remove("hide-controls");
   });
