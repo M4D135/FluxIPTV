@@ -55,3 +55,16 @@ test("Rating order preserves thousandths, including hundred point and five star 
   const g=groups("rating");
   assert.deepEqual(order.map(i=>g.key(i)),["★ 9 – 10","★ 8 – 9","★ 7 – 8","?"]);
 });
+
+import {hlsSettings,networkProfiles,desktopNetwork,variantLimit} from "../../web/stream-policy.mjs";
+test("Desktop HLS does not cap adaptive quality at the window size, respecting explicit limits",()=>{
+  assert.equal(hlsSettings(true,1500,true).capLevelToPlayerSize,false);
+  assert.equal(hlsSettings(true,1500,false).capLevelToPlayerSize,true);
+  const levels=[1000000,7000000,22000000].map(bitrate=>({bitrate}));
+  assert.deepEqual([0,2,8,50].map(n=>variantLimit(levels,n)),[-1,0,1,2]);
+  assert.equal(variantLimit([],8),-1);
+  assert.deepEqual(desktopNetwork({...networkProfiles.stable,reconnectLive:"off",bitrateMbps:"8"}),
+    {cacheMS:5000,stallTimeout:30,retries:3,bitrateMbps:8,reconnectLive:false,reconnectOnDemand:true});
+  assert.equal(desktopNetwork({retries:0}).retries,0);
+  assert.equal(desktopNetwork({cacheMS:"-5"}).cacheMS,1500);
+});

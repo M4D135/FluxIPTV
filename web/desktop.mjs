@@ -98,6 +98,7 @@ const shapes = {
   expand: '<path d="M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6"/>',
   contract: '<path d="M3 9h6V3m6 0v6h6M3 15h6v6m6 0v-6h6"/>',
   remote: '<path d="m4 6 8 6-8 6Zm12 0v12m5-12v12"/>',
+  direction: '<path d="M7 6l5-4 5 4M12 2v20M7 18l5 4 5-4"/>',
   grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
   folder: '<path d="M2 6h7l2 2h11v12H2Z"/>',
   refresh: '<path d="M18 7a8 8 0 1 0 2 7M18 2v5h-5"/>',
@@ -424,6 +425,7 @@ export function sample() {
     episodes: async () =>
       Array.from({ length: 192 }, (_, i) => ({
         id: "demo-ep-" + i,
+        ...(globalThis.dockWindows ? {art:asset("demo/wide-"+[2,0,1][(Math.floor(i/16)+i%16)%3]+".png")} : {}),
         duration: "42 min",
         synopsis: "Épisode de démonstration locale.",
         kind: "episode",

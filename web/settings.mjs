@@ -1,3 +1,4 @@
+import {networkProfiles} from "./stream-policy.mjs";
 import {displayPanel} from "./windows-catalog.mjs";
 import { t as uiText, interfaceLanguages, interfaceLocale } from "./interface-language.mjs";
 import { readSections, saveSections, focusFolderWhenReady } from "./dock-sections.mjs";
@@ -369,7 +370,7 @@ export function settings(ctx, section, change) {
     }
     showOrder();
     group.append(orderList, button(uiText("Dock par défaut"), () => {
-      for (const [key, value] of Object.entries({dock:"off", dockPosition:"bottom", dockOrder:[], magnify:"normal", focusLook:"halo"}))
+      for (const [key, value] of Object.entries({dock:globalThis.dockWindows ? "on" : "off", dockPosition:"bottom", dockOrder:[], magnify:"normal", focusLook:"halo"}))
         save(key, value);
       change("Dock");
     }));
@@ -492,7 +493,36 @@ export function settings(ctx, section, change) {
     }
   } else if (section === "Réseau") {
     card("Profils réseau", "Durée accordée à chaque tentative de lecture.");
+    if (globalThis.dockWindows) {
+      const presets=el("div",null,"inline network-profiles");
+      for (const [id,label] of [["fast","Zapping rapide"],["balanced","Équilibré"],["stable","Connexion instable"]]) {
+        const profile=networkProfiles[id];
+        const control=button(uiText(label),()=>{
+          for (const [key,value] of Object.entries(profile)) save(key,value);
+          change(section);
+          document.querySelector(".settings .network-profiles [aria-pressed=true]")?.focus();
+        });
+        control.setAttribute("aria-pressed",String(Object.entries(profile).every(([k,v])=>Number(prefs[k])===v)));
+        presets.append(control);
+      }
+      group.append(presets);
+      group.addEventListener("click",event=>{
+        if(!event.target.closest(".prefs-choice")) return;
+        Object.values(networkProfiles).forEach((profile,index)=>{
+          const selected=Object.entries(profile).every(([key,value])=>Number(prefs[key])===value);
+          presets.children[index].setAttribute("aria-pressed",String(selected));
+        });
+      });
+      numericChoice("Cache réseau","cacheMS",[250,500,700,1000,1500,2500,5000,10000,15000],"ms");
+    }
     numericChoice("Délai d’ouverture", "timeout", [5,10,12,15,20,30,40,60,90], "s");
+    if (globalThis.dockWindows) {
+      toggle("Reconnexion du direct","reconnectLive");
+      toggle("Reconnexion des films et épisodes","reconnectOnDemand");
+      numericChoice("Détection d’interruption","stallTimeout",[5,10,12,15,20,30,60,90],"s");
+      choice("Tentatives","retries",[0,1,2,3,4,5].map(n=>[n,String(n)]));
+      choice("Débit maximal (HLS)","bitrateMbps",[[0,"Automatique"],...[1,2,4,8,15,25,50,100].map(n=>[n,n+" Mbit/s"])]);
+    }
     info(
       uiText("Les connexions IPTV vont directement du navigateur au fournisseur. Les adresses HTTP et HTTPS sont acceptées. Le fournisseur doit autoriser les requêtes depuis Dock IPTV."),
     );

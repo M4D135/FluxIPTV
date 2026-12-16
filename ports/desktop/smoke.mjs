@@ -59,12 +59,16 @@ try {
   await page.keyboard.press("Enter");
   await page.getByRole("button", {name:"Dock", exact:true}).click();
   const toggle = page.getByRole("switch", {name:"Afficher le dock sur les écrans"});
-  assert.equal(await toggle.isChecked(), false);
+  assert.equal(await toggle.isChecked(),process.platform==="win32");
+  if (process.platform==="win32") {
+    await toggle.uncheck();
+    assert.equal(await page.locator("#dock").isVisible(), false);
+  }
   await toggle.check();
   assert(await page.locator("#dock").isVisible());
   await page.locator(".dock-positions [data-position=top]").click();
   await page.getByRole("button", {name:"Dock par défaut"}).click();
-  assert.equal(await page.locator("#dock").isVisible(), false);
+  assert.equal(await page.locator("#dock").isVisible(),process.platform==="win32");
   await remoteSettingsSmoke(page, {prefix:process.platform});
   await page.evaluate(() => location.hash = "demo");
   await settingsLink.waitFor();

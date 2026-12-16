@@ -186,6 +186,7 @@ export function displayPanel(body, prefs, save, options) {
     const order=body.querySelector('[data-choice=catalogGroupOrder]');
     if (order && options) order.hidden=!options.live && prefs.catalogGrouping!=="provider";
   }
+  if (options) row("Défilement du catalogue","catalogScrollAxis",[["vertical","Vertical"],["horizontal","Horizontal"]]);
   displayChoices(row,options);
   update();
 }

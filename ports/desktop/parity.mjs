@@ -45,6 +45,12 @@ export async function desktopParity(page, directory) {
   await first.waitFor();
   await capture("catalog-dvd-vhs");
   sizes.film=await frame(first);
+  await first.click();
+  const cover=page.locator("#details .detail-poster .sleeve");
+  await cover.waitFor();
+  await capture("movie-detail");
+  sizes.movieBox=await frame(cover);
+  await page.getByRole("button",{name:"Retour au catalogue",exact:true}).click();
   for (const [look,label] of [["large","Grandes jaquettes"],["wide","Cartes larges"],["list","Liste"]]) {
     await pick({catalogLook:label});
     const grid=page.locator('.media-grid[data-look="'+look+'"]');
@@ -63,13 +69,33 @@ export async function desktopParity(page, directory) {
   await page.evaluate(()=>location.hash="series");
   await page.locator('.media-grid[data-look=sleeves] .media-item').first().waitFor();
   await capture("series");
+  await first.click();
+  const episodes=page.locator(".episode-list > button");
+  await episodes.first().waitFor();
+  await capture("series-seasons");
+  sizes.seriesBox=await frame(page.locator("#details .series-cover"));
+  await episodes.first().focus();
+  await page.keyboard.press("ArrowRight");
+  await page.locator(".episode-list > button:nth-child(2):focus").waitFor();
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Enter");
+  await page.locator(".series-seasons [data-season='2'][aria-pressed=true]").waitFor();
+  await page.keyboard.press("End");
+  await page.locator(".episode-list > button:last-child:focus").waitFor();
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("ArrowUp");
+  await page.locator(".series-preview button:focus").waitFor();
+  await page.getByRole("button",{name:"Retour au catalogue",exact:true}).click();
   await page.evaluate(()=>location.hash="direct");
   await page.locator(".channels [data-catalog-index='14']").waitFor();
   await capture("catalog-tv");
   sizes.tv=await frame(first);
-  const mac=[280.5,101,207,148.5]; // measured by AppKit at 1366 × 768 with bottom dock
+  // Measured by AppKit at 1366 × 768 with a bottom dock and vertical scrolling.
+  const mac={tv:[280.5,101,207,148.5],movieBox:[740,27,377,528],seriesBox:[850,31,323.5,453.5]};
   console.log("Dock geometry "+JSON.stringify(sizes));
-  assert.ok(sizes.tv.every((v,n)=>Math.abs(v-mac[n])<1),JSON.stringify(sizes.tv));
+  for (const [name,box] of Object.entries(mac))
+    assert.ok(sizes[name].every((v,n)=>Math.abs(v-box[n])<1),name+" "+JSON.stringify(sizes[name]));
   await first.focus();
   await page.keyboard.press("ArrowDown");
   await page.locator('[data-catalog-index="5"]:focus').waitFor();
@@ -93,6 +119,10 @@ export async function desktopParity(page, directory) {
   await first.click();
   await page.waitForFunction(()=>document.getElementById("player").currentTime>0.15);
   await capture("player-live");
+  await page.locator(".play-actions").getByRole("button",{name:"Chaînes",exact:true}).click();
+  await page.locator(".zapping-panel [aria-current]").waitFor();
+  await capture("player-zapping");
+  await page.keyboard.press("Escape");
   await page.locator("#player").focus();
   await page.keyboard.press("-");
   assert.equal(await page.locator("#player").evaluate(v=>v.volume),.9);
@@ -120,6 +150,12 @@ export async function desktopParity(page, directory) {
   await page.locator(".settings .sidebar").getByRole("button",{name:"Bibliothèque",exact:true}).click();
   await page.locator('.settings [data-choice=catalogLook]').waitFor();
   await capture("settings-library");
+  await page.locator(".settings .sidebar").getByRole("button",{name:"Réseau",exact:true}).click();
+  await page.locator(".network-profiles").getByRole("button",{name:"Connexion instable"}).click();
+  await page.locator(".network-profiles [aria-pressed=true]").waitFor();
+  await capture("settings-network");
+  const prefs=await page.evaluate(()=>JSON.parse(localStorage.getItem("flux.web.preferences")));
+  assert.deepEqual([prefs.cacheMS,prefs.timeout,prefs.stallTimeout,prefs.retries],[5000,40,30,3]);
   await writeFile(path.join(directory,"frames.json"),JSON.stringify(sizes,null,2));
   assert.deepEqual(errors,[]);
   console.log("Dock Windows: display, grouping, keyboard, resize, player and overlays passed");
@@ -138,7 +174,7 @@ if (import.meta.main) {
     page.setDefaultTimeout(12000);
     await page.locator(".welcome-load").waitFor();
     await page.evaluate(()=>localStorage.setItem("flux.web.preferences",JSON.stringify({
-      interfaceLanguage:"fr",dock:"on",ficheFacts:"off",trailers:"off"})));
+      interfaceLanguage:"fr",dock:"on",catalogScrollAxis:"vertical",ficheFacts:"off",trailers:"off"})));
     await page.reload();
     await page.locator(".welcome-load").waitFor();
     await page.evaluate(()=>location.hash="demo");

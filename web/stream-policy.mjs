@@ -1,3 +1,30 @@
+// Values of PlaybackSettings.Profile used by the desktop player.
+export const networkProfiles = {
+  fast:{cacheMS:700,timeout:12,stallTimeout:12,retries:1},
+  balanced:{cacheMS:1500,timeout:20,stallTimeout:20,retries:2},
+  stable:{cacheMS:5000,timeout:40,stallTimeout:30,retries:3},
+};
+
+export function desktopNetwork(prefs) {
+  function read(key,min,max,fallback) {
+    const n=Number(prefs[key]);
+    return Number.isInteger(n) && n>=min && n<=max ? n : fallback;
+  }
+  return {cacheMS:read("cacheMS",250,15000,1500), stallTimeout:read("stallTimeout",5,90,20),
+    bitrateMbps:read("bitrateMbps",0,100,0), retries:read("retries",0,5,2),
+    reconnectLive:prefs.reconnectLive!=="off", reconnectOnDemand:prefs.reconnectOnDemand!=="off"};
+}
+
+// Automatic quality can use every variant. Only an explicit bitrate limit caps HLS.
+export function variantLimit(levels,mbps) {
+  if (!mbps || !levels?.length) return -1;
+  let best=-1;
+  levels.forEach((level,index)=>{
+    if (level.bitrate>0 && level.bitrate<=mbps*1000000) best=index;
+  });
+  return Math.max(0,best);
+}
+
 // How the players hold on to a stream that falters, and what they take of it. « gère bien le
 // buffering … pallier à certains defauts du flux ou bug temporaires … exploiter tout le flux niveau
 // qualité image et son, dolby atmos etc tout exploiter à fond et en toute fluidité » (David, 10/12).
@@ -33,11 +60,11 @@ export function keptCuts(cuts, now) {
 /** The settings of hls.js for a channel or a film, with the buffer `buffer` (milliseconds): fragments
     and lists asked for again patiently, a channel kept a little further behind the live edge when it
     falters, and the variant chosen for the size of the screen (`capLevelToPlayerSize`). */
-export function hlsSettings(live, buffer) {
+export function hlsSettings(live, buffer, mainDesktopPlayer=false) {
   const seconds = Math.max(1, Math.round(buffer / 1000));
   const patient = { fragLoadingMaxRetry: 6, fragLoadingRetryDelay: 1000, fragLoadingMaxRetryTimeout: 8000,
     manifestLoadingMaxRetry: 4, manifestLoadingRetryDelay: 1000, levelLoadingMaxRetry: 4, levelLoadingRetryDelay: 1000,
-    capLevelToPlayerSize: true, startLevel: -1 };
+    capLevelToPlayerSize: !mainDesktopPlayer, startLevel: -1 };
   if (live) return { ...patient, maxBufferLength: Math.max(12, seconds * 4), liveSyncDurationCount: seconds >= 5 ? 4 : 3,
     liveMaxLatencyDurationCount: 12, nudgeMaxRetry: 5 };
   return { ...patient, maxBufferLength: 30 + seconds * 2, maxMaxBufferLength: 120 };

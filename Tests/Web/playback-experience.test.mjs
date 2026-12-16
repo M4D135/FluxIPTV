@@ -67,3 +67,27 @@ test("la reprise partagée accepte uniquement le même flux ou deux durées mesu
   assert.equal(movieResumeKey({...known,duration:600,progress:{[shared]:95,[separate]:50}}),separate);
   assert.equal(sameCut(NaN,600),false);
 });
+
+test("Windows applies stall detection only to active playback and honors the reconnect switch",t=>{
+  t.mock.timers.enable({apis:["setTimeout","setInterval"]});
+  for (const reconnectOnDemand of [true,false]) {
+    const v=new Video();
+    const p=createPlayer(v,()=>{},undefined,undefined,undefined,null,()=>({stallTimeout:5,retries:1,reconnectOnDemand}));
+    p.play("https://media.invalid/demo.mp4",true);
+    v.onloadeddata();v.dispatchEvent(new Event("playing"));
+    v.dispatchEvent(new Event("waiting"));
+    t.mock.timers.tick(3000);
+    v.pause();v.dispatchEvent(new Event("pause"));
+    t.mock.timers.tick(3000);
+    assert.equal(p.report().reconnections,0);
+    v.play();v.dispatchEvent(new Event("playing"));
+    v.dispatchEvent(new Event("waiting"));
+    t.mock.timers.tick(5000);
+    assert.equal(p.report().state,reconnectOnDemand ? "reconnecting" : "failed");
+    assert.equal(p.report().reconnections,Number(reconnectOnDemand));
+    p.stop();t.mock.timers.tick(20000);
+    assert.equal(v.src,undefined);
+  }
+  assert.equal(recoveryDelay(4,{attempts:5,transient:true,wanted:true,remaining:45}),20000);
+  assert.equal(recoveryDelay(0,{attempts:0,transient:true,wanted:true,remaining:45}),null);
+});

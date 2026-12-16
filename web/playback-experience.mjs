@@ -16,9 +16,9 @@ export function createSleepTimer(now = Date.now) {
   };
 }
 
-export function recoveryDelay(attempt, {transient, status, wanted, ended, remaining}) {
+export function recoveryDelay(attempt, {transient, status, wanted, ended, remaining, attempts=3}) {
   if (!wanted || ended || !transient || [401,403,404,410,451,511].includes(Number(status)) || (finite(remaining) && remaining<2)) return null;
-  return [1000,2500,5000][attempt] ?? null;
+  return attempt<attempts ? [1000,2500,5000,10000,20000][attempt] ?? null : null;
 }
 
 // A title retains its shared bookmark for equal cuts. A known or unmeasured

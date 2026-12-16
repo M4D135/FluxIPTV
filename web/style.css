@@ -3068,6 +3068,9 @@ html.windows-desktop .catalog-top .title-block { min-width:0; max-width:32%; }
 html.windows-desktop .catalog-top .title-block small { font-size:max(11px,calc(17 * var(--mac))); }
 html.windows-desktop .catalog-top .catalog-search { flex:1; min-width:0; max-width:none; }
 html.windows-desktop .catalog-top .catalog-axis span:not(.symbol) { display:none; }
+html.windows-desktop .catalog-top .catalog-axis[aria-pressed=true] .symbol { transform:rotate(90deg); }
+html.windows-desktop .episode-resume { display:flex; gap:.75em; align-items:center; }
+html.windows-desktop .episode-resume progress { height:.5em; accent-color:white; }
 html.windows-desktop .catalog-top .catalog-axis { border-radius:50%; padding:.45em; }
 html.windows-desktop .catalog-banner {
   max-width:65%; font-size:max(13px,calc(22 * var(--mac))); padding:0 calc(4 * var(--mac));
@@ -3164,3 +3167,96 @@ html.windows-desktop .settings .sidebar .selected .symbol { color:var(--cyan); }
   html.windows-desktop #play-dialog .play-actions button { min-width:auto; }
   html.windows-desktop #play-dialog .play-actions .new-group { padding-inline-start:.35em; }
 }
+
+/* Sheets use the same controls for mouse and keyboard, including spoiler-safe thumbnails. */
+html.windows-desktop #details[data-layout="film"] {
+  grid-template-areas:"head media" "copy media" "credits media"; grid-template-columns:36.26% minmax(0,1fr);
+  padding:calc(38 * var(--mac)) calc(36 * var(--mac)) calc(90 * var(--mac));
+  gap:calc(10 * var(--mac)) calc(20 * var(--mac)); font-size:max(13px,calc(23 * var(--mac)));
+}
+html.windows-desktop #details .detail-top { justify-content:start; }
+html.windows-desktop #details .film-actions .trailer-key {
+  overflow:hidden; min-width:0; max-width:9em; text-overflow:ellipsis; white-space:nowrap;
+}
+html.windows-desktop #details .film-actions { font-size:.91em; }
+html.windows-desktop #details .film-actions .title-options { margin-inline-end:0; }
+html.windows-desktop #details .film-actions .trailer-key:disabled { display:block; max-width:6.7em; }
+html.windows-desktop .network-profiles { flex-wrap:wrap; margin-bottom:.8em; }
+html.windows-desktop .network-profiles [aria-pressed=true] { color:#09131e; background:var(--cyan); }
+html.windows-desktop #message-dialog:has([data-choice])::backdrop { backdrop-filter:none; background:#0003; }
+html.windows-desktop #details .detail-copy h1 { font-size:1.55em; }
+html.windows-desktop #details .detail-poster { align-items:start; }
+html.windows-desktop #details .detail-poster .sleeve {
+  width:min(100%,calc(531 * var(--mac))); height:min(100%,calc(744 * var(--mac))); border-inline-start-width:1.4em;
+}
+html.windows-desktop #details .cast-photo { width:calc(87 * var(--mac)); height:calc(87 * var(--mac)); border-radius:50%; }
+html.windows-desktop #details .credits p { display:block; }
+html.windows-desktop #details .film-actions .detail-primary-actions .favorite-control { min-height:2.65em; font-size:.92em; padding:.45em .7em; }
+html.windows-desktop #details :is(.detail-copy,.series-preview) .detail-primary-actions button.accent {
+  color:white; background:#cc1826; box-shadow:inset 0 0 0 1px #ffffff38;
+}
+html.windows-desktop #details[data-layout="episodes"] {
+  grid-template-columns:minmax(0,46.55fr) minmax(0,53.45fr);
+  grid-template-rows:auto minmax(0,1fr) auto minmax(0,calc(274 * var(--mac)));
+  grid-template-areas:"rail poster" "summary poster" "seasons seasons" "episodes episodes";
+  padding:calc(44 * var(--mac)) 0 calc(32 * var(--mac)) calc(36 * var(--mac));
+  gap:calc(18 * var(--mac)) calc(22 * var(--mac)); font-size:max(12px,calc(23 * var(--mac)));
+}
+html.windows-desktop #details[data-layout="episodes"]::before {
+  content:""; position:absolute; inset:0; z-index:-1; pointer-events:none; background:linear-gradient(90deg,#000c,transparent 95%);
+}
+html.windows-desktop #details[data-layout="episodes"] .season-bg { z-index:-2; }
+html.windows-desktop .series-rail { grid-area:rail; flex-direction:row; align-items:center; flex-wrap:wrap; }
+html.windows-desktop .series-rail > button { align-self:center; }
+html.windows-desktop .series-episodes { grid-area:summary; overflow:auto; scrollbar-width:thin; }
+html.windows-desktop .series-episodes h1 { font-size:2.25em; }
+html.windows-desktop .series-side { grid-area:poster; align-items:center; justify-content:start; }
+html.windows-desktop .series-side .series-cover {
+  display:block; width:min(100%,calc(456 * var(--mac))); height:min(100%,calc(639 * var(--mac))); border-inline-start:1.2em ridge #404040;
+}
+html.windows-desktop .series-side.is-previewing .series-cover { visibility:hidden; }
+html.windows-desktop .series-preview { overflow:visible; max-height:none; padding:0; }
+html.windows-desktop body[data-theme="glass"]:not(.profile-contrast) #details .series-episodes .series-preview {
+  background:transparent; border:none; backdrop-filter:none; box-shadow:none;
+}
+html.windows-desktop .series-preview h2 { font-size:.9em; border-top:1px solid #fff6; padding-top:.7em; margin:.8em 0 .25em; }
+html.windows-desktop .series-preview p { padding:0; margin:.3em 0; border:0; }
+html.windows-desktop .series-preview .inline { flex-wrap:wrap; }
+html.windows-desktop .series-preview .tags { display:flex; flex-wrap:wrap; gap:.4em; }
+html.windows-desktop .series-episodes .series-count[hidden] { display:none; }
+html.windows-desktop .series-seasons {
+  grid-area:seasons; display:flex; gap:calc(12 * var(--mac)); padding:.22em; scrollbar-width:none;
+}
+html.windows-desktop #details .series-seasons > button {
+  width:auto; flex:none; margin:0; white-space:nowrap; gap:calc(20 * var(--mac)); border-radius:2em;
+}
+html.windows-desktop .episode-list {
+  grid-area:episodes; display:flex; gap:calc(16 * var(--mac)); padding:.24em; background:none; scrollbar-width:thin;
+}
+html.windows-desktop #details .episode-list button {
+  position:relative; flex:none; width:calc(334 * var(--mac)); background:none; box-shadow:none;
+  padding:0; border:none; display:block; margin:0; align-self:start;
+}
+html.windows-desktop #details .episode-list .episode-art {
+  display:grid; place-items:center; width:100%; aspect-ratio:16/9; border-radius:.7em;
+  background:linear-gradient(135deg,#20324b,#101721);
+}
+html.windows-desktop #details .episode-list button:focus-visible .episode-art {
+  outline:var(--selection-line) solid var(--selection); outline-offset:-2px;
+}
+html.windows-desktop .episode-name { display:block; margin-top:.4em; }
+html.windows-desktop .episode-name small { display:none; }
+html.windows-desktop .episode-name strong { white-space:nowrap; text-overflow:ellipsis; overflow:hidden; display:block; }
+html.windows-desktop .episode-list .watch-marker { position:absolute; inset:.5em .5em auto auto; }
+html.windows-desktop .zapping-panel {
+  width:min(90vw,calc(580 * var(--mac))); margin:5vh auto 5vh 4vw; max-height:90vh;
+  display:grid; grid-template-columns:1fr auto; gap:.6em; padding:1em; overflow:hidden;
+}
+html.windows-desktop .zapping-panel::backdrop { backdrop-filter:none !important; background:linear-gradient(90deg,#000a,transparent); }
+html.windows-desktop .zapping-panel .personal-fields { grid-column:1/-1; overflow:auto; min-height:0; }
+html.windows-desktop .zapping-panel .windows-channels button { width:100%; display:flex; gap:.65em; padding:.55em; margin-block:.25em; align-items:center; }
+html.windows-desktop .zapping-panel .windows-channels img { flex:none; width:3em; height:2em; object-fit:contain; }
+html.windows-desktop .channel-copy { flex:1; text-align:start; min-width:0; }
+html.windows-desktop .channel-copy > * { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+html.windows-desktop .channel-copy small { color:#fffb; }
+html.windows-desktop .zapping-panel .selected { color:var(--cyan); background:#32c5de30; }

@@ -4,7 +4,7 @@ import { choiceOf, formOf, isRadio, liveFailure, liveOrder, picturePatience, sil
   toldAfter, waitingNote } from "./live-opening.mjs";
 import { languageDisplay } from "./locale-names.mjs";
 import { interfaceLocale } from "./interface-language.mjs";
-import { bestAudio, hlsSettings, keptCuts, reconnectDelay, streamBuffer } from "./stream-policy.mjs";
+import { bestAudio, hlsSettings, keptCuts, reconnectDelay, streamBuffer, variantLimit } from "./stream-policy.mjs";
 
 // The code HttpSource answers a playlist that names another provider, so the page can say what it
 // does not do instead of a bare status (audit of 0.9.61, finding 3). Kept in step with the Java.
@@ -341,7 +341,7 @@ export function deviceFailure(next) {
 // the whole page, where a preview in a sheet has no place of its own. It says, at each title,
 // whether its user still wants it, and which: true for Android's own, or a list of names.
 // `memory` is what each channel was last seen with (live-opening.mjs).
-export function createPlayer(video, message, timeoutSeconds = () => 20, liveBufferMinutes = () => 15, devicePlayer = () => false, memory = null) {
+export function createPlayer(video, message, timeoutSeconds = () => 20, liveBufferMinutes = () => 15, devicePlayer = () => false, memory = null, networkSettings = () => null) {
   let generation = 0,
     engine,
     session,
@@ -447,6 +447,7 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
   function play(address, autoplay = true, alternatives = [], startAt = 0, interactive = true, channel = null, options={}) {
     audioChosen = false;
     stop();
+    const network=interactive ? networkSettings() : null;
     policy=options.policy;lastPosition=startAt;interrupted=false;
     experience={id:++play.serial,opened:performance.now(),engine:null,state:"opening",firstFrameMs:null,bitrateKbps:null,interruptions:0,reconnections:0};
     video.hidden = false;
@@ -475,8 +476,13 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
         // A channel that played and then lost every way in is asked for again from the start, ever
         // more spaced, as long as its viewer stays on it; the screen stays usable meanwhile
         // (« pallier à certains defauts du flux ou bug temporaires », David, 10/12).
-        if (live && shownOnce && !denied) {
-          if (performance.now() - roundAt > 60000) rounds = 0;
+        if (performance.now() - roundAt > 60000) rounds = 0;
+        if (live && shownOnce && !denied && (!network || (network.reconnectLive && rounds<network.retries))) {
+          if (network) {
+            experience.state="reconnecting";
+            experience.reconnections++;
+            if (!interrupted) experience.interruptions++;
+          }
           const wait = reconnectDelay(rounds++, true);
           message("Reconnexion…");
           told = setTimeout(() => {
@@ -520,8 +526,28 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
         reading.state="ended";wasWanted=false;
       };
       const listeners={timeupdate:holdPosition,playing,play:playing,pause:paused,waiting,ended};
+      // When the provider stops sending data the media element may never raise an error.
+      // Scope the deadline to this attempt and clear it on any sign of progress.
+      let stall;
+      const clearStall=()=>{clearTimeout(stall);stall=undefined;};
+      if (network) {
+        listeners.waiting=()=>{
+          waiting();
+          if (stall!=null || video.paused || video.seeking || video.ended || !(live ? shownOnce : vodReady)) return;
+          const position=video.currentTime;
+          stall=setTimeout(()=>{
+            stall=undefined;
+            if (current!==generation || reading!==experience || video.paused || video.seeking ||
+                video.ended || video.currentTime!==position || !wasWanted) return;
+            failed("Le serveur vidéo ne fournit plus d’image.",undefined,{network:true});
+          },network.stallTimeout*1000);
+        };
+        listeners.playing=()=>{clearStall();playing();};
+        listeners.pause=()=>{clearStall();paused();};
+        listeners.seeking=clearStall;
+      }
       for (const [name,fn] of Object.entries(listeners)) video.addEventListener?.(name,fn);
-      stopListeners=()=>{for(const [name,fn] of Object.entries(listeners)) video.removeEventListener?.(name,fn);};
+      stopListeners=()=>{clearStall();for(const [name,fn] of Object.entries(listeners)) video.removeEventListener?.(name,fn);};
       if(method!=="device" && video.requestVideoFrameCallback && reading.firstFrameMs===null)
         frameHandle=video.requestVideoFrameCallback(()=>{if(current===generation && reading===experience) reading.firstFrameMs=Math.round(performance.now()-reading.opened);});
       bufferedLive = method === "hls" || method === "ts";
@@ -531,7 +557,9 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
         if (!live && vodReady && method!=="device" && interactive) {
           holdPosition();
           const transient=outcome.network===true && ![401,403,404,410,451,511].includes(Number(status));
-          const delay=recoveryDelay(recoveryCount,{transient,status,wanted:wasWanted,ended:video.ended,remaining:Number.isFinite(video.duration) ? video.duration-lastPosition : null});
+          const delay=network && !network.reconnectOnDemand ? null :
+            recoveryDelay(recoveryCount,{transient,status,wanted:wasWanted,ended:video.ended,
+              attempts:network?.retries,remaining:Number.isFinite(video.duration) ? video.duration-lastPosition : null});
           queue=[];
           if (delay!=null) {
             startAt=lastPosition;recoveryCount++;reading.reconnections++;if(!interrupted) reading.interruptions++;
@@ -741,10 +769,12 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
             }
           }
           const streaming = video.dataset.kind === "live";
-          engine = new Hls({ ...hlsSettings(streaming, bufferOf(url.href, streaming)), backBufferLength: streaming ? retention : 90, loader: ProviderLoader });
+          engine = new Hls({ ...hlsSettings(streaming, network?.cacheMS ?? bufferOf(url.href, streaming), !!network), backBufferLength: streaming ? retention : 90, loader: ProviderLoader });
           // The richest sound in the language of the interface, unless its viewer chose one: the most
           // channels, then the format that carries the most (Atmos, TrueHD, E-AC-3, DTS…).
           engine.on(Hls.Events.MANIFEST_PARSED, () => {
+            if (current!==generation) return;
+            if (network) engine.autoLevelCapping=variantLimit(engine.levels,network.bitrateMbps);
             const list = engine.audioTracks || [];
             const best = bestAudio(list.map(track => ({ language: track.lang, codec: track.audioCodec, name: track.name,
               channels: Number(String(track.attrs?.CHANNELS || "").split("/")[0]) || undefined })), [String(interfaceLocale).slice(0, 2)]);

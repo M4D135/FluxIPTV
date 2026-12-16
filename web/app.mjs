@@ -1,3 +1,4 @@
+import {desktopNetwork,networkProfiles} from "./stream-policy.mjs";
 import { t as uiText, interfaceLocale, setInterfaceLanguage, staticTranslations } from "./interface-language.mjs";
 import {checkPlatformUpdate, installedRelease} from "./platform-update.mjs";
 import {displayDefaults, deskScale, posterLayout, channelLayout, catalogGroups, catalogComparator, headings} from "./windows-display.mjs";
@@ -85,7 +86,7 @@ const storedPrefs = storeGet("preferences", {});
 const defaultPrefs = {
     motion: "on",
     glass: "on",
-    dock: "off",
+    dock: globalThis.dockWindows ? "on" : "off",
     dockPosition: "bottom",
     dockRecents: "on",
     magnify: "normal",
@@ -107,10 +108,15 @@ const defaultPrefs = {
     trailers: "on",
     ficheFacts: "on",
     passthrough: "off",
-    ...(globalThis.dockWindows ? displayDefaults : {}),
-    catalogScrollAxis: "vertical",
+    ...(globalThis.dockWindows ? {...displayDefaults,...networkProfiles.balanced,bitrateMbps:0,reconnectLive:"on",reconnectOnDemand:"on"} : {}),
+    catalogScrollAxis: globalThis.dockWindows ? "horizontal" : "vertical",
 };
-const prefs = {...defaultPrefs,...storedPrefs};
+function profilePrefs(stored) {
+  const values={...defaultPrefs,...stored};
+  if(globalThis.dockWindows && !stored.catalogScrollAxis && values.dock==="off") values.catalogScrollAxis="vertical";
+  return values;
+}
+const prefs = profilePrefs(storedPrefs);
 if (globalThis.dockWindows) {
   function scaleDesktop() {
     document.documentElement.style.setProperty("--mac", deskScale(innerWidth,innerHeight)+"px");
@@ -284,7 +290,8 @@ let liveChoices=liveMemory(() => storeGet("live-choices", null), kept => storePu
 const player = createPlayer($("#player"), (m, details) => {
   $("#play-status").textContent = uiText(m) + (details ? "\n" + details : "");
 }, () => Number(prefs.timeout), () => prefs.liveBufferMinutes, wantedPlayers,
-  {choice:channel=>liveChoices.choice(channel),remember:(channel,choice)=>liveChoices.remember(channel,choice)});
+  {choice:channel=>liveChoices.choice(channel),remember:(channel,choice)=>liveChoices.remember(channel,choice)},
+  ()=>globalThis.dockWindows ? desktopNetwork(prefs) : null);
 /** What a channel is remembered by, and its category: their names are kept nowhere. */
 const channelOf = item => item?.kind === "live" ? { source: sourceKey, id: item.id, group: item.group || "" } : null;
 setTimeout(() => warmDevicePlayers(wantedPlayers(), { passthrough: prefs.passthrough === "on" }), 1500);
@@ -671,6 +678,7 @@ function channelPicker() {
   const pool=playingChannels();
   const list=openPersonalList(uiText("Liste des chaînes"),[],openItem);
   list.body.replaceChildren();
+  list.box.classList.add("zapping-panel");
   const search=list.field(uiText("Rechercher une chaîne"));
   const rows=el("div",null,"windows-channels");
   list.body.append(rows);
@@ -679,11 +687,17 @@ function channelPicker() {
     rows.replaceChildren();
     const start=Math.max(0,Math.min(from,Math.max(0,matches.length-50)));
     if(start>0) rows.append(button(uiText("Précédente"),()=>draw(start-50),"back"));
-    for (const item of matches.slice(start,start+50)) {
+    for (const [offset,item] of matches.slice(start,start+50).entries()) {
       const current=item.id===nowPlaying?.id;
       const key=button(item.title,()=>{
         list.close(); if(!current && permitted(item)) void openPlayer(item);
       },current?"check":"live","side-row"+(current?" selected":""));
+      const logo=safeImage(item.art);
+      const copy=el("span",null,"channel-copy");
+      copy.append(el("strong",item.title),el("small",item.group||""));
+      key.replaceChildren(logo ? image(logo) : icon("live"),copy);
+      if (current) {key.append(icon("play"));key.setAttribute("aria-current","true");}
+      key.append(el("small",String(item.number ?? (matches===pool ? start+offset+1 : ""))));
       rows.append(key);
     }
     if(start+50<matches.length) rows.append(button(uiText("Suivante"),()=>draw(start+50),"next"));
@@ -826,7 +840,7 @@ async function switchUser(id,pin) {
   for (const modal of [...document.querySelectorAll("dialog[open]")].reverse()) modal.close();
   remoteControls.dispose(); useStorageProfile(id);
   for (const k of Object.keys(prefs)) delete prefs[k];
-  Object.assign(prefs,defaultPrefs,storeGet("preferences",{}));
+  Object.assign(prefs,profilePrefs(storeGet("preferences",{})));
   prefs.quality ||= migratedChoice(prefs); countDockRecents(prefs);
   remoteControls=makeRemoteControls(); liveChoices=liveMemory(()=>storeGet("live-choices",null),v=>storePut("live-choices",v));
   favorites=storeGet("collections",{Favoris:[]}); if (!Array.isArray(favorites.Favoris)) favorites.Favoris=[];
@@ -2657,7 +2671,10 @@ function filmSheet(i) {
   const preview = i.kind === "movie" ? filmPreview(i, detail, job.signal, trailerOptions()) : null;
   const top = el("div", null, "detail-top");
   const back = button(uiText("Retour au catalogue"), () => detail.close(), "back");
-  top.append(back, button(uiText("Options du titre"), () => itemTools(i)), badge(i.kind === "series" ? uiText("Série") : uiText("Cinéma"), "orange"));
+  const options=globalThis.dockWindows ? namedButton(uiText("Options du titre"),()=>itemTools(i),"list")
+    : button(uiText("Options du titre"),()=>itemTools(i));
+  if (globalThis.dockWindows) options.classList.add("title-options");
+  top.append(back,options,badge(i.kind === "series" ? uiText("Série") : uiText("Cinéma"), "orange"));
   const col = el("section", null, "detail-copy");
   const tags = el("div", null, "tags");
   const actions = el("div", null, "inline");
@@ -2672,6 +2689,7 @@ function filmSheet(i) {
   const previewControls = el("div", null, "film-action-slot");
   actions.classList.add("film-actions");
   actions.append(previewControls);
+  if (globalThis.dockWindows) actions.append(options);
   const synopsis = el("section", null, "film-synopsis");
   const title = el("h1", i.title);
   title.title = i.title;
@@ -2884,8 +2902,9 @@ async function seriesScreen(i) {
   box.replaceChildren();
   const art = safeImage(series.backdrop || series.art);
   if (art) box.append(image(art, "detail-bg season-bg"));
+  const desktopSeries=!!globalThis.dockWindows;
   const rail = el("aside", null, "series-rail");
-  const back = button(uiText("Retour"), () => detail.close(), "back");
+  const back = button(uiText(desktopSeries ? "Retour au catalogue" : "Retour"), () => detail.close(), "back");
   const picker = el("div", null, "series-seasons");
   picker.setAttribute("aria-label", uiText("Saisons"));
   rail.append(back, button(uiText("Options du titre"), () => itemTools(i,entries.map(ep=>itemReference(sourceScope(),ep.id)))), sleeve(series, "series-cover"), picker);
@@ -2902,14 +2921,42 @@ async function seriesScreen(i) {
   const side = el("div", null, "series-side");
   side.append(panel);
   box.dataset.layout = "episodes";
-  box.append(rail, column, side);
+  if (desktopSeries) {
+    // Keep the same episode buttons and state. Only their layout and the arrow axes differ.
+    const options=rail.querySelector("button:nth-child(2)");
+    const seriesTitle=column.querySelector("h1");
+    rail.append(column.querySelector(".kind-series"),options);
+    side.replaceChildren(rail.querySelector(".series-cover"));
+    column.replaceChildren(seriesTitle,panel,heading,seasonNote);
+    box.append(rail,column,side,picker,grid);
+    picker.onkeydown=event=>{
+      const active=event.target.closest("[data-season]");
+      if (!active) return;
+      const rtl=document.documentElement.dir==="rtl";
+      const move={
+        ArrowDown:grid.querySelector("[aria-current]")||grid.querySelector("button"),
+        ArrowUp:panel.querySelector("button")||back,
+        [rtl?"ArrowLeft":"ArrowRight"]:active.nextElementSibling,
+        [rtl?"ArrowRight":"ArrowLeft"]:active.previousElementSibling,
+        Home:picker.firstElementChild,End:picker.lastElementChild,
+      };
+      if (Object.hasOwn(move,event.key)) {
+        event.preventDefault();event.stopPropagation();move[event.key]?.focus();
+      }
+    };
+    panel.addEventListener("keydown",event=>{
+      if(event.key!=="ArrowDown") return;
+      event.preventDefault();event.stopPropagation();
+      picker.querySelector('[aria-pressed="true"]')?.focus();
+    });
+  } else box.append(rail, column, side);
   // The background and the cover follow what the sheet knows of the series: when what was
   // missing arrives from outside, they are drawn again (lot 2, MISSION.md).
   function dress() {
     box.querySelector(".season-bg")?.remove();
     const picture = safeImage(series.backdrop || series.art);
     if (picture) box.prepend(image(picture, "detail-bg season-bg"));
-    const cover = rail.querySelector(".sleeve");
+    const cover = (desktopSeries ? side : rail).querySelector(".sleeve");
     if (cover) cover.replaceWith(sleeve(series, "series-cover"));
   }
   filmPreview(series, detail, job.signal, { ...trailerOptions(), hideWhenNone: true }).update(series, trailerSlot, side, true);
@@ -2921,7 +2968,9 @@ async function seriesScreen(i) {
   for (const number of numbers) {
     const tab = button(seasonName(number), () => display(number));
     tab.dataset.season = number;
-    tab.append(el("small", String(seasons.get(number).length)));
+    const season=seasons.get(number);
+    const watched=desktopSeries ? season.filter(ep=>state(ep).completed).length : 0;
+    tab.append(el("small",(watched ? watched+"/" : "")+String(season.length)));
     picker.append(tab);
   }
   function select(ep, row) {
@@ -2943,7 +2992,8 @@ async function seriesScreen(i) {
     for (const tag of Array.isArray(ep.technical) ? ep.technical : []) tags.append(badge(tag, "tech"));
     const actions = el("div", null, "inline");
     const primaryActions = el("div", null, "detail-primary-actions");
-    primaryActions.append(button(uiText("Regarder") + " " + code, () => openPlayer(episodeItem(ep)), "play", "accent"), filmFavorite(i));
+    const action=desktopSeries && state(ep).resumable ? uiText("Reprendre") : uiText("Regarder");
+    primaryActions.append(button(action + " " + code, () => openPlayer(episodeItem(ep)), "play", "accent"), filmFavorite(i));
     const mark=watchedButton({ ...ep, seriesKey }, keys.get(ep.id),()=>{
       if (!detail.open || job.signal.aborted) return;
       display(String(ep.season ?? 1),ep.id);
@@ -2954,16 +3004,38 @@ async function seriesScreen(i) {
     if (masked) actions.append(button(uiText("Révéler cet épisode"), () => { revealedEpisodes.add(keys.get(ep.id)); display(String(ep.season ?? 1), ep.id); }));
     const synopsis = masked ? "" : ep.synopsis || series.synopsis;
     if (synopsis) actions.append(namedButton(uiText("Description complète"), () => notice(ep.title, synopsis), "list"));
-    panel.replaceChildren(still, el("h2", ep.title), tags, actions);
+    if (desktopSeries) {
+      actions.append(trailerSlot);
+      const name=[seasonName(shown.season),uiText("Épisode %@",ep.episode)];
+      if (ep.title && ep.title!==name[1]) name.push(ep.title);
+      panel.replaceChildren(tags,actions);
+      const entry=state(ep);
+      if (entry.resumable && Number.isFinite(entry.fraction)) {
+        const status=el("div",null,"episode-resume");
+        const progress=el("progress");
+        progress.value=entry.fraction;
+        progress.setAttribute("aria-label",uiText("Position de lecture"));
+        status.append(progress,el("small",uiText("À reprendre")+" · "+Math.round(entry.fraction*100)+" %"));
+        panel.append(status);
+      }
+      panel.append(el("h2",name.join(" · "),"eyebrow"));
+    } else panel.replaceChildren(still, el("h2", ep.title), tags, actions);
     if (synopsis) panel.append(el("p", synopsis));
   }
   /** `quiet`: what was missing has come from outside; the remote stays where it is. */
   function display(number, preferred, quiet = false) {
-    const rowHeld = grid.contains(document.activeElement), panelHeld = panel.contains(document.activeElement), place = grid.scrollTop;
+    const rowHeld = grid.contains(document.activeElement), panelHeld = panel.contains(document.activeElement), place = grid.scrollTop,
+      across = grid.scrollLeft;
     for (const tab of picker.children) tab.setAttribute("aria-pressed", String(tab.dataset.season === number));
     const list = seasons.get(number) || [];
     const fact = seasonFacts?.get(Number(number));
     const own = fact && !profileSettings().hideSpoilers ? ownSeasonName(fact.name) : undefined;
+    if (desktopSeries) {
+      const completed=list.filter(ep=>state(ep).completed).length;
+      const counter=picker.querySelector('[aria-pressed="true"] small');
+      if (counter) counter.textContent=(completed ? completed+"/" : "")+list.length;
+      heading.hidden=!own;
+    }
     heading.replaceChildren(el("strong", own ? seasonName(number) + " — " + own : seasonName(number)),
       el("span", textCount(list.length, "épisode", "épisodes")));
     seasonNote.textContent = profileSettings().hideSpoilers ? "" : fact?.synopsis || "";
@@ -2972,8 +3044,10 @@ async function seriesScreen(i) {
     for (const original of list) {
       const ep = cleanEpisode(original, keys.get(original.id));
       const row = button("", () => openPlayer(episodeItem(ep)));
-      const photo = safeImage(ep.art || series.art);
+      const photo = safeImage(ep.art || (desktopSeries && series.backdrop) || series.art);
       if (photo) row.append(image(photo, "episode-art"));
+      else if (desktopSeries) row.append(el("span",episodeCode(ep),"episode-art"));
+      if (desktopSeries) row.setAttribute("aria-label",episodeCode(ep)+" · "+ep.title);
       const title = el("span", null, "episode-name");
       title.append(el("small", uiText("Épisode %@", ep.episode)), el("strong", ep.title));
       row.append(title);
@@ -2985,7 +3059,8 @@ async function seriesScreen(i) {
         progress.setAttribute("aria-label", uiText("Position de lecture"));
         title.append(progress);
       }
-      if (ep.duration) row.append(el("small", ep.duration, "episode-duration"));
+      const status=desktopSeries && entry.completed ? uiText("Vu") : desktopSeries && entry.resumable && entry.fraction ? Math.round(entry.fraction*100)+" %" : "";
+      if (ep.duration || status) row.append(el("small",[ep.duration,status].filter(Boolean).join(" · "),"episode-duration"));
       row.onfocus = () => select(ep, row);
       row.onpointermove = event => {
         if (event.pointerType !== "touch" && (event.movementX || event.movementY)) select(ep, row);
@@ -2994,11 +3069,12 @@ async function seriesScreen(i) {
       if (ep.id === preferred) target = row;
     }
     const activeSeason = picker.querySelector('[aria-pressed="true"]');
-    activeSeason?.scrollIntoView({block:"nearest"});
+    activeSeason?.scrollIntoView({block:"nearest",inline:"nearest"});
     const row = target || grid.firstElementChild;
     if (!quiet || rowHeld) row?.focus();
     else {
       grid.scrollTop = place;
+      grid.scrollLeft = across;
       if (!panelHeld) row?.onfocus();
       else if (row) { selectedRow = row; row.setAttribute("aria-current", "true"); }
     }
@@ -3009,6 +3085,15 @@ async function seriesScreen(i) {
     if (!row) return;
     const rtl = document.documentElement.dir === "rtl";
     const season = picker.querySelector('[aria-pressed="true"]');
+    if (desktopSeries) {
+      const dest={ArrowUp:season,ArrowDown:null,Home:grid.firstElementChild,End:grid.lastElementChild,
+        [rtl?"ArrowRight":"ArrowLeft"]:row.previousElementSibling,
+        [rtl?"ArrowLeft":"ArrowRight"]:row.nextElementSibling};
+      if (Object.hasOwn(dest,event.key)) {
+        event.preventDefault();event.stopPropagation();dest[event.key]?.focus();
+      }
+      return;
+    }
     const dest = {ArrowUp: row.previousElementSibling || season, ArrowDown: row.nextElementSibling,
       [rtl ? "ArrowRight" : "ArrowLeft"]: season,
       [rtl ? "ArrowLeft" : "ArrowRight"]: panel.querySelector("button")}[event.key];
@@ -3133,23 +3218,22 @@ async function browse(path) {
     top.append(several);
   }
   if (windows) {
-    const display = namedButton(uiText("Présentation du catalogue"),()=>{
+    const display = namedButton(uiText("Affichage"),()=>{
       const dialog=$("#message-dialog"), body=$("#message-body");
-      body.replaceChildren(el("h2",uiText("Présentation du catalogue")));
-      let changed=false;
+      body.replaceChildren(el("h2",uiText("Affichage")));
+      let update;
       displayPanel(body,prefs,(key,value)=>{
-        if (prefs[key]===value) return;
+        if (prefs[key]===value || route()!==path) return;
         savePref(key,value);
-        changed=true;
+        update=browse(path);
       },{live:kind==="live",grouped:windowsRoom});
-      body.append(button(uiText("Fermer"),()=>dialog.close()));
+      body.append(button(uiText("Terminé"),()=>dialog.close()));
       dialog.addEventListener("close",async()=>{
-        if(!changed || route()!==path || gen!==viewGeneration) return;
-        await browse(path);
-        main.querySelector(".catalog-presentation")?.focus({preventScroll:true});
+        await update;
+        if(route()===path && !dialog.open) main.querySelector(".catalog-presentation")?.focus({preventScroll:true});
       },{once:true});
       showDialog(dialog);
-    },"list");
+    },"grid");
     display.classList.add("catalog-presentation");
     top.append(display);
   } else if (scope !== "direct") {
@@ -3177,7 +3261,7 @@ async function browse(path) {
     syncAxisButton();
     catalogGrid?.setAxis(prefs.catalogScrollAxis);
     axisButton.focus();
-  }, "grid", "catalog-axis");
+  }, windows ? "direction" : "grid", "catalog-axis");
   axisButton.dataset.catalogAxis = "true";
   const axisLabel = el("span");
   axisButton.append(axisLabel);
@@ -3185,6 +3269,7 @@ async function browse(path) {
     const horizontal = prefs.catalogScrollAxis === "horizontal";
     axisLabel.textContent = uiText(horizontal ? "Horizontal" : "Vertical");
     axisButton.setAttribute("aria-label", uiText("Défilement du catalogue") + " · " + axisLabel.textContent);
+    if(windows) axisButton.title = axisButton.getAttribute("aria-label");
     axisButton.setAttribute("aria-pressed", String(horizontal));
   }
   axisButton.addEventListener("keydown", event => {
