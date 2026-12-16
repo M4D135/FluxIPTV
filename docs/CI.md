@@ -4,6 +4,16 @@ Le workflow [Swift / Apple platforms](https://github.com/M4D135/FluxIPTV/actions
 
 Pour les éditions payantes macOS et tvOS, la génération du projet de distribution et le contrôle des vraies archives sont décrits dans [le dossier App Store](APP-STORE.md). Le contrôle lit les ressources et binaires livrés. Une archive locale sans identité de distribution ne vérifie pas l’admissibilité du compte ni la validation serveur.
 
+## Vérifier la version Windows x64
+
+Le paquet Windows reste un ZIP portable. Pour passer de la 0.9.79 à la première version qui sait se mettre à jour, fermer Dock IPTV, extraire tout le ZIP dans un dossier accessible en écriture et lancer `Dock IPTV.exe`. Le profil reste dans les données de l’utilisateur. Les versions suivantes proposent **Mettre à jour** ou **Plus tard** dans l’application. On peut aussi lancer la vérification depuis **Réglages → Diagnostic**.
+
+Le workflow `ports-desktop.yml` utilise Node 24 et Go 1.25 ou plus récent. La commande `node package.mjs win32 x64 out` exécutée dans `ports/desktop` compile le programme de remplacement. L’étape de signature finale de `deploy/web/preparer-mise-a-jour.py` produit `site/windows-update.json` avec le numéro de version, le build, les tailles compressée et décompressée, l’empreinte SHA-256 et la signature Ed25519. L’annonce et le ZIP doivent venir de la même préparation.
+
+Le test `update-smoke.cjs` emploie une paire de clés éphémère et un dossier temporaire. Il vérifie le passage d’un ancien exécutable à un nouveau, le redémarrage, la playlist et le profil. Le test `smoke.mjs` lance le vrai programme extrait du ZIP avec un profil vierge et vérifie aussi le refus d’écriture web, le guide et la fenêtre native.
+
+Pour le contrôle manuel, partir d’une fenêtre redimensionnée, puis d’une fenêtre maximisée. Lancer une chaîne, un film et un épisode. Seul le lecteur principal doit occuper tout l’écran. Vérifier Échap, F11, Ctrl + Maj + F, le bouton et le double-clic. Un clic simple doit masquer ou afficher les commandes. Retour doit rétablir l’état de la fenêtre avant lecture. Les bandes dues au format de la vidéo doivent conserver les proportions de l’image.
+
 ## Vérifier le passage de la vignette au plein écran sur tvOS
 
 Sur Mac, générez le projet de test avec `python3 scripts/prepare-tvos-playback-smoke.py --quality-hls "$(command -v ffmpeg)"`.
