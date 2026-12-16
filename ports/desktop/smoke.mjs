@@ -23,17 +23,15 @@ try {
       const {storePut,storeGet,storePlayback} = await import("./desktop.mjs");
       localStorage.setItem("flux.web.progress",JSON.stringify({legacy:48}));
       const legacy = storeGet("progress",{}).legacy;
-      const fill = "a".repeat(256*1024);
-      let n=0, full=false;
-      try { for (;n<100;n++) localStorage.setItem("test-quota-"+n,fill); }
-      catch (error) { full = error.name === "QuotaExceededError"; }
-      const blocked = !storePut("test-web-quota",fill);
-      const kept = storePlayback({legacy:{resumable:true}},{legacy:legacy+5});
-      for (let i=0;i<n;i++) localStorage.removeItem("test-quota-"+i);
-      localStorage.removeItem("flux.web.test-web-quota");
-      return {legacy,blocked,full,kept};
+      const original=Storage.prototype.setItem;
+      try {
+        Storage.prototype.setItem=()=>{throw new DOMException("Quota","QuotaExceededError");};
+        const blocked = !storePut("test-web-quota","refused");
+        const kept = storePlayback({legacy:{resumable:true}},{legacy:legacy+5});
+        return {legacy,blocked,kept};
+      } finally { Storage.prototype.setItem=original; }
     });
-    assert.deepEqual(stored,{legacy:48,blocked:true,full:true,kept:true});
+    assert.deepEqual(stored,{legacy:48,blocked:true,kept:true});
     await page.reload();
     await page.locator(".welcome-load").waitFor();
     assert.equal(await page.evaluate(async () => (await import("./desktop.mjs")).storeGet("progress",{}).legacy),53);
