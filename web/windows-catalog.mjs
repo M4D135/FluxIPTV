@@ -1,3 +1,4 @@
+import {displayChoices} from "./windows-display.mjs";
 import {button,el,showDialog} from "./desktop.mjs";
 import {interfaceLocale,t} from "./interface-language.mjs";
 
@@ -159,4 +160,32 @@ export function showGuide({channels, selected, programmes, play, replay, remembe
   dialog.addEventListener("close",()=>{job?.abort();dialog.remove();},{once:true});
   document.body.append(dialog);
   render(); showDialog(dialog); days.firstChild.focus();
+}
+
+export function displayPanel(body, prefs, save, options) {
+  function row(label, key, values) {
+    const group=el("fieldset",null,"prefs-choice");
+    group.dataset.choice=key;
+    group.append(el("legend",t(label)));
+    for (const [value,name] of values) {
+      const control=button(t(name),()=>{
+        save(key,value);
+        for (const peer of group.querySelectorAll("button"))
+          peer.setAttribute("aria-pressed",String(peer===control));
+        update();
+      });
+      control.setAttribute("aria-label",t(label)+" · "+t(name));
+      control.setAttribute("aria-pressed",String(prefs[key]===value));
+      group.append(control);
+    }
+    body.append(group);
+  }
+  function update() {
+    const names=body.querySelector('[data-choice=sleeveNames]');
+    if (names) names.hidden=!["sleeves","large"].includes(prefs.catalogLook);
+    const order=body.querySelector('[data-choice=catalogGroupOrder]');
+    if (order && options) order.hidden=!options.live && prefs.catalogGrouping!=="provider";
+  }
+  displayChoices(row,options);
+  update();
 }

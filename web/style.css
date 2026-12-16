@@ -2999,3 +2999,168 @@ body { font-size:calc(1rem * var(--profile-text,1)); }
 .seek-thumbnail:not([hidden]) { display:grid; }
 .seek-thumbnail canvas { width:9em; max-width:32vw; }
 .episode-count { position:absolute; inset:auto .25em .25em; padding:.2em .4em; border-radius:.3em; background:#10131a; color:white; }
+
+/* Windows desktop. --mac is one Desk.tv point, rounded once at the window boundary. */
+html.windows-desktop {
+  --desk-scale:var(--mac);
+  --desk-pt:calc(1.35 * var(--mac));
+}
+html.windows-desktop body { --pad:calc(28 * var(--mac)); }
+html.windows-desktop body[data-theme="glass"]:not(.profile-contrast,.is-welcome) :is(#dock,#home-bar .pill,.catalog .grid-stage) {
+  background:transparent; border-color:transparent; box-shadow:none; backdrop-filter:none;
+}
+html.windows-desktop body.room-home #shade {
+  background:linear-gradient(90deg,#0009,transparent 71%),linear-gradient(0deg,#000b,transparent 78%);
+}
+html.windows-desktop body.room-home #home-bar {
+  inset:calc(46 * var(--mac)) calc(72 * var(--mac)) auto;
+  font-size:calc(22 * var(--mac));
+}
+html.windows-desktop .room-home #home-bar .pill { padding:0; border:0; gap:calc(16 * var(--mac)); }
+html.windows-desktop .room-home #home-bar :is(i,.symbol) { display:none; }
+html.windows-desktop .room-home #home-source {
+  border-inline-start:1px solid #fff7; padding-inline-start:calc(13 * var(--mac));
+}
+html.windows-desktop .room-home :is(.home-name.over-shelf,.home-strip) { padding-inline:calc(72 * var(--mac)); }
+html.windows-desktop .home-name.over-shelf:not(.of-tile) h1 { font-size:calc(55 * var(--mac)); }
+html.windows-desktop .home-name.over-shelf p { font-size:max(13px,calc(23 * var(--mac))); }
+html.windows-desktop .room-home #desk-bar { padding-bottom:calc(46 * var(--mac)); }
+html.windows-desktop .room-home #dock {
+  gap:calc(12 * var(--mac) * var(--dock-fit,1)); padding:calc(24 * var(--mac)); min-height:0;
+}
+html.windows-desktop .room-home #dock .dock-item {
+  --tile:calc(115.2 * var(--mac) * var(--dock-fit,1));
+  --cell:calc(165.6 * var(--mac) * var(--dock-fit,1));
+  gap:calc(13 * var(--mac));
+}
+html.windows-desktop .room-home #dock .dock-label { font-size:max(11px,calc(18.6 * var(--mac))); }
+html.windows-desktop body:not(.room-home):not(.is-welcome) #desk-bar { padding-bottom:calc(41 * var(--mac)); }
+html.windows-desktop body:not(.room-home):not(.is-welcome) #dock { gap:calc(5.4 * var(--mac)); }
+html.windows-desktop body:not(.room-home):not(.is-welcome) #dock .dock-item {
+  --tile:calc(67.5 * var(--mac)); --cell:calc(99.9 * var(--mac)); gap:calc(6.75 * var(--mac));
+}
+html.windows-desktop .workbench.catalog {
+  top:calc(24 * var(--mac)); gap:calc(19 * var(--mac)); padding-inline-end:calc(8 * var(--mac));
+}
+html.windows-desktop .workbench.catalog:not(.folded) { grid-template-columns:calc(330 * var(--mac)) minmax(0,1fr); }
+html.windows-desktop body[data-dock="on"][data-dock-position="bottom"] .workbench.catalog { bottom:calc(181 * var(--mac)); }
+html.windows-desktop body[data-dock="on"][data-dock-position="top"] .workbench.catalog { top:calc(181 * var(--mac)); }
+html.windows-desktop .catalog .sidebar {
+  padding:calc(17 * var(--mac)) calc(21 * var(--mac)); font-size:max(12px,calc(20 * var(--mac)));
+  scrollbar-width:none;
+}
+html.windows-desktop body[data-theme="glass"][data-glass="on"]:not(.profile-contrast) #main .catalog .sidebar {
+  background:#10141e32; box-shadow:none; backdrop-filter:none; border-color:transparent;
+}
+html.windows-desktop .catalog .sidebar :is(input[type=search],.region,.side-row,.open-guide) {
+  width:100%; min-height:calc(49 * var(--mac)); margin-block:calc(3 * var(--mac));
+}
+html.windows-desktop .catalog .sidebar .side-row { gap:.45em; }
+html.windows-desktop .catalog .sidebar .side-row.function { white-space:nowrap; }
+html.windows-desktop .catalog .sidebar .side-row.function small { margin-inline-start:auto; }
+html.windows-desktop .catalog .sidebar .side-row:not(.function,.selected,:focus-visible,:hover) { background:#0003; }
+html.windows-desktop .catalog .sidebar .side-title { margin-bottom:calc(6 * var(--mac)); }
+html.windows-desktop .catalog-top {
+  min-height:calc(74 * var(--mac)); padding:calc(8 * var(--mac)) calc(4 * var(--mac)) 0;
+  font-size:max(12px,calc(20 * var(--mac))); margin:0;
+}
+html.windows-desktop .catalog-top .title-block { min-width:0; max-width:32%; }
+html.windows-desktop .catalog-top .title-block small { font-size:max(11px,calc(17 * var(--mac))); }
+html.windows-desktop .catalog-top .catalog-search { flex:1; min-width:0; max-width:none; }
+html.windows-desktop .catalog-top .catalog-axis span:not(.symbol) { display:none; }
+html.windows-desktop .catalog-top .catalog-axis { border-radius:50%; padding:.45em; }
+html.windows-desktop .catalog-banner {
+  max-width:65%; font-size:max(13px,calc(22 * var(--mac))); padding:0 calc(4 * var(--mac));
+  scrollbar-width:thin;
+}
+html.windows-desktop .catalog-banner h2 { font-size:calc(40 * var(--mac)); margin:0; }
+html.windows-desktop .catalog-banner .eyebrow { font-size:calc(18 * var(--mac)); margin-bottom:calc(6 * var(--mac)); }
+html.windows-desktop .catalog-banner .synopsis { margin-top:calc(9 * var(--mac)); }
+html.windows-desktop .catalog .grid-stage { padding:0; border:0; border-radius:0; }
+html.windows-desktop .catalog .continuous-grid { scrollbar-width:none; scrollbar-gutter:auto; }
+html.windows-desktop .channels .media-item { font-size:calc(17 * var(--mac)); display:flex; flex-direction:column; align-items:stretch; justify-content:start; gap:0; text-align:start; }
+html.windows-desktop .channels .media-item .sleeve { width:100%; flex:none; border-radius:calc(12 * var(--mac)); }
+html.windows-desktop .channels .media-item > :is(strong,small) { margin:0; padding-inline:calc(10 * var(--mac)); line-height:1.25; max-width:100%; }
+html.windows-desktop .channels .media-item > strong { margin-top:calc(5 * var(--mac)); }
+html.windows-desktop .channels .media-item > small { font-size:calc(14 * var(--mac)); margin-top:var(--mac); }
+html.windows-desktop .catalog-foreground.channels { transform:scale(1.08); }
+html.windows-desktop .catalog-foreground[data-look=large] { transform:scale(1.05); }
+html.windows-desktop .posters[data-look] .media-item {
+  display:flex; align-items:stretch; flex-direction:column; padding:calc(2 * var(--mac)) var(--mac);
+  font-size:max(11px,calc(19 * var(--mac))); border-radius:calc(8 * var(--mac));
+}
+html.windows-desktop .posters[data-look] .sleeve { flex:1; min-height:0; aspect-ratio:auto; width:100%; }
+html.windows-desktop .posters[data-look] .poster-info {
+  flex:none; display:flex; flex-direction:column; gap:calc(4 * var(--mac)); height:calc(70 * var(--mac) * var(--profile-text,1)); min-width:0;
+  text-align:start; line-height:1.2; padding:calc(7 * var(--mac));
+}
+html.windows-desktop .poster-info > :is(strong,small) { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+html.windows-desktop .poster-info > small { font-size:.9em; color:#fffc; }
+html.windows-desktop .posters:is([data-look=list],[data-look=wide]) .media-item {
+  background:#0007; flex-direction:row; padding:calc(9 * var(--mac)); gap:calc(8 * var(--mac)); overflow:hidden;
+}
+html.windows-desktop .posters:is([data-look=list],[data-look=wide]) .sleeve { flex:none; aspect-ratio:2/3; height:100%; width:auto; }
+html.windows-desktop .posters:is([data-look=list],[data-look=wide]) .poster-info { height:auto; flex:1; justify-content:center; overflow:hidden; }
+html.windows-desktop .poster-info > span { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:4; overflow:hidden; font-size:.88em; }
+html.windows-desktop .posters[data-look=wide] .media-item.panorama { padding:0; }
+html.windows-desktop .posters[data-look=wide] .panorama .sleeve { width:100%; }
+html.windows-desktop .posters[data-look=wide] .panorama .poster-info {
+  position:absolute; inset:auto 0 0; background:linear-gradient(transparent,#000d); padding:calc(30 * var(--mac)) calc(14 * var(--mac)) calc(10 * var(--mac));
+}
+html.windows-desktop .prefs-choice[data-choice] { margin-block:.8em; }
+html.windows-desktop .prefs-choice[hidden] { display:none; }
+html.windows-desktop #message-dialog:has([data-choice]) { width:min(90vw,calc(880 * var(--mac))); max-height:90vh; overflow:auto; }
+
+
+/* The player keeps its video surface while changing tracks and settings. */
+html.windows-desktop #play-dialog .player-head {
+  top:calc(58 * var(--mac)); left:calc(64 * var(--mac)); right:calc(64 * var(--mac));
+  align-items:center; gap:calc(18 * var(--mac)); font-size:max(12px,calc(22 * var(--mac)));
+}
+html.windows-desktop #play-dialog .player-head :is(.play-names,button:nth-last-child(2)) { margin:0; }
+html.windows-desktop body[data-theme="glass"]:not(.profile-contrast) #play-dialog .player-head .play-names {
+  flex:1; padding:0; background:none; box-shadow:none; border:none; backdrop-filter:none;
+}
+html.windows-desktop .play-logo { width:calc(83 * var(--mac)); height:calc(50 * var(--mac)); object-fit:contain; }
+html.windows-desktop #play-dialog .play-meta {
+  color:#fffd; font-size:max(11px,calc(19 * var(--mac))); margin:.1em 0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+html.windows-desktop .play-meta.live:before { content:""; display:inline-block; width:.6em; height:.6em; background:#ff3340; border-radius:50%; margin-inline-end:.4em; }
+html.windows-desktop #play-dialog .play-tray {
+  bottom:calc(48 * var(--mac)); padding:calc(14 * var(--mac)); font-size:max(12px,calc(20 * var(--mac)));
+}
+html.windows-desktop body[data-theme="glass"]:not(.profile-contrast) #play-dialog .play-tray.glass {
+  background:transparent; border:none; box-shadow:none; backdrop-filter:none;
+}
+html.windows-desktop #play-dialog .play-actions { gap:calc(13 * var(--mac)); }
+html.windows-desktop #play-dialog .play-actions button { padding:0; min-width:4.5em; flex:1 0 auto; }
+html.windows-desktop #play-dialog .play-actions button > :first-child { width:3.3em; height:3.3em; }
+html.windows-desktop #play-dialog .play-actions .play-toggle > :first-child { transform:scale(1.16); background:#fff3; }
+html.windows-desktop #play-dialog .play-actions .new-group { margin:0; border:0; padding-inline-start:calc(20 * var(--mac)); }
+html.windows-desktop #play-dialog .play-actions button:focus-visible > :first-child { outline:var(--selection-line) solid var(--selection); }
+html.windows-desktop .play-feedback { position:absolute; inset:20% auto auto 50%; transform:translateX(-50%); padding:.6em 1em; background:#101115d9; border-radius:2em; }
+html.windows-desktop #message-dialog:has(.player-tracks) { width:min(90vw,calc(960 * var(--mac))); margin:auto auto 5vh; max-height:75vh; }
+html.windows-desktop .player-tracks { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,16em),1fr)); gap:1em; }
+html.windows-desktop .player-tracks section { min-width:0; }
+html.windows-desktop .player-tracks .assign-row { width:100%; justify-content:start; white-space:normal; overflow-wrap:anywhere; }
+html.windows-desktop .player-tracks [aria-pressed=true] { color:var(--cyan); background:#ffffff30; }
+html.windows-desktop #message-dialog:has(.player-settings) { width:90vw; max-width:90vw; height:90vh; max-height:90vh; padding:0; }
+html.windows-desktop #message-dialog .player-settings { position:relative; inset:0; height:100%; width:100%; }
+html.windows-desktop .settings .settings-heading {
+  display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center;
+  gap:calc(4 * var(--mac)) calc(18 * var(--mac)); padding:calc(16 * var(--mac)) calc(25 * var(--mac));
+  background:linear-gradient(90deg,#48dbec26,transparent); border-bottom:1px solid #c6faff40;
+}
+html.windows-desktop .settings .settings-heading > .symbol {
+  grid-row:1/3; width:calc(68 * var(--mac)); height:calc(68 * var(--mac)); padding:calc(13 * var(--mac));
+  color:#d5fbff; background:#51e0fb26; border-radius:calc(17 * var(--mac));
+}
+html.windows-desktop .settings .settings-heading > :is(h1,p) { margin:0; }
+html.windows-desktop .settings .sidebar > button { border:0; margin-block:calc(3 * var(--mac)); }
+html.windows-desktop .settings .sidebar > button:not(:hover,:focus-visible,.selected) { background:transparent; }
+html.windows-desktop .settings .sidebar > button .symbol { color:#bcd8ff; }
+html.windows-desktop .settings .sidebar .selected .symbol { color:var(--cyan); }
+@media (max-width:940px) {
+  html.windows-desktop #play-dialog .play-actions button { min-width:auto; }
+  html.windows-desktop #play-dialog .play-actions .new-group { padding-inline-start:.35em; }
+}

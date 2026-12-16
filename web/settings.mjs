@@ -1,3 +1,4 @@
+import {displayPanel} from "./windows-catalog.mjs";
 import { t as uiText, interfaceLanguages, interfaceLocale } from "./interface-language.mjs";
 import { readSections, saveSections, focusFolderWhenReady } from "./dock-sections.mjs";
 import { openStudio } from "./appearance.mjs";
@@ -41,10 +42,14 @@ export function settings(ctx, section, change) {
   const heading = el("div", null, "side-title");
   const settingsIcon = icon("gear");
   settingsIcon.classList.add("settings-symbol");
-  heading.append(screenNavigation(ctx.goBack, ctx.backLabel), settingsIcon, cap);
+  if (ctx.playback) {
+    layout.classList.add("player-settings");
+    heading.append(cap,namedButton(uiText("Fermer"),ctx.goBack,"close"));
+  } else heading.append(screenNavigation(ctx.goBack, ctx.backLabel), settingsIcon, cap);
   nav.append(heading);
   for (const [name, sym] of pages) {
     if (ctx.child && name !== "Profils") continue;
+    if (ctx.playback && !["Vidéo","Réseau","Audio et sous-titres","Diagnostic"].includes(name)) continue;
     const item = button(uiText(name), () => change(name), sym, name === section ? "selected" : "");
     if (name === section) {
       item.setAttribute("aria-current", "page");
@@ -55,14 +60,16 @@ export function settings(ctx, section, change) {
     nav.append(item);
   }
   const version = el("small", "Dock IPTV", "version");
-  nav.append(downloadsLink(), version);
+  if (!ctx.playback) nav.append(downloadsLink(), version);
   const panel = el("section", null, "settings-panel glass");
   panel.append(el("h1", uiText(section)));
   const { source, prefs, save } = ctx;
   let group = panel;
   const subtitles = {Sources:"Vos abonnements et vos playlists.", Apparence:"Studio, image du titre, thème, couleurs des écrans et fiches.", Graphismes:"Qualité et réglages graphiques de l’appareil.", Dock:"Emplacement, loupe, icônes, raccourcis et dossiers.", Télécommande:"Profils, détection et affectation des touches.", Clavier:"Navigation et touche Retour.", Vidéo:"Moteur de lecture et déplacements dans la vidéo.", Réseau:"Compromis entre zapping et stabilité.", "Audio et sous-titres":"Pistes du média en cours et volume.", Bibliothèque:"Historique de lecture et confidentialité.", Diagnostic:"État du lecteur, sans adresse ni mot de passe."};
   const intro = el("header", null, "settings-heading");
-  intro.append(panel.firstChild, el("p", uiText(subtitles[section] || "Bibliothèque personnelle")));
+  const title=panel.firstChild;
+  if (globalThis.dockWindows) intro.append(icon(pages.find(([name])=>name===section)?.[1]||"gear"));
+  intro.append(title, el("p", uiText(subtitles[section] || "Bibliothèque personnelle")));
   panel.append(intro);
   function card(title, description) {
     group = el("section", null, "prefs-card");
@@ -455,6 +462,10 @@ export function settings(ctx, section, change) {
       ["bar", "Revenir au dock"],
     ]);
   } else if (section === "Vidéo") {
+    if (ctx.playback) {
+      card("Minuterie","La durée continue en pause. L’arrêt par épisodes suit la série en cours.");
+      group.append(button(uiText("Minuterie"),ctx.playback.timer,"clock"), ctx.playback.row);
+    }
     card("Lecture et décodage", "Choisissez les déplacements et la reprise dans la vidéo.");
     numericChoice("Saut avant / arrière", "skipSeconds", [5,10,15,30,60,120], "s");
     choice("Tampon du direct", "liveBufferMinutes", [
@@ -485,9 +496,18 @@ export function settings(ctx, section, change) {
     info(
       uiText("Les connexions IPTV vont directement du navigateur au fournisseur. Les adresses HTTP et HTTPS sont acceptées. Le fournisseur doit autoriser les requêtes depuis Dock IPTV."),
     );
-    if (source)
+    if (source && !ctx.playback)
       panel.append(button(uiText("Actualiser la source"), ctx.refresh, "refresh"));
   } else if (section === "Audio et sous-titres") {
+    if (ctx.playback) {
+      const {video}=ctx.playback;
+      const row=el("label",uiText("Volume"),"setting-row");
+      const slider=el("input");
+      slider.type="range";slider.min="0";slider.max="100";slider.value=String(Math.round(video.volume*100));
+      slider.oninput=()=>{video.volume=slider.valueAsNumber/100;video.muted=false;};
+      row.append(slider);
+      panel.append(row);
+    }
     panel.append(button(uiText("Préférences de pistes du profil"),ctx.audioPreferences,"audio"));
     choice("Son à l’ouverture", "muted", [
       ["off", "Activé"],
@@ -504,6 +524,7 @@ export function settings(ctx, section, change) {
       info(uiText("Pour un ampli ou une barre de son en HDMI qui décode le Dolby et le DTS. S’applique au prochain démarrage de Dock IPTV ; à couper si le son disparaît."));
     }
   } else if (section === "Bibliothèque") {
+    if (globalThis.dockWindows) displayPanel(group,prefs,save);
     choice("Défilement du catalogue", "catalogScrollAxis", [["vertical", "Vertical"], ["horizontal", "Horizontal"]]);
     info(source ? source.label : uiText("Aucune source active."));
     for (const [k, r] of Object.entries(rooms).filter(([, r]) => r.kind))
@@ -518,7 +539,7 @@ export function settings(ctx, section, change) {
     panel.append(
       button(uiText("Ouvrir les favoris"), () => (location.hash = "favoris"), "star"),
     );
-  } else {
+  } else if (!ctx.playback) {
     const status = el("p");
     status.setAttribute("role", "status");
     const check = button(uiText("Rechercher une mise à jour…"), async () => {

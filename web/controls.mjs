@@ -43,7 +43,9 @@ export function mountControls(
     });
   }
   const time = el("span", null, "pill");
-  head.append(full, time);
+  const programmes=native ? button(uiText("Programmes"),()=>canArchive?.() ? archive?.() : guide?.(),"guide","player-programmes") : null;
+  if (native) head.append(programmes, full);
+  else head.append(full,time);
   const foot = el("div", null, "play-tray glass"),
     progress = el("div", null, "play-progress"),
     actions = el("div", null, "play-actions");
@@ -84,6 +86,10 @@ export function mountControls(
     progress.hidden = live && !range;
     channelList.hidden = !live;
     if (guideButton) guideButton.hidden = !live;
+    if (programmes) {
+      programmes.hidden=!live && !canArchive?.();
+      programmes.lastChild.textContent=uiText(live ? "Programmes" : "Revenir au direct");
+    }
     episodeList.hidden = live || !hasEpisodes();
     previous.hidden = !live && !(native && adjacent?.(-1));
     next.hidden = !live && !(native && adjacent?.(1));
@@ -108,7 +114,7 @@ export function mountControls(
     playback.lastChild.textContent = failed ? uiText("Réessayer") : video.paused ? uiText("Lecture") : uiText("Pause");
     playback.firstChild.textContent = failed ? "↻" : video.paused ? "▶" : "Ⅱ";
     sound.lastChild.textContent = video.muted ? uiText("Muet") : uiText("Son");
-    time.textContent = new Intl.DateTimeFormat(interfaceLocale, {
+    if (!native) time.textContent = new Intl.DateTimeFormat(interfaceLocale, {
       hour: "2-digit",
       minute: "2-digit",
     }).format(new Date());
@@ -197,35 +203,54 @@ export function mountControls(
   onHold(favorite, quickFavorite);
   if (native) {
     actions.insertBefore(next,favorite);
+    previous.classList.add("new-group");
+    playback.classList.add("play-toggle");
+    previous.firstChild.textContent="⏮";
+    next.firstChild.textContent="⏭";
     favorite.classList.add("new-group");
   }
-  control("Langues", icon("list"), () => {
+  const tracks=control("Langues", icon("list"), () => {
     const d = document.querySelector("#message-dialog"),
       box = document.querySelector("#message-body");
-    box.replaceChildren(el("h2", uiText("Langues et sous-titres")));
     const groups = controller.tracks();
+    box.replaceChildren(el("h2", uiText(native ? "Audio et sous-titres" : "Langues et sous-titres")));
+    const columns=native ? el("div",null,"player-tracks") : box;
+    if (native) box.append(columns);
     for (const [kind, arr] of Object.entries(groups)) {
       if (!arr.length) continue;
-      box.append(
-        el("h3", kind === "audio" ? uiText("Audio") : uiText("Sous-titres"), "eyebrow"),
-      );
-      for (const t of arr)
-        box.append(
-          button(
-            t.label,
-            () => {
-              controller.selectTrack(kind, t.id);
-              d.close();
-            },
-            t.selected ? "check" : null,
-            "assign-row",
-          ),
-        );
+      const column=native ? el("section") : columns;
+      if (native) columns.append(column);
+      column.append(el("h3", kind==="audio" ? uiText("Audio") : uiText("Sous-titres"), "eyebrow"));
+      for (const track of arr) {
+        const key=button(track.id===-1 ? uiText("Désactivés") : track.label,()=>{
+          controller.selectTrack(kind,track.id);
+          d.close();
+        },track.selected ? "check" : null,"assign-row");
+        if (native) key.setAttribute("aria-pressed",String(track.selected));
+        column.append(key);
+      }
     }
     if (!groups.audio.length && !groups.subtitles.length)
       box.append(el("p", uiText("Le flux ne fournit pas de pistes supplémentaires.")));
+    if (native) columns.onkeydown=event=>{
+      const key=event.target.closest("button");
+      if (!key || !event.key.startsWith("Arrow")) return;
+      const column=key.parentNode;
+      const rtl=document.documentElement.dir==="rtl";
+      let focus;
+      if (event.key==="ArrowUp") focus=key.previousElementSibling;
+      else if (event.key==="ArrowDown") focus=key.nextElementSibling;
+      else {
+        const other=(event.key==="ArrowLeft")!==rtl ? column.previousElementSibling : column.nextElementSibling;
+        const list=other?.querySelectorAll("button");
+        if (list?.length) focus=list[Math.min(list.length-1,Array.from(column.querySelectorAll("button")).indexOf(key))];
+      }
+      if (!focus?.matches("button")) return;
+      event.preventDefault();event.stopPropagation();focus.focus();
+    };
     box.append(button(uiText("Fermer"), () => d.close()));
     showDialog(d);
+    if (native) columns.querySelector('[aria-pressed="true"]')?.focus();
   });
   const failedVersion=()=>video.dataset.failed==="true" && canChangeVersion?.();
   const fallbackButton=control("Autre version",icon("list"),()=>recoveryVersion?.());
@@ -319,13 +344,44 @@ export function mountControls(
     wake();
     native.toggleFullscreen();
   });
+  const feedback=el("output",null,"play-feedback");
+  let feedbackTimer;
+  if (native) {
+    feedback.hidden=true;
+    dialog.append(feedback);
+  }
+  function volume(direction) {
+    if (direction===0) sound.click();
+    else {
+      video.muted=false;
+      video.volume=Math.max(0,Math.min(1,Math.round((video.volume+direction*.1)*100)/100));
+    }
+    feedback.textContent=video.muted ? uiText("Muet") : uiText("Volume")+" · "+Math.round(video.volume*100)+" %";
+    feedback.hidden=false;
+    clearTimeout(feedbackTimer);
+    feedbackTimer=setTimeout(()=>feedback.hidden=true,1200);
+  }
   if (native) dialog.addEventListener("keydown", event => {
     if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey ||
         event.target.closest("input,select,textarea,#episode-panel,#episode-offer,#next-episode")) return;
+    const navigating=event.target.closest("button:focus-visible") && !dialog.classList.contains("hide-controls");
     switch (event.key) {
-      case " ": if (!event.repeat) toggle(); break;
+      case " ": case "MediaPlayPause": if (!event.repeat) toggle(); break;
+      case "m": case "M": if (!event.repeat) volume(0); break;
+      case "+": case "=": volume(1); break;
+      case "-": volume(-1); break;
+      case "ArrowUp": case "ArrowDown":
+        if (navigating) return;
+        if (video.dataset.kind==="live") {
+          if (!event.repeat) step(event.key==="ArrowUp" ? -1 : 1);
+        } else volume(event.key==="ArrowUp" ? 1 : -1);
+        break;
+      case "PageUp": case "MediaTrackPrevious": if (!event.repeat) step(-1); break;
+      case "PageDown": case "MediaTrackNext": if (!event.repeat) step(1); break;
+      case "l": case "L": if (!event.repeat) tracks.click(); break;
+      case "o": case "O": if (!event.repeat) settings(); break;
       case "ArrowLeft": case "ArrowRight":
-        if (event.target.closest("button:focus-visible") && !dialog.classList.contains("hide-controls")) return;
+        if (navigating) return;
         seek((event.key==="ArrowLeft" ? -1 : 1)*skipSeconds()); break;
       default: return;
     }
@@ -350,6 +406,7 @@ export function mountControls(
     });
   dialog.addEventListener("close", () => {
     clearTimeout(timer);
+    clearTimeout(feedbackTimer);feedback.hidden=true;
     dragRange = null; pendingSeek = null;
     dialog.classList.remove("hide-controls");
   });

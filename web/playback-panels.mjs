@@ -15,17 +15,34 @@ export function timerPanel(timer, item, update) {
   panel.action(t("Annuler la minuterie"),()=>{timer.cancel();panel.close();update();});
 }
 
-export function diagnosticPanel(report) {
+export function diagnosticPanel(report, read) {
   const panel=personalDialog(t("Diagnostic de lecture"));
   if(!report) {panel.body.append(el("p",t("Aucune session de lecture.")));return;}
   const states={opening:"Chargement…",reconnecting:"Reconnexion…",playing:"Lecture",paused:"Pause",ended:"Terminé",failed:"Échec"};
   const engines={native:"HTML vidéo",hls:"HLS.js",ts:"MPEG-TS", "android-device":"Android","android-vlc":"VLC"};
   const unavailable=t("Indisponible");
-  const entries=[[t("Session"),report.session],[t("Moteur"),engines[report.engine]],[t("État"),t(states[report.state] || "Indisponible")],
+  const entries=()=>[[t("Session"),report.session],[t("Moteur"),engines[report.engine]],[t("État"),t(states[report.state] || "Indisponible")],
     [t("Première image (ms)"),report.firstFrameMs],[t("Résolution"),report.width && report.height ? report.width+" × "+report.height : null],
     [t("Débit mesuré (kbit/s)"),report.bitrateKbps],[t("Tampon (s)"),report.bufferSeconds],[t("Interruptions"),report.interruptions],
     [t("Reconnexions"),report.reconnections],[t("Images perdues"),report.droppedFrames],[t("Décodage matériel observé"),null]];
-  for(const [name,value] of entries) panel.body.append(el("p",name+" · "+(value ?? unavailable)));
+  const lines=entries().map(()=>el("p"));
+  panel.body.append(...lines);
+  const refresh=()=>{
+    entries().forEach(([name,value],index)=>{
+      const text=name+" · "+(value ?? unavailable);
+      if (lines[index].textContent!==text) lines[index].textContent=text;
+    });
+  };
+  refresh();
+  if (read) {
+    const timer=setInterval(()=>{
+      const latest=read();
+      if (!panel.box.open || !latest || latest.session!==report.session) { clearInterval(timer); return; }
+      report=latest;
+      refresh();
+    },1000);
+    panel.box.addEventListener("close",()=>clearInterval(timer),{once:true});
+  }
   panel.action(t("Exporter le diagnostic"),()=>{
     const blob=new Blob([JSON.stringify(report,null,2)],{type:"application/json"}),url=URL.createObjectURL(blob),link=el("a");
     link.href=url;link.download="Dock-IPTV-diagnostic.json";document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);

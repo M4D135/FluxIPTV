@@ -85,6 +85,17 @@ export function filmMetadata(info) {
 }
 
 /** The mark of a title out of ten, as the provider writes it (« 7.3 », 7.3, or out of five). */
+export function providerScore(info) {
+  const match = /^\s*(\d+)(?:[.,](\d{0,3}))?/.exec(info?.rating ?? "");
+  if (match) {
+    const whole = Number(match[1]);
+    const raw = match[2] == null && whole>10 ? whole*100 : whole*1000 + Number((match[2] || "").padEnd(3,"0"));
+    if (raw>0 && raw<=10000) return raw;
+  }
+  const five = Number(String(info?.rating_5based ?? "").replace(",","."));
+  return five>0 && five<=5 ? Math.round(five*2000) : undefined;
+}
+
 export function rating(info) {
   const ten = Number(String(info?.rating ?? "").replace(",", "."));
   if (Number.isFinite(ten) && ten > 0 && ten <= 10) return String(Math.round(ten * 10) / 10);

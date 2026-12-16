@@ -2,7 +2,7 @@ name: Dock IPTV Windows et Linux
 on:
   workflow_dispatch:
   push:
-    branches: [work/fluxiptv-web, work/codex-0980, main]
+    branches: [work/fluxiptv-web, work/codex-0981, main]
     paths: ['web/**', 'ports/desktop/**', 'scripts/web-tv/**', 'Tests/Web/**', '.gitattributes', '.github/workflows/ports-desktop.yml']
 permissions:
   contents: read
@@ -45,3 +45,17 @@ jobs:
           python -m zipfile -e out/downloads/FLUX-Windows-x64.zip out/installation
           node update-smoke.cjs 'out/installation/Dock IPTV/resources/DockUpdate.exe'
           node smoke.mjs 'out/installation/Dock IPTV/Dock IPTV.exe'
+          node parity.mjs 'out/installation/Dock IPTV/Dock IPTV.exe'
+      - if: runner.os == 'Windows' && always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-catalog-demo
+          path: ports/desktop/out/parity/
+          retention-days: 7
+          if-no-files-found: ignore
+      - if: runner.os == 'Windows' && github.ref == 'refs/heads/work/codex-0981'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dock-windows-preview
+          path: ports/desktop/out/downloads/FLUX-Windows-x64.zip
+          retention-days: 7

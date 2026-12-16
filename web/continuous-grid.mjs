@@ -69,7 +69,7 @@ export function firstShowing(row, first, rows) {
   return row > first + Math.max(1, rows) - 1 ? row - Math.max(1, rows) + 1 : first;
 }
 
-export function mountContinuousGrid(grid, {kind, axis = "vertical", createItem, removeItem = () => {}, onExit = () => {}, onViewport = () => {}}) {
+export function mountContinuousGrid(grid, {kind, presentation, axis = "vertical", createItem, removeItem = () => {}, onExit = () => {}, onViewport = () => {}}) {
   const doc = grid.ownerDocument, win = doc.defaultView;
   const extent = doc.createElement("div");
   extent.className = "catalog-extent";
@@ -79,6 +79,7 @@ export function mountContinuousGrid(grid, {kind, axis = "vertical", createItem, 
   grid.append(extent);
   const mounted = new Map();
   let rows = [], indices = new Map(), selectedID, lanes = 1, tileWidth = 1, tileHeight = 1, gap = 0, rowGap = 0, shownRows = 1;
+  let insetX = 0, insetY = 0;
   let width = 1, height = 1, totalWidth = 1, totalHeight = 1, disposed = false, pending;
   // How far the grid is scrolled and where it stands on the screen, kept here rather than asked
   // of the page: reading them after a key forced a layout at every key of the remote (10/12).
@@ -103,8 +104,8 @@ export function mountContinuousGrid(grid, {kind, axis = "vertical", createItem, 
     const strip = Math.floor(index / lanes), lane = index % lanes;
     const column = horizontal() ? strip : lane;
     return {
-      x: rtl ? totalWidth - tileWidth - column * (tileWidth + gap) : column * (tileWidth + gap),
-      y: (horizontal() ? 0 : rowGap) + (horizontal() ? lane : strip) * (tileHeight + rowGap),
+      x: rtl ? totalWidth - insetX - tileWidth - column * (tileWidth + gap) : insetX + column * (tileWidth + gap),
+      y: insetY + (horizontal() ? lane : strip) * (tileHeight + rowGap),
     };
   }
   function renderWindow() {
@@ -177,7 +178,15 @@ export function mountContinuousGrid(grid, {kind, axis = "vertical", createItem, 
     const ratio = kind === "live" ? 9/16 : 3/2;
     const labels = kind === "live" ? font * 3.2 : 0;
     const naturalHeight = naturalWidth * ratio + labels;
-    if (horizontal()) {
+    if (presentation) {
+      const tiles = presentation(width,height);
+      height = Math.max(1,grid.clientHeight);
+      ({width:tileWidth, height:tileHeight, gap, rowGap, x:insetX, y:insetY, rows:shownRows} = tiles);
+      lanes = horizontal() ? tiles.rows : tiles.columns;
+      const strips = Math.ceil(rows.length/lanes);
+      totalWidth = horizontal() ? Math.max(width, 2*insetX + strips*(tileWidth+gap)-gap) : width;
+      totalHeight = horizontal() ? height : Math.max(height, 2*insetY + strips*(tileHeight+rowGap)-rowGap);
+    } else if (horizontal()) {
       lanes = Math.max(1, Math.min(20, Math.floor((height + gap) / (naturalHeight + gap))));
       tileHeight = Math.max(36, (height - (lanes - 1) * gap) / lanes);
       tileWidth = Math.max(36, (tileHeight - labels) / ratio);
@@ -191,6 +200,7 @@ export function mountContinuousGrid(grid, {kind, axis = "vertical", createItem, 
       totalWidth = width;
       totalHeight = Math.max(height, rowGap + Math.ceil(rows.length / lanes) * (tileHeight + rowGap));
     }
+    if (!presentation) insetY = horizontal() ? 0 : rowGap;
     extent.style.width = totalWidth + "px"; extent.style.height = totalHeight + "px";
     geometry++;
     const box = grid.getBoundingClientRect();

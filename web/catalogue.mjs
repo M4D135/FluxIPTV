@@ -1,5 +1,5 @@
 import { t as uiText } from "./interface-language.mjs";
-import { filmMetadata, preferredTrailer, rating, seasonDetails } from "./metadata.mjs";
+import { filmMetadata, preferredTrailer, providerScore, rating, seasonDetails } from "./metadata.mjs";
 
 /** What is kept of a subscription: no name and no password, only its end, its screens, a trial. */
 export function accountOf(value) {
@@ -449,6 +449,13 @@ export async function loadXtream(
       if (Number.isFinite(added) && added > 946684800) item.added = added * 1000;
       const mark = rating(stream);
       if (mark) item.rating = mark;
+      if (globalThis.dockWindows && type.kind !== "live") {
+        const precise = providerScore(stream);
+        if (precise) {
+          item.ratingMillis = precise;
+          item.rating = String(Math.round(precise/100)/10);
+        }
+      }
       if (type.kind === "live") {
         const number = Number(stream.num);
         if (Number.isInteger(number) && number > 0 && number < 100000) item.number = number;
@@ -466,14 +473,14 @@ export async function loadXtream(
       if (type.kind !== "live") {
         const tmdb = String(stream.tmdb ?? stream.tmdb_id ?? "").trim();
         if (/^[1-9]\d{0,8}$/.test(tmdb)) item.tmdb = tmdb;
+        if (typeof stream.genre === "string" && stream.genre.trim()) item.genre = stream.genre.trim().slice(0, 80);
+        const year = /^\d{4}/.exec(String(stream.releaseDate || stream.release_date || ""))?.[0];
+        if (year && !stream.year) item.year = year;
       }
       if (type.kind === "series") {
         seriesIDs.set(item.id, id);
         const trailer = routeTrailer(preferredTrailer(stream));
         if (trailer) item.trailer = trailer;
-        if (typeof stream.genre === "string" && stream.genre.trim()) item.genre = stream.genre.trim().slice(0, 80);
-        const year = /^\d{4}/.exec(String(stream.releaseDate || stream.release_date || ""))?.[0];
-        if (year && !stream.year) item.year = year;
       }
       else {
         if (type.kind === "live") {

@@ -1,6 +1,7 @@
 import { t as uiText, interfaceLocale, setInterfaceLanguage, staticTranslations } from "./interface-language.mjs";
 import {checkPlatformUpdate, installedRelease} from "./platform-update.mjs";
-import {historyRows,showGuide} from "./windows-catalog.mjs";
+import {displayDefaults, deskScale, posterLayout, channelLayout, catalogGroups, catalogComparator, headings} from "./windows-display.mjs";
+import {historyRows,showGuide,displayPanel} from "./windows-catalog.mjs";
 import {
   readSections,
   saveSections,
@@ -106,9 +107,17 @@ const defaultPrefs = {
     trailers: "on",
     ficheFacts: "on",
     passthrough: "off",
+    ...(globalThis.dockWindows ? displayDefaults : {}),
     catalogScrollAxis: "vertical",
 };
 const prefs = {...defaultPrefs,...storedPrefs};
+if (globalThis.dockWindows) {
+  function scaleDesktop() {
+    document.documentElement.style.setProperty("--mac", deskScale(innerWidth,innerHeight)+"px");
+  }
+  scaleDesktop();
+  window.addEventListener("resize",scaleDesktop);
+}
 // The graphics preset (Réglages › Graphismes), new in 0.9.62. A version that had only the two
 // switches leaves its choice: both on, the default, becomes « Automatique », which on an old box
 // is Fluide (« rapide doit etre vraiment rapide meme sur les boitier android ancienne gen »,
@@ -307,6 +316,13 @@ function savePref(k, v) {
   // A switch of the preset changed by hand leaves « Automatique » for the preset it was in:
   // « Chacun se change à part ; en changer un quitte Automatique », as on the Apple application.
   if ((k === "glass" || k === "motion") && prefs.quality === "auto") prefs.quality = qualityState().effective;
+  if (k === "catalogGrouping" && prefs[k] !== v) {
+    for (const room of ["films","series"]) {
+      const state = byRoom.get(room);
+      if (state) state.subgroup = "";
+    }
+    if (["films","series"].includes(route())) subgroup = "";
+  }
   prefs[k] = v;
   if (k === "quality") delete prefs.qualityApplied;
   storePut("preferences", prefs);
@@ -1523,7 +1539,7 @@ function pickHome(room, initial = false) {
   homeRoom = room;
   homeKept = null;
   if (!source || route() !== "accueil" || !$("#room-title")) return;
-  dress(initial ? "accueil" : room);
+  dress(initial && (!globalThis.dockWindows || prefs.art_accueil || prefs.theme_accueil) ? "accueil" : room);
   sayPlace();
   if (homeShelf) showHomeShelf();
 }
@@ -1567,7 +1583,7 @@ function highlightDock(target) {
   const items = [...dock.querySelectorAll(".dock-item")];
   const home = route() === "accueil" || document.body.classList.contains("is-welcome");
   const selected = target || items.find(item => item === document.activeElement) ||
-    (home && source && !document.querySelector("dialog[open]") && (keptIcon() || items.find(item => item.dataset.room === homeRoom)));
+    (!globalThis.dockWindows && home && source && !document.querySelector("dialog[open]") && (keptIcon() || items.find(item => item.dataset.room === homeRoom)));
   const index = items.indexOf(selected);
   // Fluide has no magnifier: the dock keeps its size and the tile under the remote wears a ring.
   const zoom = fluid() ? 0 : {off: 0, light: 1, normal: 1.55, strong: 2.1, maximum: 2.7}[prefs.magnify] ?? 1.55;
@@ -1764,6 +1780,21 @@ function sayHome(title, line, story = "", tile = false) {
   $("#room-title").parentNode.classList.toggle("of-tile", tile);
 }
 function homePlace() {
+  if (globalThis.dockWindows) {
+    const unit=deskScale(innerWidth,innerHeight);
+    const top=58*1.35*unit;
+    const foot=dock.getBoundingClientRect().top;
+    const zoom={off:0,light:1,normal:1.55,strong:2.1,maximum:2.7}[prefs.magnify]??1.55;
+    const growth=dock.querySelector(".dock-tile")?.offsetHeight*zoom*.36 || 0;
+    const place=homeShelves.place({top,foot:foot-growth-18*unit,unit,width:innerWidth});
+    if (place) {
+      // The title and the rail are centred above the dock, leaving room for its loupe.
+      const offset=Math.min(75*unit,Math.max(0,foot-place.shelfTop-place.metrics.cover.height-52*unit));
+      place.shelfTop+=offset;
+      place.headlineTop+=Math.min(offset,20*unit);
+    }
+    return place;
+  }
   const probe = el("i");
   probe.style.cssText = "position:absolute;visibility:hidden;width:calc(500 * var(--s))";
   document.body.append(probe);
@@ -2496,14 +2527,28 @@ function startPlayer(i, key, seconds, fallback=false) {
   }
   nowPlaying = i;
   $("#play-title").textContent = i.title;
+  if (globalThis.dockWindows) {
+    const names=playDialog.querySelector(".play-names");
+    names.querySelector(".play-meta")?.remove();
+    playDialog.querySelector(".play-logo")?.remove();
+    const live=i.kind==="live";
+    const channelNumber=live ? i.number || (projection?.byKind.live.indexOf(i) ?? -1)+1 : 0;
+    const details=live ? [uiText("En direct").toUpperCase(),channelNumber ? "N° "+channelNumber : "",i.group]
+      : [i.year,i.duration,i.genre];
+    if (live && safeImage(i.art)) names.before(image(safeImage(i.art),"play-logo"));
+    const meta=el("p",details.filter(Boolean).join(" · "),"play-meta");
+    meta.classList.toggle("live",live);
+    $("#play-title").after(meta);
+  }
   $("#play-status").textContent = "";
   showProgramme(i);
   $("#player-next").hidden = !nextEpisode(i);
-  if (!playDialog.open) globalThis.dockWindows?.playback(true);
+  const wasPlaying=playDialog.open;
+  if (!wasPlaying) globalThis.dockWindows?.playback(true);
   showDialog(playDialog);
   void offerEarlierEpisodes(i);
   const v = $("#player");
-  v.muted = prefs.muted === "on";
+  if (!globalThis.dockWindows || !wasPlaying) v.muted = prefs.muted === "on";
   v.dataset.kind = i.kind;
   const remembered=storeGet("trackChoices",{}), ownTracks={...(i.seriesKey ? remembered["series:"+i.seriesKey] : {}),...remembered[key]};
   playbackPolicy={...trackSettings(),manual:{...ownTracks,...(fallback ? playbackPolicy?.manual : {})}};
@@ -3017,6 +3062,10 @@ async function browse(path) {
     scope = rooms[path]?.kind ? path : activeScope,
     r = rooms[scope],
     kind = r.kind;
+  const windows = !!globalThis.dockWindows, windowsRoom = windows && !!rooms[path]?.kind;
+  const grouping = windowsRoom && kind!=="live" ? prefs.catalogGrouping : "provider";
+  const facets = catalogGroups(grouping,windows && prefs.catalogGroupOrder==="list",windows ? interfaceLocale : "fr",uiText);
+  if (windows) sortOrder = kind==="live" ? "" : prefs.catalogOrder;
   const frame = el(
       "section",
       null,
@@ -3083,7 +3132,27 @@ async function browse(path) {
     several.dataset.several = "";
     top.append(several);
   }
-  if (scope !== "direct") {
+  if (windows) {
+    const display = namedButton(uiText("Présentation du catalogue"),()=>{
+      const dialog=$("#message-dialog"), body=$("#message-body");
+      body.replaceChildren(el("h2",uiText("Présentation du catalogue")));
+      let changed=false;
+      displayPanel(body,prefs,(key,value)=>{
+        if (prefs[key]===value) return;
+        savePref(key,value);
+        changed=true;
+      },{live:kind==="live",grouped:windowsRoom});
+      body.append(button(uiText("Fermer"),()=>dialog.close()));
+      dialog.addEventListener("close",async()=>{
+        if(!changed || route()!==path || gen!==viewGeneration) return;
+        await browse(path);
+        main.querySelector(".catalog-presentation")?.focus({preventScroll:true});
+      },{once:true});
+      showDialog(dialog);
+    },"list");
+    display.classList.add("catalog-presentation");
+    top.append(display);
+  } else if (scope !== "direct") {
     // The list of the provider, A to Z, then the latest added first when the provider dates its
     // titles (« recupere le max d'informations depuis le flux iptv », David, 10/12).
     const dated = (projection?.byKind[kind] || []).some(item => item.added);
@@ -3134,6 +3203,7 @@ async function browse(path) {
     null,
     "media-grid " + (kind === "live" ? "channels" : "posters"),
   );
+  if (windows && kind !== "live") grid.dataset.look = prefs.catalogLook;
   const stage = el("div", null, "grid-stage glass");
   stage.append(grid);
   content.append(top, banner, stage);
@@ -3167,7 +3237,6 @@ async function browse(path) {
   side.append(sideTop);
   const items = projection?.byKind[kind] || [];
   let subset = items;
-  const windowsRoom = !!globalThis.dockWindows && !!rooms[path]?.kind;
   const watched = windowsRoom && sublist === ":watched";
   const resume = windowsRoom && kind === "movie" && sublist === ":recents";
   const personalFolder = sublist.startsWith("personal:") && path === "favoris";
@@ -3321,8 +3390,14 @@ async function browse(path) {
     selectedRegions = selectedRegions.filter(code => regions.includes(code));
     subset = selectedRegions.length ? items.filter(i => selectedRegions.includes(localeFor(i))) : items;
     const counts = new Map();
-    for (const i of subset)
-      if (i.group) counts.set(i.group, (counts.get(i.group) || 0) + 1);
+    for (let at=0; at<subset.length; at++) {
+      if (grouping!=="provider" && at && at%1024===0) {
+        await pause();
+        if (gen!==viewGeneration || route()!==path) return;
+      }
+      const key=facets.key(subset[at]);
+      if (key) counts.set(key,(counts.get(key)||0)+1);
+    }
     if (subgroup && !counts.has(subgroup)) subgroup = "";
     const allRegions = kind === "live" ? uiText("Tous les pays") : uiText("Toutes les langues");
     const lang = button(
@@ -3458,18 +3533,19 @@ async function browse(path) {
           "function",
         ),
       );
-    listRows.append(el("h3", uiText("Catégories"), "eyebrow"));
+    listRows.append(el("h3", uiText(headings[grouping]||headings.provider), "eyebrow"));
     const cats = el("div");
     listRows.append(cats);
     function categories() {
       cats.replaceChildren();
-      for (const [g, n] of [...counts].sort(([a], [b]) =>
-        a.localeCompare(b, "fr"),
-      )) {
-        if (!normalized(g).includes(normalized(categoryQuery))) continue;
+      const needle = normalized(categoryQuery);
+      const ordered = [...counts].sort(windows ? facets.compare : ([a],[b])=>a.localeCompare(b,"fr"));
+      for (const [g,n] of ordered) {
+        const label=facets.label(g);
+        if (!normalized(label).includes(needle)) continue;
         cats.append(
           sideRow(
-            g,
+            label,
             () =>
               choose(() => {
                 subgroup = g;
@@ -3522,8 +3598,10 @@ async function browse(path) {
     // Fluide lifts nothing above the grid: the selection is a plain outline (David, 10/12).
     if (!tile || fluid()) return;
     const layer = el("div", null, "catalog-foreground " + (kind === "live" ? "channels" : "posters"));
+    if (grid.dataset.look) layer.dataset.look=grid.dataset.look;
     layer.setAttribute("aria-hidden", "true");
     const face = el("div", null, "media-item" + (tile.classList.contains("is-favorite") ? " is-favorite" : ""));
+    if (tile.classList.contains("panorama")) face.classList.add("panorama");
     for (const node of tile.children) face.append(node.cloneNode(true));
     face.querySelector(".channel-preview")?.remove();
     layer.append(face);
@@ -3574,7 +3652,7 @@ async function browse(path) {
     for (let at=0; sorting && at<candidates.length; at++) {
       if (at && at % 768 === 0) { await pause(); if (!current()) return; }
       const i=candidates[at];
-      if ((!subgroup || i.group===subgroup) && (!needle || catalog?.searchKey(i).includes(needle)) && (!queryLanguages.length || queryLanguages.includes(localeFor(i))) && (!filtersActive || matchesQuery(i))) matches.push(i);
+      if ((!subgroup || facets.key(i)===subgroup) && (!needle || catalog?.searchKey(i).includes(needle)) && (!queryLanguages.length || queryLanguages.includes(localeFor(i))) && (!filtersActive || matchesQuery(i))) matches.push(i);
     }
     if (!current()) return;
     previousSearch={needle,results:matches};
@@ -3582,6 +3660,10 @@ async function browse(path) {
     if (!preordered && (sortOrder==="az" || sortOrder==="recent")) {
       const compare=sortOrder==="az" ? catalog.compare : (a,b)=>(b.added || 0)-(a.added || 0);
       ordered=await sortedCatalogRows(ordered,compare,pause,current);
+      if (!current()) return;
+    }
+    if (windows && (sortOrder==="rating" || sortOrder==="year")) {
+      ordered=await sortedCatalogRows(ordered,catalogComparator(sortOrder),pause,current);
       if (!current()) return;
     }
     rows=ordered; currentRows=rows;
@@ -3628,8 +3710,16 @@ async function browse(path) {
       }, null, "media-item");
       if (resultSelection) b.setAttribute("aria-pressed", String(resultSelection.has(reference(i))));
       b.setAttribute("aria-label", i.title);
-      const cover = sleeve(i);
+      const wide = grid.dataset.look==="wide" && i.backdrop;
+      const cover = sleeve(wide ? {...i, art:i.backdrop} : i);
       b.append(cover);
+      if (windows && kind!=="live" && (["list","wide"].includes(prefs.catalogLook) || prefs.sleeveNames==="shown")) {
+        const info=el("span",null,"poster-info");
+        info.append(el("strong",i.title),el("small",[i.year,i.duration,i.genre].filter(Boolean).join(" · ")));
+        if (prefs.catalogLook==="wide" && !wide && i.synopsis) info.append(el("span",i.synopsis));
+        b.classList.toggle("panorama",!!wide);
+        b.append(info);
+      }
       cover.append(el("span", "★", "saved-star"));
       keyFor(i).then((key) => {
         if (i.kind === "movie") markItem(cover, key);
@@ -3670,6 +3760,15 @@ async function browse(path) {
     grid.setAttribute("aria-label", header.textContent);
     catalogGrid = mountContinuousGrid(grid, {
       kind, axis:prefs.catalogScrollAxis, createItem:createTile, onViewport:positionZoom,
+      presentation:windows ? (width,height)=>{
+        const scale=deskScale(innerWidth,innerHeight);
+        if (kind==="live") return channelLayout(width,height,scale);
+        const tiles=posterLayout({width,height:height+banner.offsetHeight,scale,prefs,banner:bannerEnabled,
+          textScale:Number(document.body.style.getPropertyValue("--profile-text"))||1});
+        const target=Math.round(tiles.header)+"px";
+        if (bannerEnabled && banner.style.height!==target) banner.style.height=target;
+        return tiles;
+      } : null,
       removeItem(id, tile) {
         tileMap.delete(id);
         if (tile === selectedTile) selectedTile = null;
@@ -3731,7 +3830,7 @@ function render(returnToDock = false, entry = undefined) {
       settings(
         {
           source,
-          profiles: profilePanel, audioPreferences:profileAudio, diagnostic:()=>diagnosticPanel(player.report()),
+          profiles: profilePanel, audioPreferences:profileAudio, diagnostic:()=>diagnosticPanel(player.report(),globalThis.dockWindows ? ()=>player.report() : null),
           child: library.activeProfile.isChild,
           prefs,
           quality: qualityState,
@@ -3882,7 +3981,7 @@ mountControls(
   },
   {
     timer:()=>timerPanel(sleepTimer,nowPlaying,syncSleep),timerLabel:sleepLabel,
-    diagnostic:()=>diagnosticPanel(player.report()),archive:archiveGuide,canArchive:()=>!!nowPlaying?.parentalChannel || (nowPlaying?.kind==="live" && !!source?.programmes),
+    diagnostic:()=>diagnosticPanel(player.report(),globalThis.dockWindows ? ()=>player.report() : null),archive:archiveGuide,canArchive:()=>!!nowPlaying?.parentalChannel || (nowPlaying?.kind==="live" && !!source?.programmes),
     recoveryVersion:offerVersion,canChangeVersion:()=>remainingVersions().length>0,seekPreview:t=>thumbnails.nearest(t),
     skipSeconds: () => Number(prefs.skipSeconds) || 15,
     remote: tvRemote,
@@ -3919,15 +4018,18 @@ mountControls(
       rate.onchange = () => (video.playbackRate = Number(rate.value));
       row.append(rate);
       if (globalThis.dockWindows) {
-        const tools=el("div",null,"inline");
-        tools.append(button(uiText("Minuterie"),()=>{
-          d.close(); timerPanel(sleepTimer,nowPlaying,syncSleep);
-        },"clock"),button(uiText("Diagnostic de lecture"),()=>{
-          d.close(); diagnosticPanel(player.report());
-        },"list"));
-        if(nowPlaying?.parentalChannel || (nowPlaying?.kind==="live" && source?.programmes))
-          tools.append(button(uiText("Guide et replay"),()=>{d.close();void archiveGuide();},"guide"));
-        b.append(tools);
+        const close=()=>d.close();
+        const playback={video,row,timer:()=>timerPanel(sleepTimer,nowPlaying,syncSleep)};
+        const change=section=>{
+          const layout=settings({playback,prefs,save:savePref,goBack:close,source,
+            audioPreferences:profileAudio, diagnostic:()=>diagnosticPanel(player.report(),()=>player.report())},section,change);
+          b.replaceChildren(layout);
+          layout.querySelector(".sidebar .selected")?.focus({preventScroll:true});
+        };
+        change("Vidéo");
+        showDialog(d);
+        d.addEventListener("close",()=>{if(!d.open) b.replaceChildren();},{once:true});
+        return;
       }
       b.append(
         row,
