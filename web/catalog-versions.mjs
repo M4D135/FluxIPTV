@@ -1,100 +1,167 @@
 // Work identities for presentation only. The raw catalogue and playable IDs stay intact.
 // No network request, stream URL, account or credential participates in an identity.
-const fold = value => String(value ?? "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim().replace(/\s+/g, " ");
-const words = value => fold(value).match(/[\p{L}\p{N}]+/gu) ?? [];
+//
+// The whole list passes here at every launch, and a television box counted nothing for ten
+// seconds over 165 000 titles (« sur android au lancement? pendant 10s on a ça, ensuite ça va »,
+// David, 18/12). What follows gives the same identities, to the character, as the plain reading
+// kept in Tests/Web/catalog-identity-equivalence.test.mjs; it only spares the work a title does
+// not need.
+const foreign = /[^\x00-\x7f]/, accents = /\p{M}/gu, blanks = /\s+/g, gap = /\s+/, letters = /[\p{L}\p{N}]+/gu;
+// Nothing in ASCII decomposes nor is a mark: only the other texts pay for the normalisation.
+const fold = value => { const text = String(value ?? ""); return (foreign.test(text) ? text.normalize("NFD").replace(accents, "") : text).toLowerCase().trim().replace(blanks, " "); };
+// A word between two blanks holds none: plain, its lower case is all of its folding.
+const foldWord = word => foreign.test(word) ? fold(word) : word.toLowerCase();
+const words = value => fold(value).match(letters) ?? [];
 const marks = new Set("4k uhd fhd hd sd hdr hdr10 dv 2160p 1080p 720p 480p hevc h264 h265 x264 x265 avc bluray bdrip webrip webdl vf vff vfq vo vost vostfr multi french english truefrench aac ac3 dts atmos".split(" "));
 const languages = new Set("fr en es it de pt nl pl tr ar uk ru ja ko zh vf vff vfq vo vost vostfr multi".split(" "));
-const yearOf = value => /^(18|19|20|21)\d{2}(?:$|-)/.test(String(value ?? "")) ? Number(String(value).slice(0, 4)) : null;
+const editions = ["extended", "remastered", "imax", "uncut", "director", "longue", "theatrical"], edition = /extended|remastered|imax|uncut|director|longue|theatrical/;
+const yearStart = /^(18|19|20|21)\d{2}(?:$|-)/, number = /^[1-9]\d{0,8}$/, episode = /^episode-/, bracket = /[[(]/;
+const languagePrefix = /^(?:\[|\|)?([a-z]{2,6})(?:\]|\||\s*[-:–—])\s*/i, bracketed = /\(([^()]*)\)|\[([^\[\]]*)\]/g;
+const signs = /^[|_–—-]+|[|_–—-]+$/g, onlySigns = /^[|_–—-]*$/, fourDigits = /^\d{4}$/;
+const sign = code => code === 45 || code === 95 || code === 124 || code === 8211 || code === 8212;
+const yearOf = value => { if (value == null) return null; const text = String(value); return yearStart.test(text) ? Number(text.slice(0, 4)) : null; };
+const quote = JSON.stringify;
 
+// What identity() found beside the text it returns: how the key of the work opens, its year,
+// its director. One title is read at a time, and 165 000 small objects are not made for them.
+let opening = "", year = null, director = null;
+function unbracket(original, a, b) {
+  const part = (a ?? b).trim(), knownYear = yearOf(part);
+  if (knownYear != null && part.length === 4) { year ??= knownYear; return " "; }
+  // « (2021 VF) »: a year among the labels of the file.
+  const inside = words(part), years = inside.filter(word => fourDigits.test(word) && word >= "1880" && word <= "2100");
+  if (years.length > 1 || !inside.every(word => marks.has(word) || languages.has(word) || years.includes(word))) return original;
+  if (years.length) year ??= Number(years[0]);
+  return " ";
+}
+function technical(parts, place, neighbour, title) {
+  const part = parts[place], bare = sign(part.charCodeAt(0)) || sign(part.charCodeAt(part.length - 1)) ? part.replace(signs, "") : part;
+  // The sign that parted a label from the name goes with it.
+  if (!bare) return true;
+  if (!marks.has(bare)) return false;
+  // « Johnny English » is a name; « Dune ENGLISH » and « Dune | English » say the language of a file.
+  if (bare !== "english" && bare !== "french") return true;
+  if (part !== bare || onlySigns.test(parts[neighbour])) return true;
+  const written = title.trim().split(gap)[place];
+  return title !== title.toUpperCase() && written === written.toUpperCase();
+}
+// The key of a work is JSON.stringify([base, year, director]), and its base is itself
+// JSON.stringify([scope, "tmdb", number, edition]) (or "name", or "guide"), the scope being
+// JSON.stringify([source, kind]): the same hundred characters open the key of every film of a
+// list. They are written once for a source, and each title only adds what is its own.
+const open = text => '["' + quote(text).slice(1, -1);
+const openings = (source, kind) => { const scope = "[" + quote(quote([source, kind])); return { guide: open(scope + ',"guide",'), tmdb: open(scope + ',"tmdb","'), name: open(scope + ',"name",') }; };
+let lastSource, lastLive = null, lastFilm = null;
+function openingsOf(source, live) {
+  if (typeof source !== "string") return openings(source, live ? "live" : "movie");
+  if (source !== lastSource) { lastSource = source; lastLive = lastFilm = null; }
+  return live ? lastLive ??= openings(source, "live") : lastFilm ??= openings(source, "movie");
+}
+
+/**
+ * What a title adds to the opening of its key, or null when it has no identity. opening + this
+ * text, unescaped, is the base two versions of one work share.
+ */
 function identity(item, sourceID) {
-  if (!item || !["movie", "live"].includes(item.kind) || item.isSeriesCollection || item.season != null || item.episode != null || /^episode-/.test(item.id)) return null;
-  const tmdb = String(item.tmdb ?? item.tmdbID ?? "").trim();
-  const validTMDB = /^[1-9]\d{0,8}$/.test(tmdb);
-  let year = yearOf(item.year), title = String(item.title ?? item.name ?? "").trim();
-  if (item.kind !== "live" && !validTMDB && year == null && !/[[(]/.test(title)) return null;
-  const prefix = /^(?:\[|\|)?([a-z]{2,6})(?:\]|\||\s*[-:–—])\s*/i.exec(title);
-  if (prefix && languages.has(prefix[1].toLowerCase())) title = title.slice(prefix[0].length);
-  title = title.replace(/\(([^()]*)\)|\[([^\[\]]*)\]/g, (original, a, b) => {
-    const part = (a ?? b).trim(), knownYear = yearOf(part);
-    if (knownYear != null && part.length === 4) { year ??= knownYear; return " "; }
-    // « (2021 VF) »: a year among the labels of the file.
-    const inside = words(part), years = inside.filter(word => /^\d{4}$/.test(word) && word >= "1880" && word <= "2100");
-    if (years.length > 1 || !inside.every(word => marks.has(word) || languages.has(word) || years.includes(word))) return original;
-    if (years.length) year ??= Number(years[0]);
-    return " ";
-  });
-  const written = title.trim().split(/\s+/), parts = written.map(fold), lower = title !== title.toUpperCase();
-  const separator = value => /^[|_–—-]*$/.test(value);
-  const technical = (place, neighbour) => {
-    const bare = parts[place].replace(/^[|_–—-]+|[|_–—-]+$/g, "");
-    // The sign that parted a label from the name goes with it.
-    if (!bare) return true;
-    if (!marks.has(bare)) return false;
-    // « Johnny English » is a name; « Dune ENGLISH » and « Dune | English » say the language of a file.
-    if (bare !== "english" && bare !== "french") return true;
-    return parts[place] !== bare || separator(parts[neighbour]) || (lower && written[place] === written[place].toUpperCase());
-  };
-  let low = 0, high = parts.length;
-  while (high - low > 1 && technical(high - 1, high - 2)) high--;
-  while (high - low > 1 && technical(low, low + 1)) low++;
-  const name = parts.slice(low, high).join(" ").trim();
-  if (!name) return null;
-  const source = item.sourceID ?? sourceID ?? "current";
-  const scope = JSON.stringify([source, item.kind]);
-  if (item.kind === "live") {
-    const guide = typeof item.guide === "string" ? item.guide.trim() : typeof item.epgChannelID === "string" ? item.epgChannelID.trim() : "";
+  if (!item) return null;
+  const kind = item.kind, live = kind === "live";
+  if ((!live && kind !== "movie") || item.isSeriesCollection || item.season != null || item.episode != null || episode.test(item.id)) return null;
+  let guide = "", tmdb = "", validTMDB = false;
+  year = director = null;
+  if (live) {
+    // A channel without a guide has no identity, whatever its name: nothing of it is read.
+    guide = typeof item.guide === "string" ? item.guide.trim() : typeof item.epgChannelID === "string" ? item.epgChannelID.trim() : "";
     if (!guide) return null;
-    return { base: JSON.stringify([scope, "guide", guide, name, fold(item.group)]), year: null, director: null };
+  } else {
+    const given = item.tmdb ?? item.tmdbID;
+    if (given != null) { tmdb = String(given).trim(); validTMDB = number.test(tmdb); }
+    year = yearOf(item.year);
   }
-  const list = words(name), tokens = new Set(list);
-  // « La Longue Marche » is no edition: only « version longue » is.
-  const long = list.some((word, place) => word === "longue" && list[place - 1] === "version");
-  const edition = ["extended", "remastered", "imax", "uncut", "director", "longue", "theatrical"].filter(word => word === "longue" ? long : tokens.has(word)).join(",");
-  const director = fold(item.director) || null;
-  if (validTMDB) return { base: JSON.stringify([scope, "tmdb", tmdb, edition]), year, director };
-  if (year == null) return null;
-  return { base: JSON.stringify([scope, "name", name, edition]), year, director };
+  let title = String(item.title ?? item.name ?? "").trim();
+  if (!live && !validTMDB && year == null && !bracket.test(title)) return null;
+  const prefix = languagePrefix.exec(title);
+  if (prefix && languages.has(prefix[1].toLowerCase())) title = title.slice(prefix[0].length);
+  if (bracket.test(title)) title = title.replace(bracketed, unbracket);
+  // Nor has a film without a number or a year, whatever is left of its name.
+  if (!live && !validTMDB && year == null) return null;
+  const plain = !foreign.test(title), parts = plain ? title.toLowerCase().trim().split(gap) : title.trim().split(gap).map(foldWord);
+  let low = 0, high = parts.length;
+  while (high - low > 1 && technical(parts, high - 1, high - 2, title)) high--;
+  while (high - low > 1 && technical(parts, low, low + 1, title)) low++;
+  const name = (high - low === parts.length ? parts : parts.slice(low, high)).join(" ").trim();
+  if (!name) return null;
+  const from = openingsOf(item.sourceID ?? sourceID ?? "current", live);
+  if (live) { year = null; opening = from.guide; return quote(guide) + "," + quote(name) + "," + quote(fold(item.group)) + "]"; }
+  // A plain name is already folded. An edition is a whole word of the name: a name which holds
+  // none of them, even inside a word, has no edition.
+  const folded = plain ? name : fold(name);
+  let cut = "";
+  if (edition.test(folded)) {
+    const list = folded.match(letters) ?? [], tokens = new Set(list);
+    // « La Longue Marche » is no edition: only « version longue » is.
+    const long = list.some((word, place) => word === "longue" && list[place - 1] === "version");
+    cut = editions.filter(word => word === "longue" ? long : tokens.has(word)).join(",");
+  }
+  if (item.director != null) director = fold(item.director) || null;
+  if (validTMDB) { opening = from.tmdb; return tmdb + '","' + cut + '"]'; }
+  opening = from.name;
+  return quote(name) + ',"' + cut + '"]';
 }
 
 /** Index only groups/aliases. All arrays still refer to the raw catalogue's items. */
 function* prepareVersions(items, { sourceID = "current", previous } = {}) {
   let work = 0;
-  const byID = new Map(), buckets = new Map();
+  // A bucket holds the titles of one base, three places for each: the item, its year, its
+  // director. The buckets stay in the order their first title came.
+  const byID = new Map(), tables = new Map(), buckets = [];
   for (const item of items) {
     if (++work % 512 === 0) yield;
     if (!item || typeof item.id !== "string" || !item.id || byID.has(item.id)) continue;
     byID.set(item.id, item);
-    const info = identity(item, sourceID);
-    if (!info) continue;
-    if (!buckets.has(info.base)) buckets.set(info.base, { rows: [], years: new Set(), directors: new Set() });
-    const bucket = buckets.get(info.base);
-    bucket.rows.push({ item, info });
-    if (info.year != null) bucket.years.add(info.year);
-    if (info.director) bucket.directors.add(info.director);
+    const own = identity(item, sourceID);
+    if (own === null) continue;
+    let table = tables.get(opening);
+    if (!table) tables.set(opening, table = new Map());
+    const bucket = table.get(own);
+    if (!bucket) { const made = { opening, own, rows: [item, year, director], year, years: false, director, directors: false }; table.set(own, made); buckets.push(made); continue; }
+    bucket.rows.push(item, year, director);
+    if (year != null) { if (bucket.year == null) bucket.year = year; else if (bucket.year !== year) bucket.years = true; }
+    if (director) { if (!bucket.director) bucket.director = director; else if (bucket.director !== director) bucket.directors = true; }
   }
-  const partitions = new Map();
-  for (const [base, bucket] of buckets) {
-    for (const { item, info } of bucket.rows) {
+  const groups = new Map(), aliases = new Map(), workByID = new Map();
+  const follows = previous?.sourceID === sourceID, representativeByKey = follows ? new Map() : null;
+  for (const bucket of buckets) {
+    const rows = bucket.rows, start = bucket.opening + quote(bucket.own).slice(1) + ",", mixed = bucket.years || bucket.directors;
+    // The versions of a work nearly always agree on its year and its director: one key for all.
+    const key = mixed ? "" : start + quote(bucket.year ?? "?") + "," + quote(bucket.director ?? "?") + "]";
+    if (rows.length === 3) {
+      // A title alone in its work is its own representative, and no group.
       if (++work % 512 === 0) yield;
-      const year = bucket.years.size > 1 ? info.year ?? "id:" + item.id : bucket.years.values().next().value ?? "?";
-      const director = bucket.directors.size > 1 ? info.director ?? "id:" + item.id : bucket.directors.values().next().value ?? "?";
-      const key = JSON.stringify([base, year, director]);
-      if (!partitions.has(key)) partitions.set(key, []);
-      partitions.get(key).push(item);
+      if (++work % 512 === 0) yield;
+      workByID.set(rows[0].id, key);
+      if (follows) representativeByKey.set(key, rows[0].id);
+      continue;
+    }
+    const partitions = new Map();
+    for (let at = 0; at < rows.length; at += 3) {
+      if (++work % 512 === 0) yield;
+      const item = rows[at];
+      const part = mixed ? start + quote(bucket.years ? rows[at + 1] ?? "id:" + item.id : bucket.year ?? "?") + "," + quote(bucket.directors ? rows[at + 2] ?? "id:" + item.id : bucket.director ?? "?") + "]" : key;
+      const list = partitions.get(part);
+      if (list) list.push(item); else partitions.set(part, [item]);
+    }
+    for (const [part, list] of partitions) {
+      const representative = list.reduce((first, item) => item.id < first.id ? item : first);
+      if (follows) representativeByKey.set(part, representative.id);
+      if (list.length > 1) groups.set(representative.id, list);
+      for (const item of list) {
+        if (++work % 512 === 0) yield;
+        workByID.set(item.id, part);
+        if (item.id !== representative.id) aliases.set(item.id, representative.id);
+      }
     }
   }
-  const groups = new Map(), aliases = new Map(), workByID = new Map(), representativeByKey = new Map();
-  for (const [key, rows] of partitions) {
-    const representative = rows.reduce((first, item) => item.id < first.id ? item : first);
-    representativeByKey.set(key, representative.id);
-    if (rows.length > 1) groups.set(representative.id, rows);
-    for (const item of rows) {
-      if (++work % 512 === 0) yield;
-      workByID.set(item.id, key);
-      if (item.id !== representative.id) aliases.set(item.id, representative.id);
-    }
-  }
-  if (previous?.sourceID === sourceID) for (const [id, key] of previous.workByID) {
+  if (follows) for (const [id, key] of previous.workByID) {
     if (byID.has(id)) continue;
     const current = representativeByKey.get(key);
     if (current) { aliases.set(id, current); workByID.set(id, key); }

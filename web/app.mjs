@@ -316,8 +316,21 @@ function route() {
 function activeKind() {
   return rooms[activeScope]?.kind || "live";
 }
+/**
+ * How many titles of a kind the list holds, or null while it cannot be told. The catalogue is made
+ * after the list is read, and takes seconds on a box: « 0 séries » stood there meanwhile (« sur
+ * android au lancement? pendant 10s on a ça, ensuite ça va », David, 18/12). The list itself gives
+ * the same figure, unless this profile is kept from a part of it.
+ */
+let tally = { items: null, byKind: {} };
 function count(kind) {
-  return projection?.byKind[kind]?.length || 0;
+  if (projection) return projection.byKind[kind]?.length || 0;
+  if (!source?.items || library.restricts()) return null;
+  if (tally.items !== source.items) {
+    tally = { items: source.items, byKind: {} };
+    for (const item of source.items) tally.byKind[item.kind] = (tally.byKind[item.kind] || 0) + 1;
+  }
+  return tally.byKind[kind] || 0;
 }
 function savePref(k, v) {
   // A switch of the preset changed by hand leaves « Automatique » for the preset it was in:
@@ -542,11 +555,20 @@ function applyComfort() {
   document.body.classList.toggle("profile-reduce-motion", p.reduceMotion);
 }
 const observationKey = () => "catalog:" + library.activeProfileID + ":" + sourceScope();
-async function rebuildProjection(observe = false) {
+/**
+ * `kept`: the same list, read again for the same profile. What is on screen stays usable until the
+ * new catalogue replaces it at once; any other change takes the old one away first, so that a
+ * profile never sees what another one was shown.
+ */
+async function rebuildProjection(observe = false, kept = false) {
   projectionJob?.abort();
   const job = projectionJob = new AbortController(), origin = source;
-  indexed = null; projection = null; visibleItems = []; itemKeys.clear(); itemHistoryKeys.clear(); homePicks = null; resultSelection = null;
-  shelfCache=new Map(); observeSeriesJob?.abort();
+  const forget = () => {
+    indexed = null; projection = null; visibleItems = []; itemKeys.clear(); itemHistoryKeys.clear(); homePicks = null; resultSelection = null;
+    shelfCache=new Map();
+  };
+  if (!kept || !origin) forget();
+  observeSeriesJob?.abort();
   if (!origin) return;
   const scope = sourceScope(), aliasKey = "aliases:" + scope, watchKey = observationKey();
   try {
@@ -556,22 +578,33 @@ async function rebuildProjection(observe = false) {
     if (job.signal.aborted || source !== origin) return;
     await migrateVariantKeys(made,job);
     if (job.signal.aborted || source !== origin) return;
+    if (kept) { forget(); forgetLocales(); }
     projection = made; visibleItems = made.rows; indexed = null;
-    if (made.ledger.length) void saveAliases(aliasKey, made.ledger).catch(() => {
-      if (!job.signal.aborted) console.warn("Catalogue : index des variantes indisponible.");
-    });
-    const changes = await (observe && !origin.partial && made.rows.length
-      ? recordObservation(watchKey, made.collapse(made.rows).map(i => made.stableID(i.id)))
-      : readObservation(watchKey)).catch(() => undefined);
-    if (job.signal.aborted || source !== origin) return;
-    observation = changes;
-    if (observe) void observeFollowed(origin,scope);
-    prepareIndex(); render(false, sameKey());
+    prepareIndex(); render(false, waitingKey() ? undefined : sameKey());
+    void noteCatalogue();
   } catch (error) {
     if (job.signal.aborted) return;
     notice(uiText("Bibliothèque"), uiText("Impossible de préparer le catalogue local."));
   }
+  // Behind the screen: what was added since the last time is only read in the profiles, and
+  // writing it down held the first screen half a second more on a box.
+  async function noteCatalogue() {
+    const made = projection, superseded = () => job.signal.aborted || source !== origin;
+    if (made.ledger.length) void saveAliases(aliasKey, made.ledger).catch(() => {
+      if (!job.signal.aborted) console.warn("Catalogue : index des variantes indisponible.");
+    });
+    await atRest();
+    if (superseded()) return;
+    const changes = await (observe && !origin.partial && made.rows.length
+      ? recordObservation(watchKey, made.collapse(made.rows).map(i => made.stableID(i.id)))
+      : readObservation(watchKey)).catch(() => undefined);
+    if (superseded()) return;
+    observation = changes;
+    if (observe) void observeFollowed(origin,scope);
+  }
 }
+/** A room waiting for its catalogue has nothing but the way back to hold the remote: its titles take it over. */
+const waitingKey = () => Boolean(main.querySelector(".awaits-catalog .side-title")?.contains(document.activeElement));
 /**
  * The key that has the remote, to be found again in the same screen drawn anew. The catalogue is
  * made after the list is read — « Actualiser », a check in the background, another profile —
@@ -585,16 +618,19 @@ function sameKey() {
   // The page of the Réglages is drawn again the same: its keys keep their order. Elsewhere a key
   // is known by its name — the axis of the catalogue, the filters, the order.
   const place = route() === "reglages" ? keys().indexOf(at) : -1;
-  const name = key => key.getAttribute("aria-label") || key.textContent.trim();
+  // The figure beside a category is no part of its name: a list read again changes it.
+  const name = key => key.getAttribute("aria-label") ||
+    [...key.childNodes].filter(node => node.nodeName !== "SMALL").map(node => node.textContent).join("").trim();
   const named = name(at);
-  const again = tile ? () => main.querySelector('.media-item[data-favorite-key="' + CSS.escape(tile) + '"]')
+  const again = tile ? () => main.querySelector('.media-item[data-favorite-key="' + CSS.escape(tile) + '"]') ||
+      main.querySelector('.media-item[aria-selected="true"]')
     : at.dataset.refresh !== undefined ? () => main.querySelector("[data-refresh]")
       : at.id ? () => document.getElementById(at.id)
         : place >= 0 ? () => keys()[place]
           : named ? () => keys().find(key => key.tagName === at.tagName && name(key) === named) : undefined;
   // A key the new drawing kept — the field of the search —, or one the remote went to meanwhile,
   // is left as it is: only a remote left on nothing is given its key back.
-  return again && (() => (at.isConnected || document.activeElement !== document.body ? undefined : again()));
+  return again && Object.assign(() => (at.isConnected || document.activeElement !== document.body ? undefined : again()), { tile: Boolean(tile) });
 }
 function spoiler(ep, key) {
   return profileSettings().hideSpoilers && !viewed[key]?.completed && !revealedEpisodes.has(key);
@@ -605,7 +641,9 @@ function cleanEpisode(ep, key) {
 // The keys of a whole list held a box for seconds in one go (Favoris: 0,9 s at ×6 for 50 000
 // titles, 10/12): they are made by small batches, the page drawing in between, and at rest after a
 // list arrives when favourites or recent titles will ask for them.
-const pause = () => globalThis.scheduler?.yield ? globalThis.scheduler.yield() : new Promise(resolve => {
+// Each time behind what already waits its turn: scheduler.yield() comes back before it, and a room
+// opened from the bar was only drawn once the whole catalogue and its keys were made (18/12).
+const pause = () => new Promise(resolve => {
   const channel = new MessageChannel();
   channel.port1.onmessage = () => { channel.port1.close(); channel.port2.close(); resolve(); };
   channel.port2.postMessage(0);
@@ -638,8 +676,12 @@ function prepareIndex() {
   const wanted = recent.length || Object.values(favorites).some(keys => keys.length) || pinnedKeys().length ||
     readSections().some(section => section.keys.length);
   if (!wanted || !source) return;
+  void atRest().then(indexItems);
+}
+/** Once the page has nothing to draw nor to answer, or four seconds later. */
+function atRest() {
   const idle = window.requestIdleCallback || (run => setTimeout(run, 300));
-  idle(() => { void indexItems(); }, { timeout: 4000 });
+  return new Promise(resolve => idle(resolve, { timeout: 4000 }));
 }
 const episodeRefs = new Map(Object.entries(storeGet("episodeRefs",{}))), guideCache = new Map();
 let previousSelectionAction, observeSeriesJob;
@@ -1230,14 +1272,10 @@ async function refresh() {
     if (!data.programmes) { delete old.programmes; delete old.guideURL; }
     Object.assign(old, data);
     old.partial = !!data.partial;
-    void rebuildProjection(true);
-    indexed = null;
-    itemKeys.clear();
-    forgetLocales();
+    void rebuildProjection(true, true);
     // A part that did not answer is asked for again at the next check.
     if (!data.partial) listDate = Date.now();
     void keepList(old);
-    prepareIndex();
     render(false, asked);
   } catch {
     sync.end();
@@ -1262,7 +1300,6 @@ async function silentListRefresh(atLaunch = false) {
   const due = atLaunch ? isDue(listDate, prefs.listRefresh) : isDueWhileOpen(listDate, prefs.listRefresh);
   if (!due) return;
   const old = source;
-  const tileKey = document.activeElement?.closest?.(".media-item")?.dataset.favoriteKey;
   listRefreshing = true;
   const job = new AbortController();
   try {
@@ -1273,14 +1310,10 @@ async function silentListRefresh(atLaunch = false) {
     if (!data.programmes) { delete old.programmes; delete old.guideURL; }
     Object.assign(old, data);
     old.partial = !!data.partial;
-    void rebuildProjection(true);
-    indexed = null;
-    itemKeys.clear();
-    forgetLocales();
     listDate = Date.now();
     void keepList(old);
-    prepareIndex();
-    render(false, tileKey ? () => main.querySelector('.media-item[data-favorite-key="' + CSS.escape(tileKey) + '"]') : undefined);
+    // It draws the screen itself, once, when the new catalogue is ready.
+    await rebuildProjection(true, true);
   } catch {
     // In the background: the list on screen stays usable, and its provider answers at the next check.
   } finally {
@@ -1532,10 +1565,13 @@ function clock() {
 }
 function describeHome(room) {
   const r = rooms[room];
-  if (r.kind)
+  if (r.kind) {
+    const held = count(r.kind);
+    if (held === null) return uiText("Chargement du catalogue…");
     return room === "direct"
-      ? textCount(count(r.kind), "chaîne en direct", "chaînes en direct")
-      : textCount(count(r.kind), r.one, r.many);
+      ? textCount(held, "chaîne en direct", "chaînes en direct")
+      : textCount(held, r.one, r.many);
+  }
   if (room === "recherche")
     return (
       uiText({ live: "Rechercher une chaîne", series: "Rechercher une série", movie: "Rechercher un film" }[activeKind()])
@@ -3241,13 +3277,13 @@ async function browse(path, previousRow) {
     // titles (« recupere le max d'informations depuis le flux iptv », David, 10/12).
     const dated = (projection?.byKind[kind] || []).some(item => item.added);
     const orders = ["", "az", ...(dated ? ["recent"] : [])];
-    if (!orders.includes(sortOrder)) sortOrder = "";
+    if (projection && !orders.includes(sortOrder)) sortOrder = "";
     const orderNames = { "": "liste du fournisseur", az: "A à Z", recent: "les plus récents" };
     const order = namedButton(uiText("Changer l’ordre des titres"), () => {
       sortOrder = orders[(orders.indexOf(sortOrder) + 1) % orders.length];
       page = 0;
       named();
-      draw();
+      redrawSearch?.();
     }, "list");
     const named = () => order.title = uiText("Ordre des titres : %@", uiText(orderNames[sortOrder]));
     named();
@@ -3320,7 +3356,21 @@ async function browse(path, previousRow) {
     ),
   );
   side.append(sideTop);
-  const items = projection?.byKind[kind] || [];
+  function sayLoading() {
+    if (gen !== viewGeneration || grid.childNodes.length) return;
+    grid.classList.add("empty-grid");
+    grid.append(icon("refresh"), el("h2", uiText("Chargement du catalogue…")));
+  }
+  // Without its catalogue a room has no list to offer: an empty one would say « Aucun titre », and
+  // forget the countries and the category that were kept for it.
+  if (!projection) {
+    frame.classList.add("awaits-catalog");
+    sayLoading();
+    if (path === "recherche" && !query) search.focus();
+    return;
+  }
+  setTimeout(sayLoading, 500);
+  const items = projection.byKind[kind] || [];
   let subset = items;
   const watched = windowsRoom && sublist === ":watched";
   const resume = windowsRoom && kind === "movie" && sublist === ":recents";
@@ -3342,13 +3392,16 @@ async function browse(path, previousRow) {
   }
   const favoriteKeys = new Map(Object.keys(favorites).map(name => [name, savedKeys(name)]));
   const hasFavorites = [...favoriteKeys.values()].some(keys => keys.length);
-  const favoriteIndex = hasFavorites ? await indexItems() : new Map();
+  // The keys of a whole list take seconds on a box: a room opens without them, and says how many
+  // favourites it holds when they are read.
+  const keysFirst = path === "favoris" || keysNeeded || activeQuery.watched !== "any";
+  const favoriteIndex = hasFavorites && keysFirst ? await indexItems() : new Map();
   if (gen !== viewGeneration || route() !== path) return;
   // A list counts all it holds, whatever the languages kept of its kind: three Spanish series
   // kept, the series filtered on French, and every list said 0 (David, 10/12 : « gros souci
   // favoris zero dans serie-favoris et dans menu favoris full »).
-  const listCount = (keys, mediaKind) => keys.reduce((count, key) =>
-    count + Number(favoriteIndex.get(key)?.kind === mediaKind), 0);
+  const listCount = (keys, mediaKind, index = favoriteIndex) => keys.reduce((count, key) =>
+    count + Number(index.get(key)?.kind === mediaKind), 0);
   if (path === "recherche" || path === "favoris") {
     for (const [k, which] of Object.entries(rooms).filter(([, v]) => v.kind)) {
       if (path === "recherche") {
@@ -3563,6 +3616,23 @@ async function browse(path, previousRow) {
       sideTop.after(guide);
     }
     listRows.append(catInput, lang);
+    const starred = sideRow(
+      uiText("Favoris"),
+      () =>
+        choose(() => {
+          sublist = "Favoris";
+          subgroup = "";
+        }),
+      "star",
+      sublist === "Favoris",
+      listCount(favoriteKeys.get("Favoris"), kind),
+      "function starred",
+    );
+    if (hasFavorites && !keysFirst) {
+      const held = starred.querySelector("small");
+      held.textContent = "";
+      void indexItems().then(index => { held.textContent = String(listCount(favoriteKeys.get("Favoris"), kind, index)); });
+    }
     listRows.append(
       sideRow(
         r.all,
@@ -3576,18 +3646,7 @@ async function browse(path, previousRow) {
         subset.length,
         "function",
       ),
-      sideRow(
-        uiText("Favoris"),
-        () =>
-          choose(() => {
-            sublist = "Favoris";
-            subgroup = "";
-          }),
-        "star",
-        sublist === "Favoris",
-        listCount(favoriteKeys.get("Favoris"), kind),
-        "function starred",
-      ),
+      starred,
     );
     if (windowsRoom) {
       const label = {live:"Chaînes récentes",movie:"Derniers films vus",series:"Dernières séries vues"}[kind];
@@ -3882,7 +3941,7 @@ async function browse(path, previousRow) {
   gridObserver = new ResizeObserver(positionZoom);
   gridObserver.observe(stage);
   redrawSearch = draw;
-  draw();
+  gridDrawn = draw();
   if (typeof previousRow==="number" && listRows.classList.contains("guide-scopes")) {
     // Off-screen rows have estimated heights. Keep the chosen button at the
     // same screen coordinate as its neighbours acquire their real heights.
@@ -3906,7 +3965,7 @@ function roomEntry() {
   return (route() === "accueil" && homeShelf?.entry()) || main.querySelector(".welcome-load") || main.querySelector('.media-item[aria-selected="true"]') ||
     main.querySelector(".media-item") || main.querySelector(".sidebar button.selected") || main.querySelector("button");
 }
-let drawnRoute;
+let drawnRoute, gridDrawn;
 /** `entry` finds the key the remote was on, when the same screen is drawn again. */
 function render(returnToDock = false, entry = undefined) {
   catalogGrid?.destroy(); catalogGrid = null;
@@ -3968,8 +4027,11 @@ function render(returnToDock = false, entry = undefined) {
     home();
   } else {
     if (rooms[p]?.kind) activeScope = p;
-    browse(p).then(() => {
-      const key = route() === p && entry?.();
+    browse(p).then(async () => {
+      const held = () => route() === p && entry?.();
+      let key = held();
+      // The titles of a category are sorted out behind the room: the one that had the remote comes with them.
+      if (!key && entry?.tile) { await gridDrawn; key = held(); }
       if (key) key.focus({ preventScroll: true });
       else if (tvRemote && route() === p && document.activeElement === document.body) roomEntry()?.focus();
     });

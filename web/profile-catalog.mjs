@@ -6,13 +6,15 @@ import { normalized } from "./desktop.mjs";
 export function itemReference(scope, id) { return scope + ":" + id; }
 
 export async function projectCatalogue(raw, scope, library, ledger, pause, signal) {
-  const hidden = new Set(library.activeProfile.hiddenIDs);
+  const profile = library.activeProfile, hidden = new Set(profile.hiddenIDs);
+  // Most profiles hide nothing and correct nothing: their titles are not asked about one by one.
+  const open = library.restricts?.() === false, corrects = profile.overrides?.length !== 0;
   const saved = new Map(ledger || []), permitted = [];
   const ref = id => itemReference(scope, id);
   for (let at = 0; at < raw.length; at++) {
     if (at && at % 512 === 0) { await pause(); if (signal.aborted) throw new DOMException("Aborted", "AbortError"); }
     const item = raw[at];
-    if (saved.has(item.id) || library.allows(ref(item.id), { sourceID: scope, group: item.group })) permitted.push(item);
+    if (open || saved.has(item.id) || library.allows(ref(item.id), { sourceID: scope, group: item.group })) permitted.push(item);
   }
   const versions = await buildCatalogVersionsAsync(permitted, { sourceID: scope }, pause, signal);
   const retained = new Map(saved), byWork = new Map(), rows = [], byKind = {live: [], movie: [], series: []};
@@ -26,7 +28,7 @@ export async function projectCatalogue(raw, scope, library, ledger, pause, signa
     const changed=previous && previous!==work;
     const exact=changed ? "revision-"+await digest(work || JSON.stringify([scope,id,rawItem.kind,rawItem.title,rawItem.year])) : id;
     if (changed) personalIDs.set(id,exact);
-    if (!library.allows(ref(exact), {sourceID:scope,group:rawItem.group})) continue;
+    if (!open && !library.allows(ref(exact), {sourceID:scope,group:rawItem.group})) continue;
     // Persist only identities which have actually had variants, including retired variants.
     if (work && (versions.groups.has(versions.representativeID(id)) || byWork.has(work))) {
       if (!byWork.has(work)) {
@@ -37,8 +39,8 @@ export async function projectCatalogue(raw, scope, library, ledger, pause, signa
       workIDs.set(id, byWork.get(work));
     }
     const stable = workIDs.get(id) || exact;
-    if (hidden.has(ref(stable))) continue;
-    const item = library.corrected(rawItem, ref(stable));
+    if (!open && hidden.has(ref(stable))) continue;
+    const item = corrects ? library.corrected(rawItem, ref(stable)) : rawItem;
     byID.set(id, item); byPersonalID.set(exact,item); rows.push(item); byKind[item.kind]?.push(item);
   }
   const currentWorks = new Map();

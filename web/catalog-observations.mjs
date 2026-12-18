@@ -12,7 +12,7 @@ async function update(key, transform) {
     return await new Promise((resolve, reject) => {
       const tx = db.transaction("records", transform ? "readwrite" : "readonly"), store = tx.objectStore("records");
       const read = store.get(key); let result;
-      read.onsuccess = () => { result = read.result; if (transform) { result = transform(result); store.put(result, key); } };
+      read.onsuccess = () => { result = read.result; if (transform) { result = transform(result); if (result !== read.result) store.put(result, key); } };
       tx.oncomplete = () => resolve(result);
       tx.onabort = tx.onerror = () => reject(tx.error);
     });
