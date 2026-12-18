@@ -30,6 +30,8 @@ David, 18/12, deux photos : « carnage sur android, diag de lecture inutile ».
 
 Le changement est dans `web/` : il concerne Android TV, Windows et Linux. Mac et Apple TV ne changent pas.
 Essais : `Tests/Web/catalog-identity-equivalence.test.mjs`, `Tests/Web/catalogue-launch-browser-smoke.mjs`.
+Publiée le 18/12 à 16 h 29 depuis `de85f692`, après un essai GitHub réussi sous Windows et Linux. `DockUpdate.exe` est
+celui de la 0.9.81, dont la source n’a pas changé : Go n’est pas installé sur le Mac.
 Pas encore essayé sur un vrai boîtier. `library-browser.mjs` échoue par intermittence à l’ouverture d’un dossier
 du dock : 2 fois sur 20 sur la 0.9.81 comme ici.
 
