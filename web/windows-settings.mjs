@@ -289,7 +289,7 @@ export async function privacyWindow(from) {
   const close = button(t("Fermer"), () => box.close(), null, "desk-key");
   head.append(title, close);
   body.tabIndex = 0;
-  for (const part of told.trim().replace(/ (?=[:;?!»›])|(?<=«) /g, "\u00a0").split("\n\n").filter(part => !part.startsWith("# "))) {
+  for (const part of told.trim().replace(/\r\n?/g, "\n").replace(/ (?=[:;?!»›])|(?<=«) /g, "\u00a0").split("\n\n").filter(part => !part.startsWith("# "))) {
     if (part.startsWith("## ")) { body.append(el("h3", part.slice(3))); continue; }
     const text = el("p");
     part.split(/\[([^\]]+)\]\((https:[^)\s]+)\)/).forEach((piece, at, all) => {
