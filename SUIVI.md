@@ -1,5 +1,28 @@
 # Suivi du travail — Dock IPTV (anciennement FLUX IPTV)
 
+## 18 décembre · 0.9.82 (126) — Lancement sur Android TV
+
+David, 18/12 : « sur android au lancement? pendant 10s on a ça, ensuite ça va », avec une photo de
+l’accueil qui disait « Séries · 0 séries ». La liste gardée s’ouvre en une seconde, puis son catalogue
+(versions réunies, profil appliqué) se prépare. L’accueil comptait ce catalogue avant qu’il existe.
+
+- L’accueil compte la liste elle-même en attendant. Si le profil cache des titres, il dit
+  « Chargement du catalogue… ».
+- Une pièce ouverte entre-temps dit qu’elle charge, au lieu de « Aucun titre ». Elle garde son pays et sa
+  catégorie, que la liste vide effaçait, et donne la télécommande à ses titres. Elle s’ouvre dès l’appui
+  sur OK : la préparation repassait devant elle (`scheduler.yield`).
+- « Actualiser » et l’actualisation en silence laissent l’ancien catalogue à l’écran jusqu’au nouveau.
+- Préparation : 597 → 340 ms dans Node sur 165 000 titres, mêmes identités sur 10 millions d’éléments
+  comparés. Dans Chrome ralenti six fois, l’accueil donne le bon compte à 1,2 s au lieu de 5,4 à 8,7 s.
+
+Le changement est dans `web/` : il concerne Android TV, Windows et Linux. Mac et Apple TV ne changent pas.
+Essais : `Tests/Web/catalog-identity-equivalence.test.mjs`, `Tests/Web/catalogue-launch-browser-smoke.mjs`.
+Pas encore essayé sur un vrai boîtier. `library-browser.mjs` en mode Android TV échoue par intermittence, déjà
+sur la 0.9.81.
+
+Reste à faire : « À chaque démarrage » n’actualise jamais la liste. `restoreSource()` demande la vérification
+pendant que `restoring` est encore vrai, et elle se retire aussitôt.
+
 ## 16 décembre · 0.9.79 (123) — Colonne TV et catégories du fournisseur
 
 Sur Apple TV et Mac, un bouton doré ouvre le guide au-dessus du filtre des
