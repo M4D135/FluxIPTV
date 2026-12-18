@@ -107,7 +107,7 @@ export function waitingAccounts(ctx) {
     const sources = await ctx.waiting().catch(() => []);
     list.replaceChildren(...sources.map(({ id, note, config }) => {
       const row = el("div", null, "source-row"), told = el("div"), name = el("div", null, "source-name");
-      name.append(el("strong", note?.label || config?.name || config?.server || config?.address || t("Playlist locale")));
+      name.append(el("strong", note?.label || config?.name || t("Playlist locale")));
       told.append(name, el("small", [t(note?.type || "Xtream Codes"), ...Object.values(rooms).filter(room => note?.totals?.[room.kind]).map(room =>
         textCount(note.totals[room.kind], room.one, room.many))].join("  ·  ")));
       const terms = accountTerms(note?.account);

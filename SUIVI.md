@@ -10,7 +10,8 @@ Ajouté à Windows, d’après les vues du Mac :
   couleurs de chaque écran, image du titre et son voile, portée du thème, jaquettes affichées ou non.
 - **Dock** : sous-dossiers sur quatre niveaux, 26 icônes, bibliothèques automatiques, listes de favoris en dossiers,
   « Retirer des récents du dock ».
-- **Sources** : plusieurs sources gardées ; une seule sert, les autres attendent avec leur liste.
+- **Sources** : plusieurs sources gardées ; une seule sert, les autres attendent avec leur liste. Celle dont le
+  fournisseur est en panne reste dans la page et ne se perd plus quand on en choisit une autre.
 - **Bibliothèque** : réserve de jaquettes et de résumés sur le disque, préparée quand l’ordinateur est libre.
 - **Télécommande** : plan des zones de l’écran, télécommande dessinée (noire ou aluminium) à côté de l’image.
 - **Réseau, Audio, Diagnostic** : mêmes choix que sur le Mac, huit dernières lectures, « Essayer … » une autre version

@@ -1270,16 +1270,34 @@ const sessionSources = new Map();
 /** What the row of a source says once it is no longer the one in use. */
 const sourceNote = one => ({ label: one.label, type: one.type, account: one.account, filterID: one.filterID,
   totals: Object.fromEntries(Object.values(rooms).filter(room => room.kind).map(room => [room.kind, one.items.filter(item => item.kind === room.kind).length])) });
+/** The same of one that is kept but did not open, its provider being out: its form says it. */
+const unopenedNote = config => {
+  // Its address may hold the identifiers: its host alone is shown, as for the others.
+  let host = "";
+  try { host = new URL(config.server || config.address).hostname; } catch {}
+  return { label: config.name || host || uiText("Playlist locale"),
+    type: config.format === "xtream" ? "Xtream Codes" : config.format === "url" ? "URL M3U" : "Fichier M3U" };
+};
 async function stepAside() {
-  if (!source?.filterID) return;
+  if (!source?.filterID) {
+    const unopened = await savedSource();
+    if (unopened) await setAside(unopenedNote(unopened));
+    return;
+  }
   if (await hasSavedSource()) await setAside(sourceNote(source));
   else sessionSources.set(crypto.randomUUID(), { note: sourceNote(source), source, key: sourceKey });
 }
 /** Every source but the active one. */
 async function waitingSources() {
-  return [...await otherSources(), ...[...sessionSources].map(([id, one]) => ({ id, ...one }))].filter(one => one.note?.filterID !== source?.filterID);
+  return [...await otherSources(), ...[...sessionSources].map(([id, one]) => ({ id, ...one }))].filter(one => !source?.filterID || one.note?.filterID !== source.filterID);
+}
+/** Those of the page of the settings: the one that is kept but did not open is there too, to try it again. */
+async function listedSources() {
+  const unopened = source?.filterID ? undefined : await savedSource().catch(() => undefined);
+  return [...unopened ? [{ id: "active", note: unopenedNote(unopened) }] : [], ...await waitingSources()];
 }
 async function dropSource(id) {
+  if (id === "active") { await disconnectSource(); return; }
   const gone = (await waitingSources()).find(one => one.id === id)?.note?.filterID;
   if (!sessionSources.delete(id)) await forgetOther(id);
   if (gone) await forgetFiches(gone);
@@ -1289,13 +1307,14 @@ async function makeRoom(next, config) {
   const changed = $("#source-dialog").dataset.editing;
   // One that is kept but did not open steps aside as well: only its own form replaces it.
   const unopened = changed !== "active" && !source?.filterID && await savedSource().catch(() => undefined);
-  if (unopened && ["server", "username", "address", "text"].some(field => unopened[field] !== config[field])) await setAside();
+  if (unopened && ["server", "username", "address", "text"].some(field => unopened[field] !== config[field])) await setAside(unopenedNote(unopened));
   for (const one of await waitingSources()) if (one.id === changed || one.note?.filterID === next.filterID) await dropSource(one.id);
   if (changed !== "active" && source?.filterID && source.filterID !== next.filterID) await stepAside();
 }
 async function useSource(id) {
   if (loading || restoring) return;
   try {
+    if (id === "active") { setSource(null, "", route()); await restoreSource(); return; }
     const one = sessionSources.get(id);
     await stepAside();
     sessionSources.delete(id);
@@ -4588,7 +4607,7 @@ function render(returnToDock = false, entry = undefined) {
           refresh,
           demo,
           disconnect: disconnectSource,
-          ...(globalThis.dockWindows ? {waiting: waitingSources, use: useSource, edit: editSource, drop: dropSource} : {}),
+          ...(globalThis.dockWindows ? {waiting: listedSources, use: useSource, edit: editSource, drop: dropSource} : {}),
         },
         section,
         (n) => {
