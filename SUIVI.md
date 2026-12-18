@@ -33,6 +33,10 @@ Essais : `ports/desktop/parity.mjs` garde les mesures prises sur le Mac (moins d
 trajet au clavier ; 262 essais web et neuf bancs navigateur. `library-browser.mjs` attend que le dock soit
 redessiné : il appuyait deux millisecondes avant, et échouait au hasard, 0.9.82 comprise.
 
+Publiée le 18/12/2026 vers 20 h 53 depuis `825418da` : cinq paquets conformes, annonces Windows et Mac signées, essai GitHub
+50375173136 réussi sous Windows et Linux. `DockUpdate.exe` est celui de la 0.9.82 (`ports/desktop/update` n'a pas
+changé, Go absent du Mac). Rien n'est installé sur les Apple TV.
+
 Réglages du Mac encore absents de Windows : couleurs des écrans, image du titre, portée du thème, jaquettes affichées
 et leur réserve, bibliothèques automatiques, sous-dossiers du dock.
 
