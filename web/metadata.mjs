@@ -1,3 +1,7 @@
+/** On Windows, the application keeps the pictures it shows: they are asked of it (pictures.cjs). */
+export function keptPicture(address) {
+  return globalThis.dockWindows?.pictures ? new URL("/-/picture?u=" + encodeURIComponent(address), location.href).href : address;
+}
 const videoID = /^[a-zA-Z0-9_-]{11}$/;
 
 export function trailerRoute(value) {
@@ -197,7 +201,7 @@ export function observeCastPortrait(slot, name, signal) {
         credit.textContent = "TVmaze";
         slot.append(image, credit);
       };
-      image.src = url;
+      image.src = keptPicture(url);
     }).catch(() => {});
   });
   const stop = () => observer.disconnect();

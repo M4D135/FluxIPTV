@@ -8771,20 +8771,20 @@ extension FluxScreen {
             case .stack(let listID):
                 let list = library.displayList(id: listID)
                 let count = list?.itemIDs.count ?? 0
-                let name = list?.name ?? "Liste"
+                let name = list?.name ?? InterfaceLanguage.text("Liste")
                 return DockTile(entry: entry, name: name,
-                                full: "\(name) · \(list?.kind.frenchTitle ?? "Favoris") · \(count) \(count == 1 ? "titre" : "titres")",
+                                full: "\(name) · \(InterfaceLanguage.text(list?.kind.frenchTitle ?? "Favoris")) · \(countLabel(count, "titre", "titres"))",
                                 face: .folder(covers: dockListItems(listID, limit: 3), count: count, symbol: AutoShelf(listID: listID)?.symbol ?? "star.fill"))
             case .folder(let sectionID):
                 let shelf = library.visibleDockShelf
                 let folder = shelf.section(id: sectionID)
                 let titles = shelf.titles(under: sectionID, sourceID: library.selectedSourceID)
                 let inside = shelf.descendants(of: sectionID).count
-                let name = folder?.name ?? "Dossier"
+                let name = folder?.name ?? InterfaceLanguage.text("Dossier")
                 // The icon chosen for it, or the pictures of its first titles.
                 return DockTile(entry: entry, name: name,
-                                full: "\(name) · \(titles.count) \(titles.count == 1 ? "titre" : "titres")"
-                                    + (inside > 0 ? " · \(inside) \(inside == 1 ? "dossier" : "dossiers")" : ""),
+                                full: "\(name) · \(countLabel(titles.count, "titre", "titres"))"
+                                    + (inside > 0 ? " · " + countLabel(inside, "dossier", "dossiers") : ""),
                                 face: .folder(covers: folder?.symbol == nil ? Array(titles.lazy.compactMap { dockItem($0) }.prefix(3)) : [],
                                               count: titles.count, symbol: folder?.symbol ?? "folder.fill"))
             case .more:

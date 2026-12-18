@@ -2,12 +2,14 @@
 // measures, magnifier, folders and menus. dock-sections.mjs hands it what the dock keeps when
 // `globalThis.dockBar` exists; Android TV and Linux never load this file.
 import { t } from "./interface-language.mjs";
-import { button, el, icon, image, safeImage, textCount } from "./desktop.mjs";
+import { deskWidth } from "./windows-remote.mjs";
+import { button, el, icon, image, rooms, safeImage, textCount } from "./desktop.mjs";
 import { deskScale } from "./windows-display.mjs";
 import { bareTitle } from "./film-names.mjs";
 import { keptEntry, restEntry } from "./dock-sections.mjs";
 import { breaksOf, capacity, fitted, heroLimit, heroScale, largest, length, magnifier, measures, nameBottom, shrink, spring } from "./windows-loupe.mjs";
 import { pixelIcon } from "./windows-pixels.mjs";
+import { descendants, folderIcon, folderIcons, foldersIn, keysUnder, pathTo, sectionOf } from "./windows-shelves.mjs";
 
 const kinds = { direct: "live", films: "movie", series: "series", recherche: "search", favoris: "favorites", reglages: "settings" };
 const signs = { live: "live", movie: "movie", series: "series", search: "search", favorites: "star", settings: "gear" };
@@ -26,16 +28,10 @@ const families = [
   ["Rétro", [["bevel", "Biseaux"], ["eightColor", "Huit couleurs"], ["fourColor", "Quatre couleurs"], ["greenDesk", "Bureau vert"], ["phosphor", "Phosphore"]]],
   ["Illustrés", [["neon90", "Néon 90"], ["nightGlass", "Verre nocturne"], ["artDeco", "Art déco"], ["amber", "Verre ambré"], ["ceramic", "Bleu céramique"]]],
 ];
-/** What the icon of a folder may wear (DockSection.symbols). */
-export const folderSigns = [["folderfull", "Dossier"], ["star", "Étoile"], ["heart", "Cœur"], ["movie", "Film"], ["live", "Télévision"], ["popcorn", "Pop-corn"],
-  ["masks", "Théâtre"], ["sparkle", "Étincelles"], ["flame", "Flamme"], ["bolt", "Éclair"], ["moon", "Nuit"], ["sun", "Soleil"], ["smile", "Sourire"],
-  ["family", "Enfants"], ["gamepad", "Jeux"], ["note", "Musique"], ["court", "Sport"], ["trophy", "Trophée"], ["globe", "Monde"], ["newspaper", "Actualités"],
-  ["leaf", "Nature"], ["paw", "Animaux"], ["car", "Voitures"], ["plane", "Voyages"], ["book", "Livres"], ["crown", "Couronne"]];
-
 const px = value => value.toFixed(3) + "px";
 const still = () => document.body.dataset.motion === "off" || matchMedia("(prefers-reduced-motion: reduce)").matches;
 const noLoupe = () => document.body.dataset.quality === "fluid" || matchMedia("(prefers-reduced-motion: reduce)").matches;
-const theme = () => document.body.dataset.theme || "glass";
+const theme = () => document.body.dataset.dockTheme || "glass";
 const counted = (key, count) => t(key).replace("%lld", count);
 
 /** The picture of a title (FluxDockArt): a whole logo in its margins, a cover that fills its tile. */
@@ -96,6 +92,40 @@ function drawFace(tile, look, m, chosen) {
     if (tile.count > 0) face.append(el("b", String(tile.count), "bar-badge bar-count"));
   } else face.append(drawArt(tile.title, side, corner, tile));
   return face;
+}
+
+/** The dock as a screen draws it, with the destinations alone: the studio shows a theme on it before
+    it is kept. `room`: the screen in front, whose icon is lit. */
+export function dockSample(look, count, room) {
+  const m = measures({ tv: deskScale(innerWidth, innerHeight) }), bar = el("span", null, "dock-sample"), dock = el("span", null, "dock-bar"), plate = el("i", null, "dock-plate");
+  const names = Object.keys(kinds).slice(0, count), front = names.includes(room) ? room : "direct";
+  for (const [name, value] of Object.entries({ "cell-w": m.width, "cell-h": m.height, "bar-tile": m.tile, "bar-glyph": m.glyph, "bar-corner": m.corner,
+    "bar-name": m.name, "bar-gap": m.nameGap, "bar-radius": m.radius, "bar-center": m.tileCenter })) bar.style.setProperty("--" + name, px(value));
+  bar.dataset.side = "bottom";
+  bar.setAttribute("aria-hidden", "true");
+  dock.dataset.skin = look;
+  dock.classList.toggle("pack", look in packs);
+  dock.style.width = px(length(m, names.length, 0, false));
+  dock.style.height = px(m.height + m.pad * 2);
+  if (look in packs) plate.style.setProperty("--plate", `url("./assets/dock/plate-${packs[look]}.png")`);
+  plate.style.width = plate.style.height = "100%";
+  dock.append(plate, ...names.map((name, at) => {
+    const node = el("span", null, "dock-item"), chosen = name === front, tint = kinds[name];
+    node.dataset.tint = tint;
+    node.dataset.kind = "destination";
+    node.classList.toggle("chosen", chosen);
+    node.classList.toggle("keyed", chosen);
+    node.style.transform = `translate(${px(m.pad + at * (m.width + m.spacing))}, ${px(m.pad)})`;
+    node.append(el("i", null, "bar-halo"), drawFace({ kind: "destination", tint }, look, m, chosen), el("span", t(rooms[name].label), "bar-name"), el("i", null, "bar-mark"));
+    return node;
+  }));
+  bar.append(dock);
+  return bar;
+}
+/** Its names give up to a fifth of their size before they are cut, as those of the dock. */
+export function fitSample(place) {
+  for (const name of place.querySelectorAll(".dock-sample .bar-name"))
+    if (name.clientWidth && name.scrollWidth > name.clientWidth) name.style.fontSize = `calc(var(--bar-name) * ${Math.max(.8, (name.clientWidth - 1) / name.scrollWidth).toFixed(3)})`;
 }
 
 /** A menu of the dock: rows, checks, families and the menus inside them. */
@@ -200,6 +230,14 @@ function createBar(dock) {
     return document.activeElement?.matches("#dock .dock-item:focus-visible") ? tiles.findIndex(tile => tile.node === document.activeElement) : -1;
   };
 
+  /** A folder, with the titles it holds at any depth: what its icon counts and shows. */
+  function folderTile(kept) {
+    const titles = keysUnder(ctx.sections, kept.id).map(key => ctx.items.get(key)).filter(Boolean), inside = descendants(ctx.sections, kept.id).length;
+    const section = { ...kept, items: titles, kind: titles[0]?.kind }, symbol = folderIcon(kept.symbol)?.[1];
+    return { kind: "folder", id: "folder-" + kept.id, section, titles, count: titles.length, symbol: symbol || "folderfull", name: kept.name,
+      full: [kept.name, textCount(titles.length, "titre", "titres"), ...(inside ? [textCount(inside, "dossier", "dossiers")] : [])].join(" · "), tint: "favorites",
+      covers: symbol ? [] : titles.slice(0, 3), run: anchor => openFan(anchor) };
+  }
   // ---- What the dock keeps, in the order of the Mac: the destinations, the open sections, the
   // titles watched last, then the folders and the lists.
   function collect() {
@@ -211,13 +249,14 @@ function createBar(dock) {
     })];
     const recents = [], folders = [], lists = [];
     for (const section of sections) {
+      if (section.parentID) continue;
       if (section.folder) {
-        const titles = section.items || section.keys.map(key => items.get(key)).filter(Boolean), count = section.total ?? titles.length;
-        const symbol = section.personal ? "star" : section.symbol || "folderfull";
-        const line = section.personal && section.kind ? [section.name, t({ live: "TV", movie: "Films", series: "Séries" }[section.kind] || "Films")] : [section.name];
-        (section.personal ? lists : folders).push({ kind: section.personal ? "stack" : "folder", id: "folder-" + section.id, section, titles, count, symbol,
-          name: section.name, full: [...line, textCount(count, "titre", "titres")].join(" · "), tint: "favorites",
-          covers: section.symbol && !section.personal ? [] : titles.slice(0, 3), run: anchor => openFan(anchor) });
+        if (section.personal) {
+          const titles = section.items, count = section.total ?? titles.length, kind = { live: "TV", movie: "Films", series: "Séries" }[section.kind];
+          lists.push({ kind: "stack", id: "folder-" + section.id, section, titles, count, symbol: section.sign || "star",
+            name: section.name, full: [section.name, ...(kind ? [t(kind)] : []), textCount(count, "titre", "titres")].join(" · "), tint: "favorites",
+            covers: titles.slice(0, 3), run: anchor => openFan(anchor) });
+        } else folders.push(folderTile(section));
         continue;
       }
       const group = [];
@@ -238,12 +277,12 @@ function createBar(dock) {
   // ---- Where everything stands at rest.
   function layout(force = false) {
     if (!ctx || !dock.isConnected) return;
-    const body = document.body, tv = deskScale(innerWidth, innerHeight), width = innerWidth - 56 * tv, height = innerHeight - 44 * tv;
+    const body = document.body, tv = deskScale(innerWidth, innerHeight), width = deskWidth() - 56 * tv, height = innerHeight - 44 * tv;
     const prefs = ctx.prefs(), look = theme();
     hero = body.matches(".room-home:not(.is-welcome)");
     side = hero ? "bottom" : body.dataset.dockPosition || "bottom";
     vertical = side === "leading" || side === "trailing";
-    const next = [innerWidth, innerHeight, hero, side, look, prefs.magnify].join();
+    const next = [deskWidth(), innerHeight, hero, side, look, prefs.magnify].join();
     if (!force && next === signature) return;
     signature = next;
     const count = all.reduce((sum, group) => sum + group.length, 0), destinations = all[0].length, room = roomFor(tv, width, height);
@@ -406,7 +445,7 @@ function createBar(dock) {
       x = box.left + along + (centred ? -wide / 2 : m.width / 2 - wide);
       y = side === "top" ? box.top + m.pad + m.height + rise : box.top + m.pad - rise - tall;
     }
-    if (centred) x = Math.max(6, Math.min(x, innerWidth - wide - 6));
+    if (centred) x = Math.max(6, Math.min(x, deskWidth() - wide - 6));
     node.style.left = px(x);
     node.style.top = px(y);
   }
@@ -553,7 +592,7 @@ function createBar(dock) {
     const turn = (name, sign) => ({ name, sign, run: () => { fan.page++; fillFan(); } });
     if (shown.kind === "more") {
       const each = Math.max(1, room - 1), slice = hidden.slice(fan.page * each, (fan.page + 1) * each), rest = Math.max(0, hidden.length - (fan.page + 1) * each);
-      const rows = slice.map(tile => tile.title ? titled(tile) : { name: tile.name + " · " + tile.count, folder: tile, run: () => { fan.outside = fan.page; fan.inside = tile; fan.page = 0; fillFan(); } });
+      const rows = slice.map(tile => tile.title ? titled(tile) : { name: tile.name + " · " + tile.count, folder: tile, run: () => { fan.outside = fan.page; fan.inside = tile; fan.folder = null; fan.page = 0; fillFan(); } });
       const kept = hidden.find(tile => tile.kind === "shortcut") || hidden.find(tile => tile.kind === "folder");
       const end = rest ? turn(counted("Suite · %lld de plus", rest), "upcircle")
         : kept ? { ...favorites, run: () => { closeFan(); ctx.openFolder({ ...kept.section, kind: kept.title?.kind }); } }
@@ -564,9 +603,20 @@ function createBar(dock) {
       const rows = shown.titles.slice(0, fan.inside ? room - 1 : room).map(listed), rest = Math.max(0, shown.count - rows.length);
       return [...(fan.inside ? [back] : []), ...rows, { ...favorites, name: rest ? more.replace("%lld", rest) : rows.length ? t("Ouvrir la liste") : t("Liste vide · l’ouvrir"), sign: "outbox" }];
     }
-    const paged = Boolean(fan.inside) || shown.titles.length > room, each = Math.max(2, room - (paged ? 1 : 0));
-    const slice = shown.titles.slice(fan.page * each, (fan.page + 1) * each), rest = Math.max(0, shown.titles.length - (fan.page + 1) * each);
-    return [...(fan.page || fan.inside ? [back] : []), ...slice.map(listed), rest ? { ...turn(more.replace("%lld", rest), "starbox") } : favorites];
+    // The folders it holds, then its own titles; inside another folder, the first row leads back to it.
+    const inner = fan.folder && pathTo(ctx.sections, fan.folder).some(one => one.id === shown.section.id) ? sectionOf(ctx.sections, fan.folder) : null;
+    const kept = inner || sectionOf(ctx.sections, shown.section.id) || shown.section;
+    const content = [...foldersIn(ctx.sections, kept.id).map(one => ({ name: one.name, folder: folderTile(one), id: one.id, run: () => { fan.folder = one.id; fan.page = 0; fillFan(); } })),
+      ...kept.keys.map(key => ctx.items.get(key)).filter(Boolean).map(listed)];
+    const paged = Boolean(fan.inside || inner) || content.length > room, each = Math.max(2, room - (paged ? 1 : 0));
+    const slice = content.slice(fan.page * each, (fan.page + 1) * each), rest = Math.max(0, content.length - (fan.page + 1) * each);
+    const up = inner && !fan.page ? { name: sectionOf(ctx.sections, inner.parentID)?.name || t("Retour"), sign: "back", run: () => {
+      fan.folder = inner.parentID === shown.section.id ? null : inner.parentID;
+      // Back on the row of the folder that was left.
+      fillFan(false, inner.id);
+    } } : back;
+    const whole = { ...favorites, run: () => { closeFan(); ctx.openFolder(inner ? folderTile(inner).section : shown.section); } };
+    return [...(fan.page || fan.inside || inner ? [up] : []), ...slice, rest ? { ...whole, name: more.replace("%lld", rest) } : whole];
   }
   /** Samples of a spring from one drawing to another, for the rows that fly from their icon. */
   function fly(node, index, from, to, folded, done) {
@@ -591,7 +641,7 @@ function createBar(dock) {
     return { x, y, s: .34, o: .02 };
   }
   const flat = index => ({ x: curve(index), y: 0, s: 1, o: 1 });
-  function fillFan(first = false) {
+  function fillFan(first = false, wanted = null) {
     const rows = fanRows(), { dialog } = fan, focusable = dialog.contains(document.activeElement) || first;
     const nodes = rows.map((row, index) => {
       const key = button("", event => { event.stopPropagation(); row.run(); }, null, "bar-row"), line = el("span", null, "bar-line"), box = el("span", null, "bar-slot");
@@ -624,8 +674,11 @@ function createBar(dock) {
     dialog.replaceChildren(...(side === "top" ? nodes : [...nodes].reverse()));
     nodes.forEach((node, index) => fly(node, index, folded(index), flat(index), false));
     fan.nodes = nodes;
+    // Back goes up one step in the folder before it closes it.
+    fan.back = rows[0].sign === "back" ? rows[0].run : null;
     paint();
-    if (focusable) nodes[rows[0].sign === "back" && nodes.length > 1 ? 1 : 0].focus({ preventScroll: true });
+    const left = wanted ? rows.findIndex(row => row.id === wanted) : -1;
+    if (focusable) nodes[left >= 0 ? left : rows[0].sign === "back" && nodes.length > 1 ? 1 : 0].focus({ preventScroll: true });
   }
   function openFan(anchor) {
     if (fan && !fan.closing) { closeFan(); return; }
@@ -636,11 +689,12 @@ function createBar(dock) {
     dialog.setAttribute("aria-label", anchor.tile.name);
     dialog.setAttribute("aria-modal", "true");
     const mine = fan = { anchor: anchor.tile.id, dialog, veil, page: 0, inside: null, keys, nodes: [], closing: false };
+    dialog.stepBack = () => { if (!fan?.back) return false; fan.back(); return true; };
     veil.onpointerdown = event => { event.preventDefault(); closeFan(); };
     veil.oncontextmenu = event => event.preventDefault();
     dialog.addEventListener("keydown", event => {
       fan && (fan.keys = true);
-      if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); closeFan(); }
+      if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); if (!dialog.stepBack()) closeFan(); }
       else if (event.key === "Tab") event.preventDefault();
       else wake();
     });
@@ -680,9 +734,9 @@ function createBar(dock) {
     if (tile?.kind === "shortcut") rows.push(open("Ouvrir"), { label: t("Favoris, listes et dock…"), run: tile.manage }, { label: t("Retirer du dock"), run: () => ctx.remove(tile) }, "-");
     if (tile?.kind === "resume") rows.push(open("Reprendre"), { label: t("Garder dans le dock…"), run: tile.manage }, "-");
     if (tile?.kind === "recent") rows.push(open("Ouvrir"), { label: t("Garder dans le dock…"), run: tile.manage }, { label: t("Retirer des récents"), run: () => ctx.remove(tile) }, "-");
-    if (tile?.kind === "stack") rows.push(open("Ouvrir"), "-");
-    if (tile?.kind === "folder") rows.push(open("Ouvrir"), { label: t("Icône du dossier"), rows: [{ label: t("Images de ses titres"), checked: !tile.section.symbol, run: () => ctx.setSymbol(tile.section.id, null) }, "-",
-      ...folderSigns.map(([sign, name]) => ({ label: t(name), sign, checked: tile.section.symbol === sign, run: () => ctx.setSymbol(tile.section.id, sign) }))] },
+    if (tile?.kind === "stack") rows.push(open("Ouvrir"), { label: t("Retirer du dock"), run: () => ctx.remove(tile) }, "-");
+    if (tile?.kind === "folder") rows.push(open("Ouvrir"), { label: t("Icône du dossier"), rows: [{ label: t("Images de ses titres"), checked: !folderIcon(tile.section.symbol), run: () => ctx.setSymbol(tile.section.id, null) }, "-",
+      ...folderIcons.map(([name, sign, title]) => ({ label: t(title), sign, checked: folderIcon(tile.section.symbol)?.[0] === name, run: () => ctx.setSymbol(tile.section.id, name) }))] },
     { label: t("Gérer le dossier…"), run: () => ctx.settings(tile.section.id) }, "-");
     rows.push({ label: t("Position"), rows: pick("dockPosition", positions) },
       { label: t("Thème"), rows: families.flatMap(([name, list], at) => [...(at ? ["-"] : []), { heading: t(name) }, ...pick("theme", list)]) },
@@ -703,7 +757,7 @@ function createBar(dock) {
   dock.addEventListener("focusin", () => { if (!hovering) quiet = false; wake(); });
   dock.addEventListener("focusout", () => wake());
   addEventListener("resize", () => layout());
-  new MutationObserver(() => layout()).observe(document.body, { attributes: true, attributeFilter: ["class", "data-dock-position", "data-theme", "data-magnify", "data-dock"] });
+  new MutationObserver(() => layout()).observe(document.body, { attributes: true, attributeFilter: ["class", "data-dock-position", "data-dock-theme", "data-magnify", "data-dock"] });
   new MutationObserver(wake).observe(document.body, { attributes: true, attributeFilter: ["data-motion", "data-quality", "data-focus-look"] });
 
   return {

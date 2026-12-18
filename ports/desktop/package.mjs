@@ -17,7 +17,7 @@ try {
   await fs.copyFile(path.join(here, "main.cjs"), path.join(temp, "main.cjs"));
   if (platform === "win32") {
     if (arch !== "x64") throw new Error("Windows x64 requis pour le canal de mise à jour");
-    for (const file of ["preload.cjs", "history.cjs", "windows-update.cjs"])
+    for (const file of ["preload.cjs", "history.cjs", "pictures.cjs", "windows-update.cjs"])
       await fs.copyFile(path.join(here, file), path.join(temp, file));
     const plist = await fs.readFile(path.join(here, "../../FluxIPTVMac/Info.plist"),"utf8");
     const key = plist.match(/<key>SUPublicEDKey<\/key>\s*<string>([^<]+)<\/string>/)?.[1];
@@ -35,6 +35,7 @@ try {
     .map(line => line.trim()).filter(line => line && !line.startsWith("#")));
   unused.add(path.join("assets", "walls-tv"));
   await fs.cp(web, path.join(temp, "web"), {recursive:true, filter: source => !unused.has(path.relative(web, source))});
+  if (platform === "win32") await fs.copyFile(path.join(here, "../../docs/CONFIDENTIALITE-WINDOWS.md"), path.join(temp, "web", "confidentialite.md"));
   await packager({ dir: temp, out: path.resolve(output), platform, arch, name: "Dock IPTV",
     electronVersion: devDependencies.electron, asar: true, prune: false,
     ...(helper && {extraResource:[path.join(helper,"DockUpdate.exe")]}),

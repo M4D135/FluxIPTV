@@ -2,8 +2,12 @@
 // (David, 18/12: « elle devait etre 100% pixel perfect comme la version macosx »).
 import { t, interfaceLanguages, interfaceLocale } from "./interface-language.mjs";
 import { el, button, namedButton, icon, badge, rooms, textCount, showDialog } from "./desktop.mjs";
-import { slidesFor, spaces, themePreview, themes } from "./appearance.mjs";
+import { spaces, themePreview, themes } from "./appearance.mjs";
+import { keepsOwn, planOf, screens, themeFamilies, themeWords } from "./windows-backdrops.mjs";
 import { remoteSettings } from "./remote-settings.mjs";
+import { advice, engineName, findings, heading, measures, summary, tells } from "./windows-report.mjs";
+import { exportReport } from "./playback-panels.mjs";
+import { colourThemes, coloursOf, rgb, shades, themeScopes } from "./windows-colours.mjs";
 
 const lilac = "#c9baff", cyan = "#3cd3fe", pale = "#add1f5";
 /** Each page with its sign, its colour and its line of words; `first` opens a group of the column. */
@@ -36,6 +40,16 @@ function chips(label, options, chosen, choose) {
   return row;
 }
 
+/** A choice whose line of words follows what is chosen. */
+export function told(group, label, key, names, words, prefs, save, enabled = true) {
+  const caption = el("p", t(words[prefs[key]] || ""), "secondary-text");
+  const row = chips(t(label), Object.entries(names).map(([value, name]) => [value, t(name)]), prefs[key],
+    value => { save(key, value); caption.textContent = t(words[value]); });
+  row.disabled = !enabled;
+  group.append(row, caption);
+  return caption;
+}
+
 export function languageChips(chosen, choose) {
   const row = el("fieldset", null, "prefs-choice language-choice");
   row.setAttribute("aria-label", t("Langue"));
@@ -54,6 +68,12 @@ export function languageChips(chosen, choose) {
   return row;
 }
 
+/** The subscription as its provider told it: until when, and how many screens at once. */
+const accountTerms = ({ expires, connections, trial } = {}) => [
+  expires && t("Abonnement jusqu’au %@", new Date(expires).toLocaleDateString(interfaceLocale, { day: "numeric", month: "long", year: "numeric" })),
+  connections && t("Écrans en même temps : %@", String(connections)),
+  trial && t("Essai"),
+].filter(Boolean).join("  ·  ");
 /** The subscription in use: its name, what it holds, until when, and its three keys. */
 export function deskAccount(source, ctx) {
   const row = el("div", null, "source-row active-source");
@@ -61,58 +81,69 @@ export function deskAccount(source, ctx) {
   name.append(el("strong", source.label), badge(t("ACTIVE"), "cyan"));
   told.append(name, el("small", [t(source.type), ...["direct", "films", "series"].map(room =>
     textCount(source.items.filter(item => item.kind === rooms[room].kind).length, rooms[room].one, rooms[room].many))].join("  ·  ")));
-  const { expires, connections, trial } = source.account || {};
-  const terms = [
-    expires && t("Abonnement jusqu’au %@", new Date(expires).toLocaleDateString(interfaceLocale, { day: "numeric", month: "long", year: "numeric" })),
-    connections && t("Écrans en même temps : %@", String(connections)),
-    trial && t("Essai"),
-  ].filter(Boolean);
-  if (terms.length) told.append(el("small", terms.join("  ·  "), "source-terms"));
-  const keys = el("div", null, "source-keys"), asking = el("div", null, "source-keys");
+  const terms = accountTerms(source.account);
+  if (terms) told.append(el("small", terms, "source-terms"));
   const again = button(t("Actualiser"), ctx.refresh, "refresh", "action-key");
   again.dataset.refresh = "";
-  const ask = namedButton(t("Déconnecter la source"), () => { keys.hidden = true; asking.hidden = false; asking.querySelector("button").focus(); }, "trash");
-  ask.classList.add("action-key");
-  keys.append(again, button(t("Modifier"), ctx.open, "pencil", "action-key"), ask);
-  asking.append(el("strong", t("Supprimer cette source ?")),
-    button(t("Annuler"), () => { asking.hidden = true; keys.hidden = false; ask.focus(); }, "close", "action-key"),
-    button(t("Supprimer"), ctx.disconnect, "trash", "action-key danger"));
-  asking.hidden = true;
-  row.append(icon(source.type === "Xtream Codes" ? "server" : "file"), told, keys, asking);
+  row.append(icon(source.type === "Xtream Codes" ? "server" : "file"), told, ...sourceKeys(again, () => ctx.edit("active"), ctx.disconnect));
   return row;
 }
+/** The keys of a source: what it is for, Modifier, Supprimer, then the question before it goes. */
+function sourceKeys(first, edit, remove) {
+  const keys = el("div", null, "source-keys"), asking = el("div", null, "source-keys");
+  const ask = namedButton(t("Supprimer"), () => { keys.hidden = true; asking.hidden = false; asking.querySelector("button").focus(); }, "trash");
+  ask.classList.add("action-key");
+  keys.append(first, button(t("Modifier"), edit, "pencil", "action-key"), ask);
+  asking.append(el("strong", t("Supprimer cette source ?")),
+    button(t("Annuler"), () => { asking.hidden = true; keys.hidden = false; ask.focus(); }, "close", "action-key"),
+    button(t("Supprimer"), remove, "trash", "action-key danger"));
+  asking.hidden = true;
+  return [keys, asking];
+}
+/** The sources that wait under the active one, as on the Mac: a press on « Utiliser » opens another. */
+export function waitingAccounts(ctx) {
+  const list = el("div", null, "waiting-sources");
+  const show = async () => {
+    const sources = await ctx.waiting().catch(() => []);
+    list.replaceChildren(...sources.map(({ id, note, config }) => {
+      const row = el("div", null, "source-row"), told = el("div"), name = el("div", null, "source-name");
+      name.append(el("strong", note?.label || config?.name || config?.server || config?.address || t("Playlist locale")));
+      told.append(name, el("small", [t(note?.type || "Xtream Codes"), ...Object.values(rooms).filter(room => note?.totals?.[room.kind]).map(room =>
+        textCount(note.totals[room.kind], room.one, room.many))].join("  ·  ")));
+      const terms = accountTerms(note?.account);
+      if (terms) told.append(el("small", terms, "source-terms"));
+      const use = button(t("Utiliser"), () => { use.disabled = true; void ctx.use(id); }, "checked", "action-key use");
+      row.append(icon(note?.type === "Xtream Codes" ? "server" : "file"), told, ...sourceKeys(use, () => ctx.edit(id), async () => { await ctx.drop(id).catch(() => {}); await show(); }));
+      return row;
+    }));
+    list.hidden = !sources.length;
+  };
+  list.hidden = true;
+  void show();
+  return list;
+}
 
-const families = [
-  ["Flux", ["glass", "vivid", "smoked", "neon", "floating"]],
-  ["Téléphones et bureaux d’aujourd’hui", ["tactile", "pebbles", "frost"]],
-  ["Années 2000", ["gel", "hills"]],
-  ["Rétro", ["bevel", "eightColor", "fourColor", "greenDesk", "phosphor"]],
-  ["Illustrés", ["neon90", "nightGlass", "artDeco", "amber", "ceramic"]],
-];
-const themeWords = {
-  glass: "Plaque translucide, icônes teintées.", vivid: "Pastilles pleines, couleurs franches.", smoked: "Plaque sombre et sobre.",
-  neon: "Contour lumineux aux couleurs de l’écran.", floating: "Icônes séparées, sans plaque.",
-  tactile: "Carrés arrondis en dégradé sur verre clair, comme un téléphone.", pebbles: "Ronds aux tons doux, plaque en pilule, sélection en gélule.",
-  frost: "Verre dépoli, coins doux, trait sous l’écran ouvert.", gel: "Gel brillant sur fines rayures, triangle sous l’écran ouvert. 2001.",
-  hills: "Bleu franc, boutons ronds et brillants. 2001.", bevel: "Gris en relief, bouton enfoncé, pixels de 1995.",
-  eightColor: "Gris biseauté et bleu, pixels fins de 1992.", fourColor: "Bleu, blanc, noir et orange, pixels de 1987.",
-  greenDesk: "Noir et blanc sur fond vert, sélection inversée. 1985.", phosphor: "Vert sur noir, gros pixels, vidéo inverse. 1977.",
-  neon90: "Tuiles violettes, pictogrammes néon aux couleurs vives.", nightGlass: "Verre bleu nuit, pictogrammes pastel et reflets.",
-  artDeco: "Cadres de cuivre aux angles ciselés, pictogrammes de métal.", amber: "Verre ambré et pictogrammes ivoire.",
-  ceramic: "Émail bleu profond et liserés dorés.",
-};
-const own = (prefs, type) => Object.keys(spaces).filter(space => space !== "all" && prefs[type + "_" + space] && prefs[type + "_" + space] !== "follow");
+const own = (prefs, type) => screens.filter(room => keepsOwn(prefs, type, room));
 
 /** The theme of the dock and of the windows, then the pictures behind the screens. */
-export function deskThemes({ card, group, deskKey, info, prefs, save, studio, playing }) {
+export function deskThemes({ card, group, deskKey, info, prefs, save, studio, playing, change }) {
   if (!playing) {
     card("Thème", "L’apparence du dock et des fenêtres, sur tous les écrans ou écran par écran.");
-    deskKey("Essayer en plein écran", () => studio("theme"), "expand", "main");
-    const apart = own(prefs, "theme");
-    if (apart.length) info(t("Gardent leur propre thème :") + " " +
-      apart.map(space => t(spaces[space]) + " (" + t(themes[prefs["theme_" + space]] || "") + ")").join(", ") + ".");
+    const keys = el("div", null, "desk-keys"), apart = own(prefs, "theme");
+    keys.append(button(t("Essayer en plein écran"), () => studio("theme"), "expand", "desk-key main theme-studio"));
+    group().append(keys);
+    if (apart.length) {
+      keys.append(button(t("Le même thème sur tous les écrans"), () => { for (const space of apart) save("theme_" + space, "follow"); change(); }, null, "desk-key"));
+      info(t("Gardent leur propre thème :") + " " +
+        apart.map(space => t(spaces[space]) + " (" + t(themes[prefs["theme_" + space]] || "") + ")").join(", ") + ".");
+    }
+    told(group(), "Le thème habille", "themeScope", themeScopes, {
+      everywhere: "Verre et Sans fond laissent aux fenêtres le verre de l’application.",
+      dock: "Les fenêtres gardent le verre de l’application.",
+      windows: "Le dock garde le verre de l’application ; Verre et Sans fond y laissent aussi les fenêtres.",
+    }, prefs, save);
     const tiles = [];
-    for (const [title, names] of families) {
+    for (const [title, names] of themeFamilies) {
       const grid = el("div", null, "theme-tiles");
       for (const name of names) {
         const tile = button("", () => {
@@ -129,13 +160,39 @@ export function deskThemes({ card, group, deskKey, info, prefs, save, studio, pl
     }
   }
   card("Fonds d’écran", "Les images derrière chaque écran, seules ou en diaporama.");
-  const line = el("div", null, "backdrop-line"), chosen = prefs.art_all || "default", apart = own(prefs, "art").length;
-  const album = slidesFor(prefs, "all").length;
-  const all = chosen === "default" ? t("Automatique") : chosen === "none" ? t("Fond uni")
-    : chosen === "slides" ? t("Diaporama") + " (" + album + ")" : t("Image fixe");
+  const line = el("div", null, "backdrop-line"), { mode, shown: album } = planOf(prefs, "all"), apart = own(prefs, "art").length;
+  const all = mode === "automatic" ? t("Automatique") : mode === "plain" ? t("Fond uni")
+    : album.length > 1 ? t("Diaporama") + " (" + album.length + ")" : t("Image fixe");
   line.append(el("span", all + " · " + (apart ? t("Écran par écran") + " (" + apart + ")" : t("Tous les écrans"))),
     button(t("Essayer en plein écran"), () => studio("art"), "expand", "desk-key main"));
   group().append(line);
+  card("Couleurs des écrans", "La couleur des repères de chaque écran (titres, barres, touches) et celle de son fond quand il n’a pas d’image.");
+  for (const [kind, title] of [["movie", "Films"], ["series", "Séries"], ["live", "TV"]]) {
+    const grid = el("div", null, "colour-tiles");
+    for (const [name, { title: label, subtitle }] of Object.entries(colourThemes)) {
+      const tile = button("", () => {
+        save("colours_" + kind, name);
+        for (const other of grid.children) other.setAttribute("aria-pressed", String(other === tile));
+      }), dots = el("span", null, "colour-dots"), palette = coloursOf({ ["colours_" + kind]: name }, kind);
+      for (const colour of palette) dots.append(el("i")), dots.lastChild.style.background = rgb(colour);
+      dots.append(icon("checkedfull"));
+      tile.style.setProperty("--accent", rgb(palette[2]));
+      tile.append(dots, el("strong", t(label)), el("small", t(subtitle)));
+      tile.setAttribute("aria-label", t(title) + " · " + t(label));
+      tile.setAttribute("aria-pressed", String((prefs["colours_" + kind] || "neo90") === name));
+      grid.append(tile);
+    }
+    group().append(el("h3", t(title)), grid);
+  }
+  card("Image du titre", "Derrière le film ou la série sélectionnés, leur image remplit l’écran. Elle est assombrie là où se lisent la fiche, le haut de l’écran et les titres, davantage sur une image claire.");
+  const shown = prefs.sleeves !== "off";
+  const caption = told(group(), "Assombrissement", "shade", shades, {
+    none: "L’image reste telle quelle : sur une image claire, le texte blanc se lit moins bien. Par défaut.",
+    light: "Un voile léger sous le texte, plus dense sur une image claire.",
+    medium: "Un voile plus dense sous le texte ; l’image reste entière à droite.",
+    strong: "Le plus sombre, comme jusqu’à la 0.9.15.",
+  }, prefs, save, shown);
+  if (!shown) caption.textContent = t("Les jaquettes sont masquées (Fiches et jaquettes) : les écrans gardent leur fond.");
 }
 
 let minutes = 30, episodes = 1;
@@ -161,7 +218,7 @@ export function deskTimer(group, { timer, item, timed }) {
 export function deskTracks({ card, group, ctx, change }) {
   const { desk, playback } = ctx, chosen = { audioLanguage: "auto", subtitleLanguage: "auto", subtitleMode: "auto", ...desk.preferences() };
   const prefer = key => value => desk.prefer({ ...chosen, [key]: value }) && (chosen[key] = value, undefined);
-  const languages = [["auto", t("Automatique")], ["fr", "Français"], ["en", "English"], ["de", "Deutsch"], ["es", "Español"], ["it", "Italiano"], ["pt", "Português"]];
+  const languages = [["auto", t("Automatique")], ["fr", "Français"], ["en", "English"], ["de", "Deutsch"], ["es", "Español"], ["it", "Italiano"], ["pt", "Português"], ["ja", "日本語"]];
   card("Préférences de pistes", "Les choix effectués dans le lecteur sont prioritaires.");
   group().append(
     chips(t("Langue audio"), languages, chosen.audioLanguage || "auto", prefer("audioLanguage")),
@@ -218,16 +275,53 @@ export function deskHistory(group, told, desk) {
   }, null, "desk-key danger");
   tell();
   group.append(clear, el("p", t("Les identifiants restent dans le stockage choisi pour chaque source. Les sources et les favoris ne sont pas supprimés par cette action."), "secondary-text"));
+  if (globalThis.dockWindows?.openLink) {
+    const policy = button(t("Politique de confidentialité"), () => void privacyWindow(policy), null, "desk-key");
+    group.append(policy);
+  }
+}
+/** The policy that comes with the application (docs/CONFIDENTIALITE-WINDOWS.md), and its page in line. */
+export async function privacyWindow(from) {
+  const told = await fetch("./confidentialite.md").then(answer => answer.ok ? answer.text() : "").catch(() => "");
+  const box = el("dialog", null, "glass desk-policy"), head = el("header"), body = el("div", null, "policy-text"), title = el("h2", t("Politique de confidentialité"));
+  title.id = "desk-policy-title";
+  box.setAttribute("aria-labelledby", title.id);
+  const close = button(t("Fermer"), () => box.close(), null, "desk-key");
+  head.append(title, close);
+  body.tabIndex = 0;
+  for (const part of told.trim().replace(/ (?=[:;?!»›])|(?<=«) /g, "\u00a0").split("\n\n").filter(part => !part.startsWith("# "))) {
+    if (part.startsWith("## ")) { body.append(el("h3", part.slice(3))); continue; }
+    const text = el("p");
+    part.split(/\[([^\]]+)\]\((https:[^)\s]+)\)/).forEach((piece, at, all) => {
+      if (at % 3 === 0) text.append(piece); else if (at % 3 === 1) text.append(linkKey(piece, all[at + 1]));
+    });
+    body.append(text);
+  }
+  body.append(linkKey(t("Version en ligne"), "https://github.com/M4D135/FluxIPTV/blob/main/docs/CONFIDENTIALITE-WINDOWS.md"));
+  box.append(head, body);
+  box.addEventListener("close", () => { box.remove(); from?.focus(); }, { once: true });
+  document.body.append(box);
+  showDialog(box);
+  body.focus();
 }
 
+/** An address that opens in the browser of the computer; its process only opens those it knows. */
+function linkKey(name, address) {
+  const key = button(name, () => globalThis.dockWindows.openLink?.(address), null, "outer-link");
+  key.setAttribute("role", "link");
+  return key;
+}
 /** The state of the player and its measures, read again every two seconds while the page stands. */
 export function deskReport({ card, group, info, ctx, deskKey, update }) {
   const states = { opening: "Chargement…", reconnecting: "Reconnexion…", playing: "Lecture", paused: "Pause", ended: "Terminé", failed: "Échec" };
-  const engines = { native: "HTML vidéo", hls: "HLS.js", ts: "MPEG-TS" };
   const line = (sign, text) => { const row = el("p", null, "state-line"); if (sign) row.append(icon(sign)); row.append(text); return row; };
   card("État du lecteur", "Aucune adresse de flux ni aucun mot de passe ne sont affichés ici.");
   const state = el("div", null, "state-lines");
   group().append(state);
+  // What failed may play in another version of the same title.
+  if (ctx.playback && ctx.desk.report()?.state === "failed")
+    for (const other of ctx.desk.others()) deskKey(t("Essayer %@", other.title), () => { ctx.goBack(); ctx.desk.play(other); });
+  if (ctx.playback) deskKey("Réessayer le flux", () => { ctx.desk.retry(); ctx.goBack(); });
   if (ctx.restoreCause) info(t("Dernière reprise ratée : %@.", ctx.restoreCause));
   if (update) {
     const told = el("p", null, "secondary-text");
@@ -243,30 +337,38 @@ export function deskReport({ card, group, info, ctx, deskKey, update }) {
     group().append(told);
   }
   card("Mesures de lecture", "La lecture en cours, ou la dernière.");
-  const measures = el("div", null, "state-lines player-measures");
-  group().append(measures);
-  const decimal = (value, digits = 1) => value.toLocaleString(interfaceLocale, { maximumFractionDigits: digits });
+  const measured = el("div", null, "state-lines player-measures");
+  group().append(measured);
+  const warned = (sign, text) => { const row = line(sign, text); row.classList.add("warned"); return row; };
   let shown = "";
   function tell() {
     const report = ctx.desk.report(), key = JSON.stringify(report);
     if (key === shown) return;
     shown = key;
-    state.replaceChildren(line("playbox", t("Moteur : %@", engines[report?.engine] || t("Automatique"))),
-      line(null, t("Reconnexions : %lld").replace("%lld", report?.reconnections || 0)),
-      line(null, report ? t(states[report.state] || "Indisponible") : t("Aucun flux en cours")),
+    // Without a stream the chosen setting is told; the engine of the player, only for a stream in course.
+    const playing = ctx.playback && report;
+    state.replaceChildren(line("playbox", playing ? t("Moteur : %@", engineName(report)) : t("Moteur choisi : %@", t("Automatique"))),
+      line(null, t("Reconnexions : %lld").replace("%lld", playing ? report.reconnections : 0)),
+      line(null, playing ? t(states[report.state] || "Indisponible") : t("Aucun flux en cours")),
       line("checked", t("Mode normal")));
-    if (!report) { measures.replaceChildren(line(null, t("Lisez une chaîne ou un film : ses mesures s’affichent ici."))); return; }
-    measures.replaceChildren(...[
-      ["Première image", report.firstFrameMs != null && decimal(report.firstFrameMs / 1000) + " s"],
-      ["Résolution", report.width && report.width + " × " + report.height],
-      ["Débit observé", report.bitrateKbps && decimal(report.bitrateKbps / 1000) + " Mbit/s"],
-      ["Tampon disponible", report.bufferSeconds != null && decimal(report.bufferSeconds) + " s"],
-      ["Interruptions", report.interruptions != null && String(report.interruptions)],
-      ["Images perdues", report.droppedFrames != null && decimal(report.droppedFrames, 0)],
-    ].filter(([, value]) => value).map(([name, value]) => line(null, t(name) + " · " + value)));
+    if (!report) { measured.replaceChildren(line(null, t("Lisez une chaîne ou un film : ses mesures s’affichent ici."))); return; }
+    const found = findings(report);
+    measured.replaceChildren(...found.map(one => warned("warning", t(advice[one]))),
+      ...(!found.length && tells(report) && report.state !== "failed" ? [line("checked", t("Lecture régulière."))] : []),
+      ...measures(report).map(text => line(null, text)));
   }
   tell();
-  const timer = setInterval(() => { if (measures.isConnected) tell(); else clearInterval(timer); }, 2000);
+  const timer = setInterval(() => { if (measured.isConnected) tell(); else clearInterval(timer); }, 2000);
+  deskKey("Exporter le diagnostic", () => exportReport(ctx.desk.report() || { schemaVersion: 1 }), "share");
+  const shownAt = ctx.desk.report()?.openedAt, before = ctx.desk.journal().filter(report => report.openedAt !== shownAt);
+  if (before.length) {
+    card("Lectures précédentes", "Les dernières sur cet appareil, sans titre ni adresse.");
+    for (const report of before) {
+      const row = el("div", null, "earlier-report" + (findings(report).length ? " warned" : ""));
+      row.append(el("p", heading(report)), el("small", summary(report)));
+      group().append(row);
+    }
+  }
   card("Licences", "Les composants libres que contient l’application, et l’adresse de leur code.");
   for (const [name, detail, address] of [
     ["TVmaze", "Données de l’API · CC BY-SA 4.0", "www.tvmaze.com/api#licensing"],
@@ -274,14 +376,30 @@ export function deskReport({ card, group, info, ctx, deskKey, update }) {
     ["iTunes Store", "Extraits de films de sa boutique en ligne", "itunes.apple.com"],
     ["Wikidata", "Titre original et langue des films, CC0", "wikidata.org"],
     ["hls.js", "Apache 2.0", "github.com/video-dev/hls.js"],
+    ["mpegts.js", "Apache 2.0", "github.com/xqq/mpegts.js"],
     ["Electron", "MIT", "github.com/electron/electron"],
     ["Inter", "SIL Open Font License 1.1", "github.com/rsms/inter"],
   ]) {
     const row = el("div", null, "licence-row"), head = el("p");
     head.append(el("strong", name), " ", el("span", t(detail)));
-    row.append(head, el("small", address));
+    row.append(head, linkKey(address, "https://" + address));
     group().append(row);
   }
+  info(t("Les icônes, les fonds et les thèmes sont dessinés pour l’application."));
+}
+
+const backWords = {
+  bar: "Depuis une grille ou une liste, Retour mène d’abord au bouton Retour de la barre du haut, d’où l’accueil et le dock sont à portée. Un second Retour quitte l’écran.",
+  screen: "Retour revient tout de suite à l’écran précédent, comme avant la 0.9.4.",
+  plan: "Retour encadre le haut, la colonne, le contenu, l’aperçu et le dock, et montre où mène chaque flèche : une flèche entre dans la partie voisine, OK referme, un second Retour quitte l’écran.",
+};
+/** What Back does in a catalogue, said under the choice, and the key that gives the keyboard back. */
+export function deskBackChoice({ choice, info, deskKey, prefs, save, change }) {
+  const row = choice("Retour dans un écran", "back", [["bar", "Remonter à la barre"], ["screen", "Quitter l’écran"], ["plan", "Montrer le plan"]]);
+  info(t(backWords[prefs.back] || backWords.bar));
+  const told = row.nextElementSibling;
+  row.addEventListener("click", () => { told.textContent = t(backWords[prefs.back] || backWords.bar); });
+  deskKey("Clavier par défaut", () => { save("back", "bar"); change(); });
 }
 
 /** The keys of the keyboard, in one card: the profile, the actions, then what to do with them. */

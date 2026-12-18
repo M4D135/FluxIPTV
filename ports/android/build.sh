@@ -44,7 +44,7 @@ while IFS= read -r unused; do
   [[ -z $unused || $unused == \#* || $unused == *..* ]] || rm -rf -- "${work:?}/web/$unused"
 done < "$here/../hors-paquet.txt"
 # What only the desk of Windows loads (web/boot.js): its style sheet, its signs and its font.
-rm -f -- "$work"/web/windows.css "$work"/web/windows-symbols.mjs "$work"/web/windows-look.mjs "$work"/web/windows-dock.mjs "$work"/web/windows-loupe.mjs "$work"/web/windows-pixels.mjs "$work"/web/vendor/inter-*
+rm -f -- "$work"/web/windows.css "$work"/web/windows-symbols.mjs "$work"/web/windows-look.mjs "$work"/web/windows-dock.mjs "$work"/web/windows-studio.mjs "$work"/web/windows-loupe.mjs "$work"/web/windows-pixels.mjs "$work"/web/vendor/inter-*
 for picture in "$work"/web/assets/walls-tv/*.jpg; do rm -f -- "$work/web/assets/walls/${picture##*/}"; done
 "$sdk_tools/aapt2" compile --dir "$here/res" -o "$work/resources.zip"
 "$sdk_tools/aapt2" link -o "$work/app.apk" -I "$platform" --manifest "$work/AndroidManifest.xml" -A "$work/web" -A "$work/assets" "$work/resources.zip"

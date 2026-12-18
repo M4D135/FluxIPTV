@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
+import { createServer } from "node:http";
 import { remoteSettingsSmoke } from "../../Tests/Web/remote-browser-smoke.mjs";
 const profile = await mkdtemp(path.join(os.tmpdir(), "flux-test-"));
 const app = await electron.launch({
@@ -151,6 +152,45 @@ try {
     await page.waitForFunction(() => !document.querySelector("#play-dialog").classList.contains("native-fullscreen"));
     assert.equal(await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].isFullScreen()),false);
     console.log("Fenêtre native, Échap, F11, bouton, double clic, retour et quota vérifiés");
+  }
+  if (process.platform === "win32") {
+    // The settings of the Mac: the studio, the policy that comes with the application, and its links.
+    const settingsPage = name => page.locator(".settings .sidebar").getByRole("button", {name, exact:true}).click();
+    await page.evaluate(() => location.hash = "reglages");
+    await settingsPage("Apparence");
+    await page.locator(".settings .theme-studio").click();
+    await page.locator(".desk-studio [data-item^='theme:']").first().waitFor();
+    await page.locator(".desk-studio [data-item='shelf:art']").click();
+    await page.locator(".desk-studio .studio-wall img").first().waitFor();
+    await page.keyboard.press("Escape");
+    await page.locator(".desk-studio").waitFor({state:"detached"});
+    await app.evaluate(({shell}) => { globalThis.opened = []; shell.openExternal = async address => { globalThis.opened.push(address); }; });
+    await page.evaluate(() => { dockWindows.openLink("file:///C:/Windows/System32/calc.exe"); dockWindows.openLink("https://exemple.invalid/"); });
+    await settingsPage("Bibliothèque");
+    await page.getByRole("button", {name:"Politique de confidentialité", exact:true}).click();
+    await page.locator(".desk-policy h3").first().waitFor();
+    await page.getByRole("link", {name:"Version en ligne", exact:true}).click();
+    await page.keyboard.press("Escape");
+    await page.locator(".desk-policy").waitFor({state:"detached"});
+    assert.deepEqual(await app.evaluate(() => globalThis.opened), ["https://github.com/M4D135/FluxIPTV/blob/main/docs/CONFIDENTIALITE-WINDOWS.md"]);
+    // A picture kept on the computer shows once its server is gone.
+    const picture = await readFile(new URL("../../web/assets/flux.png", import.meta.url));
+    const server = createServer((_request, response) => response.writeHead(200, {"content-type":"image/png"}).end(picture));
+    await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+    const address = `http://127.0.0.1:${server.address().port}/jaquette.png`;
+    assert.deepEqual(await page.evaluate(async address => [await dockWindows.pictures.missing([address]), await dockWindows.pictures.ahead(address)], address), [[address], "kept"]);
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+    assert.ok(await page.evaluate(async address => {
+      const { keptPicture } = await import("./metadata.mjs"), shown = new Image();
+      shown.src = keptPicture(address);
+      await shown.decode();
+      return shown.naturalWidth > 0 && shown.src.startsWith("flux://app/-/picture?u=");
+    }, address));
+    assert.ok((await page.evaluate(() => dockWindows.pictures.census())).count > 0);
+    await page.evaluate(() => dockWindows.pictures.empty());
+    assert.equal((await page.evaluate(() => dockWindows.pictures.census())).bytes, 0);
+    console.log("Studio, confidentialité, liens et images gardées vérifiés");
   }
   // Only a source that supplies a distinct trailer should enable the control.
   // Intercept the synthetic provider before entering its dummy account.

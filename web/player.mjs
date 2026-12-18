@@ -341,7 +341,8 @@ export function deviceFailure(next) {
 // the whole page, where a preview in a sheet has no place of its own. It says, at each title,
 // whether its user still wants it, and which: true for Android's own, or a list of names.
 // `memory` is what each channel was last seen with (live-opening.mjs).
-export function createPlayer(video, message, timeoutSeconds = () => 20, liveBufferMinutes = () => 15, devicePlayer = () => false, memory = null, networkSettings = () => null) {
+// `keep` is told what each playback measured, once it is over.
+export function createPlayer(video, message, timeoutSeconds = () => 20, liveBufferMinutes = () => 15, devicePlayer = () => false, memory = null, networkSettings = () => null, keep = null) {
   let generation = 0,
     engine,
     session,
@@ -359,10 +360,22 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
     if (!session && buffered && Number.isFinite(video.currentTime)) for(let n=0;n<buffered.length;n++) {
       if(buffered.start(n)<=video.currentTime && buffered.end(n)>=video.currentTime) {ahead=Math.round((buffered.end(n)-video.currentTime)*10)/10;break;}
     }
-    const quality=!session && video.getVideoPlaybackQuality?.();
+    const quality=!session && video.getVideoPlaybackQuality?.(), counted=quality && Number.isFinite(quality.droppedVideoFrames);
     return {schemaVersion:1,session:experience.id,engine:experience.engine,state:experience.state,firstFrameMs:experience.firstFrameMs,
       width:video.videoWidth || null,height:video.videoHeight || null,bufferSeconds:ahead,bitrateKbps:experience.bitrateKbps,
-      interruptions:experience.interruptions,reconnections:experience.reconnections,droppedFrames:quality && Number.isFinite(quality.droppedVideoFrames) ? quality.droppedVideoFrames : null,hardwareDecoding:null};
+      interruptions:experience.interruptions,reconnections:experience.reconnections,droppedFrames:counted ? experience.lost+quality.droppedVideoFrames : null,hardwareDecoding:null,
+      openedAt:experience.openedAt,live:experience.live,openSeconds:Math.round((performance.now()-experience.opened)/1000),
+      displayedFrames:counted ? experience.shown+Math.max(0,quality.totalVideoFrames-quality.droppedVideoFrames) : null,
+      freezes:experience.stops,frozenMs:Math.round(experience.frozen+(experience.stoppedAt===null ? 0 : performance.now()-experience.stoppedAt))};
+  }
+  /** The picture stands still, its stream late or cut; then it moves again. */
+  function freeze() { if (experience && experience.stoppedAt===null) { experience.stoppedAt=performance.now(); experience.stops++; } }
+  function thaw() {
+    if (!experience || experience.stoppedAt===null) return;
+    const time=performance.now()-experience.stoppedAt;
+    experience.stoppedAt=null;
+    // A blink is no stop.
+    if (time<200) experience.stops--; else experience.frozen+=time;
   }
   function applyPolicy() {
     if (!policy) return;
@@ -426,6 +439,11 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
       session = null;
       old.close();
     }
+    // Another attempt counts its pictures from none: those of this one are added up.
+    const counts=experience && video.getVideoPlaybackQuality?.();
+    if (counts && Number.isFinite(counts.droppedVideoFrames)) {
+      experience.lost+=counts.droppedVideoFrames;experience.shown+=Math.max(0,counts.totalVideoFrames-counts.droppedVideoFrames);
+    }
     video.pause();
     video.removeAttribute("src");
     video.load();
@@ -437,7 +455,7 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
     mediaSession = null;
   }
   function stop() {
-    if(experience) { lastReport=report(); experience=null; }
+    if(experience) { thaw(); lastReport=report(); experience=null; keep?.(lastReport); }
     clearTimeout(told);
     reset();
     closeMediaSession();
@@ -449,7 +467,8 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
     stop();
     const network=interactive ? networkSettings() : null;
     policy=options.policy;lastPosition=startAt;interrupted=false;
-    experience={id:++play.serial,opened:performance.now(),engine:null,state:"opening",firstFrameMs:null,bitrateKbps:null,interruptions:0,reconnections:0};
+    experience={id:++play.serial,opened:performance.now(),engine:null,state:"opening",firstFrameMs:null,bitrateKbps:null,interruptions:0,reconnections:0,
+      openedAt:Date.now(),live:video.dataset.kind==="live",stops:0,frozen:0,stoppedAt:null,shown:0,lost:0};
     video.hidden = false;
     retention = liveBufferMinutes() === 0 ? Infinity : 900;
     const asked = devicePlayer(), named = asked === true ? ["device"] : Array.isArray(asked) ? asked : [];
@@ -478,6 +497,7 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
         // (« pallier à certains defauts du flux ou bug temporaires », David, 10/12).
         if (performance.now() - roundAt > 60000) rounds = 0;
         if (live && shownOnce && !denied && (!network || (network.reconnectLive && rounds<network.retries))) {
+          freeze();
           if (network) {
             experience.state="reconnecting";
             experience.reconnections++;
@@ -495,6 +515,7 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
           }, wait);
           return;
         }
+        thaw();
         experience.state="failed";
         video.dataset.failed = "true";
         video.dispatchEvent(new Event("fluxplaystate"));
@@ -518,14 +539,14 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
         lastPosition=Math.max(0,video.currentTime);
       };
       const playing=()=>{wasWanted=true;interrupted=false;reading.state="playing";holdPosition();};
-      const paused=()=>{if(!video.error && !video.ended){wasWanted=false;reading.state="paused";} holdPosition();};
-      const waiting=()=>{if(vodReady && wasWanted && !video.seeking && !interrupted){reading.interruptions++;interrupted=true;}};
+      const paused=()=>{if(!video.error && !video.ended){wasWanted=false;reading.state="paused";thaw();} holdPosition();};
+      const waiting=()=>{if((live ? shownOnce : vodReady) && wasWanted && !video.seeking) freeze();if(vodReady && wasWanted && !video.seeking && !interrupted){reading.interruptions++;interrupted=true;}};
       const ended=()=>{
         // A channel has no end: its server hung up, and its last picture stayed there for good.
         if (live && method!=="device" && !video.error) {failed("La connexion au serveur vidéo a été interrompue.",undefined,{network:true});return;}
-        reading.state="ended";wasWanted=false;
+        reading.state="ended";wasWanted=false;thaw();
       };
-      const listeners={timeupdate:holdPosition,playing,play:playing,pause:paused,waiting,ended};
+      const listeners={timeupdate:holdPosition,playing:()=>{thaw();playing();},play:playing,pause:paused,waiting,ended};
       // When the provider stops sending data the media element may never raise an error.
       // Scope the deadline to this attempt and clear it on any sign of progress.
       let stall;
@@ -542,7 +563,7 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
             failed("Le serveur vidéo ne fournit plus d’image.",undefined,{network:true});
           },network.stallTimeout*1000);
         };
-        listeners.playing=()=>{clearStall();playing();};
+        listeners.playing=()=>{clearStall();thaw();playing();};
         listeners.pause=()=>{clearStall();paused();};
         listeners.seeking=clearStall;
       }
@@ -562,6 +583,7 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
               attempts:network?.retries,remaining:Number.isFinite(video.duration) ? video.duration-lastPosition : null});
           queue=[];
           if (delay!=null) {
+            freeze();
             startAt=lastPosition;recoveryCount++;reading.reconnections++;if(!interrupted) reading.interruptions++;
             reading.state="reconnecting";reset();closeMediaSession();const retryGeneration=generation;
             message("Reconnexion…");

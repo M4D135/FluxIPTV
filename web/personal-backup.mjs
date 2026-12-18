@@ -1,4 +1,5 @@
 import { emptyPortableState, previewPersonalBackup } from "./personal-library.mjs";
+import { folderIcon } from "./windows-shelves.mjs";
 
 export function portableScope(fingerprint) {
   const hex = /^[a-f0-9]{64}$/i.test(fingerprint) ? fingerprint.slice(0,32) : "00000000000040008000000000000001";
@@ -56,10 +57,11 @@ export function capturePortable({ favorites, sections, viewed, progress, keyRef,
     if (!groups.size) groups.set("movie", new Set());
     for (const [kind, ids] of groups) state.favoriteLists.push({ id: "favorites-" + index + "-" + kind, name, kind, isDefault:name === "Favoris", itemIDs:[...ids] });
   }
-  // The icon of a folder, and the folder it stands in, are not shown here: they go back as they came.
+  // The icon of a folder goes by the name that the Mac knows, and with the folder it stands in, even
+  // where neither is shown.
   const known = new Set(sections.map(s => s.id));
   state.dockSections = sections.map(s => ({id:s.id, name:s.name, itemIDs:[...new Set(s.keys.map(fallback))],
-    symbol:s.folder ? s.symbol || "folder" : "star", ...(known.has(s.parentID) ? {parentID:s.parentID} : {})}));
+    symbol:s.folder ? folderIcon(s.symbol)?.[0] || s.symbol || "folder" : "star", ...(known.has(s.parentID) ? {parentID:s.parentID} : {})}));
   for (const key of new Set([...Object.keys(viewed), ...Object.keys(progress)])) {
     const v = viewed[key] || {}, seconds = Math.max(0, Math.min(604800, Number(progress[key]) || 0));
     const duration = Math.max(seconds, Math.min(604800, Number(v.duration) || (v.fraction > 0 && seconds ? seconds/v.fraction : 0)));

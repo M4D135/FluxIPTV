@@ -19,6 +19,9 @@ if (process.isMainFrame && location.href.split("#")[0] === "flux://app/index.htm
       try { return await ipcRenderer.invoke("update-windows", {version,build}); }
       finally { ipcRenderer.off("update-progress", listener); }
     },
+    pictures: Object.fromEntries(["give", "missing", "ahead", "full", "census", "empty"].map(action =>
+      [action, value => ipcRenderer.invoke("pictures", action, value)])),
+    openLink: address => ipcRenderer.send("open-link", address),
     cancelUpdate: () => ipcRenderer.send("cancel-update"),
   });
 }

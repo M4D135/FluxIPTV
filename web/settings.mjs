@@ -1,10 +1,16 @@
 import {networkProfiles} from "./stream-policy.mjs";
 import {displayPanel} from "./windows-catalog.mjs";
-import {deskAccount, deskPages, deskRemote, deskThemes, deskTimer, deskTracks, deskReport, deskHistory, languageChips} from "./windows-settings.mjs";
+import {deskAccount, deskBackChoice, deskPages, deskRemote, deskThemes, deskTimer, deskTracks, deskReport, deskHistory, languageChips, waitingAccounts} from "./windows-settings.mjs";
+import {remoteLooks} from "./windows-remote.mjs";
+import {reserveCard} from "./windows-reserve.mjs";
 import { t as uiText, interfaceLanguages, interfaceLocale } from "./interface-language.mjs";
 import { readSections, saveSections, focusFolderWhenReady } from "./dock-sections.mjs";
+import { automaticShelves, dockShelves } from "./windows-dock-settings.mjs";
 import { openStudio, showAppearance, spaces } from "./appearance.mjs";
 import { displayDefaults } from "./windows-display.mjs";
+import { lookDefaults } from "./windows-colours.mjs";
+// « Apparence par défaut » leaves what belongs to « Graphismes ».
+const { panelGlint: _mark, backdrops: _pictures, ...looksOfScreens } = lookDefaults;
 import { checkPlatformUpdate, installedRelease } from "./platform-update.mjs";
 import { remoteSettings } from "./remote-settings.mjs";
 import {
@@ -142,9 +148,10 @@ export function settings(ctx, section, change) {
       row.append(keyButton);
     }
     group.append(row);
+    return row;
   }
   function numericChoice(label, key, values, unit) {
-    choice(label, key, values.map(value => [String(value), value + " " + unit]));
+    return choice(label, key, values.map(value => [String(value), value + " " + unit]));
   }
   function info(s) {
     group.append(el("p", s, "secondary-text"));
@@ -219,6 +226,7 @@ export function settings(ctx, section, change) {
       );
       panel.append(row);
     }
+    if (desk) panel.append(waitingAccounts(ctx));
     if (source) {
       // "mise à jour playlist on doit pouvoir choisir fréquence, 1j 3j manuel" (David, 2/12).
       // The guide has no setting any more (David, 7/12): it is always read. A source whose list
@@ -291,9 +299,13 @@ export function settings(ctx, section, change) {
     }
     group.append(colors);
     if (desk) deskThemes({card, group: () => group, deskKey, info, prefs, save, studio: shelf =>
-      openStudio(prefs, save, shelf).addEventListener("close", () => change(section), {once: true}), playing: Boolean(ctx.playback)});
+      openStudio(prefs, save, shelf).addEventListener("close", () => {
+        change(section);
+        document.querySelector(shelf === "art" ? ".settings .backdrop-line button" : ".settings .theme-studio")?.focus();
+      }, {once: true}), playing: Boolean(ctx.playback), change: () => change(section)});
     if (desk) card("Fiches et jaquettes", "La fiche des films et séries présente la description, la boîte du titre, la lecture et les favoris.");
     else card("Fiches", sheetSources);
+    if (desk) toggle("Afficher les jaquettes", "sleeves").addEventListener("change", () => change(section));
     toggle("Chercher les bandes-annonces en ligne", "trailers");
     toggle("Compléter les fiches avec des sources extérieures", "ficheFacts");
     if (desk) info(uiText(sheetSources));
@@ -327,13 +339,20 @@ export function settings(ctx, section, change) {
     info(uiText("Facultative et gratuite, sur themoviedb.org : elle ajoute les bandes-annonces de TMDB. Sans elle, les autres sources suffisent le plus souvent."));
     if (desk) {
       displayPanel(group, prefs, save, {only: ["catalogLook", "sleeveNames", "catalogDensity", "catalogSpacing"]});
+      card("Télécommande à l’écran", "La télécommande dessinée sur le catalogue, et son allure.");
+      if (!ctx.playback) {
+        const shown = toggle("Afficher la télécommande virtuelle", "remotePad");
+        shown.checked = ctx.desk.pad.shown();
+        shown.onchange = () => ctx.desk.pad.show(shown.checked);
+      }
+      choice("Télécommande virtuelle", "remoteLook", remoteLooks);
       card("Apparence par défaut", "Réinitialiser l’apparence de tous les écrans.");
       deskKey("Apparence par défaut", () => {
         for (const space of Object.keys(spaces)) {
           save("theme_" + space, space === "all" ? "glass" : "follow");
           save("art_" + space, space === "all" ? "default" : "follow");
         }
-        for (const [key, value] of Object.entries({selectionColor: "red", trailers: "on", ficheFacts: "on", catalogLook: displayDefaults.catalogLook,
+        for (const [key, value] of Object.entries({...looksOfScreens, selectionColor: "red", trailers: "on", ficheFacts: "on", catalogLook: displayDefaults.catalogLook,
           catalogSpacing: displayDefaults.catalogSpacing, sleeveNames: displayDefaults.sleeveNames, catalogDensity: displayDefaults.catalogDensity})) save(key, value);
         showAppearance(prefs, "reglages");
         change(section);
@@ -361,12 +380,14 @@ export function settings(ctx, section, change) {
     const presets = el("div", null, "quality-presets");
     const custom = el("p", uiText("Personnalisé : les réglages plus bas ne suivent aucun préréglage."), "secondary-text");
     const switches = [];
+    let marks;
     function sync() {
       const state = ctx.quality();
       for (const tile of presets.children)
         tile.setAttribute("aria-pressed", String(!state.custom && tile.dataset.qualityChoice === state.chosen));
       custom.hidden = !state.custom;
       for (const input of switches) input.checked = prefs[input.dataset.pref] === "on";
+      for (const [n, value] of ["off", "edge", "glint"].entries()) marks?.querySelectorAll("button")[n].setAttribute("aria-pressed", String(prefs.panelGlint === value));
     }
     const automatic = ctx.quality().automatic;
     for (const id of ["auto", "fluid", "balanced", "quality"]) {
@@ -381,14 +402,32 @@ export function settings(ctx, section, change) {
     }
     group.append(presets, custom);
     card("Réglages détaillés", "Chacun se change à part ; en changer un quitte Automatique.");
-    for (const [label, key] of [["Liquid Glass", "glass"], ["Mouvements de la sélection", "motion"]]) {
+    const follow = (label, key) => {
       const input = toggle(label, key);
       input.addEventListener("change", sync);
       switches.push(input);
+      return input;
+    };
+    follow("Liquid Glass", "glass");
+    if (desk) info(uiText("Des panneaux de verre, avec le flou de ce qui est derrière. Coupé : des surfaces sombres, plus légères à afficher."));
+    follow("Mouvements de la sélection", "motion");
+    if (desk) {
+      choice("Repère du panneau actif", "panelGlint", [["off", "Aucun"], ["edge", "Liseré"], ["glint", "Liseré et reflet"]]);
+      marks = group.lastElementChild;
+      marks.addEventListener("click", sync);
+      info(uiText("Le panneau qui a le clavier s’éclaire d’un liseré discret ; avec le reflet, une lueur le traverse quand on y entre."));
+      follow("Afficher les fonds", "backdrops");
+      info(uiText("Les images dessinées derrière les écrans, choisies dans le studio. Elles disparaissent pendant la lecture plein écran."));
     }
     card("Aperçu des chaînes TV", "La chaîne sélectionnée s’anime dans son écran après un délai.");
-    switches.push(toggle("Aperçu TV automatique", "preview"));
+    const preview = follow("Aperçu TV automatique", "preview");
     numericChoice("Délai avant l’aperçu TV", "previewDelay", [1,3,5,10], "s");
+    if (desk) {
+      const delay = group.lastElementChild;
+      preview.addEventListener("change", () => { delay.disabled = !preview.checked; });
+      delay.disabled = !preview.checked;
+      info(uiText("Un seul aperçu à la fois, muet au départ. Le bouton Son active son audio ; Regarder ouvre la chaîne. Changer de chaîne, de catégorie ou d’espace arrête l’aperçu précédent."));
+    }
     if (desk) deskKey("Graphismes par défaut", () => { save("quality", "auto"); save("previewDelay", "1"); change(section); });
     sync();
   } else if (section === "Dock") {
@@ -466,84 +505,15 @@ export function settings(ctx, section, change) {
         save(key, value);
       change("Dock");
     }, null, desk ? "desk-key" : ""));
-    card(uiText("Raccourcis et dossiers"), uiText("Ajoutez une chaîne, un film ou une série depuis « Favoris, listes et dock ». Un dossier regroupe plusieurs titres sous une seule icône."));
+    card(uiText("Raccourcis et dossiers"), uiText(desk ? "Une chaîne, un film ou une série se gardent dans le dock depuis « Favoris, listes et dock » : l’étoile d’un titre, ou un clic droit sur lui. Une section s’y tient à part, entre deux séparateurs. Un dossier y est une seule icône, qui s’ouvre en éventail ; il peut en contenir d’autres, et porter l’icône de votre choix. Une liste de favoris y devient aussi un dossier, depuis son écran."
+      : "Ajoutez une chaîne, un film ou une série depuis « Favoris, listes et dock ». Un dossier regroupe plusieurs titres sous une seule icône."));
     toggle(uiText("Afficher la vidéo en cours"), "dockResume");
     choice(uiText("Derniers titres regardés"), "dockRecentCount", [["0", uiText("Aucun")], ...["3", "5", "8", "12"].map(n => [n, n])]);
-    for (const folder of readSections().filter(entry => entry.folder)) {
-      const row = el("div", null, "setting-row dock-folder-row");
-      const name = el("span", folder.name);
-      const rename = button(uiText("Renommer"), () => {
-        const editor = el("form", null, "inline");
-        const input = el("input");
-        input.value = name.textContent;
-        input.maxLength = 40;
-        input.required = true;
-        input.setAttribute("aria-label", uiText("Nom du dossier"));
-        input.oninput = () => input.setCustomValidity("");
-        const done = () => {
-          editor.remove();
-          rename.hidden = false;
-          rename.focus();
-        };
-        editor.append(input, el("button", uiText("Enregistrer"), "action-confirm"), button(uiText("Annuler"), done, "close", "action-cancel"));
-        editor.onsubmit = event => {
-          event.preventDefault();
-          const next = input.value.trim(), sections = readSections();
-          const entry = sections.find(entry => entry.id === folder.id);
-          if (!entry) { change("Dock"); return; }
-          if (!next || next.includes("/") || sections.some(other => other.id !== folder.id && other.name.localeCompare(next, "fr", { sensitivity: "base" }) === 0)) {
-            input.setCustomValidity(uiText("Choisissez un autre nom."));
-            input.reportValidity();
-            return;
-          }
-          entry.name = next;
-          saveSections(sections);
-          change("Dock");
-          [...document.querySelectorAll("[data-rename-folder]")]
-            .find(b => b.dataset.renameFolder === folder.id)?.focus();
-        };
-        editor.onkeydown = event => {
-          if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); done(); }
-        };
-        rename.hidden = true;
-        row.append(editor);
-        input.focus();
-        input.select();
-      });
-      rename.dataset.renameFolder = folder.id;
-      rename.setAttribute("aria-label", uiText("Renommer %@", folder.name));
-      row.append(icon("folder"), name, el("small", textCount(folder.keys.length, "titre", "titres")), rename);
-      group.append(row);
-      focusFolderWhenReady(folder.id, rename);
-    }
-    const form = el("form", null, "inline folder-form");
-    const field = el("input");
-    field.placeholder = uiText("Nom du dossier");
-    field.setAttribute("aria-label", field.placeholder);
-    field.required = true;
-    field.maxLength = 40;
-    field.oninput = () => field.setCustomValidity("");
-    const create = el("button", uiText("Créer le dossier"));
-    form.append(field, create);
-    form.onsubmit = event => {
-      event.preventDefault();
-      const sections = readSections(), name = field.value.trim();
-      if (!name || name.includes("/") || sections.some(s => s.name.localeCompare(name, "fr", {sensitivity:"base"}) === 0)) {
-        field.setCustomValidity(uiText("Choisissez un autre nom."));
-        field.reportValidity();
-        return;
-      }
-      sections.push({ id: crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2,"0")).join(""), name, folder:true, keys:[] });
-      saveSections(sections);
-      change("Dock");
-    };
-    group.append(form);
-    group.addEventListener("keydown", event => {
-      if (!event.target.matches("[data-rename-folder]") || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
-      const controls = [...group.querySelectorAll('input,[data-rename-folder]')];
-      const next = controls[controls.indexOf(event.target) + (event.key === "ArrowUp" ? -1 : 1)];
-      if (next) { event.preventDefault(); next.focus(); }
-    });
+    if (desk) {
+      dockShelves(group, ctx.desk.shelves);
+      card("Bibliothèques automatiques", "Les listes des derniers visionnages et des titres à reprendre figurent dans les catalogues et dans Favoris. Vous pouvez les ajouter au dock.");
+      automaticShelves({choice, deskKey, prefs, save, change});
+    } else dockFolders(group, change);
   } else if (section === "Télécommande" || section === "Clavier") {
     if (ctx.remoteControls) panel.append(desk ? deskRemote(ctx.remoteControls) : remoteSettings(ctx.remoteControls));
     if (desk) card("Touche Retour", "Ce que fait Retour dans un écran de films, de séries ou de chaînes.");
@@ -551,11 +521,11 @@ export function settings(ctx, section, change) {
     if (!desk) info(
       uiText("Les flèches déplacent la sélection. Entrée ouvre le titre. Échap revient en arrière et Tab parcourt les commandes."),
     );
-    choice("Retour dans un écran", "back", [
+    if (desk) deskBackChoice({choice, info, deskKey, prefs, save, change: () => change(section)});
+    else choice("Retour dans un écran", "back", [
       ["screen", "Quitter l’écran"],
       ["bar", "Revenir au dock"],
     ]);
-    if (desk) info(uiText("Les flèches déplacent la sélection. Entrée ouvre le titre. Échap revient en arrière et Tab parcourt les commandes."));
   } else if (section === "Vidéo") {
     if (ctx.playback) {
       card("Minuterie","La durée continue en pause. L’arrêt par épisodes suit la série en cours.");
@@ -613,10 +583,13 @@ export function settings(ctx, section, change) {
     }
     numericChoice("Délai d’ouverture", "timeout", [5,10,12,15,20,30,40,60,90], "s");
     if (globalThis.dockWindows) {
-      toggle("Reconnexion du direct","reconnectLive");
-      toggle("Reconnexion des films et épisodes","reconnectOnDemand");
-      numericChoice("Détection d’interruption","stallTimeout",[5,10,12,15,20,30,60,90],"s");
-      choice("Tentatives","retries",[0,1,2,3,4,5].map(n=>[n,String(n)]));
+      const again=[toggle("Reconnexion du direct","reconnectLive"),toggle("Reconnexion des films et épisodes","reconnectOnDemand")];
+      // As on the Mac, these two wait for a reconnection that is on.
+      const rest=[numericChoice("Détection d’interruption","stallTimeout",[5,10,12,15,20,30,60,90],"s"),
+        choice("Tentatives","retries",[0,1,2,3,4,5].map(n=>[n,String(n)]))];
+      const follow=()=>{for(const row of rest) row.disabled=!again.some(input=>input.checked);};
+      for(const input of again) input.addEventListener("change",follow);
+      follow();
       choice("Débit maximal (HLS)","bitrateMbps",[[0,"Automatique"],...[1,2,4,8,15,25,50,100].map(n=>[n,n+" Mbit/s"])]);
     }
     if (!desk) info(
@@ -654,13 +627,17 @@ export function settings(ctx, section, change) {
       info(uiText("Pour un ampli ou une barre de son en HDMI qui décode le Dolby et le DTS. S’applique au prochain démarrage de Dock IPTV ; à couper si le son disparaît."));
     }
   } else if (desk && section === "Bibliothèque") {
-    if (!ctx.child) panel.append(button(uiText("Gérer les profils"), ctx.profiles, "person", "action-key"));
+    if (!ctx.child) panel.append(button(uiText("Ma bibliothèque"), ctx.profiles, "person", "action-key"));
     card("Défilement du catalogue", "Choisissez le sens de la grille continue. Le titre sélectionné reste visible.");
     choice("Défilement du catalogue", "catalogScrollAxis", [["vertical", "Vertical"], ["horizontal", "Horizontal"]]);
     card("Catégories de la colonne", "Celles du fournisseur, ou les films et les séries rassemblés par lettre, année, genre, note ou date d’ajout. Un titre sans cette information attend dans un groupe à part.");
     displayPanel(group, prefs, save, {only: ["catalogGrouping", "catalogGroupOrder"]});
     card("Ordre des titres", "La liste du fournisseur, les titres de A à Z, les plus récents d’abord quand le fournisseur les date, les dernières années ou les mieux notés d’abord.");
     displayPanel(group, prefs, save, {only: ["catalogOrder"]});
+    if (ctx.desk.reserve) {
+      card("Jaquettes et résumés gardés", "Ils s’affichent sans attendre, même quand le fournisseur ne répond pas, et suivent la liste à chaque mise à jour.");
+      reserveCard(group, {reserve: ctx.desk.reserve, choice, prefs, save});
+    }
     card("Historique et confidentialité", "Les listes et les positions restent sur votre appareil.");
     const told = el("p");
     group.append(told);
@@ -724,4 +701,82 @@ export function settings(ctx, section, change) {
   layout.append(nav, frame);
   if(section==="Diagnostic" && !desk) panel.append(button(uiText("Diagnostic de lecture"),ctx.diagnostic,"list"));
   return layout;
+}
+/** The folders of the dock, for the televisions and Linux: their names, and a new one. */
+function dockFolders(group, change) {
+  for (const folder of readSections().filter(entry => entry.folder)) {
+    const row = el("div", null, "setting-row dock-folder-row");
+    const name = el("span", folder.name);
+    const rename = button(uiText("Renommer"), () => {
+      const editor = el("form", null, "inline");
+      const input = el("input");
+      input.value = name.textContent;
+      input.maxLength = 40;
+      input.required = true;
+      input.setAttribute("aria-label", uiText("Nom du dossier"));
+      input.oninput = () => input.setCustomValidity("");
+      const done = () => {
+        editor.remove();
+        rename.hidden = false;
+        rename.focus();
+      };
+      editor.append(input, el("button", uiText("Enregistrer"), "action-confirm"), button(uiText("Annuler"), done, "close", "action-cancel"));
+      editor.onsubmit = event => {
+        event.preventDefault();
+        const next = input.value.trim(), sections = readSections();
+        const entry = sections.find(entry => entry.id === folder.id);
+        if (!entry) { change("Dock"); return; }
+        if (!next || next.includes("/") || sections.some(other => other.id !== folder.id && other.name.localeCompare(next, "fr", { sensitivity: "base" }) === 0)) {
+          input.setCustomValidity(uiText("Choisissez un autre nom."));
+          input.reportValidity();
+          return;
+        }
+        entry.name = next;
+        saveSections(sections);
+        change("Dock");
+        [...document.querySelectorAll("[data-rename-folder]")]
+          .find(b => b.dataset.renameFolder === folder.id)?.focus();
+      };
+      editor.onkeydown = event => {
+        if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); done(); }
+      };
+      rename.hidden = true;
+      row.append(editor);
+      input.focus();
+      input.select();
+    });
+    rename.dataset.renameFolder = folder.id;
+    rename.setAttribute("aria-label", uiText("Renommer %@", folder.name));
+    row.append(icon("folder"), name, el("small", textCount(folder.keys.length, "titre", "titres")), rename);
+    group.append(row);
+    focusFolderWhenReady(folder.id, rename);
+  }
+  const form = el("form", null, "inline folder-form");
+  const field = el("input");
+  field.placeholder = uiText("Nom du dossier");
+  field.setAttribute("aria-label", field.placeholder);
+  field.required = true;
+  field.maxLength = 40;
+  field.oninput = () => field.setCustomValidity("");
+  const create = el("button", uiText("Créer le dossier"));
+  form.append(field, create);
+  form.onsubmit = event => {
+    event.preventDefault();
+    const sections = readSections(), name = field.value.trim();
+    if (!name || name.includes("/") || sections.some(s => s.name.localeCompare(name, "fr", {sensitivity:"base"}) === 0)) {
+      field.setCustomValidity(uiText("Choisissez un autre nom."));
+      field.reportValidity();
+      return;
+    }
+    sections.push({ id: crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2,"0")).join(""), name, folder:true, keys:[] });
+    saveSections(sections);
+    change("Dock");
+  };
+  group.append(form);
+  group.addEventListener("keydown", event => {
+    if (!event.target.matches("[data-rename-folder]") || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
+    const controls = [...group.querySelectorAll('input,[data-rename-folder]')];
+    const next = controls[controls.indexOf(event.target) + (event.key === "ArrowUp" ? -1 : 1)];
+    if (next) { event.preventDefault(); next.focus(); }
+  });
 }

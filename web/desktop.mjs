@@ -1,4 +1,5 @@
 import { t as uiText, interfaceLocale } from "./interface-language.mjs";
+import { keptPicture } from "./metadata.mjs";
 export const $ = (s) => document.querySelector(s);
 export const rooms = {
   direct: {
@@ -216,9 +217,12 @@ export function safeImage(s) {
   if (!s) return "";
   try {
     const u = new URL(s);
-    return ["http:", "https:"].includes(u.protocol) || isPackagedAsset(u)
-      ? u.href
-      : "";
+    if (isPackagedAsset(u)) return u.href;
+    // « Afficher les jaquettes », in the settings of Windows: no picture is asked of anybody.
+    if (document.body.dataset.sleeves === "off") return "";
+    const kept = keptPicture("");
+    if (kept && u.href.startsWith(kept)) return u.href;
+    return ["http:", "https:"].includes(u.protocol) ? keptPicture(u.href) : "";
   } catch {
     return "";
   }
@@ -266,7 +270,7 @@ function saveHistory(changes) {
 }
 export function useStorageProfile(id) { storageProfile = id; }
 export function profileStorageKey(key, profile = storageProfile) {
-  const personal = ["collections", "sections", "raccourcis", "viewed", "progress", "recents",
+  const personal = ["collections", "sections", "dockStacks", "dockHidden", "raccourcis", "viewed", "progress", "recents",
     "earlierEpisodesAsked", "searches", "preferences", "remote-controls", "live-choices",
     "versions", "disabledShelves", "tracks", "trackChoices", "measuredDurations", "episodeRefs"].includes(key) || key.startsWith("regions.");
   return "flux.web." + (personal && profile !== "principal" ? "profile." + profile + "." : "") + key;
@@ -328,7 +332,8 @@ export function setBackdrop(space, custom, original, portrait, fullWidth = 3840,
     return;
   }
   const src = safeImage(custom);
-  const current = wall.querySelector("img");
+  // Windows fades the picture before away under the one shown.
+  const shown = wall.querySelectorAll("img"), current = shown[shown.length - 1];
   // The same picture without its large version (Fluide) replaces one that has it.
   if (src && (current?.src !== src || Boolean(current?.srcset) !== Boolean(original))) {
     const photo = image(src);

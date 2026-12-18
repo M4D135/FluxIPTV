@@ -4,7 +4,7 @@ import {interfaceLocale,t} from "./interface-language.mjs";
 
 // Keys can refer to an episode, a series or a particular cut of a film.
 // Only resolve entries from this profile's current catalogue.
-export function historyRows(kind, index, recent, viewed, unfinished=false) {
+export function historyRows(kind, index, recent, viewed, unfinished=false, limit=unfinished ? Infinity : 15) {
   const rows=[], known=new Set();
   const marks=Object.keys(viewed).sort((a,b)=>(viewed[b]?.time||0)-(viewed[a]?.time||0));
   for (const key of unfinished ? marks : [...recent,...marks]) {
@@ -14,7 +14,7 @@ export function historyRows(kind, index, recent, viewed, unfinished=false) {
     if (item?.kind!==kind || known.has(item.id)) continue;
     known.add(item.id);
     rows.push(item);
-    if (!unfinished && rows.length===15) break;
+    if (rows.length>=limit) break;
   }
   return rows;
 }

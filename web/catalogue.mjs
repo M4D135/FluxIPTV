@@ -311,9 +311,9 @@ export async function loadXtream(
         throw Object.assign(new Error(
           `Le fournisseur a refusé l’accès (HTTP ${response.status}). Vérifiez vos identifiants et l’état de votre abonnement.`,
         ), { refused: true });
-      throw new Error(
+      throw Object.assign(new Error(
         `Le fournisseur a renvoyé une erreur HTTP ${response.status}.`,
-      );
+      ), { status: response.status });
     }
     try {
       return await response.json();

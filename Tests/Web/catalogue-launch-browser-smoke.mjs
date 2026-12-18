@@ -18,6 +18,8 @@ const answers = {
   get_series_categories: [{ category_id: "4", category_name: "FR Séries" }],
 };
 
+// Every question the provider was asked, in order.
+const asked = [];
 async function launchSmoke(page, url) {
   const line = () => page.locator("#room-line").innerText();
   const held = () => page.waitForFunction(() => window.catalogueHeld > 0);
@@ -89,6 +91,23 @@ async function launchSmoke(page, url) {
   await page.waitForFunction(() => !document.querySelector("[data-before]") && document.activeElement.matches(".media-item"));
   assert.equal(await focused(), title, "the remote keeps its title when the new catalogue replaces the old one");
   assert.match(await page.locator(".side-row.selected").innerText(), /FR Films/);
+
+  // « À chaque démarrage »: the kept list opens at once, then its provider is asked behind it.
+  // « À chaque démarrage » n'a jamais rien demandé jusqu'à la 0.9.83.
+  for (const [choice, expected] of [["launch", 1], ["manual", 0], ["1", 0]]) {
+    await page.evaluate(choice => {
+      const prefs = JSON.parse(localStorage.getItem("flux.web.preferences") || "{}");
+      localStorage.setItem("flux.web.preferences", JSON.stringify({ ...prefs, listRefresh: choice }));
+    }, choice);
+    answers.get_series = answers.get_series.concat({ name: "Nouvelle " + choice, series_id: 9500 + answers.get_series.length, category_id: "4" });
+    const before = asked.length;
+    await page.goto(url);
+    await page.reload();
+    await page.locator(".home-name").waitFor();
+    await page.waitForFunction(() => /chaînes/.test(document.querySelector("#room-line")?.textContent || ""));
+    await page.waitForTimeout(1500);
+    assert.equal(asked.slice(before).filter(action => action === "get_series").length, expected, choice + ": " + asked.slice(before));
+  }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -118,6 +137,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     });
     await context.route("https://media.test/**", route => {
       const action = new URL(route.request().url()).searchParams.get("action");
+      asked.push(action);
       return route.fulfill({ contentType: "application/json", headers: { "Access-Control-Allow-Origin": "*" },
         body: JSON.stringify(action ? answers[action] || [] : { user_info: { auth: 1, status: "Active" } }) });
     });

@@ -364,7 +364,8 @@ export async function openPlaylist(config, signal, transportOrigin, report, kept
 }
 
 // `openLoading(stop)` shows the panel of the list: see app.mjs.
-export function bindSourceForm(setSource, openLoading) {
+/** `making(source)`: on Windows, before the source in use is replaced (app.mjs). */
+export function bindSourceForm(setSource, openLoading, making) {
   const $ = (s) => document.querySelector(s);
   let pending,
     format = "xtream";
@@ -600,6 +601,7 @@ export function bindSourceForm(setSource, openLoading) {
       if (job.signal.aborted || pending !== job) return;
       // The source is kept in the page and, on Android, in the private file of the application:
       // « Déconnecter la source » empties both, and an eviction of the page leaves the vault.
+      await making?.(source, config);
       if (remember) { await saveSource(config, job.signal); vaultSaveSource(config); }
       else { if (canSaveSource && await hasSavedSource()) await forgetSource(job.signal); vaultForgetSource(); }
       if (job.signal.aborted || pending !== job) return;
@@ -623,4 +625,12 @@ export function bindSourceForm(setSource, openLoading) {
       }
     }
   }
+  /** The fields of a source that was kept, to change it. */
+  return config => {
+    document.querySelector(`[data-format="${config.format}"]`)?.click();
+    for (const [id, value] of Object.entries({ server: config.server, username: config.username, password: config.password, address: config.address, "source-name": config.name }))
+      $("#" + id).value = value || "";
+    if (config.tvFormat) $("#format-tv").value = config.tvFormat;
+    $("#remember-source").checked = canSaveSource;
+  };
 }

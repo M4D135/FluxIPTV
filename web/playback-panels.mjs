@@ -43,10 +43,11 @@ export function diagnosticPanel(report, read) {
     },1000);
     panel.box.addEventListener("close",()=>clearInterval(timer),{once:true});
   }
-  panel.action(t("Exporter le diagnostic"),()=>{
-    const blob=new Blob([JSON.stringify(report,null,2)],{type:"application/json"}),url=URL.createObjectURL(blob),link=el("a");
-    link.href=url;link.download="Dock-IPTV-diagnostic.json";document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
-  });
+  panel.action(t("Exporter le diagnostic"),()=>exportReport(report));
+}
+export function exportReport(report) {
+  const blob=new Blob([JSON.stringify(report,null,2)],{type:"application/json"}),url=URL.createObjectURL(blob),link=el("a");
+  link.href=url;link.download="Dock-IPTV-diagnostic.json";document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 export function audioPanel(preferences,save) {
   const p=personalDialog(t("Audio et sous-titres"));

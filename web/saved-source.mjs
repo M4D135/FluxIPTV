@@ -12,7 +12,7 @@ async function record(method, value, signal, name = "active", dbName = "flux.sou
   try {
     return await new Promise((resolve, reject) => {
       if (signal?.aborted) { reject(signal.reason); return; }
-      const tx = db.transaction(storeName, method === "get" || method === "count" ? "readonly" : "readwrite");
+      const tx = db.transaction(storeName, /^get|^count$/.test(method) ? "readonly" : "readwrite");
       const store = tx.objectStore(storeName);
       const request = method === "put" ? store.put(value, name) : store[method](name);
       const cancel = () => { try { tx.abort(); } catch {} };
@@ -51,23 +51,21 @@ export async function hasSavedSource() {
   try { return (await record("count")) > 0; } catch { return false; }
 }
 
+async function sealed(value) {
+  const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  return { key, iv, ciphertext: await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(JSON.stringify(value))) };
+}
+const unsealed = async stored => JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: stored.iv }, stored.key, stored.ciphertext)));
 export async function saveSource(source, signal) {
-  try {
-    const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
-    const iv = crypto.getRandomValues(new Uint8Array(12));
-    const data = new TextEncoder().encode(JSON.stringify(source));
-    const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, data);
-    await record("put", { key, iv, ciphertext }, signal);
-  } catch { throw storageError(); }
+  try { await record("put", await sealed(source), signal); } catch { throw storageError(); }
 }
 
 export async function savedSource() {
   if (!canSaveSource) return;
   try {
     const stored = await record("get");
-    if (!stored) return;
-    const data = await crypto.subtle.decrypt({ name: "AES-GCM", iv: stored.iv }, stored.key, stored.ciphertext);
-    return JSON.parse(new TextDecoder().decode(data));
+    return stored && await unsealed(stored);
   } catch { throw storageError(); }
 }
 
@@ -161,4 +159,51 @@ export async function forgetCatalogue() {
 // evict the whole origin data at once (David, 5/12). The answer is not held against the page.
 export async function persistStorage() {
   try { return !!(await navigator.storage?.persist?.()); } catch { return false; }
+}
+
+// The sources that are not in use, as the Mac lists them under the active one (Windows, 18/12):
+// each sealed like it, with what its row says, and its list kept beside that of the active one.
+const other = "other:", listOf = id => keptList + ":" + id;
+async function moveList(from, to) {
+  try {
+    const list = await record("get", undefined, undefined, from, keptDB, keptStore);
+    if (list) await record("put", list, undefined, to, keptDB, keptStore);
+    await record("delete", undefined, undefined, from, keptDB, keptStore);
+  } catch {} // Without its list, the source is only read again at its provider.
+}
+/** [{ id, note, config }] — `note` is what its row says. One that cannot be read is left out. */
+export async function otherSources() {
+  if (!canSaveSource) return [];
+  try {
+    const names = await record("getAllKeys", undefined, undefined, IDBKeyRange.bound(other, other + "\uffff")), result = [];
+    for (const name of names) {
+      try { result.push({ id: name.slice(other.length), ...await unsealed(await record("get", undefined, undefined, name)) }); } catch {}
+    }
+    return result.sort((a, b) => (a.added || 0) - (b.added || 0));
+  } catch { throw storageError(); }
+}
+/** The active source steps aside. It is written at its new place before it leaves the first. */
+export async function setAside(note) {
+  const config = await savedSource();
+  if (!config) return;
+  const id = crypto.randomUUID();
+  try { await record("put", await sealed({ config, note, added: Date.now() }), undefined, other + id); } catch { throw storageError(); }
+  await moveList(keptList, listOf(id));
+  await forgetSource();
+  return id;
+}
+/** One of them becomes the active one. */
+export async function bringBack(id) {
+  const one = (await otherSources()).find(source => source.id === id);
+  if (!one) return false;
+  await saveSource(one.config);
+  await moveList(listOf(id), keptList);
+  try { await record("delete", undefined, undefined, other + id); } catch { throw storageError(); }
+  return true;
+}
+export async function forgetOther(id) {
+  try {
+    await record("delete", undefined, undefined, other + id);
+    await record("delete", undefined, undefined, listOf(id), keptDB, keptStore);
+  } catch { throw storageError(); }
 }

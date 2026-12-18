@@ -1,5 +1,34 @@
 # Suivi du travail — Dock IPTV (anciennement FLUX IPTV)
 
+## 18 décembre · 0.9.84 (128) — Les réglages du Mac sous Windows, et les défauts connus
+
+David, 18/12 : « oui, ajoute les réglages du Mac qui manquent à Windows et corrige tout partout ». Pas encore publiée.
+
+Ajouté à Windows, d’après les vues du Mac :
+
+- **Apparence** : studio en plein écran (fonds, thèmes, diaporama réglé sur l’horloge comme sur le Mac, ordre des images),
+  couleurs de chaque écran, image du titre et son voile, portée du thème, jaquettes affichées ou non.
+- **Dock** : sous-dossiers sur quatre niveaux, 26 icônes, bibliothèques automatiques, listes de favoris en dossiers,
+  « Retirer des récents du dock ».
+- **Sources** : plusieurs sources gardées ; une seule sert, les autres attendent avec leur liste.
+- **Bibliothèque** : réserve de jaquettes et de résumés sur le disque, préparée quand l’ordinateur est libre.
+- **Télécommande** : plan des zones de l’écran, télécommande dessinée (noire ou aluminium) à côté de l’image.
+- **Réseau, Audio, Diagnostic** : mêmes choix que sur le Mac, huit dernières lectures, « Essayer … » une autre version
+  quand celle qui joue échoue, licences, politique de confidentialité propre à Windows (**texte à relire par David**).
+
+Défauts corrigés :
+
+- « À chaque démarrage » actualise enfin la liste (Windows, Linux, Android TV).
+- Une sauvegarde rendait un dossier à l’icône « Étoile » sous forme de section.
+- Mac et Apple TV : le voile « Léger » se disait par défaut alors que c’est « Aucun » ; les infobulles des dossiers du
+  dock restaient en français dans l’interface anglaise.
+- Anglais : près de quarante textes sans traduction, dont dix fonds dessinés et dix-sept icônes de dossier.
+
+Contrôles : 284 essais web, neuf bancs navigateur, mesures du Mac (`parity.mjs`), Linux et Android TV identiques à la
+0.9.83 sur 36 écrans, code Swift vérifié par le compilateur. Le nouveau passage de `smoke.mjs` (studio, liens, images
+gardées) n’a tourné que dans Chrome : l’essai GitHub sous Windows reste à faire, ainsi qu’un essai sur un vrai PC.
+Saisons et épisodes ne se gardent toujours pas dans le dock hors du Mac et de l’Apple TV.
+
 ## 18 décembre · 0.9.83 (127) — Windows reprend le dessin du Mac
 
 David, 18/12 : « la version windows est horrible, elle devait etre 100% pixel perfect comme la version macosx ! »
@@ -37,8 +66,7 @@ Publiée le 18/12/2026 vers 20 h 53 depuis `825418da` : cinq paquets conformes, 
 50375173136 réussi sous Windows et Linux. `DockUpdate.exe` est celui de la 0.9.82 (`ports/desktop/update` n'a pas
 changé, Go absent du Mac). Rien n'est installé sur les Apple TV.
 
-Réglages du Mac encore absents de Windows : couleurs des écrans, image du titre, portée du thème, jaquettes affichées
-et leur réserve, bibliothèques automatiques, sous-dossiers du dock.
+Les réglages du Mac encore absents de Windows arrivent avec la 0.9.84.
 
 ## 18 décembre · 0.9.82 (126) — Lancement, fiche d’épisode et barre de lecture sur Android TV
 
@@ -75,8 +103,7 @@ celui de la 0.9.81, dont la source n’a pas changé : Go n’est pas installé 
 Pas encore essayé sur un vrai boîtier. `library-browser.mjs` échoue par intermittence à l’ouverture d’un dossier
 du dock : 2 fois sur 20 sur la 0.9.81 comme ici.
 
-Reste à faire : « À chaque démarrage » n’actualise jamais la liste. `restoreSource()` demande la vérification
-pendant que `restoring` est encore vrai, et elle se retire aussitôt.
+« À chaque démarrage » n’actualisait jamais la liste : corrigé dans la 0.9.84.
 
 ## 16 décembre · 0.9.79 (123) — Colonne TV et catégories du fournisseur
 
@@ -892,7 +919,7 @@ filtrées sur « Français », neuf au catalogue, « Favoris 3 » avec les trois
 **Parcours Apple TV complet sur `2ba4a1d`** (les 83 flux de `TVRemoteNavigationTests`) : 80 passent, 3 échouent.
 - `testDockPositionsGiveTheCatalogueItsFullHeight` et `testFocusedCatalogueSearchRespectsTheTopInset` : l'indicateur des
   zones finit 4 points après le panneau (1880 contre 1876). **Déjà là en 0.9.63** : rejoués sur `90eac65`, ils échouent
-  à l'identique. À corriger.
+  à l'identique. Corrigé depuis par `09557793` (0.9.64).
 - `testAChannelOfTheHomeScreenPlaysAndComesHome` (une chaîne de l'accueil joue, Menu revient à l'accueil) : passe seul
   sur `90eac65` comme sur `2ba4a1d`, machine au calme ; échoue pendant le parcours complet et quand le Mac compile en
   même temps (la chaîne d'essai n'ouvre pas : « Lecture impossible avec les moteurs disponibles »). Sensible à la charge,

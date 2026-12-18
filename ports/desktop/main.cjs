@@ -5,6 +5,13 @@ const host = "app";
 const scheme = "flux";
 const windows = process.platform === "win32";
 const home = "flux://app/index.html";
+const links = ["www.tvmaze.com/api#licensing", "archive.org/details/movie_trailers", "itunes.apple.com", "wikidata.org",
+  "github.com/video-dev/hls.js", "github.com/xqq/mpegts.js", "github.com/electron/electron", "github.com/rsms/inter",
+  // Those of the privacy policy (docs/CONFIDENTIALITE-WINDOWS.md).
+  "github.com/M4D135/FluxIPTV/blob/main/docs/CONFIDENTIALITE-WINDOWS.md", "github.com/M4D135/FluxIPTV/issues", "github.com/tv-logo/tv-logos",
+  "www.tvmaze.com/site/privacy", "policies.google.com/privacy", "archive.org/about/terms.php", "foundation.wikimedia.org/wiki/Policy:Privacy_policy",
+  "www.apple.com/legal/privacy/fr-ww/", "kinocheck.com/api-terms-of-use", "www.themoviedb.org/privacy-policy"].map(link => "https://" + link);
+let pictures;
 function connectWindows(win) {
   const contents = win.webContents;
   const trusted = event => !win.isDestroyed() && event.sender === contents &&
@@ -43,6 +50,19 @@ function connectWindows(win) {
     if (command === "toggle") win.setFullScreen(!win.isFullScreen());
     if (command === "restore") win.setFullScreen(false);
     contents.send("window-state", win.isFullScreen());
+  });
+  // The pictures kept on this computer: what is asked of them, and nothing else.
+  ipcMain.handle("pictures", async (event, action, value) => {
+    if (!trusted(event)) return null;
+    if (action === "give" && Number.isInteger(value)) return pictures.give(value);
+    if (action === "missing" && Array.isArray(value) && value.length <= 20000) return pictures.missing(value);
+    if (action === "ahead") return pictures.ahead(value);
+    if (["full", "census", "empty"].includes(action)) return pictures[action]();
+    return null;
+  });
+  // The pages that the settings name, and no other, open in the browser of the computer.
+  ipcMain.on("open-link", (event, address) => {
+    if (trusted(event) && links.includes(address)) shell.openExternal(address).catch(() => {});
   });
   for (const event of ["enter-full-screen", "leave-full-screen"])
     win.on(event, () => contents.send("window-state", win.isFullScreen()));
@@ -86,9 +106,12 @@ else app.whenReady().then(() => {
     win?.focus();
   });
   const root = path.join(__dirname, "web");
+  if (windows) pictures = require("./pictures.cjs").pictureStore(path.join(app.getPath("userData"), "pictures"),
+    (address, options) => net.fetch(address, options));
   protocol.handle(scheme, async request => {
     const url = new URL(request.url);
     if (url.host !== host || request.method !== "GET") return new Response(null, {status: 404});
+    if (windows && url.pathname === "/-/picture") return pictures.answer(url.searchParams.get("u"));
     let relative;
     try { relative = decodeURIComponent(url.pathname).slice(1); } catch { return new Response(null, {status: 400}); }
     if (!relative || relative.split(/[\\/]/).some(part => part === "..") || /[:\\\x00]/.test(relative))

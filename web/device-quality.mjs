@@ -43,16 +43,18 @@ export function effectivePreset(chosen, machine) {
 
 /** The detailed switches of Réglages › Graphismes as a preset sets them. On a television Fluide also
     stops the automatic preview of the channels, which opens a stream at every rest of the remote; the
-    switch stays there to turn it on again. */
-export function presetSettings(preset, television = false) {
+    switch stays there to turn it on again. `desk`: the Windows application has those of the Mac one,
+    with the mark of the part that holds the keyboard and the pictures behind the screens. */
+export function presetSettings(preset, television = false, desk = false) {
   const light = preset === "fluid";
-  return { glass: light ? "off" : "on", motion: light ? "off" : "on", preview: light && television ? "off" : "on" };
+  return { glass: light ? "off" : "on", motion: light ? "off" : "on", preview: light && television ? "off" : "on",
+    ...(desk ? { panelGlint: preset === "quality" ? "glint" : "edge", backdrops: "on" } : {}) };
 }
 
 /** Whether the switches are those of the preset that applies, or a « Personnalisé » made of them. */
-export function followsPreset(prefs, preset) {
-  const wanted = presetSettings(preset);
-  return prefs.glass === wanted.glass && prefs.motion === wanted.motion;
+export function followsPreset(prefs, preset, desk = false) {
+  const wanted = presetSettings(preset, false, desk);
+  return (desk ? Object.keys(wanted) : ["glass", "motion"]).every(key => prefs[key] === wanted[key]);
 }
 
 /** The choice kept by an earlier version, which had only the two switches: both on is the default

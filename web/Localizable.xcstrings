@@ -1932,7 +1932,7 @@
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "Enabled (feminine)"
+      "value": "Enabled"
      }
     }
    }
@@ -10908,7 +10908,7 @@
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "Light (fem.)"
+      "value": "Light"
      }
     }
    }
@@ -11037,22 +11037,6 @@
      "stringUnit": {
       "state": "translated",
       "value": "The icon under the remote, keyboard or pointer grows, and its neighbors grow a bit less."
-     }
-    }
-   }
-  },
-  "L’image reste telle quelle : sur une image claire, le texte blanc se lit moins bien.": {
-   "localizations": {
-    "fr": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "L’image reste telle quelle : sur une image claire, le texte blanc se lit moins bien."
-     }
-    },
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "The image remains as is: on a light image, white text reads less well."
      }
     }
    }
@@ -16589,22 +16573,6 @@
      "stringUnit": {
       "state": "translated",
       "value": "One theme per screen"
-     }
-    }
-   }
-  },
-  "Un voile léger sous le texte, plus dense sur une image claire. Par défaut.": {
-   "localizations": {
-    "fr": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Un voile léger sous le texte, plus dense sur une image claire. Par défaut."
-     }
-    },
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Light veil under text, denser on light images. Default."
      }
     }
    }
@@ -29085,6 +29053,870 @@
      "stringUnit": {
       "state": "translated",
       "value": "Last failed resume: %@."
+     }
+    }
+   }
+  },
+  "Une chaîne, un film ou une série se gardent dans le dock depuis « Favoris, listes et dock » : l’étoile d’un titre, ou un clic droit sur lui. Une section s’y tient à part, entre deux séparateurs. Un dossier y est une seule icône, qui s’ouvre en éventail ; il peut en contenir d’autres, et porter l’icône de votre choix. Une liste de favoris y devient aussi un dossier, depuis son écran.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Une chaîne, un film ou une série se gardent dans le dock depuis « Favoris, listes et dock » : l’étoile d’un titre, ou un clic droit sur lui. Une section s’y tient à part, entre deux séparateurs. Un dossier y est une seule icône, qui s’ouvre en éventail ; il peut en contenir d’autres, et porter l’icône de votre choix. Une liste de favoris y devient aussi un dossier, depuis son écran."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Channels, movies and series are kept in the dock from “Favorites, lists and dock”: the star of a title, or a right-click on it. A section sits apart there, between two separators. A folder is a single icon that opens as a fan; it can contain others, and have the icon of your choice. A list of favorites can also become a folder there, from its own screen."
+     }
+    }
+   }
+  },
+  "Supprimer cette liste et ses titres des autres catalogues ?": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Supprimer cette liste et ses titres des autres catalogues ?"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Delete this list and its titles from other catalogues?"
+     }
+    }
+   }
+  },
+  "Des panneaux de verre, avec le flou de ce qui est derrière. Coupé : des surfaces sombres, plus légères à afficher.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Des panneaux de verre, avec le flou de ce qui est derrière. Coupé : des surfaces sombres, plus légères à afficher."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Glass panels, with a blur of what is behind them. Off: dark surfaces, lighter to display."
+     }
+    }
+   }
+  },
+  "Ma bibliothèque": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Ma bibliothèque"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "My library"
+     }
+    }
+   }
+  },
+  "Garder": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Garder"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Keep"
+     }
+    }
+   }
+  },
+  "Afficher les raccourcis de %@ dans le dock": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Afficher les raccourcis de %@ dans le dock"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Show the shortcuts of %@ in the dock"
+     }
+    }
+   }
+  },
+  "Faire de %@ un dossier": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Faire de %@ un dossier"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Make %@ a folder"
+     }
+    }
+   }
+  },
+  "Utiliser": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Utiliser"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Use"
+     }
+    }
+   }
+  },
+  "L’image reste telle quelle : sur une image claire, le texte blanc se lit moins bien. Par défaut.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "L’image reste telle quelle : sur une image claire, le texte blanc se lit moins bien. Par défaut."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The image remains as is: on a light image, white text reads less well. Default."
+     }
+    }
+   }
+  },
+  "Un voile léger sous le texte, plus dense sur une image claire.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Un voile léger sous le texte, plus dense sur une image claire."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Light veil under text, denser on light images."
+     }
+    }
+   }
+  },
+  "Les icônes, les fonds et les thèmes sont dessinés pour l’application.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Les icônes, les fonds et les thèmes sont dessinés pour l’application."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The icons, backgrounds and themes are drawn for the app."
+     }
+    }
+   }
+  },
+  "HTML vidéo": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "HTML vidéo"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "HTML video"
+     }
+    }
+   }
+  },
+  "Cœur": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Cœur"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Heart"
+     }
+    }
+   }
+  },
+  "Pop-corn": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Pop-corn"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Popcorn"
+     }
+    }
+   }
+  },
+  "Flamme": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Flamme"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Flame"
+     }
+    }
+   }
+  },
+  "Nuit": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Nuit"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Night"
+     }
+    }
+   }
+  },
+  "Soleil": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Soleil"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Sun"
+     }
+    }
+   }
+  },
+  "Sourire": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Sourire"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Smile"
+     }
+    }
+   }
+  },
+  "Enfants": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Enfants"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Kids"
+     }
+    }
+   }
+  },
+  "Jeux": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Jeux"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Games"
+     }
+    }
+   }
+  },
+  "Musique": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Musique"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Music"
+     }
+    }
+   }
+  },
+  "Sport": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Sport"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Sports"
+     }
+    }
+   }
+  },
+  "Monde": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Monde"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "World"
+     }
+    }
+   }
+  },
+  "Nature": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Nature"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Nature"
+     }
+    }
+   }
+  },
+  "Animaux": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Animaux"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Animals"
+     }
+    }
+   }
+  },
+  "Voitures": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Voitures"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Cars"
+     }
+    }
+   }
+  },
+  "Voyages": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Voyages"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Travel"
+     }
+    }
+   }
+  },
+  "Livres": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Livres"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Books"
+     }
+    }
+   }
+  },
+  "Couronne": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Couronne"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Crown"
+     }
+    }
+   }
+  },
+  "%lld image choisie, l’une après l’autre.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "%lld image choisie, l’une après l’autre."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "%lld image chosen, one after another."
+     }
+    }
+   }
+  },
+  "%lld images choisies, l’une après l’autre.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "%lld images choisies, l’une après l’autre."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "%lld images chosen, one after another."
+     }
+    }
+   }
+  },
+  "titre": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "titre"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "title"
+     }
+    }
+   }
+  },
+  "titres": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "titres"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "titles"
+     }
+    }
+   }
+  },
+  "dossier": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "dossier"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "folder"
+     }
+    }
+   }
+  },
+  "dossiers": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "dossiers"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "folders"
+     }
+    }
+   }
+  },
+  "film": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "film"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "movie"
+     }
+    }
+   }
+  },
+  "films": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "films"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "movies"
+     }
+    }
+   }
+  },
+  "raccourci": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "raccourci"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "shortcut"
+     }
+    }
+   }
+  },
+  "raccourcis": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "raccourcis"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "shortcuts"
+     }
+    }
+   }
+  },
+  "%@ dossier": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "%@ dossier"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "%@ folder"
+     }
+    }
+   }
+  },
+  "%@ dossiers": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "%@ dossiers"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "%@ folders"
+     }
+    }
+   }
+  },
+  "Tentatives": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Tentatives"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Attempts"
+     }
+    }
+   }
+  },
+  "Débit maximal (HLS)": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Débit maximal (HLS)"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Maximum bitrate (HLS)"
+     }
+    }
+   }
+  },
+  "Voir les applications disponibles": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Voir les applications disponibles"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "See the available apps"
+     }
+    }
+   }
+  },
+  "Soir de match à Marseille": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Soir de match à Marseille"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Match night in Marseille"
+     }
+    }
+   }
+  },
+  "Car de régie": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Car de régie"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Outside broadcast truck"
+     }
+    }
+   }
+  },
+  "En studio": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "En studio"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "In the studio"
+     }
+    }
+   }
+  },
+  "Tokyo sous la pluie": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Tokyo sous la pluie"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Tokyo in the rain"
+     }
+    }
+   }
+  },
+  "Le bureau de l’enquêteur": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Le bureau de l’enquêteur"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The detective’s office"
+     }
+    }
+   }
+  },
+  "Escale orbitale": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Escale orbitale"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Orbital stopover"
+     }
+    }
+   }
+  },
+  "Bandes originales": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Bandes originales"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Soundtracks"
+     }
+    }
+   }
+  },
+  "Palmarès": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Palmarès"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Awards night"
+     }
+    }
+   }
+  },
+  "Bibliothèque du cinéphile": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Bibliothèque du cinéphile"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The film lover’s library"
+     }
+    }
+   }
+  },
+  "Console analogique": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Console analogique"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Analogue console"
      }
     }
    }

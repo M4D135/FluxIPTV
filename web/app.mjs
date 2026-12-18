@@ -1,6 +1,8 @@
 import {desktopNetwork,networkProfiles} from "./stream-policy.mjs";
 import { t as uiText, interfaceLocale, setInterfaceLanguage, staticTranslations } from "./interface-language.mjs";
 import {checkPlatformUpdate, installedRelease} from "./platform-update.mjs";
+import {lookDefaults} from "./windows-colours.mjs";
+import {autoCount,autoPlace,autoShelf,autoShelves,createFolder,folderDepth,folderIcon,isFolder,keysUnder,pathTo,sectionOf,shelfDefaults,stackID,stackOf,treeOf,whole} from "./windows-shelves.mjs";
 import {displayDefaults, deskScale, posterLayout, channelLayout, catalogGroups, catalogComparator, headings} from "./windows-display.mjs";
 import {historyRows,showGuide,guideShortcuts,displayPanel} from "./windows-catalog.mjs";
 import {deskGuide} from "./windows-guide.mjs";
@@ -12,6 +14,7 @@ import {
 } from "./dock-sections.mjs";
 import { forgetLocales, localeFor, localeName } from "./media-locale.mjs";
 import { showAppearance } from "./appearance.mjs";
+import { planOf } from "./windows-backdrops.mjs";
 import {
   $,
   rooms,
@@ -36,9 +39,9 @@ import {
   sample,
 } from "./desktop.mjs";
 import { bindSourceForm, digest, forgetAndroidHTTP, openPlaylist, sourceLoading, vaultForgetSource, vaultMirrorSource, vaultReadSource } from "./sources.mjs";
-import { canSaveSource, hasSavedSource, savedSource, savedSourceState, persistStorage, forgetSource, saveSource, saveCatalogue, keptCatalogue, forgetCatalogue } from "./saved-source.mjs";
+import { canSaveSource, hasSavedSource, savedSource, savedSourceState, persistStorage, forgetSource, saveSource, saveCatalogue, keptCatalogue, forgetCatalogue, bringBack, forgetOther, otherSources, setAside } from "./saved-source.mjs";
 import { isDue, isDueWhileOpen, listAge as frequencyAge } from "./list-frequency.mjs";
-import { observeCastPortrait, ownSeasonName } from "./metadata.mjs";
+import { keptPicture, observeCastPortrait, ownSeasonName } from "./metadata.mjs";
 import { filmPreview } from "./film-preview.mjs";
 import { tmdbKey } from "./tmdb.mjs";
 import { episodeCode, keptMarks, unwatchedEntry, watchedEntry } from "./watched.mjs";
@@ -47,6 +50,10 @@ import { logoAddress, rememberMiss } from "./channel-logo.mjs";
 import { episodeOf, followFacts } from "./fiche-facts.mjs";
 import { navigateTV } from "./tv-navigation.mjs";
 import { keepKeyboardForOK } from "./tv-keyboard.mjs";
+import { deskWidth, remotePad } from "./windows-remote.mjs";
+import { createReserve, forgetFiches, keepFiches, reserveDefaults, reservePlan } from "./windows-reserve.mjs";
+import { journalWith } from "./windows-report.mjs";
+import { showZones } from "./windows-zones.mjs";
 import { dockOrder, screenNavigation, onHold, transitionRoomHistory, previousRoom } from "./desktop.mjs";
 import { liveMemory } from "./live-opening.mjs";
 import { createPlayer, devicePlayers, devicePlayerGuarded, trustDevicePlayer, warmDevicePlayers } from "./player.mjs";
@@ -109,7 +116,7 @@ const defaultPrefs = {
     trailers: "on",
     ficheFacts: "on",
     passthrough: "off",
-    ...(globalThis.dockWindows ? {...displayDefaults,...networkProfiles.balanced,bitrateMbps:0,reconnectLive:"on",reconnectOnDemand:"on"} : {}),
+    ...(globalThis.dockWindows ? {...displayDefaults,...lookDefaults,...shelfDefaults,...reserveDefaults,remoteLook:"black",...networkProfiles.balanced,bitrateMbps:0,reconnectLive:"on",reconnectOnDemand:"on"} : {}),
     catalogScrollAxis: globalThis.dockWindows ? "horizontal" : "vertical",
 };
 function profilePrefs(stored) {
@@ -140,15 +147,17 @@ if (!("quality" in storedPrefs)) {
   prefs.quality = migratedChoice(prefs);
   if (prefs.quality !== "auto") prefs.qualityApplied = prefs.quality;
 }
+// Settings kept from before the mark of the part that holds the keyboard get the one of their motion.
+if (globalThis.dockWindows && !("panelGlint" in storedPrefs) && prefs.motion === "off") prefs.panelGlint = "edge";
 const qualityState = () => {
   const automatic = automaticPreset(machine), effective = effectivePreset(prefs.quality, machine);
-  return { chosen: prefs.quality, automatic, effective, custom: !followsPreset(prefs, effective) };
+  return { chosen: prefs.quality, automatic, effective, custom: !followsPreset(prefs, effective, Boolean(globalThis.dockWindows)) };
 };
 /** The preset that applies dresses the page; the switches take its settings when it changes. */
 function applyQuality() {
   const { effective } = qualityState();
   if (prefs.qualityApplied !== effective) {
-    Object.assign(prefs, presetSettings(effective, television), { qualityApplied: effective });
+    Object.assign(prefs, presetSettings(effective, television, Boolean(globalThis.dockWindows)), { qualityApplied: effective });
     storePut("preferences", prefs);
   }
   document.body.dataset.quality = effective;
@@ -209,6 +218,44 @@ function executeRemoteAction(action, {token} = {}) {
   if (route() === paths[action]) roomEntry()?.focus();
   else location.hash = paths[action];
   return true;
+}
+// ---- The remote drawn beside the catalogue (Windows): until it is closed, as on the Mac.
+let deskPad;
+function showPad(on) {
+  if (Boolean(deskPad) === on) return;
+  if (on) {
+    deskPad = remotePad({ send: pressPad, look: () => prefs.remoteLook, wear: look => savePref("remoteLook", look), close: () => showPad(false), video: $("#player") });
+    main.after(deskPad.node);
+  } else { deskPad.remove(); deskPad = null; }
+  syncPad();
+}
+/** Beside the catalogue and the home screen, never beside the settings, nor in a narrow window. */
+function syncPad() {
+  const on = Boolean(deskPad) && innerWidth >= 800 && route() !== "reglages";
+  if (document.body.classList.toggle("remote-beside", on) !== (syncPad.shown || false)) { syncPad.shown = on; dispatchEvent(new Event("resize")); }
+}
+if (globalThis.dockWindows) for (const sign of ["resize", "hashchange"]) addEventListener(sign, syncPad);
+/** What a key of the remote does to what holds the focus; the film it names goes on by itself. */
+function pressPad(action) {
+  const held = () => document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
+  const front = frontDialog();
+  if (["up", "down", "left", "right", "select", "options"].includes(action)) {
+    if (!held() || !(front || document).contains(held())) (front ? front.querySelector("button:not(:disabled)") : roomEntry())?.focus();
+    const node = held();
+    if (!node) return;
+    if (action === "options") { const at = node.getBoundingClientRect();
+      node.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: at.left + at.width / 2, clientY: at.top + at.height / 2 })); return; }
+    const key = { up: "ArrowUp", down: "ArrowDown", left: "ArrowLeft", right: "ArrowRight", select: "Enter" }[action];
+    const press = type => { const event = new KeyboardEvent(type, { key, code: key, bubbles: true, cancelable: true }); Object.defineProperty(event, "fluxMapped", { value: true }); return (held() || node).dispatchEvent(event); };
+    const before = held(), went = press("keydown");
+    if (action === "select") { if (press("keyup") && went && before.isConnected && before === held()) before.click(); } else press("keyup");
+    return;
+  }
+  const video = $("#player");
+  if (action === "volumeUp" || action === "volumeDown") { video.volume = Math.min(1, Math.max(0, Math.round((video.volume + (action === "volumeUp" ? .1 : -.1)) * 100) / 100)); if (action === "volumeUp") video.muted = false; }
+  else if (action === "mute") video.muted = !video.muted;
+  else if (action === "playPause") { if (executeRemoteAction(action) === false) pressPad("select"); }
+  else if (["back", "home", "search"].includes(action)) executeRemoteAction(action);
 }
 document.addEventListener("focusin", event => {
   if (!dock.contains(event.target)) document.body.classList.remove("remote-dock-open");
@@ -292,7 +339,10 @@ const player = createPlayer($("#player"), (m, details) => {
   $("#play-status").textContent = uiText(m) + (details ? "\n" + details : "");
 }, () => Number(prefs.timeout), () => prefs.liveBufferMinutes, wantedPlayers,
   {choice:channel=>liveChoices.choice(channel),remember:(channel,choice)=>liveChoices.remember(channel,choice)},
-  ()=>globalThis.dockWindows ? desktopNetwork(prefs) : null);
+  ()=>globalThis.dockWindows ? desktopNetwork(prefs) : null, globalThis.dockWindows ? keepReport : null);
+/** The last streams of this computer, for the page « Diagnostic ». */
+const playbackJournal=()=>{const kept=storeGet("journal",[]);return Array.isArray(kept) ? kept : [];};
+function keepReport(report) { storePut("journal",journalWith(playbackJournal(),report)); }
 /** What a channel is remembered by, and its category: their names are kept nowhere. */
 const channelOf = item => item?.kind === "live" ? { source: sourceKey, id: item.id, group: item.group || "" } : null;
 setTimeout(() => warmDevicePlayers(wantedPlayers(), { passthrough: prefs.passthrough === "on" }), 1500);
@@ -336,7 +386,8 @@ function count(kind) {
 function savePref(k, v) {
   // A switch of the preset changed by hand leaves « Automatique » for the preset it was in:
   // « Chacun se change à part ; en changer un quitte Automatique », as on the Apple application.
-  if ((k === "glass" || k === "motion") && prefs.quality === "auto") prefs.quality = qualityState().effective;
+  if (Object.hasOwn(presetSettings("quality", television, Boolean(globalThis.dockWindows)), k) && (globalThis.dockWindows || k !== "preview") &&
+      prefs.quality === "auto") prefs.quality = qualityState().effective;
   if (k === "catalogGrouping" && prefs[k] !== v) {
     for (const room of ["films","series"]) {
       const state = byRoom.get(room);
@@ -360,7 +411,10 @@ function savePref(k, v) {
     return;
   }
   applyPrefs();
-  if (k === "dockOrder" || k === "dockRecentCount" || k === "dockResume") drawDock(true);
+  if (k === "remoteLook") deskPad?.draw();
+  if (k === "reserveRoom") void reserve?.give(Number(v)).then(() => reserve.begin(0));
+  if (k === "reserveDepth") { reserve?.resume(); void reserve?.begin(0); }
+  if (k === "dockOrder" || k === "dockRecentCount" || k === "dockResume" || k === "autoCount" || k.startsWith("auto_")) drawDock(true);
   if (k === "magnify") highlightDock(dock.querySelector(".magnified"));
   if (k === "magnify" && globalThis.dockBar && homeShelf && route() === "accueil" && source) showHomeShelf();
   if (route() === "reglages") dress("reglages");
@@ -371,12 +425,14 @@ function applyPrefs() {
     document.body.dataset[k] = prefs[k];
   document.body.dataset.selection = prefs.selectionColor;
   document.body.dataset.quality = qualityState().effective;
+  if (globalThis.dockWindows) document.body.dataset.sleeves = prefs.sleeves;
 }
 // The picture and the theme of the screen. While a list loads they are those of the home screen,
 // and what the room asked for is dressed again after.
 let dressed = ["accueil"];
 function dress(...look) {
   dressed = look;
+  if (globalThis.dockLook) globalThis.dockLook.kind = route() === "accueil" && rooms[homeRoom]?.kind || activeKind();
   if (!loading?.shown) showAppearance(prefs, ...look);
 }
 function sectionName(p) {
@@ -492,7 +548,7 @@ function trackSettings() {
 /** What the settings of the Windows application show on their pages, where the others open a window. */
 const deskSettings={
   get video() { return video; },
-  report:()=>player.report(), tracks:()=>player.tracks(true), select:manualTrack, preferences:trackSettings,
+  report:()=>player.report() || playbackJournal()[0], journal:playbackJournal, retry:()=>retryStream(), others:remainingVersions, play:playVersion, tracks:()=>player.tracks(true), select:manualTrack, preferences:trackSettings,
   prefer(value) {
     if(!storePut("tracks",value)) return false;
     if(playbackPolicy) Object.assign(playbackPolicy,value);
@@ -500,8 +556,20 @@ const deskSettings={
     return true;
   },
   positions:()=>Object.keys(storeGet("progress",{})).length,
-  clear:()=>writeWatchMaps({},{}),
+  clear(){writeWatchMaps({},{});storePut("journal",[]);},
+  get reserve() { return reserve; },
+  pad: { shown: () => Boolean(deskPad), show: showPad },
+  /** What the dock keeps, for its page of the settings. */
+  shelves:{
+    items:()=>source ? indexItems() : new Map(), drawn:()=>void drawDock(true), unstack:id=>setStack(id,false),
+    stacks:()=>stacks().map(stack=>({...stack,count:index=>stackRows(stack.id,index).length})),
+  },
 };
+function retryStream() {
+  return permitted(nowPlaying) && player.play(nowPlaying.url, true, nowPlaying.alternatives, player.lastPosition ?? requestedStart, true, channelOf(nowPlaying),{policy:playbackPolicy});
+}
+// A window that closes tells what it was playing: its player has no time to stop.
+if(globalThis.dockWindows) addEventListener("pagehide",()=>{const report=player.report();if(report) keepReport(report);});
 function profileAudio() {
   audioPanel(trackSettings(),value=>{
     if(!storePut("tracks",value)) throw Error(uiText("Stockage plein"));
@@ -525,17 +593,20 @@ function remainingVersions() {
   if(!nowPlaying || !projection || nowPlaying.kind==="episode" || nowPlaying.parentalChannel) return [];
   return projection.versions.variants(nowPlaying.id).filter(i=>permitted(i) && !triedVersions.has(i.id) && i.id!==nowPlaying.id);
 }
+/** The same cut goes on where the one that failed stopped. */
+const followsCut=i=>{
+  const duration=measuredDurations[physicalRef(nowPlaying)], position=player.lastPosition;
+  return sameCut(duration,measuredDurations[physicalRef(i)]) && position>=1 && position<duration-2;
+};
+function playVersion(i) {
+  if(!permitted(i)) return;
+  const sharing=followsCut(i), position=player.lastPosition;
+  triedVersions.add(nowPlaying.id);triedVersions.add(i.id);
+  startPlayer(i,sharing ? resumeKey : separateRef(i),sharing ? position : 0,true);
+}
 function offerVersion() {
   const alternatives=remainingVersions(); if(!alternatives.length) return;
-  const exact=physicalRef;
-  const duration=measuredDurations[exact(nowPlaying)], position=player.lastPosition;
-  const compatible=i=>sameCut(duration,measuredDurations[exact(i)]) && position>=1 && position<duration-2;
-  const actions=alternatives.map(i=>[i.title+" · "+(compatible(i) ? uiText("Reprendre à %@",playbackTime(position)) : uiText("Lire depuis le début")),()=>{
-    if(!permitted(i)) return;
-    triedVersions.add(nowPlaying.id);triedVersions.add(i.id);
-    const sharing=compatible(i);
-    startPlayer(i,sharing ? resumeKey : separateRef(i),sharing ? position : 0,true);
-  }]);
+  const actions=alternatives.map(i=>[i.title+" · "+(followsCut(i) ? uiText("Reprendre à %@",playbackTime(player.lastPosition)) : uiText("Lire depuis le début")),()=>playVersion(i)]);
   const panel=openPersonalList(uiText("Autre version"),[],openItem,actions);
   panel.body.prepend(el("p",uiText("Ce choix s’applique à cette lecture.")));
 
@@ -597,6 +668,7 @@ async function rebuildProjection(observe = false, kept = false) {
     if (job.signal.aborted || source !== origin) return;
     if (kept) { forget(); forgetLocales(); }
     projection = made; visibleItems = made.rows; indexed = null;
+    void reserve?.begin();
     prepareIndex(); render(false, waitingKey() ? undefined : sameKey());
     void noteCatalogue();
   } catch (error) {
@@ -711,7 +783,7 @@ async function observeFollowed(origin, scope) {
     if (f.sourceID !== scope || source !== origin || job.signal.aborted) continue;
     const series = itemForReference(f.id); if (!series) continue;
     try {
-      const episodes = await origin.episodes(series.id,job.signal);
+      const episodes = await (origin.freshEpisodes || origin.episodes)(series.id,job.signal);
       if (episodes?.length && !job.signal.aborted && source === origin) library.observeEpisodes(f.id,episodes.map(ep=>itemReference(scope,ep.id)));
     } catch { if (job.signal.aborted) return; }
     await pause();
@@ -1002,6 +1074,7 @@ function openSource(destination) {
   if (library.activeProfile.isChild) return;
   const d = $("#source-dialog");
   d.dataset.destination = typeof destination === "string" && rooms[destination] ? destination : "accueil";
+  d.dataset.editing = "";
   $("#source-result").textContent = "";
   showDialog(d);
   if (tvRemote) d.querySelector('[data-format][aria-pressed="true"]')?.focus();
@@ -1014,7 +1087,7 @@ function setSource(next, key, destination = "accueil") {
   }
   homeRestJob?.abort(); detailJob?.abort(); guideJob?.abort();
   homeDetails.clear(); homeProgrammes.clear(); homeContent=null; currentRows=[];
-  source = next;
+  source = globalThis.dockWindows ? keepFiches(next) : next;
   sourceKey = key;
   activeQuery=normalizeCatalogQuery(); queryLanguages=[]; metadataCache.clear(); revealedEpisodes.clear(); guideCache.clear(); observeSeriesJob?.abort(); observation = null;
   void rebuildProjection(true);
@@ -1185,14 +1258,65 @@ function openLoading(stop, { plain = false, history: keepsBack = true } = {}) {
   else show();
   return self;
 }
-bindSourceForm((next, key, remembered) => {
+const fillSource = bindSourceForm((next, key, remembered) => {
   listDate = Date.now();
   setSource(next, key, $("#source-dialog").dataset.destination || "accueil");
   if (remembered) void keepList(next);
   else void forgetCatalogue();
-}, openLoading);
+}, openLoading, globalThis.dockWindows && makeRoom);
+// ---- Several sources, as on the Mac: the others wait under the active one (Windows).
+/** Those that are not kept on the device last as long as the application is open. */
+const sessionSources = new Map();
+/** What the row of a source says once it is no longer the one in use. */
+const sourceNote = one => ({ label: one.label, type: one.type, account: one.account, filterID: one.filterID,
+  totals: Object.fromEntries(Object.values(rooms).filter(room => room.kind).map(room => [room.kind, one.items.filter(item => item.kind === room.kind).length])) });
+async function stepAside() {
+  if (!source?.filterID) return;
+  if (await hasSavedSource()) await setAside(sourceNote(source));
+  else sessionSources.set(crypto.randomUUID(), { note: sourceNote(source), source, key: sourceKey });
+}
+/** Every source but the active one. */
+async function waitingSources() {
+  return [...await otherSources(), ...[...sessionSources].map(([id, one]) => ({ id, ...one }))].filter(one => one.note?.filterID !== source?.filterID);
+}
+async function dropSource(id) {
+  const gone = (await waitingSources()).find(one => one.id === id)?.note?.filterID;
+  if (!sessionSources.delete(id)) await forgetOther(id);
+  if (gone) await forgetFiches(gone);
+}
+/** A source has just been read: the one it changes goes, the one in use steps aside for another. */
+async function makeRoom(next, config) {
+  const changed = $("#source-dialog").dataset.editing;
+  // One that is kept but did not open steps aside as well: only its own form replaces it.
+  const unopened = changed !== "active" && !source?.filterID && await savedSource().catch(() => undefined);
+  if (unopened && ["server", "username", "address", "text"].some(field => unopened[field] !== config[field])) await setAside();
+  for (const one of await waitingSources()) if (one.id === changed || one.note?.filterID === next.filterID) await dropSource(one.id);
+  if (changed !== "active" && source?.filterID && source.filterID !== next.filterID) await stepAside();
+}
+async function useSource(id) {
+  if (loading || restoring) return;
+  try {
+    const one = sessionSources.get(id);
+    await stepAside();
+    sessionSources.delete(id);
+    if (one) { listDate = 0; setSource(one.source, one.key, route()); return; }
+    if (!await bringBack(id)) return;
+    listDate = 0;
+    setSource(null, "", route());
+    await restoreSource();
+  } catch (error) { notice(uiText("Sources"), error.message); }
+}
+/** The form with what the source was added with. */
+async function editSource(id) {
+  openSource("reglages");
+  const dialog = $("#source-dialog");
+  dialog.dataset.editing = id;
+  const config = id === "active" ? await savedSource().catch(() => undefined) : (await waitingSources()).find(one => one.id === id)?.config;
+  if (config && dialog.open && dialog.dataset.editing === id) fillSource(config);
+}
 async function disconnectSource() {
   try {
+    if (globalThis.dockWindows && source?.filterID) await forgetFiches(source.filterID);
     await forgetSource();
     await forgetCatalogue();
     // « Déconnecter la source » vide les deux : le stockage de la page et le coffre de l'application.
@@ -1201,7 +1325,11 @@ async function disconnectSource() {
     clearRestoreCause();
     clearHadSource();
     listDate = 0;
-    setSource(null, "");
+    const there = globalThis.dockWindows && route() === "reglages";
+    setSource(null, "", there ? "reglages" : undefined);
+    // As on the Mac, the first of those that remain takes its place.
+    const next = globalThis.dockWindows && (await waitingSources())[0];
+    if (next) await useSource(next.id);
   } catch (error) { notice(uiText("Déconnecter la source"), error.message); }
 }
 
@@ -1221,7 +1349,7 @@ async function restoreSource() {
   }
   restoring = true;
   const job = new AbortController();
-  let due = false;
+  let due = false, askAgain = false;
   // The list kept from the last time loads in the middle of the screen, and the application stays
   // on its home screen (David, 1/12). Its provider is asked again when it is due, and only then are
   // there steps to show.
@@ -1284,7 +1412,7 @@ async function restoreSource() {
     clearRestoreCause();
     if (!opened.kept) void keepList(opened.source);
     else if (missed) notice(uiText("Mise à jour de la liste"), uiText("La liste n’a pas pu être mise à jour : %@ Dock IPTV montre celle du %@.", missed.message, listDay(kept.savedAt)));
-    if (launch && opened.kept) void silentListRefresh(true);
+    askAgain = launch && opened.kept;
   } catch (error) {
     sync.end();
     if (!job.signal.aborted) {
@@ -1292,6 +1420,8 @@ async function restoreSource() {
       restoreFailed(error);
     }
   } finally { sync.end(); restoring = false; }
+  // Only once the restore is over: a check made during it withdraws at once.
+  if (askAgain) void silentListRefresh(true);
 }
 function restoreFailed(error) {
   const dialog = el("dialog", "", "sheet compact restore-source");
@@ -1331,6 +1461,7 @@ async function refresh() {
     if (source !== old || job.signal.aborted) return;
     if (!data.programmes) { delete old.programmes; delete old.guideURL; }
     Object.assign(old, data);
+    if (globalThis.dockWindows) keepFiches(old);
     old.partial = !!data.partial;
     void rebuildProjection(true, true);
     // A part that did not answer is asked for again at the next check.
@@ -1369,6 +1500,7 @@ async function silentListRefresh(atLaunch = false) {
     if (!data.items?.length || data.partial) return;
     if (!data.programmes) { delete old.programmes; delete old.guideURL; }
     Object.assign(old, data);
+    if (globalThis.dockWindows) keepFiches(old);
     old.partial = !!data.partial;
     listDate = Date.now();
     void keepList(old);
@@ -1385,6 +1517,7 @@ function pinnedKeys() {
 }
 function savedKeys(name) {
   if (name.startsWith("dock:")) {
+    if (globalThis.dockWindows) return keysUnder(whole(readSections()), name.slice(5));
     return readSections().find((section) => section.id === name.slice(5))?.keys ?? [];
   }
   return name === "Favoris"
@@ -1467,7 +1600,8 @@ async function openCollection(item) {
   const pinned = el("p", null, "pinned-info"), error = el("p");
   error.setAttribute("role", "alert");
   function updatePinned() {
-    const names = readSections().filter(section => section.keys.includes(key)).map(section => section.name);
+    const sections = globalThis.dockWindows ? whole(readSections()) : readSections();
+    const names = sections.filter(section => section.keys.includes(key)).map(section => globalThis.dockWindows ? folderPath(sections, section.id) : section.name);
     pinned.hidden = !names.length;
     pinned.textContent = names.length ? uiText("En favori dans le dock · %@", names.join(", ")) : "";
   }
@@ -1507,7 +1641,8 @@ async function openCollection(item) {
     });
   }
   function dockChoice(section) {
-    return toggleRow(dockRows, section.name, section.folder ? "folder" : "layout", section.keys.includes(key), on => {
+    const windows = globalThis.dockWindows;
+    return toggleRow(dockRows, windows ? folderPath(whole(readSections()), section.id) : section.name, windows ? folderSign(section) : section.folder ? "folder" : "layout", section.keys.includes(key), on => {
       const sections = readSections(), current = sections.find(s => s.id === section.id);
       if (!current) return written(false);
       const members = new Set(current.keys);
@@ -1516,10 +1651,10 @@ async function openCollection(item) {
       return written(saveSections(sections));
     });
   }
-  function createAction(label, symbol, placeholder, limit, create) {
+  function createAction(label, symbol, placeholder, limit, create, before) {
     const add = button(uiText(label), () => {
-      box.querySelector("form")?.remove();
-      const form = el("form", null, "inline"), input = el("input");
+      box.querySelectorAll("form,.dock-parent").forEach(node => node.remove());
+      const form = el("form", null, "inline"), input = el("input"), above = before?.();
       input.required = true;
       input.maxLength = limit;
       input.placeholder = uiText(placeholder);
@@ -1530,13 +1665,13 @@ async function openCollection(item) {
         event.preventDefault();
         const name = input.value.trim();
         const row = name && create(name);
-        if (row) { form.remove(); row.focus(); }
+        if (row) { above?.remove(); form.remove(); row.focus(); }
         else if (error.hidden) {
           input.setCustomValidity(uiText("Choisissez un autre nom."));
           input.reportValidity();
         }
       };
-      add.after(form);
+      add.after(...above ? [above, form] : [form]);
       input.focus();
     }, symbol, "assign-row");
     return add;
@@ -1551,20 +1686,46 @@ async function openCollection(item) {
     written(true);
     return listChoice(name, true);
   });
-  for (const section of readSections()) dockChoice(section);
+  for (const section of globalThis.dockWindows ? treeOf(whole(readSections())).map(one => one.section) : readSections()) dockChoice(section);
+  // Where a new folder goes: the bar, or a folder that is not too deep, one press from one to the next.
+  let parent = "";
+  function parentRow() {
+    const sections = whole(readSections());
+    const places = ["", ...treeOf(sections).filter(one => isFolder(one.section) && one.depth + 1 < folderDepth).map(one => one.section.id)];
+    parent = "";
+    if (places.length < 2) return null;
+    const row = button("", () => { parent = places[(places.indexOf(parent) + 1) % places.length]; tell(); }, "movein", "assign-row dock-parent");
+    const tell = () => {
+      const label = uiText("Dans : %@", parent ? folderPath(sections, parent) : uiText("Le dock"));
+      row.replaceChildren(icon("movein"), label, icon(parent ? "folderfull" : "dockbar"));
+    };
+    tell();
+    return row;
+  }
   function createDock(folder) {
     return createAction(folder ? "Créer un dossier du dock" : "Créer une section du dock",
       folder ? "folder" : "plus", folder ? "Nom du dossier" : "Nom de la section", 40, name => {
         const sections = readSections();
+        if (globalThis.dockWindows) {
+          const id = crypto.randomUUID(), next = createFolder(whole(sections), id, name, folder ? parent : "", [key]);
+          if (!next) return;
+          if (!folder) sectionOf(next, id).folder = false;
+          return written(saveSections(next)) ? dockChoice(sectionOf(next, id)) : undefined;
+        }
         if (name.includes("/") || sections.some(s => s.name.localeCompare(name, "fr", { sensitivity: "base" }) === 0)) return;
         const id = crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
         const section = { id, name, folder, keys: [key] };
         if (written(saveSections([...sections, section]))) return dockChoice(section);
-      });
+      }, globalThis.dockWindows && folder ? parentRow : undefined);
   }
   error.hidden = true;
+  const forget = globalThis.dockWindows && recent.some(isRecent(key)) ? [button(uiText("Retirer des récents du dock"), event => {
+    if (!written(dropRecent(key))) return;
+    event.currentTarget.remove();
+    (dockRows.querySelector("button") || listRows.querySelector("button"))?.focus();
+  }, "minuscircle", "assign-row forget-recent")] : [];
   box.append(el("small", uiText("Listes"), "eyebrow"), listRows, createList,
-    el("small", uiText("Dock"), "eyebrow"), dockRows, createDock(false), createDock(true), error);
+    el("small", uiText("Dock"), "eyebrow"), dockRows, ...forget, createDock(false), createDock(true), error);
   const keys = [button(uiText("Options du titre"),()=>{dialog.close(); itemTools(item);},globalThis.dockWindows ? "ellipsis" : null)];
   if (globalThis.dockWindows && launcher?.closest(".media-grid")) {
     keys.push(button(uiText("Affichage"),()=>{dialog.close(); showDisplay?.();},"grid","catalog-presentation"));
@@ -1606,7 +1767,7 @@ function goBack() {
     return;
   }
   if (opened) {
-    if (opened.exitRegionSearch?.()) return;
+    if (opened.exitRegionSearch?.() || opened.stepBack?.()) return;
     opened.close();
     return;
   }
@@ -1616,7 +1777,9 @@ function goBack() {
     if (origin?.isConnected) origin.focus(); else roomEntry()?.focus();
     return;
   }
-  if (
+  if (globalThis.dockWindows) {
+    if (deskBack()) return;
+  } else if (
     prefs.back === "bar" && prefs.dock === "on" &&
     !dock.contains(document.activeElement) &&
     route() !== "accueil"
@@ -1625,6 +1788,26 @@ function goBack() {
     if (target) { target.focus(); return; }
   }
   leaveScreen();
+}
+/** What Back does first inside a catalogue, as on the Mac: from its grid, the key of the bar; or the
+    plan of the screen. False where it leaves at once. */
+function deskBack() {
+  const held = document.activeElement, stage = main.querySelector(".catalog .grid-stage");
+  if (!stage || dock.contains(held)) return false;
+  if (prefs.back === "bar") {
+    const key = stage.contains(held) && main.querySelector(".screen-navigation button");
+    key && key.focus();
+    return Boolean(key);
+  }
+  if (prefs.back !== "plan") return false;
+  const parts = { top: main.querySelector(".catalog-top"), column: main.querySelector(".sidebar"), content: stage, dock: prefs.dock === "on" && (dock.querySelector(".bar-face") || dock) };
+  const zones = Object.fromEntries(Object.entries(parts).filter(([, node]) => node && node.getClientRects().length));
+  if (Object.keys(zones).length < 2) return false;
+  showZones({ zones, dock: prefs.dockPosition, backLabel: backLabel(), leave: leaveScreen,
+    current: held?.closest?.(".screen-navigation") ? "top" : Object.keys(zones).find(name => zones[name].contains(held)),
+    enter: name => ({ top: () => main.querySelector(".catalog-search input"), column: () => main.querySelector(".sidebar .side-row.selected") || main.querySelector(".sidebar .side-row"),
+      content: roomEntry, dock: preferredDockItem })[name]()?.focus() });
+  return true;
 }
 function clock() {
   const now = new Date(),
@@ -1662,7 +1845,7 @@ function pickHome(room, initial = false) {
   homeRoom = room;
   homeKept = null;
   if (!source || route() !== "accueil" || !$("#room-title")) return;
-  dress(initial && (!globalThis.dockWindows || prefs.art_accueil || prefs.theme_accueil) ? "accueil" : room);
+  dress(initial && !globalThis.dockWindows ? "accueil" : room);
   sayPlace();
   if (homeShelf) showHomeShelf();
 }
@@ -1677,6 +1860,8 @@ function pickKept(kept) {
   if (homeShelf) showHomeShelf();
 }
 const homeLook = () => !homeKept ? homeRoom
+  // On Windows the home screen keeps its own picture behind them, as the Mac does.
+  : globalThis.dockWindows && planOf(prefs, "accueil").mode !== "automatic" ? "accueil"
   : homeKept.item ? Object.keys(rooms).find(name => rooms[name].kind === homeKept.item.kind) || homeRoom : "favoris";
 function sayPlace() {
   if (!homeKept) { sayHome(rooms[homeRoom].title, describeHome(homeRoom)); return; }
@@ -1753,13 +1938,19 @@ function giveDockBack(last) {
   (dockHeld.stand = own || preferredDockItem())?.focus({ preventScroll: true });
   if (own || last) dockHeld = null;
 }
+/** A title, with the episodes of a series, leaves what was watched last. */
+const isRecent = key => one => one === key || viewed[one]?.seriesKey === key;
+function dropRecent(key) {
+  recent = recent.filter(one => !isRecent(key)(one));
+  return storePut("recents", recent);
+}
 /** What the menu and the gestures of the Windows dock change (windows-dock.mjs). */
 const dockDesk = {
   prefs: () => prefs, save: savePref, recentCount: dockRecentCount, hover: pointDock,
-  theme: () => document.body.dataset.theme || "glass",
+  theme: () => document.body.dataset.dockTheme || "glass",
   setTheme(theme) {
     // A screen with a theme of its own keeps it apart from the others.
-    const own = "theme_" + dressed[0], alone = prefs[own] && prefs[own] !== "follow";
+    const own = "theme_" + (route() === "accueil" ? "accueil" : dressed[0]), alone = prefs[own] && prefs[own] !== "follow";
     savePref(alone ? own : "theme_all", theme);
     dress(...dressed);
   },
@@ -1771,8 +1962,8 @@ const dockDesk = {
   setSymbol: (id, symbol) => changeSection(id, entry => { if (symbol) entry.symbol = symbol; else delete entry.symbol; }),
   remove(tile) {
     if (tile.kind === "shortcut") { changeSection(tile.section.id, entry => { entry.keys = entry.keys.filter(key => key !== tile.key); }); return; }
-    recent = recent.filter(key => key !== tile.key && viewed[key]?.seriesKey !== tile.key);
-    storePut("recents", recent);
+    if (tile.kind === "stack") { setStack(tile.section.id, false); if (["favoris", "reglages"].includes(route())) render(); return; }
+    dropRecent(tile.key);
     drawDock(true);
   },
   settings() {
@@ -1780,6 +1971,54 @@ const dockDesk = {
     if (route() === "reglages") render(); else location.hash = "reglages";
   },
 };
+/** The lists that stand in the dock as folders (Windows, as on the Mac): those of favourites once they are
+    put there, the libraries that fill themselves as the settings say, and the personal ones unless
+    they were taken out of it. `id`: « personal » folders keep their own, the others say what they are. */
+function inDock(id) {
+  if (autoShelf(id)) return autoPlace(prefs, autoShelf(id)) === "dock";
+  return id.startsWith("list:") ? storeGet("dockStacks", []).includes(id) : !storeGet("dockHidden", []).includes(id);
+}
+function setStack(id, shown) {
+  if (autoShelf(id)) { savePref("auto_" + autoShelf(id).name, shown ? "dock" : "lists"); return; }
+  const list = id.startsWith("list:"), key = list ? "dockStacks" : "dockHidden", kept = storeGet(key, []).filter(one => one !== id);
+  storePut(key, shown === list ? [...kept, id] : kept);
+  drawDock(true);
+}
+/** What fills one of those libraries. */
+const autoRows = (shelf, index) => historyRows(shelf.kind, index, recent, viewed, shelf.unfinished, autoCount(prefs));
+function stackRows(id, index) {
+  if (autoShelf(id)) return autoRows(autoShelf(id), index);
+  const { kind, name } = stackOf(id.slice(5));
+  return savedKeys(name).map(key => index.get(key)).filter(item => item?.kind === kind)
+    .sort((a, b) => a.title.localeCompare(b.title, interfaceLocale, { numeric: true }));
+}
+/** Those of the dock, in the order of the Mac: the lists, then the libraries that fill themselves. */
+function stacks() {
+  if (!globalThis.dockWindows || !source) return [];
+  return [...storeGet("dockStacks", []).filter(id => Object.hasOwn(favorites, stackOf(id.slice(5)).name)).map(id => ({ id, kind: stackOf(id.slice(5)).kind, name: stackOf(id.slice(5)).name, sign: "star" })),
+    ...autoShelves.filter(shelf => inDock("auto:" + shelf.name)).map(shelf => ({ id: "auto:" + shelf.name, kind: shelf.kind, name: uiText(shelf.title), sign: shelf.sign, auto: true }))];
+}
+const folderPath = (sections, id) => pathTo(sections, id).map(one => one.id === "shortcuts" && one.name === "Raccourcis" ? uiText("Raccourcis") : one.name).join(" › ");
+const folderSign = section => isFolder(section) ? folderIcon(section.symbol)?.[1] || "folderfull" : "dockbar";
+/** A list that has just another name, at its place, in the dock as well. */
+function renameList(name, next) {
+  if (!next || next.length > 45 || ["__proto__", "constructor", "prototype"].includes(next) || /^(auto:|dock:|personal:|:)/.test(next) ||
+      Object.keys(favorites).some(other => other !== name && other.localeCompare(next, "fr", { sensitivity: "base" }) === 0)) return false;
+  const lists = Object.fromEntries(Object.entries(favorites).map(([one, keys]) => [one === name ? next : one, keys]));
+  if (!keptOrTold(storePut("collections", lists))) return false;
+  favorites = lists;
+  storePut("dockStacks", storeGet("dockStacks", []).map(id => stackOf(id.slice(5)).name === name ? "list:" + stackID(stackOf(id.slice(5)).kind, next) : id));
+  drawDock(true);
+  return true;
+}
+function deleteList(name) {
+  const { [name]: _gone, ...lists } = favorites;
+  if (name === "Favoris" || !keptOrTold(storePut("collections", lists))) return false;
+  favorites = lists;
+  storePut("dockStacks", storeGet("dockStacks", []).filter(id => stackOf(id.slice(5)).name !== name));
+  updateStars(); drawDock(true);
+  return true;
+}
 function changeSection(id, change) {
   const sections = readSections(), entry = sections.find(one => one.id === id);
   if (!entry) return;
@@ -1842,7 +2081,7 @@ async function drawDock(held = false) {
       // of what it keeps (David, 6/12: no more « Gérer le dossier » there).
       const kind = folder.kind || folder.keys.map(key => items.get(key)).find(Boolean)?.kind;
       activeScope = Object.keys(rooms).find(key => rooms[key].kind === kind) ?? activeScope;
-      sublist = (folder.personal ? "personal:" : "dock:") + folder.id;
+      sublist = folder.sublist ?? (folder.personal ? "personal:" : "dock:") + folder.id;
       byRoom.set("favoris",{sublist});
       subgroup = "";
       if (route() === "favoris") void browse("favoris");
@@ -1851,16 +2090,23 @@ async function drawDock(held = false) {
     highlightDock();
   }
   install([], new Map());
-  const sections = readSections();
+  const sections = globalThis.dockWindows ? whole(readSections()) : readSections();
+  const piles = stacks();
   const activity = recent.length && (prefs.dockResume === "on" || dockRecentCount() > 0);
   const profile = library.activeProfile, disabled = new Set(storeGet("disabledShelves",[]));
-  const personal = [...profile.collections,...profile.smartShelves.filter(r=>r.enabled !== false && !disabled.has(r.id) && (!r.sourceID || r.sourceID === sourceScope()))];
-  const shortcuts = source && (personal.length || activity || sections.some(s => s.folder || s.keys.length));
+  const personal = [...profile.collections,...profile.smartShelves.filter(r=>r.enabled !== false && !disabled.has(r.id) && (!r.sourceID || r.sourceID === sourceScope()))].filter(folder => !globalThis.dockWindows || inDock(folder.id));
+  const shortcuts = source && (personal.length || piles.length || activity || sections.some(s => s.folder || s.keys.length));
   giveDockBack(!shortcuts);
   if (!shortcuts) followKept(true);
   if (shortcuts) {
     const token = source;
-    const items = activity || sections.some(s => s.keys.length) ? await indexItems() : new Map();
+    const items = activity || piles.length || sections.some(s => s.keys.length) ? await indexItems() : new Map();
+    for (const { id, kind, name, sign, auto } of piles) {
+      const inside = stackRows(id, items);
+      // A library that nothing fills yet does not show.
+      if (auto && !inside.length) continue;
+      sections.push({ id, kind, name, sign, sublist: auto ? id : name, personal: true, folder: true, keys: [], items: inside.slice(0, homeShelves.limits.folder), total: inside.length });
+    }
     for (const folder of personal) {
       const inside = await folderItems(folder.id), members = inside.slice(0,homeShelves.limits.folder);
       if (revision !== dockRevision || source !== token) return;
@@ -1946,14 +2192,14 @@ function homePlace() {
     const top=58*1.35*unit;
     // Under the name, the icons of the dock of the Mac application at their largest.
     if (globalThis.dockBar?.iconsTop) {
-      const place=homeShelves.place({top,foot:globalThis.dockBar.iconsTop-24*unit,unit,width:innerWidth-56*unit});
+      const place=homeShelves.place({top,foot:globalThis.dockBar.iconsTop-24*unit,unit,width:deskWidth()-56*unit});
       if (place) { place.shelfTop+=24*unit; place.headlineTop+=24*unit; }
       return place;
     }
     const foot=dock.getBoundingClientRect().top;
     const zoom={off:0,light:1,normal:1.55,strong:2.1,maximum:2.7}[prefs.magnify]??1.55;
     const growth=dock.querySelector(".dock-tile")?.offsetHeight*zoom*.36 || 0;
-    const place=homeShelves.place({top,foot:foot-growth-18*unit,unit,width:innerWidth});
+    const place=homeShelves.place({top,foot:foot-growth-18*unit,unit,width:deskWidth()});
     if (place) {
       // The title and the rail are centred above the dock, leaving room for its loupe.
       const offset=Math.min(75*unit,Math.max(0,foot-place.shelfTop-place.metrics.cover.height-52*unit));
@@ -1999,14 +2245,39 @@ new ResizeObserver(() => {
   barHeight = height;
   if (before && height && height !== before && homeShelf && route() === "accueil" && source) showHomeShelf();
 }).observe(dock);
+/** The languages of the films and the series, the countries of the channels that the user keeps. */
+function keptRegions(kind) {
+  const room = Object.keys(rooms).find(name => rooms[name].kind === kind);
+  const own = regionPreferences[room] || [];
+  return own.length ? own : kind === "live" ? [] : [interfaceLocale.slice(0, 2), "mul"];
+}
+// ---- What the computer keeps of the library, and prepares while nobody uses it (Windows).
+let lastHand = performance.now();
+const reserve = globalThis.dockWindows?.pictures ? createReserve({
+  pictures: globalThis.dockWindows.pictures, plan: planReserve,
+  playing: () => playDialog.open || Boolean(nowPlaying || document.querySelector("iframe")) || [...document.querySelectorAll("video")].some(video => !video.paused),
+  rested: () => performance.now() - lastHand,
+  address(item) { try { const address = new URL(item.art); return ["http:", "https:"].includes(address.protocol) ? address.href : ""; } catch { return ""; } },
+}) : null;
+if (reserve) {
+  for (const sign of ["keydown", "pointerdown", "pointermove", "wheel"]) addEventListener(sign, () => { lastHand = performance.now(); }, { capture: true, passive: true });
+  void globalThis.dockWindows.pictures.give(Number(prefs.reserveRoom));
+}
+async function planReserve() {
+  if (prefs.reserveDepth === "seen" || !source || !projection || sourceKey === "demo") return null;
+  const origin = source, map = await indexItems();
+  if (source !== origin || !projection) return null;
+  const marks = Object.entries(viewed).sort((a, b) => (b[1]?.time || 0) - (a[1]?.time || 0)).map(([key, entry]) => entry?.seriesKey || key);
+  const accepted = Object.fromEntries(["live", "movie", "series"].map(kind => [kind, new Set(keptRegions(kind))]));
+  return { source, pictures: document.body.dataset.sleeves !== "off" && Number(prefs.reserveRoom) > 0,
+    items: reservePlan({ own: [...recent, ...marks, ...pinnedKeys(), ...Object.values(favorites).flat()].map(key => map.get(key)),
+      byKind: projection.byKind, adult: homeShelves.isAdult, everything: prefs.reserveDepth === "all",
+      accepts: item => !accepted[item.kind].size || accepted[item.kind].has(localeFor(item)) }) };
+}
 /** The titles a list offers are chosen once for each list, apart from the first picture of the screen. */
 function pickHomeTitles() {
   const day = Math.floor(Date.now() / 86400000);
-  const codes = kind => {
-    const room = Object.keys(rooms).find(name => rooms[name].kind === kind);
-    const own = regionPreferences[room] || [];
-    return own.length ? own : kind === "live" ? [] : [interfaceLocale.slice(0, 2), "mul"];
-  };
+  const codes = keptRegions;
   const stamp = JSON.stringify([day, codes("movie"), codes("series"), codes("live")]);
   if (homePicks?.items === visibleItems && homePicks.stamp === stamp) return homePicks;
   const of = kind => {
@@ -2396,7 +2667,7 @@ function restOnTile(tile, node) {
     } else {
       let found = homeDetails.get(item.id);
       if (!found && item.kind === "movie" && origin?.details) {
-        const data = await origin.details(item.id, job.signal).catch(() => null);
+        const data = await origin.keptDetails?.(item.id) || await origin.details(item.id, job.signal).catch(() => null);
         if (data) {
           found = { year: data.year, duration: data.duration, genre: data.genre, synopsis: data.synopsis, backdrop: data.backdrop };
           if (homeDetails.size > 80) homeDetails.delete(homeDetails.keys().next().value);
@@ -2770,7 +3041,7 @@ function channelLogoFallback(cover, item, broken = false) {
     // while a finger moves the list (« la fluidité avant tout », David, 10/12).
     if (fluid() && scrollingNow()) { setTimeout(ask, 450); return; }
     cover.dataset.logoShown = "1";
-    const picture = image(address);
+    const picture = image(keptPicture(address));
     if (picture.complete && picture.naturalWidth) cover.classList.add("pictured");
     else {
       picture.addEventListener("load", () => { if (cover.isConnected) cover.classList.add("pictured"); }, { once: true });
@@ -2942,7 +3213,7 @@ function filmSheet(i) {
     // The poster follows what the sheet knows of the title: when the provider had none and the
     // outside fills it, the sleeve is drawn again (lot 2, MISSION.md).
     const sleeveNow = media.querySelector(".sleeve");
-    if (safeImage(info.art) && sleeveNow && sleeveNow.dataset.art !== String(info.art)) sleeveNow.replaceWith(sheetSleeve(info));
+    if (safeImage(info.art) && sleeveNow && sleeveNow.dataset.art !== safeImage(info.art)) sleeveNow.replaceWith(sheetSleeve(info));
     tags.replaceChildren();
     for (const tag of [info.year, info.duration, info.rating && "★ " + info.rating, info.country, ...String(info.genre || "").split(/[,·]/)])
       if (String(tag || "").trim()) tags.append(factBadge(String(tag).trim(), tag === info.year ? "calendar" : tag === info.duration ? "clock" : ""));
@@ -2979,7 +3250,7 @@ function filmSheet(i) {
       list.append(card);
       const supplied = safeImage(person.photo);
       const lookup = () => {
-        if (sourceKey !== "demo" && !job.signal.aborted) observeCastPortrait(portrait, name, job.signal);
+        if (sourceKey !== "demo" && document.body.dataset.sleeves !== "off" && !job.signal.aborted) observeCastPortrait(portrait, name, job.signal);
       };
       if (supplied) {
         const photo = image(supplied);
@@ -2999,6 +3270,13 @@ function filmSheet(i) {
   let fill = {};
   const draw = ready => renderDetail({ ...supplied, ...Object.fromEntries(Object.entries(fill).filter(([key, value]) => value && !supplied[key])) }, ready);
   draw(!source?.details);
+  let answered = false;
+  // What the computer kept of the title shows at once, and stays when the provider does not answer.
+  if (!cachedMetadata) void source?.keptDetails?.(i.id).then(data => {
+    if (!data || answered || job.signal.aborted || !detail.open || shownItem !== i) return;
+    supplied = library.corrected({ ...i, ...data }, reference(i));
+    draw(true);
+  });
   if (source?.details) {
     const request = new AbortController();
     const abort = () => request.abort();
@@ -3009,6 +3287,7 @@ function filmSheet(i) {
       job.signal.removeEventListener("abort", abort);
       if (job.signal.aborted || !detail.open || shownItem !== i) return;
       if (data) {
+        answered = true;
         supplied = library.corrected({ ...i, ...data }, reference(i));
         // Reopening may reuse the synopsis and artwork. Playback uses the current
         // catalogue or fresh provider response, and profile edits are applied at display time.
@@ -3543,10 +3822,11 @@ async function browse(path, previousRow) {
   setTimeout(sayLoading, 500);
   const items = projection.byKind[kind] || [];
   let subset = items;
-  const watched = windowsRoom && sublist === ":watched";
+  if (windows && autoShelf(sublist) && autoPlace(prefs, autoShelf(sublist)) === "off") sublist = "";
+  const shelf = windows && (windowsRoom || path === "favoris") && autoShelf(sublist)?.kind === kind ? autoShelf(sublist) : null;
   const resume = windowsRoom && kind === "movie" && sublist === ":recents";
-  const personalFolder = sublist.startsWith("personal:") && path === "favoris";
-  const keysNeeded = !watched && !resume && !personalFolder && (Boolean(sublist) || path === "favoris");
+  const personalFolder = sublist.startsWith("personal:") && (path === "favoris" || windowsRoom);
+  const keysNeeded = !shelf && !resume && !personalFolder && (Boolean(sublist) || path === "favoris");
   const listRows = el("div");
   let rows = [];
   side.append(listRows);
@@ -3561,18 +3841,75 @@ async function browse(path, previousRow) {
     browse(path, anchor)
       .then(() => keepRemote(".side-row.selected"));
   }
+  /** Favourites on Windows: the name of the list on screen and, as on the Mac, the keys that put it in
+      the dock, rename it or remove it. */
+  function favoriteTop() {
+    const room = scope === "direct" ? uiText("Chaînes TV") : r.title, name = sublist || "Favoris";
+    const rule = personalFolder && [...library.activeProfile.smartShelves, ...library.activeProfile.collections].find(one => "personal:" + one.id === sublist);
+    const list = !shelf && Object.hasOwn(favorites, name), own = list && name !== "Favoris";
+    if (sublist.startsWith("dock:")) { header.textContent = "Dock · " + folderPath(whole(readSections()), sublist.slice(5)); return; }
+    header.textContent = [shelf ? uiText(shelf.title) : rule ? rule.name : list && !own ? uiText("Favoris") : name, room].join(" · ");
+    const id = shelf ? sublist : rule ? rule.id : list ? "list:" + stackID(kind, name) : "";
+    if (!id) return;
+    const row = el("div", null, "list-keys");
+    again.before(row);
+    const named = (label, sign, run, bare) => {
+      const key = bare ? namedButton(uiText(label), run, sign) : button(uiText(label), run, sign);
+      key.classList.add("list-key");
+      return key;
+    };
+    const show = focus => {
+      const shown = inDock(id);
+      const dockKey = named(shown ? "Retirer du dock" : "Dossier dans le dock", "dockbar", () => { setStack(id, !shown); show(0); });
+      dockKey.setAttribute("aria-pressed", String(shown));
+      row.replaceChildren(dockKey, ...own ? [named("Renommer", "pencil", rename), named("Supprimer", "trash", remove, true)] : []);
+      if (focus !== undefined) row.children[focus]?.focus();
+    };
+    function rename() {
+      const form = el("form"), field = el("input");
+      field.value = name; field.maxLength = 45; field.placeholder = uiText("Nom de la liste");
+      field.setAttribute("aria-label", field.placeholder);
+      const save = named("Enregistrer", "check", () => form.requestSubmit());
+      save.type = "button";
+      const cancel = named("Annuler", "close", () => show(1), true);
+      cancel.type = "button";
+      form.append(field, save, cancel);
+      form.onkeydown = event => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); show(1); } };
+      field.oninput = () => { field.removeAttribute("aria-invalid"); field.title = ""; };
+      form.onsubmit = event => {
+        event.preventDefault();
+        const next = field.value.trim();
+        if (next === name) { show(1); return; }
+        if (!renameList(name, next)) { field.setAttribute("aria-invalid", "true"); field.title = uiText("Nom déjà utilisé ou trop long."); field.focus(); return; }
+        choose(() => { sublist = next; });
+      };
+      row.replaceChildren(form);
+      field.focus(); field.select();
+    }
+    function remove() {
+      const elsewhere = savedKeys(name).some(key => { const held = favoriteIndex.get(key); return held && held.kind !== kind; });
+      const cancel = named("Annuler", "close", () => show(2));
+      const sure = named("Supprimer", "trash", () => { if (deleteList(name)) choose(() => { sublist = ""; }); else show(2); });
+      sure.setAttribute("aria-pressed", "true");
+      row.replaceChildren(el("strong", uiText(elsewhere ? "Supprimer cette liste et ses titres des autres catalogues ?" : "Supprimer cette liste ?")), cancel, sure);
+      cancel.focus();
+    }
+    show();
+  }
   const favoriteKeys = new Map(Object.keys(favorites).map(name => [name, savedKeys(name)]));
   const hasFavorites = [...favoriteKeys.values()].some(keys => keys.length);
   // The keys of a whole list take seconds on a box: a room opens without them, and says how many
   // favourites it holds when they are read.
-  const keysFirst = path === "favoris" || keysNeeded || activeQuery.watched !== "any";
-  const favoriteIndex = hasFavorites && keysFirst ? await indexItems() : new Map();
+  const keysFirst = path === "favoris" || keysNeeded || shelf || resume || activeQuery.watched !== "any";
+  const begun = windows && (recent.length > 0 || Object.keys(viewed).length > 0);
+  const favoriteIndex = keysFirst && (hasFavorites || begun) ? await indexItems() : new Map();
   if (gen !== viewGeneration || route() !== path) return;
   // A list counts all it holds, whatever the languages kept of its kind: three Spanish series
   // kept, the series filtered on French, and every list said 0 (David, 10/12 : « gros souci
   // favoris zero dans serie-favoris et dans menu favoris full »).
   const listCount = (keys, mediaKind, index = favoriteIndex) => keys.reduce((count, key) =>
     count + Number(index.get(key)?.kind === mediaKind), 0);
+  if (windows && path === "favoris") favoriteTop();
   if (path === "recherche" || path === "favoris") {
     for (const [k, which] of Object.entries(rooms).filter(([, v]) => v.kind)) {
       if (path === "recherche") {
@@ -3605,7 +3942,7 @@ async function browse(path, previousRow) {
                   sublist = name;
                   subgroup = "";
                 }),
-              "star",
+              windows && name !== "Favoris" ? "liststar" : "star",
               k === scope && (sublist || "Favoris") === name,
               listCount(ids, which.kind),
               name === "Favoris" ? "starred" : "",
@@ -3621,6 +3958,7 @@ async function browse(path, previousRow) {
               name.placeholder = uiText("Nom de la liste");
               name.required = true;
               name.maxLength = 45;
+              name.oninput = () => name.setCustomValidity("");
               f.append(
                 el("h2", uiText("Nouvelle liste")),
                 name,
@@ -3630,12 +3968,12 @@ async function browse(path, previousRow) {
               f.onsubmit = (e) => {
                 e.preventDefault();
                 const n = name.value.trim();
-                if (
-                  !n ||
-                  ["__proto__", "constructor", "prototype"].includes(n) ||
-                  Object.hasOwn(favorites, n)
-                )
+                if (!n) return;
+                if (["__proto__", "constructor", "prototype"].includes(n) || /^(auto:|dock:|personal:|:)/.test(n) || Object.hasOwn(favorites, n)) {
+                  name.setCustomValidity(uiText("Nom déjà utilisé ou trop long."));
+                  name.reportValidity();
                   return;
+                }
                 Object.defineProperty(favorites, n, {
                   value: [],
                   writable: true,
@@ -3658,23 +3996,33 @@ async function browse(path, previousRow) {
             "function",
           ),
         );
+        // The libraries that fill themselves, as on the Mac.
+        if (windows) for (const one of autoShelves) {
+          const id = "auto:" + one.name;
+          if (one.kind !== which.kind || autoPlace(prefs, one) === "off") continue;
+          const count = autoRows(one, favoriteIndex).length;
+          if (!count && sublist !== id) continue;
+          listRows.append(sideRow(uiText(one.title), () => choose(() => { activeScope = k; sublist = id; subgroup = ""; }),
+            one.sign, k === scope && sublist === id, count));
+        }
         // What the dock keeps, section by section: a folder opened from
         // its fan stays here, selected, even when it holds none of the
         // kind (David, 6/12).
-        for (const dockSection of readSections()) {
+        const shelves = windows ? whole(readSections()) : readSections();
+        for (const dockSection of windows ? treeOf(shelves).map(one => one.section) : shelves) {
           const dockID = "dock:" + dockSection.id;
-          const dockCount = listCount(dockSection.keys, which.kind);
+          const dockCount = listCount(windows ? keysUnder(shelves, dockSection.id) : dockSection.keys, which.kind);
           if (!dockCount && sublist !== dockID) continue;
           listRows.append(
             sideRow(
-              "Dock · " + dockSection.name,
+              "Dock · " + (windows ? folderPath(shelves, dockSection.id) : dockSection.name),
               () =>
                 choose(() => {
                   activeScope = k;
                   sublist = dockID;
                   subgroup = "";
                 }),
-              dockSection.folder ? "folder" : "layout",
+              windows ? folderSign(dockSection) : dockSection.folder ? "folder" : "layout",
               k === scope && sublist === dockID,
               dockCount,
             ),
@@ -3834,29 +4182,40 @@ async function browse(path, previousRow) {
       starred,
     );
     if (windowsRoom) {
-      const label = {live:"Chaînes récentes",movie:"Derniers films vus",series:"Dernières séries vues"}[kind];
-      const history=sideRow(uiText(label),()=>choose(()=>{sublist=":watched";subgroup="";}),
-        "history",watched,0,"function watched");
-      // As the automatic lists of the Mac: none before anything was watched.
-      history.hidden = !watched;
-      listRows.append(history);
-      if (recent.length || Object.keys(viewed).length) {
-        const load=async()=>{
-          const index=await indexItems();
-          if(gen!==viewGeneration || route()!==path) return;
-          const rows=historyRows(kind,index,recent,viewed);
-          history.querySelector("small").textContent=String(rows.length);
-          history.hidden=!rows.length && !watched;
-          if(watched) subset=rows;
-          if(resume) subset=historyRows(kind,index,recent,viewed,true);
-        };
-        if(watched || resume) {
-          await load();
-          if(gen!==viewGeneration || route()!==path) return;
-        } else void load().catch(()=>{history.querySelector("small").hidden=true;});
-      } else if (watched || resume) subset=[];
-      if (watched || resume) header.textContent=watched ? uiText(label) : uiText("À reprendre");
-      else if (sublist==="Favoris") header.textContent=uiText("Favoris");
+      // The lists of the Mac, under the favourites: those that hold titles of this kind, then the
+      // libraries that fill themselves, the rules and the collections. None before it holds anything.
+      const listed = (id, label, sign, family = "") => {
+        const row = sideRow(label, () => choose(() => { sublist = id; subgroup = ""; }), sign, sublist === id, 0, "function" + family);
+        const count = row.querySelector("small");
+        row.told = held => { count.textContent = String(held); row.hidden = !held && sublist !== id; };
+        row.told(0);
+        listRows.append(row);
+        return row;
+      };
+      const own = [...favoriteKeys].filter(([name]) => name !== "Favoris").map(([name, keys]) => [listed(name, name, "liststar"), keys]);
+      const filled = autoShelves.filter(one => one.kind === kind && one.name !== "resumeFilms" && autoPlace(prefs, one) !== "off")
+        .map(one => [listed("auto:" + one.name, uiText(one.title), one.sign, " watched"), one]);
+      const profile = library.activeProfile;
+      const ruled = [...profile.smartShelves.filter(one => one.enabled !== false && one.kind === kind && (!one.sourceID || one.sourceID === sourceScope())), ...kind === "live" ? [] : profile.collections]
+        .map(one => [listed("personal:" + one.id, one.name, "liststar"), one]);
+      const tell = async () => {
+        if (hasFavorites || begun) {
+          const index = await indexItems();
+          if (gen !== viewGeneration || route() !== path) return;
+          for (const [row, keys] of own) row.told(listCount(keys, kind, index));
+          for (const [row, one] of filled) row.told(autoRows(one, index).length);
+        }
+        for (const [row, one] of ruled) {
+          const held = await folderItems(one.id);
+          if (gen !== viewGeneration || route() !== path) return;
+          row.told(held.filter(item => item.kind === kind).length);
+        }
+      };
+      void tell().catch(() => {});
+      if (shelf) header.textContent = uiText(shelf.title);
+      else if (resume) header.textContent = uiText("À reprendre");
+      else if (personalFolder) header.textContent = ruled.find(([, one]) => "personal:" + one.id === sublist)?.[1].name || header.textContent;
+      else if (sublist) header.textContent = sublist === "Favoris" ? uiText("Favoris") : sublist;
     }
     if (kind === "movie")
       listRows.append(
@@ -3913,6 +4272,8 @@ async function browse(path, previousRow) {
     // What was kept, or begun, is shown whole: the languages sort the catalogue, not a list.
     subset = ids.map(k => map.get(k)).filter(i => i && i.kind === kind);
   }
+  if (shelf) subset = autoRows(shelf, favoriteIndex);
+  if (resume) subset = historyRows(kind, favoriteIndex, recent, viewed, true);
   if (personalFolder) subset = (await folderItems(sublist.slice(9))).filter(i=>i.kind === kind);
   if (gen !== viewGeneration || route() !== path) return;
   const bannerEnabled =
@@ -4227,6 +4588,7 @@ function render(returnToDock = false, entry = undefined) {
           refresh,
           demo,
           disconnect: disconnectSource,
+          ...(globalThis.dockWindows ? {waiting: waitingSources, use: useSource, edit: editSource, drop: dropSource} : {}),
         },
         section,
         (n) => {
@@ -4357,7 +4719,7 @@ mountControls(
   video,
   {
     liveRange: player.liveRange,
-    retry: () => permitted(nowPlaying) && player.play(nowPlaying.url, true, nowPlaying.alternatives, player.lastPosition ?? requestedStart, true, channelOf(nowPlaying),{policy:playbackPolicy}),
+    retry: retryStream,
     tracks: () => player.tracks(),
     selectTrack: manualTrack,
   },
@@ -4483,8 +4845,14 @@ document.addEventListener("keydown", (e) => {
     e.metaKey ||
     e.ctrlKey ||
     e.target.closest("input,textarea,select")
-  )
+  ) {
+    // Escape leaves the field, as on the Mac; the next one is Back.
+    if (globalThis.dockWindows && e.key === "Escape" && e.target.closest(".catalog-search,.side-filter")) {
+      e.preventDefault();
+      main.querySelector(".screen-navigation button")?.focus();
+    }
     return;
+  }
   if (e.key === "Escape" && !document.querySelector("dialog[open]")) {
     e.preventDefault();
     goBack();
@@ -4635,6 +5003,9 @@ else {
       void restoreSource();
       return;
     }
+    // The active one was not to be kept, or was lost: another that waits opens.
+    const waiting = globalThis.dockWindows ? await otherSources().catch(() => []) : [];
+    if (waiting.length) { void useSource(waiting[0].id); return; }
     if (hadSourceOnce()) recordRestoreCause("aucune-liste");
   })();
 }

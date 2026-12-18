@@ -11,6 +11,8 @@ import {
   showDialog,
 } from "./desktop.mjs";
 
+import { drawnPictures, planOf, slotAt } from "./windows-backdrops.mjs";
+
 export const spaces = {
   all: "Tous les écrans",
   accueil: "Accueil",
@@ -82,7 +84,7 @@ const defaultArt = {
   films: "cinema",
   series: "series",
   recherche: "recherche-1",
-  favoris: "favoris-vinyles",
+  favoris: globalThis.dockWindows ? "recherche-2" : "favoris-vinyles",
   reglages: "reglages-3",
 };
 const icons = {
@@ -136,7 +138,9 @@ function setWallpaper(room, id) {
 function wallpaper(id) {
   return asset("walls/" + id + ".jpg");
 }
-function showLook(theme) {
+function showLook(theme, prefs) {
+  // Windows tells the theme of the dock from that of the windows, and takes the colours of the screen.
+  if (globalThis.dockLook && prefs) theme = globalThis.dockLook.dress(prefs, theme);
   if (document.body.dataset.theme === theme) return;
   document.body.dataset.theme = theme;
   const pack = packs[theme];
@@ -204,9 +208,53 @@ function drawAlbum(prefs, room, scope) {
       });
   }, seconds * 1000);
 }
+/** Windows: the pictures of the plan of the screen, as the clock turns them (FluxSpaceStage), and the
+    title in front above them whatever the plan. Each fades into the next. */
+function showDeskBackdrop(prefs, room, media, shape) {
+  const plan = planOf(prefs, room), frames = plan.shown.length ? plan.shown : drawnPictures(room);
+  const plain = prefs.backdrops === "off" || plan.mode === "plain";
+  const key = media ? "" : plain ? "plain" : JSON.stringify([room, frames, plan.seconds, plan.order, plan.transition, fluid()]);
+  if (key && key === slideKey) return;
+  clearTimeout(slideTimer);
+  const turns = slideKey.startsWith("[") && key.startsWith("[" + JSON.stringify(room));
+  slideKey = key;
+  if (media) { setBackdrop(room, media, null, null, 3840, shape); return; }
+  if (plain) { fadeWall(() => setBackdrop("plain"), 450); return; }
+  const turn = time => {
+    const slot = slotAt(Date.now(), frames.length, plan);
+    fadeWall(() => setWallpaper(room, frames[slot.current]), time);
+    // Fluide keeps the picture of the moment.
+    if (!fluid() && slot.change < Infinity) slideTimer = setTimeout(turn, slot.change - Date.now(), plan.transition === "cut" ? 0 : 1400);
+  };
+  turn(turns ? 1400 : 450);
+}
+function fadeWall(change, time) {
+  const wall = $("#wall"), before = wall.lastElementChild;
+  change();
+  const now = wall.lastElementChild;
+  if (!before || now === before || !time || fluid() || document.hidden || document.body.dataset.motion === "off" ||
+    matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  wall.prepend(before);
+  const leave = () => before.remove();
+  if (!now) { before.animate([{ opacity: 1 }, { opacity: 0 }], { duration: time, easing: "ease-in-out" }).finished.then(leave, leave); return; }
+  now.style.opacity = "0";
+  const come = () => {
+    now.style.opacity = "";
+    now.animate([{ opacity: 0 }, { opacity: 1 }], { duration: time, easing: "ease-in-out" }).finished.then(leave, leave);
+  };
+  if (now.decode) now.decode().then(come, come); else come();
+}
 export function showAppearance(prefs, room, media, shape) {
-  const art = preference(prefs, "art", room, "default");
-  showLook(preference(prefs, "theme", room, "glass"));
+  const art = prefs.backdrops === "off" ? "none" : preference(prefs, "art", room, "default");
+  // Without the artwork of the titles, the screens keep their own picture.
+  if (prefs.sleeves === "off") media = null;
+  if (globalThis.dockWindows) {
+    // The home screen keeps its own theme whatever icon is pointed at.
+    showLook(preference(prefs, "theme", document.body.classList.contains("room-home") ? "accueil" : room, "glass"), prefs);
+    showDeskBackdrop(prefs, room, media, shape);
+    return;
+  }
+  showLook(preference(prefs, "theme", room, "glass"), prefs);
   if (art === "slides" && !fluid()) {
     drawAlbum(prefs, room, prefs["art_" + room] === "slides" ? room : "all");
     return;
@@ -225,6 +273,11 @@ export function showAppearance(prefs, room, media, shape) {
   else setWallpaper(room, picture);
 }
 export function openStudio(prefs, save, first) {
+  if (globalThis.dockStudio) {
+    const desk = globalThis.dockStudio({ prefs, save, shelf: first, pictures, themes, look: theme => showLook(theme, prefs) });
+    desk.addEventListener("close", () => showAppearance(prefs, "reglages"), { once: true });
+    return desk;
+  }
   let shelf = first,
     scope = "all";
   const dialog = el("dialog", null, "studio");
@@ -266,10 +319,10 @@ export function openStudio(prefs, save, first) {
   content.addEventListener("focusin", event => {
     if (shelf !== "theme") return;
     const value = event.target.closest("[data-choice]")?.dataset.choice;
-    if (value) showLook(value === "follow" ? preference(prefs, "theme", "all", "glass") : value);
+    if (value) showLook(value === "follow" ? preference(prefs, "theme", "all", "glass") : value, prefs);
   });
   content.addEventListener("focusout", event => {
-    if (!content.contains(event.relatedTarget)) showLook(preference(prefs, "theme", scope, "glass"));
+    if (!content.contains(event.relatedTarget)) showLook(preference(prefs, "theme", scope, "glass"), prefs);
   });
   for (const [id, label] of Object.entries(spaces)) {
     const b = button(
@@ -329,7 +382,7 @@ export function openStudio(prefs, save, first) {
         : 'linear-gradient(0deg,#090a0deb,#090a0d66),url("' +
           wallpaper(picture) +
           '")';
-    showLook(preference(prefs, "theme", scope, "glass"));
+    showLook(preference(prefs, "theme", scope, "glass"), prefs);
     for (const [id, b] of shelfButtons)
       b.setAttribute("aria-pressed", String(id === shelf));
     for (const [id, b] of scopeButtons)
