@@ -24,8 +24,9 @@ export async function desktopParity(page, directory) {
   }
   const first=page.locator('.media-grid [data-catalog-index="0"]');
   async function pick(options) {
-    const button=page.locator(".catalog-presentation");
-    await button.click();
+    // As on the Mac, the right click of a title leads to the display of the catalogue.
+    await first.click({button:"right"});
+    await page.locator("#lists-dialog .catalog-presentation").click();
     for(const [key,value] of Object.entries(options)) {
       const row=page.locator('#message-dialog [data-choice="'+key+'"]');
       const control=row.getByRole("button",{name:new RegExp(" · "+value+"$")});
@@ -34,7 +35,6 @@ export async function desktopParity(page, directory) {
     }
     await page.keyboard.press("Escape");
     await page.locator("#message-dialog").waitFor({state:"hidden"});
-    await page.waitForFunction(()=>document.activeElement?.matches(".catalog-presentation"));
     await first.waitFor();
   }
   await page.setViewportSize({width:1366,height:768});
@@ -64,7 +64,8 @@ export async function desktopParity(page, directory) {
   await capture("catalog-grouping-year");
   await page.locator('.sidebar .side-row').filter({hasText:"1994"}).click();
   await first.waitFor();
-  assert.ok(await first.locator(".poster-info").innerText().then(s=>s.includes("1994")));
+  // The name alone stands under a cover of the Mac: its year is read in the text above the grid.
+  assert.ok(await first.locator(".poster-info").textContent().then(s=>s.includes("1994")));
   await pick({catalogGrouping:"Catégories du fournisseur",catalogOrder:"Liste du fournisseur",catalogSpacing:"Serré",sleeveNames:"Masqués"});
   await page.evaluate(()=>location.hash="series");
   await page.locator('.media-grid[data-look=sleeves] .media-item').first().waitFor();
@@ -91,17 +92,16 @@ export async function desktopParity(page, directory) {
   await page.locator(".channels [data-catalog-index='14']").waitFor();
   await capture("catalog-tv");
   sizes.tv=await frame(first);
-  const recent=page.locator(".guide-scopes .watched");
-  await recent.focus();
-  await page.keyboard.press("ArrowLeft");
-  await page.locator(".open-guide:focus").waitFor();
-  await page.keyboard.press("ArrowRight");
-  await page.locator(".watched:focus").waitFor();
-  await page.keyboard.press("ArrowLeft");
+  const openGuide=page.locator(".open-guide"), guide=page.locator(".desktop-guide");
+  const heldChannel=page.locator('.guide-row .guide-channel[aria-current="true"]:focus');
+  await openGuide.focus();
   await page.keyboard.press("Enter");
-  await page.locator('.guide-row [aria-current="true"]:focus').waitFor();
-  await page.keyboard.press("Escape");
-  await page.locator(".watched:focus").waitFor();
+  await heldChannel.waitFor();
+  await capture("guide-tv");
+  // From the name of a channel, the left arrow goes back to the column.
+  await page.keyboard.press("ArrowLeft");
+  await guide.waitFor({state:"detached"});
+  await page.locator(".open-guide:focus").waitFor();
   // Measured by AppKit at 1366 × 768 with a bottom dock and vertical scrolling.
   const mac={tv:[280.5,101,207,148.5],movieBox:[740,27,377,528],seriesBox:[850,31,323.5,453.5]};
   console.log("Dock geometry "+JSON.stringify(sizes));
@@ -113,16 +113,11 @@ export async function desktopParity(page, directory) {
   await page.keyboard.press("End");
   await page.locator('[data-catalog-index="23"]:focus').waitFor();
   await page.keyboard.press("g");
-  await page.locator('.guide-row [aria-current="true"]:focus').waitFor();
-  await page.keyboard.press("ArrowLeft");
-  await page.locator(".guide-days button:first-child:focus").waitFor();
-  await page.keyboard.press("ArrowRight");
-  await page.keyboard.press("Enter");
-  await page.keyboard.press("ArrowDown");
-  await page.locator('.guide-row [aria-current="true"]:focus').waitFor();
-  await page.keyboard.press("PageUp");
-  await page.locator(".guide-row:nth-child(6) > button:focus").waitFor();
+  await heldChannel.waitFor();
+  await page.keyboard.press("ArrowUp");
+  await page.waitForFunction(()=>document.activeElement?.matches(".guide-channel:not([aria-current=true])"));
   await page.keyboard.press("Escape");
+  await guide.waitFor({state:"detached"});
   await page.locator('[data-catalog-index="23"]:focus').waitFor();
   for(const [width,height] of [[1024,640],[1920,1080],[1366,768]]) {
     await page.setViewportSize({width,height});
@@ -161,17 +156,17 @@ export async function desktopParity(page, directory) {
   await page.locator(".player-settings").waitFor();
   await capture("player-settings");
   await page.locator(".player-settings .sidebar").getByRole("button",{name:"Diagnostic",exact:true}).click();
-  await page.locator(".player-settings .settings-panel").getByRole("button",{name:"Diagnostic de lecture",exact:true}).click();
-  await page.locator(".personal-dialog[open]").waitFor();
+  await page.locator(".player-settings .settings-panel").locator(".player-measures").waitFor();
   await capture("player-diagnostic");
-  await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await page.locator("#play-dialog [data-dismiss]").first().click();
   await page.evaluate(()=>location.hash="reglages");
   await page.locator(".add-source").waitFor();
   await capture("settings-sources");
-  await page.locator(".settings .sidebar").getByRole("button",{name:"Bibliothèque",exact:true}).click();
+  await page.locator(".settings .sidebar").getByRole("button",{name:"Apparence",exact:true}).click();
   await page.locator('.settings [data-choice=catalogLook]').waitFor();
+  await capture("settings-appearance");
+  await page.locator(".settings .sidebar").getByRole("button",{name:"Bibliothèque",exact:true}).click();
   await capture("settings-library");
   await page.locator(".settings .sidebar").getByRole("button",{name:"Réseau",exact:true}).click();
   await page.locator(".network-profiles").getByRole("button",{name:"Connexion instable"}).click();

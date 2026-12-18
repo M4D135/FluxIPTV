@@ -1,0 +1,921 @@
+/* Windows desktop only: boot.js adds this sheet after style.css when the Electron bridge exists.
+   The reference is the Mac application (David, 18/12: « elle devait etre 100% pixel perfect comme
+   la version macosx »). Android TV and Linux never read this file. */
+
+/* San Francisco may not leave Apple systems. Inter (OFL, vendor/inter-LICENSE.txt) takes its place,
+   drawn at the size that gives the same widths: one face per weight, measured against the Mac. */
+@font-face { font-family:"Dock Inter"; font-weight:100 400; src:url("./vendor/inter-4.1.woff2") format("woff2"); size-adjust:96%; ascent-override:100.83%; descent-override:22.08%; line-gap-override:0%; }
+@font-face { font-family:"Dock Inter"; font-weight:500; src:url("./vendor/inter-4.1.woff2") format("woff2"); size-adjust:97%; ascent-override:99.79%; descent-override:21.86%; line-gap-override:0%; }
+@font-face { font-family:"Dock Inter"; font-weight:600; src:url("./vendor/inter-4.1.woff2") format("woff2"); size-adjust:98%; ascent-override:98.78%; descent-override:21.63%; line-gap-override:0%; }
+@font-face { font-family:"Dock Inter"; font-weight:700; src:url("./vendor/inter-4.1.woff2") format("woff2"); size-adjust:99%; ascent-override:97.78%; descent-override:21.41%; line-gap-override:0%; }
+@font-face { font-family:"Dock Inter"; font-weight:800 900; src:url("./vendor/inter-4.1.woff2") format("woff2"); size-adjust:99.6%; ascent-override:97.19%; descent-override:21.29%; line-gap-override:0%; }
+html.windows-desktop { font-family:"Dock Inter","Segoe UI Variable Text","Segoe UI",sans-serif; font-kerning:normal; }
+/* The Mac spaces small letters out and draws large ones together, size by size. */
+:where(html.windows-desktop) :where(*) { letter-spacing:max(calc(.7px - .04em),calc(.025em - .65px)); }
+
+/* ---- Signs ---- */
+html.windows-desktop .symbol.drawn { width:auto; height:auto; align-items:center; justify-content:center; --sign:8.5; }
+html.windows-desktop .symbol.drawn svg { overflow:visible; fill:none; stroke:currentColor; stroke-width:var(--sign); stroke-linecap:round; stroke-linejoin:round; flex:none; }
+.symbol.drawn .full { fill:currentColor; stroke:none; }
+.symbol.drawn .dim { opacity:.5; }
+.symbol.drawn .third { opacity:.3; }
+.symbol.drawn text { fill:currentColor; stroke:none; font:600 44px "Dock Inter",sans-serif; text-anchor:middle; letter-spacing:0; }
+html.windows-desktop :is(button,h1,h2,h3,strong,b) .symbol.drawn { --sign:10.5; }
+
+/* ---- Glass, measured on the Mac: the picture blurred under a veil of white, and a fine edge ---- */
+html.windows-desktop body {
+  --veil:rgba(255,255,255,.095); --edge:rgba(255,255,255,.13);
+  --window:inset 0 0 0 1px var(--edge),inset 0 1px 0 rgba(255,255,255,.10),0 calc(8 * var(--mac)) calc(24 * var(--mac)) rgba(0,0,0,.14);
+  --function:#6be8e0; --heading:#ffc26b;
+}
+html.windows-desktop ::-webkit-scrollbar { width:calc(10 * var(--mac)); height:calc(10 * var(--mac)); }
+html.windows-desktop ::-webkit-scrollbar-track { background:transparent; }
+html.windows-desktop ::-webkit-scrollbar-thumb { background:rgba(255,255,255,.28); background-clip:padding-box; border:2px solid transparent; border-radius:9px; }
+html.windows-desktop .selection-backdrop { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+html.windows-desktop body:not(.room-home) #shade { background:none; }
+
+/* ---- The column ---- */
+html.windows-desktop .workbench.catalog {
+  inset-inline:calc(28 * var(--mac)); padding-inline:calc(8 * var(--mac)) calc(8 * var(--mac)); gap:calc(10.8 * var(--mac));
+}
+html.windows-desktop body[data-theme="glass"][data-glass="on"]:not(.profile-contrast) #main .workbench .sidebar.sidebar {
+  background:var(--veil); backdrop-filter:blur(calc(30 * var(--mac))) saturate(1.25); border:0; box-shadow:var(--window);
+}
+html.windows-desktop .workbench .sidebar { border-radius:calc(25 * var(--desk-pt)); }
+html.windows-desktop .catalog .sidebar {
+  display:flex; flex-direction:column; gap:calc(10 * var(--mac)); padding:calc(13 * var(--mac)); overflow:hidden;
+  font-size:calc(20 * var(--mac)); line-height:1.2;
+}
+html.windows-desktop .catalog.folded .sidebar { display:none; }
+html.windows-desktop .sidebar .side-title { flex:none; flex-wrap:nowrap; justify-content:flex-start; gap:calc(8 * var(--mac)); margin:0 !important; padding:calc(7 * var(--mac)) 0 var(--mac); }
+html.windows-desktop .side-title h2 { flex:1; margin:0; color:var(--heading); font-size:calc(21 * var(--mac)); font-weight:600; letter-spacing:calc(2 * var(--mac)); line-height:1.2; white-space:nowrap; overflow:hidden; }
+html.windows-desktop .screen-navigation { gap:calc(8 * var(--mac)); }
+html.windows-desktop :is(.screen-navigation button,.side-title > button,.catalog-top > .reveal) {
+  display:grid; place-content:center; place-items:center; flex:none; box-sizing:border-box; padding:0; border:0; border-radius:50%;
+  width:calc(28 * var(--desk-pt)); height:calc(28 * var(--desk-pt)); min-height:0; background:rgba(255,255,255,.09); color:rgba(255,255,255,.82);
+  font-size:calc(12.04 * var(--desk-pt));
+}
+html.windows-desktop :is(.screen-navigation button,.side-title > button,.catalog-top > .reveal) .symbol { --sign:13; }
+html.windows-desktop :is(.screen-navigation button,.side-title > button,.catalog-top > .reveal):is(:hover,:focus-visible) { background:rgba(255,255,255,.22); color:#fff; transform:scale(1.12); }
+html.windows-desktop .side-filter {
+  flex:none; display:flex; align-items:center; gap:calc(8 * var(--mac)); padding-inline:calc(12 * var(--mac)); color:var(--function);
+  min-height:calc(46 * var(--mac)); border-radius:calc(14 * var(--mac)); font-size:calc(19 * var(--mac));
+  background:var(--veil); box-shadow:inset 0 0 0 1px var(--edge);
+}
+html.windows-desktop .side-filter:focus-within { outline:var(--selection-line) solid var(--selection); outline-offset:-1px; }
+html.windows-desktop .catalog .sidebar .side-filter input[type=search] {
+  flex:1; min-width:0; min-height:0; height:auto; margin:0; padding:0; border:0; outline:0; background:none; font-size:inherit; color:var(--function); appearance:none;
+}
+html.windows-desktop .side-filter input::placeholder { color:var(--function); opacity:.85; }
+html.windows-desktop .catalog .sidebar > .region {
+  flex:none; display:flex; justify-content:flex-start; gap:calc(8 * var(--mac)); margin:0; padding:0 calc(13 * var(--mac)); width:100%; min-height:calc(47 * var(--mac));
+  border:0; border-radius:calc(13 * var(--mac)); font-size:calc(21 * var(--mac)); font-weight:600; color:var(--function); background:rgba(107,232,224,.11);
+  white-space:nowrap; overflow:hidden;
+}
+html.windows-desktop .sidebar > .region.selected { background:rgba(107,232,224,.30); }
+html.windows-desktop .sidebar > .region .symbol { font-size:calc(19 * var(--mac)); color:inherit; }
+html.windows-desktop .sidebar > .region .symbol:last-child { margin-inline-start:auto; font-size:calc(16 * var(--mac)); }
+html.windows-desktop .catalog .sidebar > div:last-child { flex:1; min-height:0; overflow:auto; scrollbar-width:none; margin:calc(-6 * var(--mac)); padding:calc(6 * var(--mac)); scroll-padding:calc(6 * var(--mac)); }
+html.windows-desktop .catalog .sidebar .side-row {
+  position:relative; display:flex; gap:calc(8 * var(--mac)); min-height:0; margin:0 0 calc(4 * var(--mac)); padding:calc(13 * var(--mac)) calc(12 * var(--mac)); border-radius:calc(13 * var(--mac));
+  font-size:calc(20 * var(--mac)); font-weight:400; line-height:1.24; white-space:nowrap; text-align:start; transition:transform .12s ease-out;
+}
+html.windows-desktop .catalog .sidebar .side-row.selected { font-weight:600; padding-inline-end:calc(34 * var(--mac)); }
+html.windows-desktop .catalog .sidebar .side-row:not(.function,.selected,:focus-visible,:hover) { background:transparent; }
+html.windows-desktop .catalog .sidebar .side-row.selected:not(.function,:focus-visible) { background:rgba(57,218,250,.16); }
+html.windows-desktop .catalog .sidebar .side-row.function:not(.selected,:focus-visible) { background:rgba(107,232,224,.11); }
+html.windows-desktop .catalog .sidebar .side-row.function.selected:not(:focus-visible) { background:rgba(107,232,224,.30); }
+html.windows-desktop .sidebar .side-row > .symbol:first-child { flex:none; width:calc(24 * var(--mac)); font-size:calc(18 * var(--mac)); }
+html.windows-desktop .sidebar .side-row:not(.function) > .symbol:first-child { color:#fff; opacity:.6; }
+html.windows-desktop .side-row small { font-size:calc(16 * var(--mac)); font-weight:400; opacity:.6; margin-inline-start:auto; letter-spacing:0; }
+html.windows-desktop .side-row.function small { opacity:.6; }
+html.windows-desktop .side-row.selected > .symbol:last-child:not(:first-child) { position:absolute; inset-inline-end:calc(12 * var(--mac)); font-size:calc(15 * var(--mac)); --sign:12.5; margin:0; }
+html.windows-desktop .catalog .sidebar .side-row:focus-visible { outline:max(2px,calc(4 * var(--mac))) solid var(--selection); outline-offset:calc(-1 * max(2px,4 * var(--mac))); transform:scale(1.03); }
+html.windows-desktop .catalog .sidebar h3.eyebrow {
+  margin:0; padding:calc(14 * var(--mac)) calc(12 * var(--mac)) calc(8 * var(--mac)); font-size:calc(16 * var(--mac)); font-weight:700; letter-spacing:calc(2.3 * var(--mac)); line-height:1.2; white-space:nowrap;
+}
+html.windows-desktop .catalog .sidebar > div > h3.eyebrow:first-child { padding-top:calc(6 * var(--mac)); }
+html.windows-desktop .sidebar h3.eyebrow::after { height:max(1px,calc(1.5 * var(--mac))); margin-inline-start:calc(8 * var(--mac)); }
+html.windows-desktop .catalog .sidebar .open-guide {
+  flex:none; width:100%; min-height:calc(50 * var(--mac)); margin:calc(-3 * var(--mac)) 0 calc(11 * var(--mac)); padding:0; border:0; border-radius:calc(25 * var(--mac)); gap:calc(8 * var(--mac));
+  font-size:calc(20 * var(--mac)); font-weight:600; color:#1a1208; background:linear-gradient(90deg,#ffdb85,#ffb54f); box-shadow:0 calc(3 * var(--mac)) calc(10 * var(--mac)) rgba(255,181,79,.2);
+}
+
+/* ---- The line above the catalogue ---- */
+html.windows-desktop .catalog-top {
+  align-items:center; gap:calc(8 * var(--desk-pt)); margin:0; min-height:calc(74 * var(--mac)); height:calc(74 * var(--mac)); padding:0 0 calc(4 * var(--mac)) calc(4 * var(--mac)); font-size:calc(20 * var(--mac));
+}
+html.windows-desktop .catalog-top .title-block { flex:none; min-width:0; max-width:46%; margin-inline-end:calc(9 * var(--mac)); }
+html.windows-desktop .catalog-top .title-block h1 { font-size:calc(27 * var(--mac)); font-weight:700; line-height:1.2; letter-spacing:0; white-space:nowrap; }
+html.windows-desktop .catalog-top .title-block small { margin-top:calc(3 * var(--mac)); font-size:calc(17 * var(--mac)); font-weight:400; line-height:1.2; color:rgba(255,255,255,.55); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+html.windows-desktop .catalog-top .catalog-search {
+  flex:0 1 calc(600 * var(--mac)); max-width:calc(600 * var(--mac)); min-width:calc(150 * var(--mac)); gap:calc(10 * var(--mac)); min-height:calc(52 * var(--mac)); padding:0 calc(16 * var(--mac)); margin-inline-end:auto;
+  border:0; border-radius:calc(26 * var(--mac)); background:var(--veil); backdrop-filter:blur(calc(24 * var(--mac))) saturate(1.25); box-shadow:var(--window);
+}
+html.windows-desktop .catalog-top .catalog-search input { height:auto; padding:0; font-size:calc(20 * var(--mac)); appearance:none; }
+html.windows-desktop .catalog-top .catalog-search input::placeholder { color:rgba(255,255,255,.55); }
+html.windows-desktop .catalog-top .catalog-search .symbol { color:rgba(255,255,255,.6); font-size:calc(20 * var(--mac)); }
+html.windows-desktop .catalog-top .catalog-search:focus-within { outline:var(--selection-line) solid var(--selection); }
+html.windows-desktop .catalog-top > button:not(.reveal,.catalog-zones) {
+  flex:none; display:grid; place-items:center; box-sizing:border-box; padding:calc(13 * var(--mac)) calc(16 * var(--mac)); border:0; border-radius:calc(16 * var(--mac)); min-width:calc(52 * var(--mac)); min-height:calc(50 * var(--mac));
+  font-size:calc(20 * var(--mac)); line-height:1; background:color-mix(in srgb,rgba(255,255,255,.12),rgba(0,0,0,.2)); backdrop-filter:blur(calc(24 * var(--mac))) saturate(1.25); box-shadow:var(--window);
+}
+html.windows-desktop .catalog-top .catalog-axis { min-width:calc(59 * var(--mac)); }
+html.windows-desktop .catalog-top .catalog-axis[aria-pressed=true] .symbol { transform:none; }
+html.windows-desktop .catalog-axis .symbol .dim { opacity:1; }
+html.windows-desktop .catalog-top > button:not(.reveal,.catalog-zones):is(:hover,:focus-visible) { background:rgba(255,255,255,.22); }
+html.windows-desktop #desk-bar #zones { display:none !important; }
+html.windows-desktop .catalog-top .catalog-zones {
+  flex:none; display:flex; justify-content:center; align-items:center; gap:calc(8 * var(--mac)); width:calc(114 * var(--mac)); height:calc(40 * var(--mac)); min-height:0; padding:0; margin-inline-start:calc(8 * var(--desk-pt));
+  border:0; border-radius:calc(20 * var(--mac)); background:var(--veil); backdrop-filter:blur(calc(24 * var(--mac))) saturate(1.25); box-shadow:var(--window);
+}
+.desk-map { position:relative; box-sizing:border-box; width:calc(50 * var(--mac)); height:calc(28 * var(--mac)); border:1.5px solid rgba(255,255,255,.45); border-radius:calc(5 * var(--desk-pt)); }
+.desk-map i { position:absolute; border-radius:calc(2 * var(--mac)); background:rgba(255,255,255,.24); }
+.desk-map i[data-part=top] { inset:8% 5% auto 5%; height:13%; }
+.desk-map i[data-part=column] { inset:32% auto 38% 5%; width:20%; }
+.desk-map i[data-part=content] { inset:32% 5% 38% 31%; right:26%; }
+.desk-map i[data-part=dock] { inset:auto 27% 8% 27%; height:20%; }
+.desk-map i.lit { background:rgba(255,255,255,.95); }
+html.windows-desktop .catalog-zones b { display:grid; place-items:center; box-sizing:border-box; width:calc(30 * var(--mac)); height:calc(25 * var(--mac)); border:1.5px solid rgba(255,255,255,.5); border-radius:calc(7 * var(--mac)); font-size:calc(15 * var(--mac)); font-weight:700; line-height:1; color:rgba(255,255,255,.85); }
+
+/* ---- The selected title ---- */
+html.windows-desktop .catalog-banner { max-width:none; padding:0 calc(5 * var(--mac)); font-size:calc(22 * var(--mac)); line-height:1.2; overflow:hidden; }
+html.windows-desktop .catalog-banner > * { max-width:calc(915 * var(--mac)); margin:0 0 calc(6 * var(--mac)) !important; }
+html.windows-desktop .catalog-banner .eyebrow { font-size:calc(18 * var(--mac)); font-weight:600; letter-spacing:calc(2.4 * var(--mac)); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+html.windows-desktop .catalog-banner h2 { font-size:calc(40 * var(--mac)); font-weight:700; line-height:1.2; letter-spacing:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+html.windows-desktop .catalog-banner .facts { display:flex; align-items:center; gap:calc(14 * var(--mac)); font-weight:500; color:rgba(255,255,255,.84); white-space:nowrap; }
+html.windows-desktop .catalog-banner .facts .note { padding:calc(3 * var(--mac)) calc(10 * var(--mac)); border-radius:2em; background:rgba(255,255,255,.14); }
+html.windows-desktop .catalog-banner .facts .symbol { color:var(--star); }
+html.windows-desktop .catalog-banner .synopsis { color:rgba(255,255,255,.9); display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; line-height:1.2; }
+
+/* ---- Sleeves ---- */
+html.windows-desktop .posters .media-item .sleeve { border-radius:4px; background:#131416; box-shadow:1.5px 2px 2px rgba(0,0,0,.46); border:0; }
+html.windows-desktop .posters .media-item .sleeve::before { content:""; position:absolute; z-index:1; inset:0 auto 0 0; width:max(1px,.8%); background:linear-gradient(90deg,#000,rgba(255,255,255,.2),rgba(0,0,0,.92)); }
+html.windows-desktop .posters .media-item .sleeve::after {
+  content:""; position:absolute; z-index:2; inset:0; border-radius:inherit; pointer-events:none; opacity:1; background:linear-gradient(135deg,rgba(255,255,255,.12),transparent 26%,transparent 80%,rgba(255,255,255,.045)); box-shadow:inset 0 0 0 .8px rgba(255,255,255,.26);
+}
+html.windows-desktop .posters .media-item .sleeve img { inset:2px 2px 2px max(1px,.8%); width:auto; height:auto; max-width:none; border-radius:2px; width:calc(100% - 2px - max(1px,.8%)); height:calc(100% - 4px); object-fit:contain; }
+html.windows-desktop .catalog-foreground.posters { transform:scale(1.12); }
+html.windows-desktop .catalog-foreground.posters[data-look=large] { transform:scale(1.05); }
+
+/* ---- The dock ---- */
+html.windows-desktop body[data-theme="glass"]:not(.profile-contrast,.is-welcome) #desk-bar #dock {
+  background:var(--veil); backdrop-filter:blur(calc(30 * var(--mac))) saturate(1.25); border:0; box-shadow:inset 0 0 0 1px var(--edge),inset 0 1px 0 rgba(255,255,255,.1),0 calc(10 * var(--mac)) calc(36 * var(--mac)) rgba(0,0,0,.30);
+}
+html.windows-desktop [data-room="direct"] { --tint:100,210,255; --ink:#64d2ff; }
+html.windows-desktop [data-room="films"] { --tint:255,146,48; --ink:#ff9230; }
+html.windows-desktop [data-room="series"] { --tint:219,52,242; --ink:#db5cf5; }
+html.windows-desktop [data-room="recherche"] { --tint:77,219,184; --ink:#4ddbb8; }
+html.windows-desktop [data-room="favoris"] { --tint:255,214,0; --ink:#ffd600; }
+html.windows-desktop [data-room="reglages"] { --tint:158,173,204; --ink:#9eadcc; }
+html.windows-desktop body[data-theme="glass"] #dock .dock-item[data-room] .dock-tile {
+  border-radius:30%; background:linear-gradient(180deg,rgba(var(--tint),.52),rgba(var(--tint),.18));
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.24),inset 0 1px 0 rgba(255,255,255,.34),0 calc(3 * var(--mac)) calc(8 * var(--mac)) rgba(var(--tint),.16);
+}
+html.windows-desktop body[data-theme="glass"]:not(.room-home) #dock .dock-item[data-room]:is([aria-current],.magnified) .dock-tile {
+  background:linear-gradient(180deg,rgba(var(--tint),.74),rgba(var(--tint),.36)); box-shadow:inset 0 0 0 1px rgba(255,255,255,.3),inset 0 1px 0 rgba(255,255,255,.5),0 calc(3 * var(--mac)) calc(12 * var(--mac)) rgba(var(--tint),.38);
+}
+html.windows-desktop #dock .dock-item { font-weight:400; }
+html.windows-desktop #dock .dock-label { font-weight:600; line-height:1.2; color:rgba(255,255,255,.88); }
+html.windows-desktop body:not(.room-home) #dock .dock-item[aria-current] .dock-label { color:var(--ink); }
+html.windows-desktop #dock .dock-tile .symbol { width:auto; height:auto; font-size:calc(var(--tile) * .5); filter:none; }
+html.windows-desktop .room-home #dock .dock-tile .symbol { font-size:calc(var(--tile) * .458); }
+html.windows-desktop #dock .dock-tile .symbol.drawn { --sign:9.5; }
+html.windows-desktop body:not(.room-home):not(.is-welcome) #dock {
+  gap:calc(5.4 * var(--mac)); padding:calc(9 * var(--desk-pt)); border-radius:calc(28 * var(--desk-pt)); min-height:0;
+}
+html.windows-desktop body:not(.room-home):not(.is-welcome) #dock .dock-item { gap:calc(5 * var(--desk-pt)); height:calc(72 * var(--desk-pt) + 8 * var(--mac)); justify-content:center; }
+html.windows-desktop body:not(.room-home):not(.is-welcome) #dock .dock-label { font-size:max(calc(11 * var(--desk-pt)),calc(18 * var(--mac))); }
+html.windows-desktop body:not(.room-home):not(.is-welcome) #dock .dock-item::after { display:none; }
+html.windows-desktop body:not(.room-home):not(.is-welcome) #dock .dock-item[aria-current]::after {
+  content:""; display:block; position:absolute; bottom:calc(-6.5 * var(--mac)); left:50%; transform:translateX(-50%); width:calc(16 * var(--mac)); height:calc(3.5 * var(--mac)); border-radius:2em; background:var(--ink);
+}
+html.windows-desktop body:not(.room-home):not(.is-welcome) #desk-bar { padding-bottom:calc(30 * var(--mac)); }
+
+/* ---- The home screen ---- */
+html.windows-desktop body.room-home #shade {
+  background:linear-gradient(180deg,rgba(0,0,0,.54),transparent calc(110 * var(--mac))),linear-gradient(90deg,#0009,transparent 71%),linear-gradient(0deg,#000b,transparent 78%);
+}
+html.windows-desktop .room-home #home-bar { inset-inline:calc(70.6 * var(--mac)); }
+html.windows-desktop .room-home #home-bar strong { font-size:calc(23 * var(--mac)); font-weight:800; letter-spacing:calc(2.4 * var(--mac)); margin-inline-start:-1px; }
+html.windows-desktop .room-home #home-source { position:relative; border:0; padding-inline-start:calc(19 * var(--mac)); font-weight:500; color:rgba(255,255,255,.83); }
+html.windows-desktop .room-home #home-source::before { content:""; position:absolute; inset-inline-start:0; top:50%; width:1px; height:calc(16 * var(--mac)); margin-top:calc(-8 * var(--mac)); background:rgba(255,255,255,.39); }
+html.windows-desktop .room-home #home-bar #clock { font-weight:500; color:rgba(255,255,255,.78); }
+html.windows-desktop .room-home #clock :is(b,strong) { color:#fff; font-size:inherit; font-weight:700; letter-spacing:.02em; font-variant-numeric:tabular-nums; }
+html.windows-desktop .room-home :is(.home-name.over-shelf,.home-strip) { padding-inline:calc(70.6 * var(--mac)); }
+html.windows-desktop .home-name.over-shelf { margin-top:calc(2 * var(--mac)); }
+html.windows-desktop .home-name.over-shelf:not(.of-tile) h1 { font-size:calc(56 * var(--mac)); letter-spacing:0; }
+html.windows-desktop .home-name.over-shelf p { margin-top:calc(1.5 * var(--mac)); }
+html.windows-desktop .home-shelf { margin-top:calc(.5 * var(--mac)); }
+html.windows-desktop .home-tile .sleeve { position:relative; }
+html.windows-desktop .home-tile.screen .sleeve::after { content:""; position:absolute; inset:0; border-radius:inherit; box-shadow:inset 0 0 0 1px rgba(255,255,255,.13); pointer-events:none; }
+html.windows-desktop .home-tile small { font-weight:400; }
+html.windows-desktop .room-home #desk-bar { padding-bottom:calc(43 * var(--mac)); }
+html.windows-desktop .room-home #dock { border-radius:calc(55 * var(--mac)); }
+html.windows-desktop .room-home #dock .dock-item { border-radius:calc(32 * var(--mac)); }
+html.windows-desktop body[data-theme="glass"].room-home #dock .dock-item[data-room] .dock-tile {
+  border-radius:28.1%; box-shadow:inset 0 0 0 1px rgba(255,255,255,.22),inset 0 1px 0 rgba(255,255,255,.4),0 calc(4 * var(--mac)) calc(28 * var(--mac)) rgba(var(--tint),.28);
+}
+html.windows-desktop .sidebar .open-guide .symbol { color:inherit; font-size:calc(22 * var(--mac)); margin-inline-end:calc(4 * var(--mac)); }
+
+/* ---- The channels ---- */
+html.windows-desktop .channels .media-item .sleeve, html.windows-desktop .catalog-foreground.channels .sleeve { background:linear-gradient(#1d212c,#0b0d13); box-shadow:none; border:0; }
+html.windows-desktop .channels .media-item .sleeve::after { content:""; position:absolute; inset:0; border-radius:inherit; box-shadow:inset 0 0 0 1px rgba(255,255,255,.12); pointer-events:none; }
+html.windows-desktop .channels .sleeve > img:not(.channel-preview) { inset:24.8% 28.7%; width:42.6%; height:50.4%; padding:0; object-fit:contain; }
+html.windows-desktop .channels .media-item > :is(strong,small) { padding-inline:calc(18 * var(--mac)); letter-spacing:.01em; }
+html.windows-desktop .channels .media-item > strong { font-weight:600; color:rgba(255,255,255,.92); }
+html.windows-desktop .channels .media-item > small { font-weight:400; color:rgba(255,255,255,.6); }
+html.windows-desktop .channels .channel-no { inset:calc(8 * var(--mac)) auto auto calc(8 * var(--mac)); min-width:calc(23 * var(--mac)); padding:calc(3 * var(--mac)) calc(8 * var(--mac)); border-radius:2em; font-size:calc(13.5 * var(--mac)); font-weight:600; line-height:1.2; background:rgba(0,0,0,.55); color:rgba(255,255,255,.9); }
+
+/* ---- The sheet of a title: what its film and its series share ---- */
+html.windows-desktop body { --strong:max(3px,calc(6 * var(--mac))); --line:max(2px,calc(4 * var(--mac))); --key:rgba(38,40,44,.42);
+  --frame:0 0 0 var(--strong) var(--selection),0 0 0 calc(var(--strong) + 2 * var(--mac)) rgba(0,0,0,.75),inset 0 0 0 calc(2 * var(--mac)) rgba(0,0,0,.75); }
+html.windows-desktop #details { background:#06090e; line-height:1.2; overflow:hidden; }
+html.windows-desktop #details .detail-bg.detail-bg { z-index:-2; opacity:1; filter:none; -webkit-mask-image:none; mask-image:none; object-fit:cover; }
+html.windows-desktop #details[data-layout]::before {
+  content:""; position:absolute; inset:0; z-index:-1; pointer-events:none;
+  background:linear-gradient(180deg,transparent 50%,rgba(0,0,0,.48)),linear-gradient(90deg,rgba(0,0,0,.86),rgba(0,0,0,.73) 38%,rgba(0,0,0,.22) 72%,rgba(0,0,0,.12));
+}
+html.windows-desktop #details[data-layout] :is(.detail-top,.film-actions,.series-rail,.series-preview .inline) button:not(.x) {
+  display:flex; align-items:center; justify-content:center; gap:calc(13 * var(--mac)); box-sizing:border-box; flex:0 0 auto; min-width:0; min-height:calc(66 * var(--mac)); height:calc(66 * var(--mac)); margin:0; padding:0 calc(18 * var(--mac));
+  border:0; border-radius:calc(16 * var(--mac)); font-size:calc(22 * var(--mac)); font-weight:600; line-height:1.2; white-space:nowrap; color:#fff;
+  background:var(--key); backdrop-filter:blur(calc(20 * var(--mac))); box-shadow:inset 0 0 0 1px rgba(255,255,255,.2);
+}
+html.windows-desktop #details[data-layout] :is(.detail-top,.series-rail) > button:first-child { gap:calc(15 * var(--mac)); }
+html.windows-desktop #details[data-layout] :is(.film-actions,.series-preview .inline) .detail-primary-actions button.accent:not(.x) { font-weight:700; background:rgba(255,255,255,.24); box-shadow:inset 0 0 0 2px rgba(255,255,255,.45); }
+html.windows-desktop #details[data-layout] :is(.film-actions,.series-preview .inline) .favorite-control:not(.x) { min-width:calc(150 * var(--mac)); }
+html.windows-desktop #details[data-layout] :is(.film-actions,.series-preview .inline) button:is([title],.sign-only):not(.x,.trailer-key) { min-width:calc(48 * var(--mac)); padding-inline:calc(8 * var(--mac)); gap:0; }
+html.windows-desktop #details[data-layout] .sign-only { font-size:0 !important; letter-spacing:0; }
+html.windows-desktop #details[data-layout] .sign-only .symbol { font-size:calc(22 * var(--mac)); }
+html.windows-desktop #details[data-layout] :is(.detail-top,.film-actions,.series-rail,.series-preview .inline) button:not(.x):is(:hover) { background:rgba(255,255,255,.2); }
+html.windows-desktop #details[data-layout] :is(.detail-top,.film-actions,.series-rail,.series-preview .inline) button:not(#z):focus {
+  outline:0; color:var(--selection-ink); background:var(--selection-fill); box-shadow:inset 0 0 0 var(--line) var(--selection),0 0 0 calc(2 * var(--mac)) rgba(0,0,0,.7);
+}
+html.windows-desktop #details .favorite-control { gap:calc(10 * var(--mac)) !important; }
+html.windows-desktop #details .favorite-control .symbol { width:auto; height:auto; font-size:calc(24 * var(--mac)); color:var(--star); }
+html.windows-desktop .favorite-control:not(.is-favorite) .drawn svg path { stroke-width:var(--sign); }
+html.windows-desktop #details .favorite-control:not(.is-favorite) .symbol:not(.hollow), html.windows-desktop #details .favorite-control.is-favorite .hollow { display:none; }
+html.windows-desktop #details .badge:is(.orange,.kind-series) {
+  display:flex; align-items:center; gap:calc(12 * var(--mac)); padding:0; border:0; background:none; color:rgba(255,255,255,.88); font-size:calc(19.2 * var(--mac)); font-weight:600; letter-spacing:1.3px; text-transform:uppercase;
+}
+html.windows-desktop #details .badge.orange .symbol { color:#ffc27d; }
+html.windows-desktop #details .badge.kind-series .symbol { color:#c7b3ff; }
+html.windows-desktop #details .tags { display:flex; flex-wrap:wrap; gap:calc(8 * var(--desk-pt)); margin:0; }
+html.windows-desktop #details .tags > span {
+  display:flex; align-items:center; gap:calc(8.5 * var(--mac)); box-sizing:border-box; height:calc(41 * var(--mac)); padding:0 calc(11 * var(--desk-pt)); border:0; border-radius:2em;
+  background:rgba(255,255,255,.12); color:rgba(255,255,255,.91); font-size:calc(20.8 * var(--mac)); font-weight:600; line-height:1.2;
+}
+html.windows-desktop #details .tags > span .symbol { font-size:calc(17.6 * var(--mac)); }
+html.windows-desktop #details .symbol.drawn .dim { opacity:1; }
+html.windows-desktop #details .tags > .tech { background:none; box-shadow:inset 0 0 0 1px rgba(255,255,255,.36); }
+html.windows-desktop #details :is(.film-synopsis,.credits,.series-preview) .eyebrow { margin:0; color:rgba(255,255,255,.82); font-size:calc(19 * var(--mac)); font-weight:700; line-height:1.2; letter-spacing:1.3px; text-transform:uppercase; }
+
+/* The case: a dark box, its spine with the name, and the light across its film. */
+html.windows-desktop #details :is(.detail-poster .sleeve,.series-side .series-cover) {
+  position:relative; display:block; box-sizing:border-box; flex:none; width:auto; height:100%; max-width:100%; max-height:none; aspect-ratio:.7136; margin:0; padding:0; container-type:size;
+  border:0; border-radius:calc(9.5 * var(--mac)); background:#141414; box-shadow:calc(17 * var(--mac)) calc(20 * var(--mac)) calc(39 * var(--mac)) rgba(0,0,0,.55); overflow:visible;
+}
+html.windows-desktop #details .series-side .series-cover:not(#z) { margin-bottom:auto; height:min(100%,calc(638.8 * var(--mac))); }
+html.windows-desktop #details .sleeve .spine {
+  position:absolute; z-index:1; inset:0 auto 0 0; width:7.5%; display:flex; align-items:center; justify-content:center; writing-mode:vertical-rl; transform:rotate(180deg); box-sizing:border-box; padding:11cqh 0; overflow:hidden;
+  border-radius:0 calc(9.5 * var(--mac)) calc(9.5 * var(--mac)) 0; border-left:1px solid rgba(255,255,255,.26); background:linear-gradient(270deg,#000,#333,#131313);
+  color:rgba(255,255,255,.84); font-size:2.6cqh; font-weight:600; line-height:1; white-space:nowrap; text-overflow:ellipsis;
+}
+html.windows-desktop #details .sleeve > img { position:absolute; inset:6px 6px 6px 7.5%; width:calc(92.5% - 6px); height:calc(100% - 12px); max-width:none; object-fit:contain; border-radius:calc(5 * var(--mac)); background:#000; }
+html.windows-desktop #details .sleeve > :is(strong,.symbol:first-of-type) { margin-inline:12% 5%; }
+html.windows-desktop #details .sleeve::after {
+  content:""; position:absolute; z-index:2; inset:0; border-radius:inherit; pointer-events:none; opacity:1; box-shadow:inset 0 0 0 1.2px rgba(255,255,255,.40);
+  background:linear-gradient(135deg,rgba(255,255,255,.16),transparent 16%,transparent 82%,rgba(255,255,255,.045));
+}
+html.windows-desktop #details .sleeve::before { content:none; }
+
+/* ---- The film ---- */
+html.windows-desktop #details[data-layout="film"] {
+  grid-template:"head media" calc(65.6 * var(--mac)) "copy media" minmax(0,1fr) "credits credits" auto "keys keys" auto / minmax(0,37fr) minmax(0,63fr);
+  gap:calc(12 * var(--mac)) calc(8 * var(--mac)); padding:calc(38 * var(--mac)) calc(33.6 * var(--mac)) calc(33 * var(--mac)); font-size:calc(24 * var(--mac));
+}
+html.windows-desktop #details .detail-top { gap:calc(20 * var(--mac)); }
+html.windows-desktop #details .detail-copy { gap:calc(8 * var(--mac)); }
+html.windows-desktop #details .detail-copy h1 { flex:none; max-width:100%; font-weight:700; line-height:1.2; letter-spacing:-.042em; font-size:calc(31.8 * var(--mac)) !important; }
+html.windows-desktop #details .film-actions { display:flex; flex:none; flex-wrap:nowrap; gap:calc(13 * var(--mac)); min-height:0; margin:0; padding:0; font-size:inherit; overflow:visible; }
+html.windows-desktop #details .detail-primary-actions { display:flex; flex:0 0 auto; flex-wrap:nowrap; gap:calc(13 * var(--mac)); margin:0; max-width:none; }
+html.windows-desktop #details .film-actions .detail-primary-actions { margin:0; }
+html.windows-desktop #details .film-action-slot { flex:0 1 auto; min-width:0; }
+html.windows-desktop #details .film-action-slot .preview-actions { display:flex; min-width:0; gap:0; }
+html.windows-desktop #details[data-layout] .film-action-slot .trailer-key:not(#z) { position:relative; display:block; max-width:100%; flex:0 1 auto; overflow:hidden; text-overflow:ellipsis; line-height:calc(66 * var(--mac)); }
+html.windows-desktop #details .film-action-slot .preview-actions[hidden] { display:none; }
+html.windows-desktop #details .trailer-key > .symbol { vertical-align:middle; margin-inline-end:calc(14 * var(--mac)); margin-top:calc(-3 * var(--mac)); }
+html.windows-desktop #details .trailer-key:disabled { opacity:.3; }
+html.windows-desktop #details .film-synopsis { flex:1 1 0; min-height:0; margin:0; padding:calc(8 * var(--mac)) 0 0; gap:calc(7 * var(--mac)); border-top:1px solid rgba(255,255,255,.40); }
+html.windows-desktop #details .film-synopsis p { margin:0; font-size:calc(24 * var(--mac)); line-height:calc(33.3 * var(--mac)); color:rgba(255,255,255,.94); }
+html.windows-desktop #details .detail-poster { grid-area:media; display:flex; align-items:stretch; justify-content:center; height:auto; min-height:0; }
+html.windows-desktop #details :is(.credits,.film-crew) { margin:0; font-size:calc(19 * var(--mac)); }
+html.windows-desktop #details .film-crew { display:grid; flex:none; gap:calc(5.7 * var(--mac)); margin-top:calc(8 * var(--mac)); }
+html.windows-desktop #details .film-crew p { margin:0; line-height:1.2; color:rgba(255,255,255,.75); }
+html.windows-desktop #details .film-crew p span { margin-inline-start:.55em; color:#fff; }
+html.windows-desktop #details .film-cast-heading { min-height:0; margin:0; }
+html.windows-desktop #details .cast-row { align-items:flex-start; gap:calc(18 * var(--mac)); min-height:calc(195 * var(--mac)); align-content:start; padding:calc(8 * var(--mac)) 0 0; box-sizing:border-box; scrollbar-width:none; }
+html.windows-desktop #details .cast-row > div { flex:0 0 calc(148 * var(--mac)); margin:0; }
+html.windows-desktop #details .cast-photo { width:calc(86 * var(--mac)); height:calc(86 * var(--mac)); margin-bottom:calc(4 * var(--mac)); border-radius:50%; background:rgba(255,255,255,.12); color:rgba(255,255,255,.83); font-size:calc(30 * var(--mac)); font-weight:600; }
+html.windows-desktop #details .cast-row strong { display:block; margin:0; font-size:calc(19 * var(--mac)); font-weight:600; line-height:1.2; }
+html.windows-desktop #details .cast-row small { display:block; margin-top:calc(4 * var(--mac)); font-size:calc(18 * var(--mac)); line-height:1.19; color:rgba(255,255,255,.78); }
+html.windows-desktop #details .sheet-keys { grid-area:keys; margin:0; text-align:center; white-space:pre; font-size:calc(20 * var(--mac)); font-weight:500; line-height:1.2; color:rgba(255,255,255,.62); }
+
+/* ---- The series ---- */
+html.windows-desktop #details[data-layout="episodes"] {
+  grid-template:"rail poster" calc(65.6 * var(--mac)) "summary poster" minmax(0,1fr) "seasons seasons" auto "episodes episodes" auto / calc(900 * var(--mac)) minmax(0,1fr);
+  gap:0 calc(26 * var(--mac)); padding:calc(44 * var(--mac)) calc(33.6 * var(--mac)) 0; font-size:calc(24 * var(--mac));
+}
+html.windows-desktop .series-rail { flex-wrap:nowrap; gap:calc(20 * var(--mac)); }
+html.windows-desktop .series-trailer:not(:has(.preview-actions:not([hidden]))) { display:none; }
+html.windows-desktop .series-episodes { gap:calc(8 * var(--mac)); padding-top:calc(18 * var(--mac)); overflow:hidden; margin-inline:calc(-4 * var(--mac)); padding-inline:calc(4 * var(--mac)); }
+html.windows-desktop .series-episodes h1 { flex:none; font-size:calc(53 * var(--mac)); font-weight:700; line-height:1.2; letter-spacing:-.015em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+html.windows-desktop #details .series-preview.series-preview { display:flex; flex-direction:column; gap:calc(10 * var(--mac)); padding:0; background:none; }
+html.windows-desktop #details .series-preview .inline { display:flex; flex-wrap:nowrap; gap:calc(13 * var(--mac)); margin:0; }
+html.windows-desktop #details .series-preview h2.eyebrow { margin:0; padding-top:calc(12 * var(--mac)); border-top:1px solid rgba(255,255,255,.40); }
+html.windows-desktop #details .series-preview p { margin:0; padding:0; border:0; font-size:calc(24 * var(--mac)); line-height:calc(33.3 * var(--mac)); color:rgba(255,255,255,.94); display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:6; overflow:hidden; }
+html.windows-desktop #details .episode-resume { display:flex; align-items:center; gap:calc(10 * var(--desk-pt)); margin:calc(2 * var(--mac)) 0 0; }
+html.windows-desktop #details .episode-resume progress { appearance:none; width:calc(220 * var(--desk-pt)); height:calc(11 * var(--mac)); border:0; border-radius:1em; overflow:hidden; background:rgba(255,255,255,.12); }
+html.windows-desktop #details .episode-resume progress::-webkit-progress-bar { background:transparent; }
+html.windows-desktop #details .episode-resume progress::-webkit-progress-value { background:rgba(255,255,255,.7); border-radius:1em; }
+html.windows-desktop #details .episode-resume small { font-size:calc(19 * var(--mac)); font-weight:500; color:rgba(255,255,255,.7); }
+html.windows-desktop #details .series-side { display:flex; align-items:stretch; justify-content:center; min-height:0; padding:0; }
+html.windows-desktop #details .series-seasons {
+  gap:calc(11 * var(--mac)); margin:calc(17 * var(--mac)) calc(-33.6 * var(--mac)) 0; padding:calc(12 * var(--mac)) calc(33.6 * var(--mac)); scroll-padding-inline:calc(33.6 * var(--mac)); overflow:auto hidden; scrollbar-width:none;
+}
+html.windows-desktop #details .series-seasons > button:not(#z) {
+  display:flex; align-items:center; gap:calc(10 * var(--mac)); box-sizing:border-box; height:calc(46 * var(--mac)); min-height:0; padding:0 calc(12 * var(--mac)) 0 calc(20 * var(--mac)); border:0; border-radius:2em;
+  font-size:calc(24 * var(--mac)); font-weight:500; line-height:1; color:rgba(255,255,255,.86); background:rgba(255,255,255,.08); box-shadow:none; backdrop-filter:none;
+}
+html.windows-desktop #details .series-seasons > button small { display:flex; align-items:center; height:calc(26 * var(--mac)); padding:0 calc(9 * var(--mac)); border-radius:2em; background:rgba(255,255,255,.12); color:rgba(255,255,255,.78); font-size:calc(18 * var(--mac)); font-weight:600; font-variant-numeric:tabular-nums; }
+html.windows-desktop #details .series-seasons > button:not(#z)[aria-pressed="true"] { font-weight:600; color:#fff; background:rgba(199,179,255,.30); box-shadow:inset 0 0 0 max(1px,calc(2 * var(--mac))) rgba(199,179,255,.75); }
+html.windows-desktop #details .series-seasons > button:not(#z):hover { background:rgba(255,255,255,.18); }
+html.windows-desktop #details .series-seasons > button:not(#z):focus-visible { outline:0; color:var(--selection-ink); background:var(--selection-fill); box-shadow:inset 0 0 0 var(--line) var(--selection); }
+html.windows-desktop #details .episode-list {
+  gap:calc(18 * var(--mac)); height:auto; margin:0 calc(-33.6 * var(--mac)); padding:calc(12 * var(--mac)) calc(33.6 * var(--mac)) calc(37 * var(--mac)); scroll-padding-inline:calc(33.6 * var(--mac)); overflow:auto hidden; scrollbar-width:none; border-radius:0; background:none;
+}
+html.windows-desktop #details .series-seasons::-webkit-scrollbar, html.windows-desktop #details .episode-list::-webkit-scrollbar, html.windows-desktop #details .cast-row::-webkit-scrollbar { display:none; }
+html.windows-desktop #details .episode-list > button:not(#z) {
+  display:block; width:calc(336 * var(--mac)); min-height:0; padding:0 0 calc(6 * var(--mac)); border:0; border-radius:calc(16 * var(--mac)); background:none; box-shadow:none; backdrop-filter:none; color:#fff; transition:none;
+}
+html.windows-desktop #details .episode-list > button .episode-art { display:grid; place-items:center; width:100%; height:calc(189 * var(--mac)); aspect-ratio:auto; border-radius:calc(16 * var(--mac)); font-size:calc(30 * var(--mac)); font-weight:700; color:rgba(255,255,255,.22); object-fit:cover; }
+html.windows-desktop #details .episode-list > button:not(#z):focus-visible { outline:0; box-shadow:var(--frame); }
+html.windows-desktop #details .episode-list > button:focus-visible .episode-art { outline:0; }
+html.windows-desktop #details .episode-list .episode-name { margin:calc(8 * var(--mac)) 0 0; padding:0 calc(10 * var(--mac)); }
+html.windows-desktop #details .episode-list .episode-name strong { font-size:calc(22 * var(--mac)); font-weight:600; line-height:1.2; color:rgba(255,255,255,.9); }
+html.windows-desktop #details .episode-list [aria-current="true"] .episode-name strong { color:#fff; }
+html.windows-desktop #details .episode-list [aria-current="true"]::before {
+  content:""; position:absolute; z-index:1; top:calc(8 * var(--mac)); left:calc(8 * var(--mac)); width:calc(31 * var(--mac)); height:calc(31 * var(--mac)); border-radius:50%;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 31 31'%3E%3Cpath d='M11.5 9.2v12.6L22.6 15.5z' fill='%23fff' stroke='%23fff' stroke-width='1.6' stroke-linejoin='round'/%3E%3C/svg%3E") center/100% rgba(0,0,0,.65);
+}
+html.windows-desktop #details .episode-list .episode-duration { display:block; margin-top:calc(8 * var(--mac)); padding:0 calc(10 * var(--mac)); font-size:calc(19 * var(--mac)); font-weight:400; line-height:1.2; color:rgba(255,255,255,.66); font-variant-numeric:tabular-nums; white-space:pre; }
+html.windows-desktop #details .episode-list .episode-name progress { appearance:none; position:absolute; top:calc(182.5 * var(--mac)); left:0; width:100%; height:calc(6 * var(--mac)); margin:0; border:0; border-radius:0 0 calc(16 * var(--mac)) calc(16 * var(--mac)); overflow:hidden; background:rgba(0,0,0,.55); }
+html.windows-desktop #details .episode-list progress::-webkit-progress-bar { background:transparent; }
+html.windows-desktop #details .episode-list progress::-webkit-progress-value { background:#c7b3ff; }
+html.windows-desktop #details .episode-list .watch-marker { position:absolute; inset:calc(10 * var(--mac)) calc(10 * var(--mac)) auto auto; box-sizing:border-box; width:calc(28 * var(--mac)); height:calc(28 * var(--mac)); padding:0; border-radius:50%; font-size:0; background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Cpath d='M8.6 14.6l3.6 4.2 7.2-9.4' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/100% #299e5c; }
+html.windows-desktop #details .episode-list .watch-marker.in-progress { display:none; }
+
+/* ---- The player ---- */
+html.windows-desktop #play-dialog:not(.hide-controls)::before { background:linear-gradient(rgba(0,0,0,.66),transparent 26%,transparent 58%,rgba(0,0,0,.72)); }
+html.windows-desktop #play-dialog .player-head:not(#z) { top:calc(58 * var(--mac)); left:calc(62.4 * var(--mac)); right:calc(62.4 * var(--mac)); gap:calc(18.9 * var(--mac)); align-items:center; }
+html.windows-desktop body #play-dialog .player-head button:not(#z) {
+  display:flex; align-items:center; justify-content:center; gap:calc(9.5 * var(--mac)); flex:none; box-sizing:border-box; height:calc(54 * var(--mac)); min-height:0; min-width:calc(58 * var(--mac)); margin:0; padding:0 calc(20 * var(--mac));
+  border:0; border-radius:calc(27 * var(--mac)); background:rgba(0,0,0,.16); box-shadow:inset 0 0 0 1px rgba(255,255,255,.18); backdrop-filter:blur(calc(20 * var(--mac))); color:#fff; font-size:calc(22 * var(--mac)); font-weight:600; line-height:1.2; white-space:nowrap;
+}
+html.windows-desktop body #play-dialog .player-head button[title]:not(#z) { padding:0; }
+html.windows-desktop #play-dialog .player-head button .symbol { width:auto; height:auto; font-size:calc(22 * var(--mac)); color:inherit; --sign:12; }
+html.windows-desktop #play-dialog .player-head .player-programmes .symbol { font-size:calc(24.5 * var(--mac)); --sign:10.5; }
+html.windows-desktop #play-dialog .player-head .symbol.drawn .dim { opacity:1; }
+html.windows-desktop body #play-dialog .player-head button:not(#z):hover { background:rgba(255,255,255,.2); }
+html.windows-desktop body #play-dialog .player-head button:not(#z):focus-visible { outline:0; color:var(--selection-ink); background:var(--selection-fill); box-shadow:inset 0 0 0 var(--line) var(--selection); }
+html.windows-desktop #play-dialog .play-logo:not(#z) { flex:none; box-sizing:border-box; width:calc(83.7 * var(--mac)); height:calc(64.8 * var(--mac)); padding:calc(6.75 * var(--mac)); border-radius:calc(14.9 * var(--mac)); background:rgba(0,0,0,.38); object-fit:contain; }
+html.windows-desktop #play-dialog .play-names { min-width:0; line-height:1.2; }
+html.windows-desktop #play-dialog .play-names h2 { margin:0; font-size:calc(30 * var(--mac)); font-weight:700; line-height:1.2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-shadow:none; }
+html.windows-desktop #play-dialog .play-meta:not(#z) { display:flex; align-items:center; margin:calc(1.5 * var(--mac)) 0 0; color:rgba(255,255,255,.78); font-size:calc(19 * var(--mac)); line-height:1.2; white-space:pre; }
+html.windows-desktop #play-dialog .play-meta strong { margin-inline-end:calc(13.5 * var(--mac)); color:#fff; font-weight:700; letter-spacing:.8px; }
+html.windows-desktop #play-dialog .play-meta.live::before { flex:none; width:calc(10.8 * var(--mac)); height:calc(10.8 * var(--mac)); margin-inline-end:calc(8 * var(--mac)); background:#ff383c; }
+
+html.windows-desktop #play-dialog .play-tray:not(#z) { bottom:calc(54 * var(--mac)); padding:calc(12.15 * var(--mac)) calc(13.5 * var(--mac)); width:max-content; max-width:96vw; display:flex; flex-direction:column; gap:0; font-size:calc(18 * var(--mac)); line-height:1.2; }
+html.windows-desktop #play-dialog .play-actions:not(#z) { display:flex; flex-wrap:nowrap; justify-content:center; align-items:flex-start; gap:calc(2.7 * var(--mac)); margin:0; }
+html.windows-desktop body #play-dialog .play-actions button:not(#z) {
+  position:relative; display:flex; flex-direction:column; align-items:center; justify-content:flex-start; gap:0; flex:0 1 calc(105.3 * var(--mac)); width:calc(105.3 * var(--mac)); min-width:0; min-height:0; height:auto; margin:0; padding:0; border:0; border-radius:0; outline:0;
+  background:none; box-shadow:none; backdrop-filter:none; color:#fff; font-size:calc(18 * var(--mac)); line-height:1.2; transform:none;
+}
+html.windows-desktop #play-dialog .play-actions button[hidden]:not(#z) { display:none; }
+html.windows-desktop #play-dialog .play-actions button:not(#z) > .symbol {
+  display:flex; align-items:center; justify-content:center; box-sizing:border-box; width:calc(64.8 * var(--mac)); height:calc(64.8 * var(--mac)); margin:calc(6.75 * var(--mac)) 0; border:0; border-radius:50%; transform:none; transition:transform .2s ease-out;
+  background:rgba(255,255,255,.10); box-shadow:inset 0 0 0 1px rgba(255,255,255,.18); color:#fff; font-size:calc(25.65 * var(--mac)); --sign:10;
+}
+html.windows-desktop #play-dialog .play-actions button:not(#z) > .symbol .dim { opacity:1; }
+html.windows-desktop #play-dialog .play-actions .play-toggle:not(#z) > .symbol { width:calc(78.3 * var(--mac)); height:calc(78.3 * var(--mac)); margin:0; background:rgba(255,255,255,.16); font-size:calc(32.4 * var(--mac)); }
+html.windows-desktop #play-dialog .play-actions button:not(#z) > span:last-child { position:static; width:auto; height:auto; clip-path:none; margin-top:calc(5.4 * var(--mac)); max-width:100%; overflow:visible; color:rgba(255,255,255,.76); font-weight:400; white-space:nowrap; }
+html.windows-desktop #play-dialog .play-actions button:not(#z):is(:hover,:focus-visible) > .symbol { transform:scale(1.12); background:rgba(255,255,255,.22); box-shadow:inset 0 0 0 1px rgba(255,255,255,.4); }
+html.windows-desktop #play-dialog .play-actions button:not(#z):focus-visible > .symbol { outline:0; box-shadow:inset 0 0 0 var(--line) var(--selection); }
+html.windows-desktop #play-dialog .play-actions button:not(#z):is(:hover,:focus-visible) > span:last-child { color:#fff; font-weight:600; }
+html.windows-desktop #play-dialog .play-actions .new-group:not(#z) { margin-inline-start:calc(31.5 * var(--mac)); }
+html.windows-desktop #play-dialog .play-actions .new-group:not(#z)::before { content:""; position:absolute; inset-inline-start:calc(-16 * var(--mac)); top:calc(12 * var(--mac)); width:1px; height:calc(54 * var(--mac)); background:rgba(255,255,255,.16); }
+html.windows-desktop #play-dialog .player-star:not(.is-favorite) > .symbol:nth-child(2), html.windows-desktop #play-dialog .player-star.is-favorite > .symbol:first-child { display:none !important; }
+html.windows-desktop #play-dialog .player-star.is-favorite > .symbol { color:var(--star) !important; }
+html.windows-desktop #play-dialog [data-sign=mute] > .symbol { color:var(--cyan) !important; }
+@media (max-width:940px) { html.windows-desktop #play-dialog .play-actions button:not(#z) > span:last-child { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); } }
+
+html.windows-desktop #play-dialog .play-progress:not(#z) { display:flex; align-items:center; gap:calc(16 * var(--mac)); width:100%; min-width:min(92vw,calc(756 * var(--mac))); margin:0 0 calc(13.5 * var(--mac)); font-size:calc(19 * var(--mac)); font-weight:500; line-height:1.2; font-variant-numeric:tabular-nums; color:rgba(255,255,255,.9); }
+html.windows-desktop #play-dialog .play-progress input[type=range]:not(#z) { --ball:calc(28 * var(--mac)); flex:1; min-width:0; height:calc(22 * var(--mac)); margin:0; padding:0; appearance:none; background:none; border:0; outline:0; }
+html.windows-desktop #play-dialog .play-progress input[type=range]::-webkit-slider-runnable-track { height:calc(8 * var(--mac)); border-radius:1em; background:linear-gradient(90deg,rgba(255,255,255,.5) var(--at,0%),rgba(255,255,255,.15) var(--at,0%)); }
+html.windows-desktop #play-dialog .play-progress input[type=range]::-webkit-slider-thumb { appearance:none; width:var(--ball); height:calc(22 * var(--mac)); margin-top:calc(-7 * var(--mac)); border:0; border-radius:calc(11 * var(--mac)); background:#fff; box-shadow:0 1px 4px rgba(0,0,0,.35); }
+html.windows-desktop #play-dialog .play-progress input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow:0 0 0 var(--line) var(--selection); }
+
+/* The drawer of the channels. */
+html.windows-desktop body[data-theme] .zapping-panel.zapping-panel:not(#z) {
+  box-sizing:border-box; display:block; width:min(92vw,calc(621 * var(--mac))); height:calc(100vh - 108 * var(--mac)); max-height:none; margin:calc(54 * var(--mac)) auto calc(54 * var(--mac)) calc(62.4 * var(--mac)); padding:calc(16.2 * var(--mac)); overflow:hidden;
+  border:0; border-radius:calc(37.8 * var(--mac)); background:rgba(28,28,32,.46); backdrop-filter:blur(calc(30 * var(--mac))) saturate(1.25); box-shadow:var(--window); line-height:1.2;
+}
+html.windows-desktop .zapping-panel > :is(h2,button), html.windows-desktop .zapping-panel .personal-error:empty { display:none; }
+html.windows-desktop .zapping-panel::backdrop { background:linear-gradient(90deg,rgba(0,0,0,.5),transparent 60%) !important; }
+html.windows-desktop .zapping-panel .personal-fields:not(#z) { display:flex; flex-direction:column; gap:calc(13.5 * var(--mac)); height:100%; overflow:hidden; margin:0; padding:0; container-type:size; }
+html.windows-desktop .zapping-head { flex:none; display:flex; align-items:center; gap:calc(8.1 * var(--mac)); }
+html.windows-desktop body .zapping-head button:not(#z) { display:grid; place-content:center; box-sizing:border-box; flex:none; width:calc(43.2 * var(--mac)); height:calc(43.2 * var(--mac)); min-width:0; min-height:0; margin:0; padding:0; border:0; border-radius:50%; background:rgba(255,255,255,.12); box-shadow:none; backdrop-filter:none; color:#fff; }
+html.windows-desktop body .zapping-head button:not(#z):is(:hover,:focus-visible) { background:rgba(255,255,255,.26); transform:scale(1.08); }
+html.windows-desktop .zapping-head button .symbol { width:auto; height:auto; font-size:calc(20.8 * var(--mac)); --sign:12.5; }
+html.windows-desktop .zapping-name { flex:1; min-width:0; text-align:center; }
+html.windows-desktop .zapping-name > * { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+html.windows-desktop .zapping-name strong { font-size:calc(23 * var(--mac)); font-weight:600; }
+html.windows-desktop .zapping-name small { margin-top:2px; color:rgba(255,255,255,.55); font-size:calc(19 * var(--mac)); }
+html.windows-desktop .zapping-panel .windows-channels:not(#z) { --pitch:calc(91.3 * var(--mac)); box-sizing:border-box; flex:none; height:calc(round(down,100cqh - 113.7 * var(--mac),var(--pitch)) + 8.1 * var(--mac)); overflow:hidden auto; scrollbar-width:none; margin:0; padding:calc(8.1 * var(--mac)) calc(24.3 * var(--mac)); overflow-anchor:none; }
+html.windows-desktop .zapping-panel .windows-channels::-webkit-scrollbar { display:none; }
+html.windows-desktop body .zapping-panel .windows-channels .side-row:not(#z) {
+  position:relative; display:flex; align-items:center; justify-content:flex-start; gap:calc(15.6 * var(--mac)); box-sizing:border-box; width:100%; min-height:0; height:calc(83.2 * var(--mac)); margin:0 0 calc(8.1 * var(--mac)); padding:0 calc(15.6 * var(--mac));
+  border:0; border-radius:calc(20.8 * var(--mac)); outline:0; background:rgba(0,0,0,.28); box-shadow:inset 0 0 0 1px rgba(255,255,255,.10); backdrop-filter:none; color:#fff; font-weight:400; text-align:start; transition:transform .16s ease-out;
+}
+html.windows-desktop body .zapping-panel .windows-channels .side-row:not(#z):focus { z-index:1; transform:scale(1.045); background:color-mix(in srgb,var(--cyan) 26%,transparent); box-shadow:inset 0 0 0 var(--line) var(--selection),0 calc(10 * var(--mac)) calc(22 * var(--mac)) rgba(0,0,0,.38); }
+html.windows-desktop .channel-logo { flex:none; display:grid; place-content:center; box-sizing:border-box; width:calc(59.8 * var(--mac)); height:calc(59.8 * var(--mac)); padding:calc(6.5 * var(--mac)); border-radius:calc(14.3 * var(--mac)); background:rgba(255,255,255,.09); color:rgba(255,255,255,.55); }
+html.windows-desktop .zapping-panel .channel-logo img:not(#z) { width:calc(46.8 * var(--mac)); height:calc(46.8 * var(--mac)); object-fit:contain; border-radius:0; }
+html.windows-desktop .channel-logo .symbol { width:auto; height:auto; font-size:calc(26 * var(--mac)); }
+html.windows-desktop .zapping-panel .channel-copy strong { font-size:calc(22.1 * var(--mac)); font-weight:600; }
+html.windows-desktop .zapping-panel .channel-copy small { margin:calc(3.9 * var(--mac)) 0 0; color:rgba(255,255,255,.55); font-size:calc(18 * var(--mac)); opacity:1; }
+html.windows-desktop .zapping-panel .side-row > small { margin:0; color:rgba(255,255,255,.55); font-size:calc(18 * var(--mac)); font-weight:500; opacity:1; font-variant-numeric:tabular-nums; }
+html.windows-desktop .zapping-panel .side-row:focus > small { color:rgba(255,255,255,.9); }
+html.windows-desktop .channel-playing { position:absolute; inset-inline-end:calc(45.9 * var(--mac)); display:grid; place-content:center; width:calc(34 * var(--mac)); height:calc(34 * var(--mac)); border-radius:50%; background:rgba(0,0,0,.55); color:var(--cyan); }
+html.windows-desktop .channel-playing .symbol { width:auto; height:auto; font-size:calc(18 * var(--mac)); }
+html.windows-desktop .zapping-panel .zapping-keys { flex:none; margin:auto 0 0; text-align:center; white-space:pre; color:rgba(255,255,255,.6); font-size:calc(18 * var(--mac)); }
+
+/* Sound and subtitles, over the foot of the picture. */
+html.windows-desktop body[data-theme] #message-dialog:has(.player-tracks):not(#z) {
+  box-sizing:border-box; width:min(92vw,calc(945 * var(--mac))); max-height:80vh; margin:auto auto calc(54 * var(--mac)); padding:calc(24.3 * var(--mac)); overflow:hidden;
+  border:0; border-radius:calc(37.8 * var(--mac)); background:rgba(28,28,32,.46); backdrop-filter:blur(calc(30 * var(--mac))) saturate(1.25); box-shadow:var(--window); line-height:1.2;
+}
+html.windows-desktop #message-dialog:has(.player-tracks)::backdrop { background:none !important; backdrop-filter:none !important; }
+html.windows-desktop #message-dialog:has(.player-tracks) #message-body { margin:0; padding:0; }
+html.windows-desktop #message-dialog:has(.player-tracks) h2 { display:flex; align-items:center; gap:calc(16 * var(--mac)); height:calc(45.9 * var(--mac)); margin:0 0 calc(16.2 * var(--mac)); font-size:calc(23 * var(--mac)); font-weight:600; }
+html.windows-desktop #message-dialog:has(.player-tracks) h2 > .symbol { width:auto; height:auto; color:#fff; font-size:calc(23 * var(--mac)); }
+html.windows-desktop body #message-dialog:has(.player-tracks) h2 > button:not(#z) { display:grid; place-content:center; box-sizing:border-box; width:calc(45.9 * var(--mac)); height:calc(45.9 * var(--mac)); min-width:0; min-height:0; margin:0 0 0 auto; padding:0; border:0; border-radius:50%; outline:0; background:rgba(255,255,255,.12); box-shadow:inset 0 0 0 1px rgba(255,255,255,.18); backdrop-filter:none; }
+html.windows-desktop #message-dialog:has(.player-tracks) h2 > button .symbol { width:auto; height:auto; font-size:calc(20.8 * var(--mac)); --sign:12.5; }
+html.windows-desktop .player-tracks:not(#z) { display:grid; grid-template-columns:1fr 1fr; gap:calc(18.9 * var(--mac)); }
+html.windows-desktop .player-tracks section { max-height:calc(350 * var(--mac)); overflow:hidden auto; }
+html.windows-desktop .player-tracks h3 { margin:0 0 calc(13.5 * var(--mac)); color:rgba(255,255,255,.55); font-size:calc(17.6 * var(--mac)); font-weight:700; letter-spacing:1.6px; line-height:1.2; text-transform:uppercase; }
+html.windows-desktop .player-tracks section p { margin:0; color:rgba(255,255,255,.7); font-size:calc(22 * var(--mac)); }
+html.windows-desktop body .player-tracks .assign-row:not(#z) {
+  display:flex; align-items:center; justify-content:flex-start; gap:calc(13.5 * var(--mac)); box-sizing:border-box; width:100%; min-height:0; height:calc(56.7 * var(--mac)); margin:0 0 calc(6.75 * var(--mac)); padding:0 calc(16.2 * var(--mac)); border:0; border-radius:calc(16.2 * var(--mac)); outline:0;
+  background:rgba(255,255,255,.06); box-shadow:inset 0 0 0 1px rgba(255,255,255,.18); backdrop-filter:none; color:#fff; font-size:calc(22 * var(--mac)); font-weight:400; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+html.windows-desktop .player-tracks .assign-row:last-child:not(#z) { margin-bottom:0; }
+html.windows-desktop body .player-tracks .assign-row[aria-pressed=true]:not(#z) { background:rgba(255,255,255,.14); font-weight:600; }
+html.windows-desktop .player-tracks .assign-row .symbol { width:auto; height:auto; font-size:calc(23 * var(--mac)); color:rgba(255,255,255,.7); }
+html.windows-desktop .player-tracks .assign-row[aria-pressed=true] .symbol { color:var(--cyan); }
+html.windows-desktop body #message-dialog:has(.player-tracks) :is(.assign-row,h2 > button):not(#z):is(:hover,:focus-visible) { background:rgba(255,255,255,.22); }
+html.windows-desktop body #message-dialog:has(.player-tracks) :is(.assign-row,h2 > button):not(#z):focus-visible { box-shadow:inset 0 0 0 var(--line) var(--selection); }
+
+/* ---- The settings: PlaybackSettingsView.swift, the column of pages then one window ---- */
+html.windows-desktop .settings { --cyan:#3cd3fe; inset-inline:calc(28 * var(--mac)); padding-inline:calc(24 * var(--desk-pt)); grid-template-columns:calc(330 * var(--mac)) minmax(0,1fr); gap:calc(18 * var(--desk-pt)); line-height:1.2; }
+html.windows-desktop body[data-dock="on"][data-dock-position="bottom"] .workbench.settings { bottom:calc(181 * var(--mac)); }
+html.windows-desktop body[data-dock="on"][data-dock-position="top"] .workbench.settings { top:calc(181 * var(--mac)); }
+html.windows-desktop .settings .sidebar { display:flex; flex-direction:column; align-items:stretch; gap:calc(5 * var(--desk-pt)); box-sizing:border-box; padding:calc(13 * var(--mac)); overflow:hidden auto; scrollbar-width:none; font-size:calc(20 * var(--mac)); line-height:1.2; }
+html.windows-desktop .settings:not(.player-settings) { margin-top:calc(2.8 * var(--mac)); }
+html.windows-desktop .settings .sidebar .side-title { margin-bottom:calc(15 * var(--mac)) !important; padding-top:calc(1.4 * var(--mac)); }
+html.windows-desktop .settings :is(.sidebar > button,.settings-heading) > .symbol .dim { opacity:1; }
+html.windows-desktop body .settings .sidebar > button:not(#z) {
+  position:relative; flex:none; display:flex; align-items:center; justify-content:flex-start; gap:calc(12 * var(--mac)); box-sizing:border-box; width:auto; min-height:0; margin:0 calc(5 * var(--desk-pt)); padding:calc(13 * var(--mac)) calc(12 * var(--mac));
+  border:0; border-radius:calc(13 * var(--mac)); background:transparent; box-shadow:none; backdrop-filter:none; color:#fff; font-size:calc(20 * var(--mac)); font-weight:400; text-align:start;
+}
+html.windows-desktop body .settings .sidebar > button.selected:not(#z) { background:color-mix(in srgb,var(--page) 15%,transparent); font-weight:700; }
+html.windows-desktop body .settings .sidebar > button:not(#z):is(:hover,:focus-visible):not(.selected) { background:rgba(255,255,255,.10); }
+html.windows-desktop body .settings .sidebar > button:not(#z):focus-visible { outline:none; box-shadow:inset 0 0 0 var(--line) var(--selection); }
+html.windows-desktop .settings .sidebar > button > .symbol:not(#z) { --sign:11; flex:none; display:inline-flex; width:calc(24 * var(--mac)); height:calc(24 * var(--mac)); position:relative; color:var(--page); font-size:calc(17 * var(--mac)); opacity:1; }
+html.windows-desktop .settings .sidebar > button > .symbol:first-child::before { content:""; position:absolute; inset:calc(-3.5 * var(--mac)); border-radius:calc(8 * var(--mac)); background:color-mix(in srgb,var(--page) 11%,transparent); }
+html.windows-desktop .settings .sidebar > button.selected > .symbol:first-child::before { background:color-mix(in srgb,var(--page) 22%,transparent); }
+html.windows-desktop .settings .sidebar > button > .symbol:not(:first-child,#z) { --sign:14; width:auto; margin-inline-start:auto; font-size:calc(14 * var(--mac)); }
+html.windows-desktop .settings .sidebar > .new-group::before { content:""; position:absolute; inset:calc(-3 * var(--desk-pt)) calc(12 * var(--mac)) auto; height:1px; background:rgba(255,255,255,.16); }
+html.windows-desktop .settings .sidebar .version { margin:auto 0 0; padding:0 calc(10 * var(--desk-pt)) calc(2 * var(--desk-pt)); color:rgba(255,255,255,.68); font-size:calc(18 * var(--mac)); font-variant-numeric:tabular-nums; }
+
+html.windows-desktop body[data-theme="glass"][data-glass="on"]:not(.profile-contrast) .settings .settings-panel:not(#z) { background:var(--veil); backdrop-filter:blur(calc(30 * var(--mac))) saturate(1.25); border:0; box-shadow:var(--window); }
+html.windows-desktop .settings .settings-panel:not(#z) { display:flex; flex-direction:column; box-sizing:border-box; min-width:0; min-height:0; padding:0; overflow:hidden; border-radius:calc(27 * var(--desk-pt)); font-size:calc(23 * var(--mac)); }
+html.windows-desktop .settings .settings-panel .settings-heading:not(#z) {
+  flex:none; display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:calc(3 * var(--desk-pt)) calc(14 * var(--desk-pt)); margin:0; padding:calc(20 * var(--desk-pt)) calc(26 * var(--desk-pt)) calc(11.4 * var(--mac));
+  background:linear-gradient(90deg,color-mix(in srgb,var(--page) 12%,transparent),transparent); border-bottom:1px solid rgba(255,255,255,.14);
+}
+html.windows-desktop .settings .settings-heading > .symbol:not(#z) {
+  --sign:10.5; grid-row:1/3; display:grid; place-content:center; box-sizing:border-box; width:calc(50 * var(--desk-pt)); height:calc(50 * var(--desk-pt)); padding:0; border:1px solid color-mix(in srgb,var(--page) 36%,transparent); border-radius:calc(13 * var(--desk-pt));
+  background:color-mix(in srgb,var(--page) 13%,transparent); color:var(--page); font-size:calc(30 * var(--mac));
+}
+html.windows-desktop .settings .settings-heading h1:not(#z) { position:relative; top:calc(1.2 * var(--mac)); align-self:end; margin:0; font-size:calc(42 * var(--mac)); font-weight:700; line-height:1.19; }
+html.windows-desktop .settings .settings-heading p:not(#z) { align-self:start; grid-column:2; margin:0; color:rgba(255,255,255,.82); font-size:calc(22 * var(--mac)); line-height:1.2; }
+html.windows-desktop .settings-map { grid-area:1/3/3/4; display:flex; align-items:center; gap:calc(8 * var(--mac)); padding-inline-end:calc(22 * var(--mac)); }
+html.windows-desktop .settings-map b { display:grid; place-items:center; box-sizing:border-box; width:calc(30 * var(--mac)); height:calc(25 * var(--mac)); border:1.5px solid rgba(255,255,255,.5); border-radius:calc(7 * var(--mac)); color:rgba(255,255,255,.85); font-size:calc(15 * var(--mac)); line-height:1; }
+html.windows-desktop .settings-body { flex:1; min-height:0; overflow:hidden auto; display:flex; flex-direction:column; align-items:flex-start; gap:calc(16 * var(--desk-pt)); padding:calc(10 * var(--desk-pt)) calc(26 * var(--desk-pt)) calc(24 * var(--desk-pt)); scroll-padding:calc(16 * var(--desk-pt)); }
+html.windows-desktop .settings-body > * { flex:none; box-sizing:border-box; width:100%; max-width:calc(960 * var(--desk-pt)); margin:0; }
+html.windows-desktop .settings-body > .action-key { width:auto; }
+
+/* A card and what it holds. */
+html.windows-desktop body .settings .prefs-card:not(#z) {
+  display:flex; flex-direction:column; align-items:stretch; gap:calc(13 * var(--desk-pt)); margin:0; padding:calc(18 * var(--desk-pt)); border:0; border-radius:calc(20 * var(--desk-pt)); background:rgba(0,0,0,.33); box-shadow:inset 0 0 0 1px rgba(255,255,255,.13); backdrop-filter:none;
+  font-size:calc(23 * var(--mac)); line-height:1.2;
+}
+html.windows-desktop .settings .prefs-card > * { margin:0; }
+html.windows-desktop .settings .prefs-card > h2:not(#z) { font-size:calc(30 * var(--mac)); font-weight:700; line-height:1.2; }
+html.windows-desktop .settings .prefs-card > h2 + p:not(#z) { margin-top:calc(-9 * var(--desk-pt)); color:rgba(255,255,255,.80); font-size:calc(22 * var(--mac)); line-height:1.22; }
+html.windows-desktop .settings .prefs-card > hr { width:100%; height:1px; border:0; background:rgba(255,255,255,.14); }
+html.windows-desktop .settings .prefs-card h3:not(#z) { color:rgba(255,255,255,.55); font-size:calc(23 * var(--mac)); font-weight:600; line-height:1.2; }
+html.windows-desktop .settings .prefs-card p:not(#z,.secondary-text,h2 + p) { color:#fff; font-size:calc(23 * var(--mac)); line-height:1.2; }
+html.windows-desktop .settings :is(.secondary-text,.note):not(#z) { display:block; margin:0; color:rgba(255,255,255,.55); font-size:calc(19 * var(--mac)); line-height:1.22; }
+html.windows-desktop .settings .secondary-text:empty { display:none; }
+html.windows-desktop .settings .secondary-text:not(#z) { letter-spacing:0; }
+html.windows-desktop .settings .note .symbol { width:auto; height:auto; margin-inline-end:.5em; vertical-align:-.1em; }
+html.windows-desktop .settings .settings-empty { color:rgba(255,255,255,.55); font-size:calc(26 * var(--mac)); line-height:1.2; }
+
+/* DeskChoice. */
+html.windows-desktop .settings .prefs-choice:not(#z,[hidden]) { display:flex; flex-wrap:wrap; gap:calc(7 * var(--desk-pt)); min-width:0; margin:0; padding:0; border:0; }
+html.windows-desktop .settings .prefs-choice > legend:not(#z) { float:left; width:100%; margin:0; padding:0; color:rgba(255,255,255,.78); font-size:calc(22 * var(--mac)); font-weight:600; line-height:1.2; }
+html.windows-desktop body .settings :is(.prefs-choice:not(.selection-colors) > button,.remote-profiles > button):not(#z) {
+  flex:none; display:inline-flex; align-items:center; gap:calc(5 * var(--desk-pt)); box-sizing:border-box; min-height:0; margin:0; padding:calc(8 * var(--desk-pt)) calc(13 * var(--desk-pt)); border:0; border-radius:99px; background:rgba(255,255,255,.08); box-shadow:inset 0 0 0 1px rgba(255,255,255,.14); backdrop-filter:none;
+  color:#fff; font-size:calc(22 * var(--mac)); font-weight:400; line-height:1.2; white-space:nowrap;
+}
+html.windows-desktop body .settings :is(.prefs-choice:not(.selection-colors) > button,.remote-profiles > button)[aria-pressed=true]:not(#z) { background:rgba(60,211,254,.34); box-shadow:inset 0 0 0 1px rgba(60,211,254,.85); font-weight:600; }
+html.windows-desktop body .settings .language-choice:not(#z) { gap:calc(6 * var(--desk-pt)); }
+html.windows-desktop body .settings .language-choice > button:not(#z) { justify-content:center; min-width:calc(56 * var(--desk-pt)); padding:calc(6 * var(--desk-pt)) calc(11 * var(--desk-pt)); font-size:calc(19 * var(--mac)); font-weight:500; }
+html.windows-desktop .settings .language-choice > button .symbol { width:auto; height:auto; font-size:calc(18 * var(--mac)); --sign:13; }
+html.windows-desktop .settings .language-choice > button:not([aria-pressed=true]) .symbol { display:none; }
+
+/* DeskToggle. */
+html.windows-desktop .settings .prefs-card .prefs-toggle:not(#z) { display:flex; justify-content:space-between; align-items:center; gap:calc(12 * var(--desk-pt)); padding:calc(10 * var(--desk-pt)) calc(14 * var(--desk-pt)); border:0; border-radius:calc(14 * var(--desk-pt)); background:rgba(255,255,255,.06); font-size:calc(23 * var(--mac)); }
+html.windows-desktop .settings .prefs-switch:not(#z) { flex:none; display:block; box-sizing:border-box; width:auto; min-width:calc(64 * var(--desk-pt)); height:auto; margin:0; padding:calc(5 * var(--desk-pt)) calc(10 * var(--desk-pt)); border:0; border-radius:99px; background:rgba(255,255,255,.10); box-shadow:inset 0 0 0 1px rgba(255,255,255,.16); font-size:calc(22 * var(--mac)); line-height:1.2; text-align:center; outline:none; }
+html.windows-desktop .settings .prefs-switch:checked:not(#z) { background:rgba(60,211,254,.36); box-shadow:inset 0 0 0 1px rgba(60,211,254,.85); }
+html.windows-desktop .settings .prefs-switch::before { font:600 calc(22 * var(--mac))/1.2 "Dock Inter",sans-serif; }
+
+/* The keys of the Mac: DeskKeyStyle, and actionButton. */
+html.windows-desktop body .settings .desk-key:not(#z),html.windows-desktop .desk-decision .desk-key:not(#z) {
+  flex:none; align-self:flex-start; display:inline-flex; align-items:center; justify-content:center; gap:calc(8 * var(--desk-pt)); box-sizing:border-box; width:auto; min-height:0; margin:0; padding:calc(10 * var(--desk-pt)) calc(18 * var(--desk-pt)); border:0; border-radius:calc(14 * var(--desk-pt));
+  background:rgba(255,255,255,.10); box-shadow:inset 0 0 0 1px rgba(255,255,255,.18); backdrop-filter:none; color:#fff; font-size:calc(23 * var(--mac)); font-weight:600; line-height:1.2; text-align:center; white-space:nowrap;
+}
+html.windows-desktop body .settings .desk-key:is(.main,[aria-pressed=true]):not(#z) { background:rgba(60,211,254,.34); }
+html.windows-desktop .settings .desk-key .symbol { width:auto; height:auto; font-size:calc(23 * var(--mac)); color:#fff; }
+html.windows-desktop body :is(.settings,.desk-decision) .desk-key.danger:not(#z) { color:#ff6b6e; }
+html.windows-desktop body .settings .action-key:not(#z),html.windows-desktop body .settings :is(.tmdb-key,.dock-folder-row,.folder-form,.order-list) button:not(#z) {
+  flex:none; align-self:flex-start; display:inline-flex; align-items:center; justify-content:center; gap:calc(8 * var(--desk-pt)); box-sizing:border-box; width:auto; min-height:0; margin:0; padding:calc(11 * var(--desk-pt)) calc(15 * var(--desk-pt)); border:0; border-radius:calc(13 * var(--desk-pt));
+  background:rgba(255,255,255,.09); box-shadow:inset 0 0 0 1px rgba(255,255,255,.22); backdrop-filter:none; color:#fff; font-size:calc(22 * var(--mac)); font-weight:600; line-height:1.2; white-space:nowrap;
+}
+html.windows-desktop .settings :is(.action-key,.tmdb-key button,.dock-folder-row button,.order-list button) .symbol { width:auto; height:auto; font-size:calc(22 * var(--mac)); color:inherit; line-height:1.2; }
+html.windows-desktop body .settings .action-key.danger:not(#z) { color:#ff4245; background:rgba(255,66,69,.18); box-shadow:inset 0 0 0 1px rgba(255,66,69,.22); }
+html.windows-desktop body .settings :is(.desk-key,.action-key,.prefs-choice > button,.remote-profiles > button,.theme-tiles > button,.dock-positions > button,.quality-preset,.track-list > button,.remote-binding,.add-source,.order-list button,.tmdb-key button):not(#z,:disabled):hover { filter:brightness(1.25); }
+html.windows-desktop body .settings .settings-panel button:not(#z):focus-visible,html.windows-desktop .desk-decision button:not(#z):focus-visible,html.windows-desktop .settings .prefs-toggle:not(#z):has(:focus-visible) { outline:none; box-shadow:inset 0 0 0 var(--line) var(--selection); }
+html.windows-desktop .settings button:disabled { opacity:.35; }
+
+/* The sources. */
+html.windows-desktop body .settings .source-row:not(#z) { display:flex; align-items:center; justify-content:flex-start; gap:calc(16 * var(--desk-pt)); min-height:0; padding:calc(16 * var(--desk-pt)); border:0; border-radius:calc(20 * var(--desk-pt)); background:rgba(0,0,0,.30); box-shadow:inset 0 0 0 1.5px rgba(60,211,254,.55); backdrop-filter:none; color:#fff; text-align:start; font-weight:400; }
+html.windows-desktop .settings .source-row > .symbol:first-child:not(#z) { flex:none; display:grid; place-content:center; box-sizing:border-box; width:calc(58 * var(--desk-pt)); height:calc(58 * var(--desk-pt)); padding:0; border-radius:calc(16 * var(--desk-pt)); background:rgba(60,211,254,.18); color:var(--cyan); font-size:calc(41.6 * var(--mac)); --sign:8.5; }
+html.windows-desktop .settings .source-row > div:nth-child(2) { flex:1; min-width:0; display:grid; gap:calc(5 * var(--desk-pt)); }
+html.windows-desktop .settings .source-name { display:flex; align-items:center; gap:calc(10 * var(--desk-pt)); min-width:0; }
+html.windows-desktop .settings .source-row strong { font-size:calc(26 * var(--mac)); font-weight:600; line-height:1.2; }
+html.windows-desktop .settings .source-name strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+html.windows-desktop .settings .source-name .badge { flex:none; padding:calc(4 * var(--desk-pt)) calc(8 * var(--desk-pt)); border:0; background:rgba(60,211,254,.20); color:var(--cyan); font-size:calc(17 * var(--mac)); font-weight:700; letter-spacing:calc(1.6 * var(--mac)); line-height:1.2; }
+html.windows-desktop .settings .source-row small:not(#z) { display:block; margin:0; color:rgba(255,255,255,.55); font-size:calc(22 * var(--mac)); line-height:1.2; white-space:pre-wrap; }
+html.windows-desktop .settings .source-keys:not([hidden]) { flex:none; display:flex; align-items:center; gap:calc(16 * var(--desk-pt)); }
+html.windows-desktop .settings .source-keys strong { font-size:calc(22 * var(--mac)); }
+html.windows-desktop .settings .source-keys .action-key:not(:has(+ *)):not(.danger) { padding-inline:calc(13 * var(--mac)) !important; }
+html.windows-desktop body .settings .add-source:not(#z) { position:relative; background:rgba(255,255,255,.045); box-shadow:none; border:1.2px dashed rgba(255,255,255,.28); }
+html.windows-desktop .settings .add-source > .symbol:first-child:not(#z) { font-size:calc(38.4 * var(--mac)); --sign:10.5; }
+html.windows-desktop .settings .add-source > span:not(.symbol) { flex:1; display:grid; gap:calc(4 * var(--desk-pt)); }
+html.windows-desktop .settings .add-source > .symbol:last-child:not(#z) { margin:0; width:auto; height:auto; color:rgba(255,255,255,.55); font-size:calc(23 * var(--mac)); --sign:11; }
+
+/* Appearance. */
+html.windows-desktop .settings .selection-colors:not(#z) { gap:calc(8 * var(--desk-pt)); }
+html.windows-desktop body .settings .selection-colors > button:not(#z) { display:flex; flex-direction:column; align-items:center; gap:calc(6 * var(--desk-pt)); box-sizing:border-box; min-width:calc(92 * var(--desk-pt)); min-height:0; margin:0; padding:calc(9 * var(--desk-pt)) calc(12 * var(--desk-pt)); border:0; border-radius:calc(14 * var(--desk-pt)); background:rgba(255,255,255,.05); box-shadow:none; backdrop-filter:none; font-size:calc(19 * var(--mac)); font-weight:400; line-height:1.2; }
+html.windows-desktop body .settings .selection-colors > button[aria-pressed=true]:not(#z) { background:rgba(255,255,255,.14); font-weight:600; }
+html.windows-desktop .settings .selection-swatch { box-sizing:border-box; width:calc(62 * var(--desk-pt)); height:calc(36 * var(--desk-pt)); border-radius:calc(7 * var(--desk-pt)); background:rgba(0,0,0,.55); box-shadow:inset 0 0 0 calc(4 * var(--desk-pt)) var(--selection); }
+html.windows-desktop .settings .selection-colors button > span:last-child { display:inline-flex; align-items:center; gap:calc(5 * var(--desk-pt)); }
+html.windows-desktop .settings .selection-colors .check { width:auto; height:auto; font-size:calc(18 * var(--mac)); --sign:13; }
+html.windows-desktop .settings .selection-colors button:not([aria-pressed=true]) .check { display:none; }
+html.windows-desktop .settings .theme-tiles { display:grid; grid-template-columns:repeat(auto-fill,minmax(calc(170 * var(--desk-pt)),1fr)); gap:calc(10 * var(--desk-pt)); }
+html.windows-desktop body .settings .theme-tiles > button:not(#z) { position:relative; display:flex; flex-direction:column; align-items:flex-start; gap:calc(9 * var(--desk-pt)); box-sizing:border-box; min-width:0; min-height:0; margin:0; padding:calc(12 * var(--desk-pt)); border:0; border-radius:calc(14 * var(--desk-pt)); background:rgba(255,255,255,.05); box-shadow:none; backdrop-filter:none; color:#fff; font-size:calc(22 * var(--mac)); font-weight:400; line-height:1.2; text-align:start; }
+html.windows-desktop body .settings :is(.theme-tiles > button,.dock-positions > button,.quality-preset)[aria-pressed=true]:not(#z) { background:rgba(255,255,255,.14); box-shadow:inset 0 0 0 2px rgba(60,211,254,.85); }
+html.windows-desktop .settings .theme-tiles strong { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:calc(22 * var(--mac)); font-weight:600; }
+html.windows-desktop .settings .theme-tiles small { min-height:calc(43.2 * var(--mac)); color:rgba(255,255,255,.55); font-size:calc(18 * var(--mac)); line-height:1.2; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
+html.windows-desktop .settings .theme-tiles > button > .symbol { position:absolute; top:calc(14 * var(--desk-pt)); inset-inline-end:calc(12 * var(--desk-pt)); width:auto; height:auto; color:var(--cyan); font-size:calc(23 * var(--mac)); }
+html.windows-desktop .settings button:not([aria-pressed=true]) > .symbol[data-symbol=checkedfull] { display:none; }
+html.windows-desktop .settings .theme-preview:not(#z) { display:flex; gap:calc(4 * var(--desk-pt)); box-sizing:border-box; width:auto; height:auto; margin:0; padding:calc(5 * var(--desk-pt)); border-radius:calc(10 * var(--desk-pt)); }
+html.windows-desktop .settings .theme-preview > *:not(#z) { width:calc(26 * var(--desk-pt)); height:calc(26 * var(--desk-pt)); min-width:0; min-height:0; margin:0; padding:0; border-radius:calc(7 * var(--desk-pt)); font-size:calc(19 * var(--mac)); display:grid; place-content:center; }
+html.windows-desktop .settings .theme-preview > *:nth-child(4) { display:none !important; }
+html.windows-desktop .settings .theme-preview .symbol { width:auto; height:auto; font-size:calc(16 * var(--mac)); }
+html.windows-desktop .settings .backdrop-line { display:flex; align-items:center; gap:calc(12 * var(--desk-pt)); }
+html.windows-desktop .settings .backdrop-line > span { flex:1; color:rgba(255,255,255,.9); font-size:calc(22 * var(--mac)); font-weight:500; }
+html.windows-desktop .settings .tmdb-key:not(#z) { display:flex; flex-wrap:wrap; align-items:center; gap:calc(10 * var(--desk-pt)); padding:0; border:0; }
+html.windows-desktop .settings .tmdb-key > span:first-child { font-size:calc(22 * var(--mac)); }
+html.windows-desktop .settings :is(.tmdb-key,.folder-form,.dock-folder-row) input:not(#z) { flex:1; min-width:calc(200 * var(--mac)); box-sizing:border-box; min-height:0; margin:0; padding:calc(8 * var(--desk-pt)) calc(12 * var(--desk-pt)); border:1px solid rgba(255,255,255,.12); border-radius:calc(12 * var(--desk-pt)); background:rgba(0,0,0,.25); color:#fff; font-size:calc(23 * var(--mac)); line-height:1.2; }
+
+/* Graphics. */
+html.windows-desktop .settings .device-line:not(#z) { display:flex; align-items:center; gap:calc(8 * var(--desk-pt)); color:rgba(255,255,255,.86) !important; font-size:calc(22 * var(--mac)) !important; font-weight:500; }
+html.windows-desktop .settings .device-line .symbol { width:auto; height:auto; font-size:calc(22 * var(--mac)); }
+html.windows-desktop .settings .quality-presets { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:calc(12 * var(--desk-pt)); }
+html.windows-desktop body .settings .quality-preset:not(#z) { position:relative; display:flex; flex-direction:column; align-items:flex-start; justify-content:flex-start; gap:calc(8 * var(--desk-pt)); box-sizing:border-box; min-height:calc(192 * var(--mac)); margin:0; padding:calc(14 * var(--desk-pt)); border:0; border-radius:calc(14 * var(--desk-pt)); background:rgba(255,255,255,.05); box-shadow:none; backdrop-filter:none; color:#fff; line-height:1.2; text-align:start; }
+html.windows-desktop .settings .quality-preset > .symbol { width:auto; height:calc(38 * var(--mac)); color:var(--cyan); font-size:calc(32 * var(--mac)); }
+html.windows-desktop .settings .quality-preset > .symbol[data-symbol=checkedfull] { position:absolute; top:calc(14 * var(--desk-pt)); inset-inline-end:calc(14 * var(--desk-pt)); font-size:calc(23 * var(--mac)); }
+html.windows-desktop .settings .quality-preset strong { font-size:calc(23 * var(--mac)); font-weight:600; }
+html.windows-desktop .settings .quality-preset small { color:rgba(255,255,255,.55); font-size:calc(19 * var(--mac)); line-height:1.2; }
+html.windows-desktop .settings .quality-badge { top:calc(18 * var(--desk-pt)); right:calc(14 * var(--desk-pt)); padding:calc(3 * var(--desk-pt)) calc(7 * var(--desk-pt)); background:rgba(60,211,254,.18); color:var(--cyan); font-size:calc(17 * var(--mac)); font-weight:700; letter-spacing:calc(1.5 * var(--mac)); line-height:1.2; }
+html.windows-desktop .settings .quality-preset[aria-pressed=true] .quality-badge { right:calc(40 * var(--desk-pt)); }
+
+/* The dock. */
+html.windows-desktop .settings .dock-positions:not(#z) { display:grid; grid-template-columns:repeat(auto-fill,minmax(calc(142 * var(--desk-pt)),1fr)); gap:calc(12 * var(--desk-pt)); min-width:0; margin:0; padding:0; border:0; }
+html.windows-desktop body .settings .dock-positions > button:not(#z) { display:flex; flex-direction:column; align-items:center; justify-content:flex-start; gap:calc(10 * var(--desk-pt)); box-sizing:border-box; min-height:0; margin:0; padding:calc(12 * var(--desk-pt)) calc(14 * var(--desk-pt)); border:0; border-radius:calc(16 * var(--desk-pt)); background:rgba(255,255,255,.05); box-shadow:none; backdrop-filter:none; color:#fff; font-size:calc(22 * var(--mac)); font-weight:400; line-height:1.2; }
+html.windows-desktop body .settings .dock-positions > button[aria-pressed=true]:not(#z) { font-weight:600; }
+html.windows-desktop .settings .dock-positions > button > span:last-child { min-height:calc(52 * var(--mac)); text-align:center; }
+html.windows-desktop .settings .position-screen { box-sizing:border-box; width:calc(96 * var(--desk-pt)); height:calc(60 * var(--desk-pt)); aspect-ratio:auto; border:1.5px solid rgba(255,255,255,.45); background:rgba(0,0,0,.25); }
+html.windows-desktop .settings .position-screen::after { left:calc(50% - 22 * var(--desk-pt)); bottom:calc(5 * var(--desk-pt)); width:calc(44 * var(--desk-pt)); height:calc(7 * var(--desk-pt)); background:rgba(255,255,255,.75); }
+html.windows-desktop .settings [data-position=top] .position-screen::after { top:calc(5 * var(--desk-pt)); bottom:auto; }
+html.windows-desktop .settings :is([data-position=leading],[data-position=trailing]) .position-screen::after { top:calc(50% - 15 * var(--desk-pt)); bottom:auto; left:calc(5 * var(--desk-pt)); width:calc(7 * var(--desk-pt)); height:calc(30 * var(--desk-pt)); }
+html.windows-desktop .settings [data-position=trailing] .position-screen::after { left:auto; right:calc(5 * var(--desk-pt)); }
+html.windows-desktop .settings [aria-pressed=true] > .position-screen::after { background:var(--cyan); }
+html.windows-desktop .settings .order-list { display:grid; gap:calc(13 * var(--desk-pt)); }
+html.windows-desktop .settings :is(.order-list .setting-row,.dock-folder-row):not(#z) { display:flex; align-items:center; gap:calc(14 * var(--desk-pt)); padding:0; border:0; font-size:calc(23 * var(--mac)); font-weight:500; }
+html.windows-desktop .settings .order-list .inline { display:flex; gap:calc(14 * var(--desk-pt)); margin-inline-start:auto; }
+html.windows-desktop .settings .order-label { display:flex; align-items:center; gap:calc(14 * var(--desk-pt)); }
+html.windows-desktop .settings :is(.order-label,.dock-folder-row) > .symbol:not(#z) { flex:none; display:grid; place-content:center; box-sizing:border-box; width:calc(38 * var(--desk-pt)); height:calc(38 * var(--desk-pt)); padding:0; border-radius:calc(11 * var(--desk-pt)); background:color-mix(in srgb,currentColor 16%,transparent); font-size:calc(28.8 * var(--mac)); }
+html.windows-desktop body .settings .order-list button:not(#z) { padding-inline:calc(13 * var(--mac)); }
+html.windows-desktop .settings .dock-folder-row > .symbol:not(#z) { color:#f2c94c; font-size:calc(25.6 * var(--mac)); }
+html.windows-desktop .settings .dock-folder-row > button { margin-inline-start:auto !important; }
+html.windows-desktop .settings .dock-folder-row small { color:rgba(255,255,255,.55); font-size:calc(19 * var(--mac)); font-weight:400; }
+html.windows-desktop .settings .folder-form { display:flex; gap:calc(12 * var(--desk-pt)); }
+
+/* The keys, the network, the sound, the measures. */
+html.windows-desktop .settings .remote-config:not(#z) { gap:calc(12 * var(--desk-pt)); padding:calc(16 * var(--desk-pt)); border-radius:calc(18 * var(--desk-pt)); background:rgba(255,255,255,.035); box-shadow:none; }
+html.windows-desktop .settings .remote-config > h3:not(#z) { color:#fff; }
+html.windows-desktop .settings .remote-profiles { display:contents; }
+html.windows-desktop body .settings .remote-config > .prefs-card:not(#z) { gap:calc(12 * var(--desk-pt)); padding:0; background:none; box-shadow:none; border-radius:0; }
+html.windows-desktop .settings .remote-actions > :is(h2,p):not(#z) { display:none; }
+html.windows-desktop body .settings .remote-config > .prefs-card:not(.remote-actions,#z) { flex-direction:row; margin-top:calc(4 * var(--desk-pt)); }
+html.windows-desktop .settings .remote-action-row:not(#z) { position:relative; display:flex; padding:0; margin:0; border:0; background:none; }
+html.windows-desktop body .settings .remote-binding:not(#z) { flex:1; display:flex; align-items:center; gap:calc(16 * var(--desk-pt)); box-sizing:border-box; min-height:0; margin:0; padding:calc(13 * var(--desk-pt)); border:0; border-radius:calc(12 * var(--desk-pt)); background:rgba(255,255,255,.06); box-shadow:none; backdrop-filter:none; color:#fff; font-size:calc(23 * var(--mac)); font-weight:400; line-height:1.2; text-align:start; }
+html.windows-desktop .settings .remote-binding > span:first-child { flex:1; }
+html.windows-desktop .settings .remote-binding kbd:not(#z) { padding:0; border:0; background:none; box-shadow:none; color:var(--cyan); font:600 calc(22 * var(--mac))/1.2 "Dock Inter",sans-serif; }
+html.windows-desktop .settings .remote-binding .symbol { width:auto; height:auto; color:rgba(255,255,255,.55); font-size:calc(23 * var(--mac)); }
+html.windows-desktop body .settings .remote-binding + button:not(#z) { display:none; box-sizing:border-box; min-height:0; margin:0 0 0 calc(8 * var(--desk-pt)); padding:0 calc(15 * var(--desk-pt)); border:0; border-radius:calc(12 * var(--desk-pt)); background:rgba(255,255,255,.09); box-shadow:inset 0 0 0 1px rgba(255,255,255,.22); color:#fff; font-size:calc(22 * var(--mac)); font-weight:600; }
+html.windows-desktop body .settings .remote-action-row:is(:hover,:focus-within) .remote-binding + button:not(#z,:disabled) { display:block; }
+html.windows-desktop .settings .network-profiles:not(#z) { display:flex; flex-direction:column; align-items:flex-start; gap:calc(13 * var(--desk-pt)); margin:0; }
+html.windows-desktop .settings .track-list { display:grid; justify-items:start; gap:calc(6 * var(--desk-pt)); }
+html.windows-desktop .settings .track-list h4 { margin:0; color:rgba(255,255,255,.78); font-size:calc(22 * var(--mac)); font-weight:600; }
+html.windows-desktop .settings .track-list p:not(#z) { margin:0; color:rgba(255,255,255,.55); }
+html.windows-desktop body .settings .track-list > button:not(#z) { display:flex; align-items:center; justify-content:flex-start; gap:calc(10 * var(--desk-pt)); box-sizing:border-box; width:100%; max-width:calc(520 * var(--desk-pt)); min-height:0; margin:0; padding:calc(9 * var(--desk-pt)) calc(12 * var(--desk-pt)); border:0; border-radius:calc(12 * var(--desk-pt)); background:rgba(255,255,255,.06); box-shadow:none; backdrop-filter:none; color:#fff; font-size:calc(23 * var(--mac)); font-weight:400; line-height:1.2; }
+html.windows-desktop body .settings .track-list > button[aria-pressed=true]:not(#z) { background:rgba(255,255,255,.14); font-weight:600; }
+html.windows-desktop .settings .track-list .symbol { width:auto; height:auto; font-size:calc(23 * var(--mac)); color:rgba(255,255,255,.5); }
+html.windows-desktop .settings .track-list [aria-pressed=true] .symbol { color:var(--cyan); }
+html.windows-desktop .settings .volume-line { display:flex; align-items:center; gap:calc(12 * var(--desk-pt)); }
+html.windows-desktop .settings .volume-line input:not(#z) { flex:1; appearance:none; height:calc(6 * var(--mac)); min-height:0; margin:0; padding:0; border:0; border-radius:99px; background:linear-gradient(90deg,var(--cyan) var(--at),rgba(255,255,255,.2) var(--at)); }
+html.windows-desktop .settings .volume-line input::-webkit-slider-thumb { appearance:none; width:calc(30 * var(--mac)); height:calc(22 * var(--mac)); border-radius:99px; background:#fff; }
+html.windows-desktop .settings .state-lines { display:grid; gap:calc(13 * var(--desk-pt)); }
+html.windows-desktop .settings .state-line:not(#z) { display:flex; align-items:center; gap:calc(8 * var(--desk-pt)); margin:0; color:#fff; font-size:calc(23 * var(--mac)); line-height:1.2; }
+html.windows-desktop .settings .state-line .symbol { width:auto; height:auto; font-size:calc(23 * var(--mac)); }
+html.windows-desktop .settings .state-line:not(:has(.symbol)) { color:rgba(255,255,255,.85); }
+html.windows-desktop .settings .licence-row { display:grid; gap:calc(3 * var(--desk-pt)); }
+html.windows-desktop .settings .licence-row p:not(#z) { margin:0; display:flex; align-items:baseline; gap:calc(5 * var(--desk-pt)); }
+html.windows-desktop .settings .licence-row strong { font-weight:600; }
+html.windows-desktop .settings .licence-row span { color:rgba(255,255,255,.55); font-size:calc(22 * var(--mac)); }
+html.windows-desktop .settings .licence-row small { color:var(--cyan); font-size:calc(19 * var(--mac)); }
+html.windows-desktop .settings .setting-row:not(#z,.prefs-toggle,.tmdb-key,.dock-folder-row,.order-list *) { padding:0; border:0; font-size:calc(23 * var(--mac)); }
+html.windows-desktop .settings select:not(#z) { min-height:0; padding:calc(8 * var(--desk-pt)) calc(13 * var(--desk-pt)); border:1px solid rgba(255,255,255,.14); border-radius:99px; background:rgba(255,255,255,.08); color:#fff; font-size:calc(22 * var(--mac)); }
+html.windows-desktop .settings select option { background:#1b1b1f; }
+html.windows-desktop .desk-decision:not(#z)[open] { display:grid; justify-items:center; gap:calc(22 * var(--desk-pt)); box-sizing:border-box; width:min(90vw,calc(760 * var(--mac))); margin:auto; padding:calc(30 * var(--desk-pt)); border:0; border-radius:calc(26 * var(--desk-pt)); }
+html.windows-desktop .desk-decision h2 { margin:0; font-size:calc(30 * var(--mac)); font-weight:700; text-align:center; }
+html.windows-desktop .desk-decision .inline { display:flex; gap:calc(14 * var(--desk-pt)); }
+
+/* The same pages over a picture that plays. */
+html.windows-desktop body[data-theme] #message-dialog:has(.player-settings):not(#z) { box-sizing:border-box; width:calc(1512 * var(--mac)); max-width:calc(100vw - 32px); height:calc(920 * var(--mac)); max-height:calc(100vh - 32px); margin:calc(81 * var(--mac)) auto auto; padding:0; overflow:visible; border:0; background:none; box-shadow:none; backdrop-filter:none; }
+html.windows-desktop #message-dialog:has(.player-settings) #message-body { height:100%; margin:0; padding:0; }
+html.windows-desktop #message-dialog .player-settings:not(#z) { inset:0; box-sizing:border-box; width:100%; height:100%; padding:0; }
+html.windows-desktop body[data-theme="glass"][data-glass="on"]:not(.profile-contrast) .player-settings :is(.sidebar,.settings-panel):not(#z) { background:rgba(28,28,32,.46); backdrop-filter:blur(calc(30 * var(--mac))) saturate(1.25); border:0; box-shadow:var(--window); }
+html.windows-desktop .player-settings .sidebar { border-radius:calc(25 * var(--desk-pt)); }
+
+/* ---- The guide: ProgrammeGuideView.swift ---- */
+html.windows-desktop body.guide-beside .workbench.catalog > :not(.sidebar) { visibility:hidden; }
+html.windows-desktop body[data-theme] dialog.desk-guide:not(#z)[open] {
+  --accent-guide:#5ed3ee; --cell:calc(10 * var(--mac)); position:fixed; inset:auto; display:flex; flex-direction:column; gap:calc(8 * var(--desk-pt)); box-sizing:border-box; max-width:none; max-height:none; margin:0; padding:0; overflow:visible;
+  border:0; border-radius:0; background:none; box-shadow:none; backdrop-filter:none; outline:none; color:#fff; font-size:calc(21 * var(--mac)); line-height:1.2;
+}
+html.windows-desktop body[data-theme] dialog.desk-guide.over-player:not(#z)[open] { inset:calc(25 * var(--mac)) calc(28 * var(--mac)); width:auto; height:auto; }
+html.windows-desktop .desk-guide:not(#z)::backdrop { background:none !important; backdrop-filter:none !important; }
+html.windows-desktop .desk-guide.over-player:not(#z)::backdrop { background:rgba(0,0,0,.62) !important; }
+html.windows-desktop .desk-guide > header:not(#z) { flex:none; display:flex; align-items:center; gap:calc(12 * var(--desk-pt)); margin:0; padding:0 calc(4 * var(--desk-pt)); }
+html.windows-desktop .desk-guide .guide-title { flex:1; min-width:0; text-shadow:0 1px calc(8 * var(--mac)) rgba(0,0,0,.5); }
+html.windows-desktop .desk-guide .guide-title h2:not(#z) { margin:0; color:#fff; font-size:calc(27 * var(--mac)); font-weight:700; line-height:1.2; }
+html.windows-desktop .desk-guide .guide-title p { margin:calc(3 * var(--mac)) 0 0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:rgba(255,255,255,.55); font-size:calc(17 * var(--mac)); line-height:1.2; }
+html.windows-desktop .desk-guide .guide-playing { color:var(--accent-guide); font-size:calc(22 * var(--mac)); font-weight:500; white-space:nowrap; }
+html.windows-desktop body .desk-guide button:not(#z) { flex:none; min-width:0; min-height:0; margin:0; border:0; outline:none; backdrop-filter:none; color:#fff; line-height:1.2; transform:none; }
+html.windows-desktop .desk-guide .symbol:not(#z) { width:auto; height:auto; color:inherit; }
+html.windows-desktop body .desk-guide .guide-close:not(#z) { display:grid; place-content:center; width:calc(28 * var(--desk-pt)); height:calc(28 * var(--desk-pt)); padding:0; border-radius:50%; background:rgba(255,255,255,.12); box-shadow:none; font-size:calc(16.3 * var(--mac)); }
+html.windows-desktop .desk-guide .guide-close .symbol { --sign:13; }
+html.windows-desktop body .desk-guide .guide-search:not(#z) { display:grid; place-content:center; box-sizing:border-box; width:calc(90.5 * var(--mac)); height:calc(69.5 * var(--mac)); padding:0; border-radius:calc(14 * var(--desk-pt)); background:rgba(255,255,255,.10); box-shadow:inset 0 0 0 1px rgba(255,255,255,.18); font-size:calc(23 * var(--mac)); }
+html.windows-desktop body .desk-guide :is(.guide-close,.guide-search):not(#z):hover { background:rgba(255,255,255,.2); }
+html.windows-desktop .desk-guide .guide-panel { position:relative; flex:1; min-height:0; display:flex; flex-direction:column; box-sizing:border-box; padding:calc(14 * var(--mac)) calc(18 * var(--mac)); overflow:hidden; border-radius:calc(25 * var(--desk-pt)); background:var(--veil); backdrop-filter:blur(calc(30 * var(--mac))) saturate(1.25); box-shadow:var(--window); }
+html.windows-desktop .desk-guide.over-player .guide-panel { background:rgba(28,28,32,.46); }
+html.windows-desktop .desk-guide .guide-panel.behind > :not(.guide-veil) { opacity:.22; }
+html.windows-desktop body:is([data-glass="off"],.profile-contrast) :is(.desk-guide .guide-panel,.guide-finder):not(#z) { background:#27272c; backdrop-filter:none; }
+html.windows-desktop .desk-guide .guide-bar { flex:none; display:flex; align-items:center; gap:calc(7 * var(--mac)); margin-bottom:calc(10 * var(--mac)); }
+html.windows-desktop .desk-guide .guide-days:not(#z) { flex:1; min-width:0; display:flex; gap:calc(7 * var(--mac)); padding:calc(2 * var(--mac)) 0; overflow:auto hidden; scrollbar-width:none; }
+html.windows-desktop body .desk-guide .guide-pill:not(#z) { padding:calc(7 * var(--mac)) calc(14 * var(--mac)); border-radius:99px; background:rgba(255,255,255,.07); box-shadow:inset 0 0 0 1px rgba(255,255,255,.14); font-size:calc(19 * var(--mac)); font-weight:500; text-transform:none; white-space:nowrap; }
+html.windows-desktop body .desk-guide .guide-pill[aria-pressed=true]:not(#z) { background:color-mix(in srgb,var(--accent-guide) 30%,transparent); box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent-guide) 80%,transparent); font-weight:600; }
+html.windows-desktop body .desk-guide .guide-turn:not(#z) { display:grid; place-content:center; width:calc(34 * var(--mac)); height:calc(34 * var(--mac)); padding:0; border-radius:50%; background:rgba(255,255,255,.08); box-shadow:inset 0 0 0 1px rgba(255,255,255,.14); font-size:calc(19 * var(--mac)); }
+html.windows-desktop .desk-guide .guide-turn .symbol { --sign:13; }
+html.windows-desktop body .desk-guide :is(.guide-pill,.guide-turn):not(#z,[aria-pressed=true]):hover { background:rgba(255,255,255,.14); }
+html.windows-desktop .desk-guide .guide-status:not([hidden]) { flex:none; display:flex; align-items:center; gap:calc(10 * var(--mac)); margin:0 0 calc(10 * var(--mac)); color:rgba(255,255,255,.55); font-size:calc(19 * var(--mac)); }
+html.windows-desktop .desk-guide .guide-hours:not(#z) { flex:none; display:grid; grid-template-columns:calc(228 * var(--mac)) minmax(0,1fr); align-items:center; gap:calc(10 * var(--mac)); padding-bottom:calc(6 * var(--mac)); margin-bottom:calc(6 * var(--mac)); border-bottom:1px solid rgba(255,255,255,.14); color:rgba(255,255,255,.55); font-size:calc(19 * var(--mac)); font-weight:600; font-variant-numeric:tabular-nums; }
+html.windows-desktop .desk-guide .guide-hours strong { font-weight:600; }
+html.windows-desktop .desk-guide .guide-ticks { position:relative; display:grid; grid-template-columns:repeat(4,1fr); padding-bottom:calc(5 * var(--mac)); }
+html.windows-desktop .desk-guide .guide-ticks i { position:absolute; inset:auto 0 0; height:calc(7 * var(--mac)); }
+html.windows-desktop .desk-guide .guide-ticks i::before { content:""; position:absolute; top:calc(2.25 * var(--mac)); left:0; width:calc(var(--at) * 100%); height:calc(2.5 * var(--mac)); border-radius:99px; background:color-mix(in srgb,var(--accent-guide) 45%,transparent); }
+html.windows-desktop .desk-guide .guide-ticks i::after { content:""; position:absolute; top:0; left:clamp(0px,calc(var(--at) * 100% - 3.5 * var(--mac)),calc(100% - 7 * var(--mac))); width:calc(7 * var(--mac)); height:calc(7 * var(--mac)); border-radius:50%; background:var(--accent-guide); }
+html.windows-desktop .desk-guide .guide-rows:not(#z) { flex:1; min-height:0; display:block; padding:calc(2 * var(--mac)) 0; overflow:hidden auto; scrollbar-width:none; }
+html.windows-desktop .desk-guide .guide-rows::-webkit-scrollbar { display:none; }
+html.windows-desktop .desk-guide .guide-space { position:relative; height:calc(var(--rows) * 69 * var(--mac)); }
+html.windows-desktop .desk-guide .guide-row:not(#z) { position:absolute; inset:calc(var(--row) * 69 * var(--mac)) 0 auto; display:grid; grid-template-columns:calc(228 * var(--mac)) minmax(0,1fr); gap:calc(10 * var(--mac)); height:calc(64 * var(--mac)); }
+html.windows-desktop body .desk-guide .guide-channel:not(#z) { display:flex; align-items:center; justify-content:flex-start; gap:calc(8 * var(--mac)); box-sizing:border-box; width:100%; height:100%; padding:0 calc(10 * var(--mac)); overflow:hidden; border-radius:var(--cell); background:rgba(0,0,0,.28); box-shadow:inset 0 0 0 1px rgba(255,255,255,.09); text-align:start; }
+html.windows-desktop .desk-guide .guide-channel strong { flex:1; min-width:0; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; font-size:calc(21 * var(--mac)); font-weight:600; line-height:1.2; }
+html.windows-desktop .desk-guide .guide-channel > .symbol { color:#ffd60a; font-size:calc(18 * var(--mac)); }
+html.windows-desktop .desk-guide .guide-logo { position:relative; flex:none; display:grid; place-items:center; box-sizing:border-box; width:calc(48 * var(--mac)); height:calc(34 * var(--mac)); padding:calc(3.4 * var(--mac)); overflow:hidden; border-radius:calc(7.5 * var(--mac)); background:rgba(255,255,255,.09); color:rgba(255,255,255,.92); font-size:calc(14.4 * var(--mac)); font-weight:700; }
+html.windows-desktop .desk-guide .guide-logo:has(.pictured) { color:transparent; }
+html.windows-desktop .desk-guide .guide-logo .sleeve:not(#z) { position:absolute; inset:calc(3.4 * var(--mac)); display:block; width:auto; height:auto; min-width:0; min-height:0; aspect-ratio:auto; margin:0; padding:0; border:0; border-radius:0; background:none; box-shadow:none; }
+html.windows-desktop .desk-guide .guide-logo .sleeve > :not(img) { display:none; }
+html.windows-desktop .desk-guide .guide-logo .sleeve img:not(#z) { position:static; display:block; width:100%; height:100%; margin:0; padding:0; object-fit:contain; border-radius:0; }
+html.windows-desktop .desk-guide .guide-logo .sleeve:not(.pictured) img { opacity:0; }
+html.windows-desktop .desk-guide .guide-track:not(#z) { position:relative; border-radius:var(--cell); background:rgba(255,255,255,.035); box-shadow:inset 0 0 0 1px rgba(255,255,255,.06); overflow:visible; }
+html.windows-desktop .desk-guide .guide-track > span:not(#z) { display:flex; align-items:center; height:100%; padding:0 0 0 calc(13 * var(--mac)); color:rgba(255,255,255,.55); font-size:calc(19 * var(--mac)); }
+html.windows-desktop body .desk-guide .guide-track button:not(#z) {
+  --at:0; container-type:inline-size; position:absolute; inset:0 auto 0 calc(var(--left) * 100%); display:block; box-sizing:border-box; width:max(1px,calc(var(--width) * 100% - 3 * var(--mac))); padding:calc(7 * var(--mac)) calc(13 * var(--mac)) 0 calc(10 * var(--mac)); overflow:hidden;
+  border-radius:var(--cell); background:rgba(255,255,255,.06); box-shadow:none; text-align:start; font-size:calc(21 * var(--mac)); font-weight:500;
+}
+html.windows-desktop body .desk-guide .guide-track .on-air:not(#z) { padding-inline-start:calc(13 * var(--mac)); background:linear-gradient(color-mix(in srgb,var(--accent-guide) 12%,transparent) 0 0) 0 0/calc(var(--done) * 100%) 100% no-repeat,color-mix(in srgb,var(--accent-guide) 16%,transparent); font-weight:600; }
+html.windows-desktop .desk-guide .guide-track .on-air::before { content:""; position:absolute; inset:0 auto 0 0; width:calc(3 * var(--mac)); background:color-mix(in srgb,var(--accent-guide) 90%,transparent); }
+html.windows-desktop .desk-guide .guide-track button::after { content:""; position:absolute; inset:0; border-radius:inherit; box-shadow:inset 0 0 0 1px rgba(255,255,255,.10); background:linear-gradient(color-mix(in srgb,var(--accent-guide) 85%,transparent) 0 0) 0 100%/calc(var(--done,0) * 100%) calc(2.5 * var(--mac)) no-repeat; pointer-events:none; }
+html.windows-desktop .desk-guide .guide-track .on-air::after { box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent-guide) 38%,transparent); }
+html.windows-desktop .desk-guide .guide-track button > :not(#z) { display:block; max-width:none; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+html.windows-desktop .desk-guide .guide-track button small:not(#z) { margin:0 0 calc(2 * var(--mac)); color:rgba(255,255,255,.55); font-size:calc(18 * var(--mac)); font-weight:400; line-height:1.2; font-variant-numeric:tabular-nums; }
+html.windows-desktop .desk-guide .guide-track .on-air small:not(#z) { color:var(--accent-guide); }
+@container (max-width:74px) { html.windows-desktop .desk-guide .guide-track button small:not(#z) { display:none; } }
+@container (max-width:30px) { html.windows-desktop .desk-guide .guide-track button span { display:none; } }
+html.windows-desktop body .desk-guide .guide-channel:not(#z):focus { background:color-mix(in srgb,var(--accent-guide) 22%,transparent); box-shadow:inset 0 0 0 var(--line) var(--selection); }
+html.windows-desktop body .desk-guide .guide-track button:not(#z):focus { background-color:rgba(255,255,255,.15); }
+html.windows-desktop body .desk-guide .guide-track .on-air:not(#z):focus { background-color:color-mix(in srgb,var(--accent-guide) 28%,transparent); }
+html.windows-desktop .desk-guide .guide-track button:focus::after { box-shadow:inset 0 0 0 var(--line) var(--selection); }
+html.windows-desktop body .desk-guide :is(.guide-pill,.guide-turn,.guide-close,.guide-search,.guide-actions button):not(#z):focus-visible { box-shadow:inset 0 0 0 var(--line) var(--selection); }
+html.windows-desktop .desk-guide .guide-preview:not(#z) { flex:none; display:block; min-height:calc(79 * var(--mac)); margin-top:calc(8 * var(--mac)); padding-top:calc(9 * var(--mac)); border-top:1px solid rgba(255,255,255,.14); }
+html.windows-desktop .desk-guide .guide-preview > * { margin:0 0 calc(3 * var(--mac)); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+html.windows-desktop .desk-guide .guide-preview > strong { display:block; font-size:calc(23 * var(--mac)); font-weight:700; }
+html.windows-desktop .desk-guide .guide-preview > p { color:rgba(255,255,255,.55); font-size:calc(19 * var(--mac)); }
+html.windows-desktop .desk-guide .guide-facts { display:flex; align-items:baseline; gap:calc(8 * var(--mac)); color:rgba(255,255,255,.55); font-size:calc(19 * var(--mac)); font-weight:500; font-variant-numeric:tabular-nums; }
+html.windows-desktop .desk-guide .guide-facts :is(b,em) { color:var(--accent-guide); font-style:normal; font-weight:500; }
+html.windows-desktop .desk-guide .guide-facts em { font-size:calc(18 * var(--mac)); font-weight:600; }
+html.windows-desktop .desk-guide .guide-empty { flex:1; display:grid; place-content:center; justify-items:center; gap:calc(16 * var(--mac)); color:#fff; font-size:calc(23 * var(--mac)); }
+html.windows-desktop .desk-guide .guide-empty .symbol { color:var(--accent-guide); font-size:calc(64 * var(--mac)); }
+html.windows-desktop .desk-guide .guide-veil { position:absolute; inset:0; padding:calc(26 * var(--mac)); background:rgba(0,0,0,.32); }
+html.windows-desktop .desk-guide .guide-detail { display:flex; flex-direction:column; align-items:stretch; gap:calc(14 * var(--mac)); box-sizing:border-box; max-width:calc(940 * var(--mac)); max-height:100%; margin:0 auto; padding:calc(20 * var(--mac)) calc(24 * var(--mac)); border-radius:calc(20 * var(--desk-pt)); background:rgba(44,44,50,.86); box-shadow:var(--window),0 calc(13.5 * var(--mac)) calc(30 * var(--mac)) rgba(0,0,0,.45); }
+html.windows-desktop .desk-guide .guide-owner { display:flex; align-items:center; gap:calc(12 * var(--mac)); }
+html.windows-desktop .desk-guide .guide-owner .guide-logo { width:calc(58 * var(--mac)); height:calc(40 * var(--mac)); }
+html.windows-desktop .desk-guide .guide-owner strong { display:block; color:var(--accent-guide); font-size:calc(23 * var(--mac)); font-weight:600; }
+html.windows-desktop .desk-guide .guide-owner small { display:block; margin-top:calc(2 * var(--mac)); color:rgba(255,255,255,.55); font-size:calc(19 * var(--mac)); }
+html.windows-desktop .desk-guide .guide-detail h3:not(#z) { margin:0 0 calc(-8 * var(--mac)); color:#fff; font-size:calc(30 * var(--mac)); font-weight:700; line-height:1.2; }
+html.windows-desktop .desk-guide .guide-detail .guide-facts { font-size:calc(22 * var(--mac)); }
+html.windows-desktop .desk-guide .guide-detail > p { margin:0; overflow:hidden auto; max-height:calc(220 * var(--mac)); color:rgba(255,255,255,.88); font-size:calc(23 * var(--mac)); line-height:1.22; }
+html.windows-desktop .desk-guide .guide-actions { display:flex; gap:calc(12 * var(--mac)); margin-top:calc(2 * var(--mac)); }
+html.windows-desktop body .desk-guide .guide-actions button:not(#z) { display:inline-flex; align-items:center; gap:calc(9 * var(--mac)); padding:calc(11 * var(--mac)) calc(18 * var(--mac)); border-radius:calc(14 * var(--mac)); background:rgba(255,255,255,.08); box-shadow:inset 0 0 0 1px rgba(255,255,255,.16); font-size:calc(22 * var(--mac)); font-weight:600; }
+html.windows-desktop body .desk-guide .guide-actions .main:not(#z) { background:color-mix(in srgb,var(--accent-guide) 30%,transparent); box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent-guide) 80%,transparent); }
+html.windows-desktop body .desk-guide .guide-actions button:not(#z):is(:hover,:focus) { background:rgba(255,255,255,.16); }
+html.windows-desktop body .desk-guide .guide-actions .main:not(#z):is(:hover,:focus) { background:color-mix(in srgb,var(--accent-guide) 42%,transparent); }
+html.windows-desktop body[data-theme] dialog.guide-finder:not(#z)[open] { display:flex; flex-direction:column; align-items:flex-start; gap:calc(12 * var(--mac)); box-sizing:border-box; width:min(92vw,calc(900 * var(--mac))); max-height:calc(100vh - 80 * var(--mac)); margin:auto; padding:calc(24 * var(--mac)); border:0; border-radius:calc(26 * var(--mac)); background:rgba(44,44,50,.86); backdrop-filter:blur(calc(30 * var(--mac))) saturate(1.25); box-shadow:var(--window); color:#fff; font-size:calc(23 * var(--mac)); line-height:1.2; }
+html.windows-desktop .guide-finder > * { margin:0; }
+html.windows-desktop .guide-finder h2:not(#z) { font-size:calc(30 * var(--mac)); font-weight:700; }
+html.windows-desktop .guide-finder > small { font-size:calc(19 * var(--mac)); }
+html.windows-desktop .guide-finder > p:empty { display:none; }
+html.windows-desktop .guide-finder input:not(#z) { width:100%; box-sizing:border-box; padding:calc(11 * var(--mac)) calc(16 * var(--mac)); border:1px solid rgba(255,255,255,.14); border-radius:calc(14 * var(--mac)); background:rgba(0,0,0,.25); color:#fff; font-size:calc(23 * var(--mac)); outline:none; }
+html.windows-desktop .guide-finder input:focus { box-shadow:0 0 0 var(--line) var(--selection); }
+html.windows-desktop .guide-found { flex:1; min-height:0; width:100%; display:flex; flex-direction:column; align-items:flex-start; gap:calc(8 * var(--mac)); overflow:hidden auto; }
+html.windows-desktop .guide-found:empty { display:none; }
+html.windows-desktop body .guide-finder .desk-key:not(#z) { flex:none; display:grid; gap:calc(3 * var(--mac)); box-sizing:border-box; max-width:100%; min-height:0; margin:0; padding:calc(10 * var(--desk-pt)) calc(18 * var(--desk-pt)); border:0; border-radius:calc(14 * var(--desk-pt)); background:rgba(255,255,255,.10); box-shadow:inset 0 0 0 1px rgba(255,255,255,.18); color:#fff; font-size:calc(23 * var(--mac)); font-weight:600; text-align:start; }
+html.windows-desktop body .guide-finder .desk-key:not(#z):focus-visible { outline:none; box-shadow:inset 0 0 0 var(--line) var(--selection); }
+html.windows-desktop .guide-finder .desk-key small { font-size:calc(19 * var(--mac)); font-weight:400; }
+
+/* ---- Large, wide and listed titles: CatalogTitleCard.swift, and the keys of a lifted sleeve ---- */
+html.windows-desktop .posters:is([data-look=list],[data-look=wide]) .media-item:not(#z) { gap:calc(14 * var(--mac)); padding:calc(8 * var(--mac)); border:0; border-radius:calc(12 * var(--mac)); background:rgba(0,0,0,.46); box-shadow:none; overflow:hidden; }
+html.windows-desktop .posters:is([data-look=list],[data-look=wide]) .media-item:not(#z)::after { content:""; position:absolute; z-index:2; inset:0; border-radius:inherit; box-shadow:inset 0 0 0 1px rgba(255,255,255,.10); pointer-events:none; }
+html.windows-desktop .posters:is([data-look=list],[data-look=wide]) .media-item.lifted:not(#z) { background:rgba(0,0,0,.62); }
+html.windows-desktop .posters:is([data-look=list],[data-look=wide]) .media-item.lifted:not(#z)::after { box-shadow:inset 0 0 0 calc(4 * var(--mac)) var(--selection); }
+html.windows-desktop .catalog-foreground:is([data-look=list],[data-look=wide]) { display:none; }
+html.windows-desktop .posters[data-look=list] .media-item:not(#z) { padding-inline-end:calc(52 * var(--mac)); }
+html.windows-desktop .posters:is([data-look=list],[data-look=wide]) .poster-info:not(#z) { gap:calc(4 * var(--mac)); padding:0; letter-spacing:0; line-height:1.2; }
+html.windows-desktop .posters[data-look=wide] .poster-info:not(#z) { gap:calc(7 * var(--mac)); }
+html.windows-desktop .posters .poster-info strong:not(#z) { font-size:calc(22 * var(--mac)); font-weight:600; line-height:1.2; white-space:normal; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; }
+html.windows-desktop .posters[data-look=wide] .media-item:not(.panorama) .poster-info strong:not(#z) { -webkit-line-clamp:3; text-wrap:balance; }
+html.windows-desktop .posters .poster-info small:not(#z) { color:rgba(255,255,255,.74); font-size:calc(19 * var(--mac)); font-weight:400; }
+html.windows-desktop .posters .poster-info > span:not(#z) { color:rgba(255,255,255,.78); font-size:calc(19 * var(--mac)); font-weight:400; line-height:1.2; }
+html.windows-desktop .posters[data-look=wide] .media-item.panorama:not(#z) { padding:0; }
+html.windows-desktop .posters[data-look=wide] .panorama .sleeve:not(#z) { width:100%; height:100%; border-radius:0; background:none; box-shadow:none; }
+html.windows-desktop .posters[data-look=wide] .panorama .sleeve:not(#z):is(::before,::after) { content:none; }
+html.windows-desktop .posters[data-look=wide] .panorama .sleeve::before, html.windows-desktop .posters[data-look=wide] .panorama .sleeve::after { display:none; }
+html.windows-desktop .posters[data-look=wide] .panorama .sleeve img:not(#z) { inset:0; width:100%; height:100%; object-fit:cover; border-radius:0; }
+html.windows-desktop .posters[data-look=wide] .panorama .poster-info:not(#z) { inset:0; justify-content:flex-end; gap:calc(3 * var(--mac)); padding:0 calc(14 * var(--mac)) calc(12 * var(--mac)); background:linear-gradient(transparent 30%,rgba(0,0,0,.88)); }
+html.windows-desktop .posters:is([data-look=sleeves],[data-look=large]) .poster-info:not(#z) { height:calc(70 * var(--mac) * var(--profile-text,1)); padding:calc(8 * var(--mac)) calc(2 * var(--mac)) 0; overflow:hidden; }
+html.windows-desktop .posters:is([data-look=sleeves],[data-look=large]) .poster-info small:not(#z) { display:none; }
+html.windows-desktop .posters:is([data-look=sleeves],[data-look=large]) .poster-info strong:not(#z) { color:rgba(255,255,255,.9); }
+html.windows-desktop .lift-actions { position:absolute; z-index:3; top:calc(14 * var(--mac)); inset-inline-end:calc(13 * var(--mac)); display:none; gap:calc(8 * var(--mac)); pointer-events:auto; }
+html.windows-desktop .media-grid:has(.media-item:hover) ~ .lift-actions, html.windows-desktop body:has(.media-item.lifted:hover) .lift-actions, html.windows-desktop .catalog-foreground:hover .lift-actions { display:flex; }
+html.windows-desktop body .lift-actions button:not(#z) { display:grid; place-content:center; box-sizing:border-box; width:auto; min-width:0; height:calc(38 * var(--mac)); min-height:0; margin:0; padding:0 calc(11 * var(--mac)); border:0; border-radius:calc(9 * var(--mac)); background:rgba(70,70,74,.82); box-shadow:0 1px 2px rgba(0,0,0,.4); backdrop-filter:none; color:#fff; font-size:calc(23 * var(--mac)); }
+html.windows-desktop body .lift-actions button:not(#z):hover { background:rgba(105,105,110,.92); }
+html.windows-desktop .lift-actions .symbol { --sign:9; }
+html.windows-desktop .lift-actions [data-symbol=star] { color:#ffd60a; }
+html.windows-desktop .catalog .sidebar .side-row.starred:not(#z) > .symbol:first-child { color:#ffcc33; opacity:1; }
+
+/* ---- The windows: fluxSheet, a panel of glass above the screen it comes from, hardly darkened ---- */
+html.windows-desktop dialog:not(#play-dialog,#detail-dialog,.desk-guide,.zapping-panel,.list-loading,:has(.player-tracks,.player-settings))::backdrop { background:rgba(0,0,0,.34); backdrop-filter:none; }
+html.windows-desktop body[data-theme="glass"][data-glass="on"]:not(.profile-contrast) :is(#lists-dialog,#message-dialog:not(:has(.player-tracks,.player-settings)),#source-dialog,.personal-dialog:not(.zapping-panel),.guide-finder,.desk-decision):not(#z) {
+  background:rgba(38,38,43,.62); backdrop-filter:blur(calc(34 * var(--mac))) saturate(1.3); border:0; box-shadow:var(--window),0 calc(24 * var(--mac)) calc(70 * var(--mac)) rgba(0,0,0,.45);
+}
+html.windows-desktop :is(#lists-dialog,#message-dialog:not(:has(.player-tracks,.player-settings)),.personal-dialog:not(.zapping-panel)):not(#z) { box-sizing:border-box; padding:calc(22 * var(--desk-pt)); border-radius:calc(26 * var(--desk-pt)); color:#fff; font-size:calc(23 * var(--mac)); line-height:1.2; scrollbar-width:none; }
+html.windows-desktop #lists-dialog:not(#z) { width:calc(560 * var(--desk-pt)); max-width:92vw; max-height:min(90vh,calc(640 * var(--desk-pt))); overflow:hidden auto; }
+html.windows-desktop :is(#lists-dialog,#message-dialog,.personal-dialog)::-webkit-scrollbar { display:none; }
+html.windows-desktop :is(#lists-body,#message-dialog:not(:has(.player-tracks,.player-settings,.catalog-options)) #message-body):not(#z) { display:flex; flex-direction:column; align-items:stretch; gap:calc(7 * var(--desk-pt)); margin:0; padding:0; }
+html.windows-desktop :is(#lists-body,#message-body,.personal-dialog) > h2:not(#z) { margin:0; color:#fff; font-size:calc(30 * var(--mac)); font-weight:700; line-height:1.2; letter-spacing:0; }
+html.windows-desktop #lists-body > h2 + p:not(#z) { margin:calc(-3 * var(--desk-pt)) 0 0; color:rgba(255,255,255,.85); font-size:calc(23 * var(--mac)); font-weight:600; }
+html.windows-desktop #lists-body > .pinned-info:not(#z,[hidden]) { margin:0; color:#ffd60a; font-size:calc(22 * var(--mac)); font-weight:600; }
+html.windows-desktop #lists-body > .eyebrow:not(#z) { margin:calc(6 * var(--desk-pt)) 0 0; padding:0 calc(4 * var(--desk-pt)); color:rgba(255,255,255,.55); font-size:calc(18 * var(--mac)); font-weight:600; letter-spacing:calc(2 * var(--mac)); text-transform:uppercase; }
+html.windows-desktop #lists-body > div:not(.title-keys) { display:grid; gap:calc(7 * var(--desk-pt)); }
+html.windows-desktop .title-keys { display:flex; align-items:stretch; gap:calc(8 * var(--desk-pt)); margin:calc(5 * var(--desk-pt)) 0; }
+html.windows-desktop body .title-keys button:not(#z) { display:flex; flex-direction:column; align-items:center; gap:calc(5 * var(--desk-pt)); box-sizing:border-box; width:calc(112 * var(--desk-pt)); min-height:0; margin:0; padding:calc(10 * var(--desk-pt)) calc(2 * var(--desk-pt)) calc(6 * var(--desk-pt)); border:0; border-radius:calc(14 * var(--desk-pt)); background:rgba(255,255,255,.07); box-shadow:inset 0 0 0 1px rgba(255,255,255,.12); backdrop-filter:none; color:#fff; font-size:calc(19 * var(--mac)); font-weight:600; line-height:1.2; text-align:center; }
+html.windows-desktop .title-keys .symbol:not(#z) { width:auto; height:calc(22 * var(--desk-pt)); margin:0; font-size:calc(26 * var(--mac)); color:#fff; }
+html.windows-desktop .title-keys button { white-space:normal; }
+html.windows-desktop body dialog .assign-row:not(#z) { position:relative; display:flex; align-items:center; justify-content:flex-start; gap:calc(12 * var(--desk-pt)); box-sizing:border-box; width:100%; min-height:0; margin:0; padding:calc(11 * var(--desk-pt)) calc(14 * var(--desk-pt)); border:0; border-radius:calc(14 * var(--desk-pt)); background:rgba(255,255,255,.07); box-shadow:inset 0 0 0 1px rgba(255,255,255,.12); backdrop-filter:none; color:#fff; font-size:calc(23 * var(--mac)); font-weight:500; line-height:1.2; text-align:start; }
+html.windows-desktop dialog .assign-row .symbol:not(#z) { flex:none; width:auto; height:auto; margin:0; color:rgba(255,255,255,.55); font-size:calc(26 * var(--mac)); }
+html.windows-desktop dialog .assign-row [data-symbol=checkedfull]:not(#z) { color:#3cd3fe; }
+html.windows-desktop #lists-dialog .assign-row[aria-pressed] .symbol:last-child:not(:first-child,#z) { margin-inline-start:auto; color:#ffd60a; font-size:calc(22 * var(--mac)); }
+html.windows-desktop body dialog :is(.assign-row,.title-keys button):not(#z):is(:hover,:focus-visible) { background:rgba(255,255,255,.18); }
+html.windows-desktop body dialog :is(.assign-row,.title-keys button):not(#z):focus-visible { outline:none; box-shadow:inset 0 0 0 var(--line) var(--selection); }
+html.windows-desktop :is(#lists-dialog,#message-dialog:not(:has(.player-tracks,.player-settings)),.personal-dialog:not(.zapping-panel)) :is(input:not([type=checkbox],[type=radio],[type=range]),select,textarea):not(#z) { flex:1; box-sizing:border-box; min-width:0; min-height:0; margin:0; padding:calc(12 * var(--desk-pt)) calc(14 * var(--desk-pt)); border:0; border-radius:calc(14 * var(--desk-pt)); background:rgba(0,0,0,.22); box-shadow:none; color:#fff; font-size:calc(23 * var(--mac)); line-height:1.2; outline:none; }
+html.windows-desktop :is(#lists-dialog,#message-dialog,.personal-dialog:not(.zapping-panel)) :is(input,select,textarea):not(#z):focus { box-shadow:inset 0 0 0 var(--line) var(--selection); }
+html.windows-desktop dialog select option { background:#26262b; color:#fff; }
+html.windows-desktop dialog input::placeholder { color:rgba(255,255,255,.55); }
+html.windows-desktop #lists-body form.inline:not(#z) { display:flex; gap:calc(8 * var(--desk-pt)); margin:0; }
+html.windows-desktop body :is(#lists-dialog form,#message-dialog:not(:has(.player-tracks,.player-settings,.prefs-choice)) #message-body,.personal-dialog:not(.zapping-panel)) button:not(#z,.assign-row,.action-confirm,.action-cancel,.prefs-switch,.title-keys *,.media-item,.side-row,.desk-key) {
+  box-sizing:border-box; min-height:0; margin:0; padding:calc(10 * var(--desk-pt)) calc(18 * var(--desk-pt)); border:0; border-radius:calc(14 * var(--desk-pt)); background:rgba(255,255,255,.10); box-shadow:inset 0 0 0 1px rgba(255,255,255,.18); backdrop-filter:none; color:#fff; font-size:calc(23 * var(--mac)); font-weight:600; line-height:1.2;
+}
+html.windows-desktop body dialog:not(#play-dialog,.zapping-panel) button:is(.action-confirm,.action-cancel):not(#z) { align-self:flex-start; box-sizing:border-box; min-height:0; margin:0; padding:calc(10 * var(--desk-pt)) calc(18 * var(--desk-pt)); border:0; border-radius:calc(14 * var(--desk-pt)); box-shadow:none; color:#000; font-size:calc(23 * var(--mac)); font-weight:600; line-height:1.2; }
+html.windows-desktop body dialog:not(#play-dialog) button:is(.action-confirm,.action-cancel) .symbol { width:auto; height:auto; color:inherit; }
+html.windows-desktop body dialog:not(#play-dialog) button:is(.action-confirm,.action-cancel):not(#z):focus-visible { outline:none; box-shadow:0 0 0 var(--line) var(--selection); }
+html.windows-desktop #message-dialog:not(:has(.player-tracks,.player-settings)):not(#z) { width:calc(560 * var(--desk-pt)); max-width:92vw; max-height:90vh; overflow:hidden auto; }
+html.windows-desktop #message-dialog:has([data-choice]):not(:has(.player-tracks,.player-settings),#z) { width:min(92vw,calc(880 * var(--mac))); }
+html.windows-desktop #message-body > p:not(#z) { margin:0; color:rgba(255,255,255,.85); font-size:calc(22 * var(--mac)); line-height:1.25; }
+html.windows-desktop #message-dialog .prefs-choice[data-choice]:not(#z,[hidden]) { display:flex; flex-wrap:wrap; gap:calc(7 * var(--desk-pt)); margin:calc(5 * var(--desk-pt)) 0 0; padding:0; border:0; }
+html.windows-desktop #message-dialog:not(:has(.player-settings)) .prefs-choice > legend:not(#z) { float:left; width:100%; margin:0; padding:0; color:rgba(255,255,255,.78); font-size:calc(22 * var(--mac)); font-weight:600; }
+html.windows-desktop body #message-dialog:not(:has(.player-settings)) .prefs-choice > button:not(#z) { box-sizing:border-box; min-height:0; margin:0; padding:calc(8 * var(--desk-pt)) calc(13 * var(--desk-pt)); border:0; border-radius:99px; background:rgba(255,255,255,.08); box-shadow:inset 0 0 0 1px rgba(255,255,255,.14); backdrop-filter:none; color:#fff; font-size:calc(22 * var(--mac)); font-weight:400; line-height:1.2; }
+html.windows-desktop body #message-dialog:not(:has(.player-settings)) .prefs-choice > button[aria-pressed=true]:not(#z) { background:rgba(60,211,254,.34); box-shadow:inset 0 0 0 1px rgba(60,211,254,.85); font-weight:600; }
+html.windows-desktop body #message-dialog:not(:has(.player-settings)) .prefs-choice > button:not(#z):focus-visible { outline:none; box-shadow:inset 0 0 0 var(--line) var(--selection); }
+
+/* A source is added in the form of the Mac, whose text keeps the sizes of macOS. */
+html.windows-desktop #source-dialog:not(#z)[open] { --fine:max(1px,.1302vh); display:block; inset:0; box-sizing:border-box; width:min(94vw,calc(680 * var(--fine))); height:fit-content; min-height:0; max-height:94vh; margin:auto; padding:0; overflow:hidden auto; scrollbar-width:none; border-radius:calc(26 * var(--desk-pt)); color:#fff; font-size:calc(13 * var(--fine)); line-height:1.25; }
+html.windows-desktop #source-dialog .source-layout:not(#z) { display:flex; flex-direction:column; align-items:stretch; gap:calc(18 * var(--fine)); box-sizing:border-box; width:auto; height:auto; min-height:0; margin:0; padding:calc(26 * var(--fine)); }
+html.windows-desktop #source-dialog .source-intro:not(#z) { display:grid; grid-template-columns:auto 1fr; justify-items:start; align-items:center; gap:calc(4 * var(--fine)) calc(12 * var(--fine)); text-align:start; padding:0 0 calc(18 * var(--fine)); border-bottom:1px solid rgba(255,255,255,.14); }
+html.windows-desktop #source-dialog .big-symbol:not(#z) { grid-area:1/1/3/2; display:grid; place-content:center; width:auto; height:auto; margin:0; color:#3cd3fe; font-size:calc(28 * var(--fine)); }
+html.windows-desktop #source-dialog h1:not(#z) { grid-area:1/2; align-self:end; margin:0; font-size:calc(17 * var(--fine)); font-weight:600; line-height:1.2; letter-spacing:0; }
+html.windows-desktop #source-dialog .source-intro > p:not(#z) { grid-area:2/2; align-self:start; margin:0; max-width:none; color:rgba(255,255,255,.55); font-size:calc(12 * var(--fine)); }
+html.windows-desktop #source-dialog .source-intro > :is(.eyebrow,small) { display:none; }
+html.windows-desktop #source-dialog .switch:not(#z) { grid-area:3/1/4/3; justify-self:stretch; display:grid; grid-template-columns:repeat(3,1fr); gap:0; margin:calc(14 * var(--fine)) 0 0; padding:calc(2 * var(--fine)); border:0; border-radius:calc(8 * var(--fine)); background:rgba(255,255,255,.10); box-shadow:none; }
+html.windows-desktop body #source-dialog .switch button:not(#z) { min-height:0; margin:0; padding:calc(4 * var(--fine)) 0; border:0; border-radius:calc(6 * var(--fine)); background:none; box-shadow:none; color:#fff; font-size:calc(13 * var(--fine)); font-weight:400; line-height:1.25; }
+html.windows-desktop body #source-dialog .switch button[aria-pressed=true]:not(#z) { background:rgba(255,255,255,.24); font-weight:500; }
+html.windows-desktop #source-dialog #source-form:not(#z.z) { display:flex; flex-direction:column; gap:calc(13 * var(--fine)); margin:0; padding:0; overflow:visible; border:0; border-radius:0; background:none; box-shadow:none; backdrop-filter:none; }
+html.windows-desktop #source-dialog fieldset:not([hidden]) { display:grid; gap:calc(5 * var(--fine)); }
+html.windows-desktop #source-dialog #source-form label { margin:calc(8 * var(--fine)) 0 0; color:#fff; font-size:calc(12 * var(--fine)); font-weight:500; }
+html.windows-desktop #source-dialog #source-form fieldset > label:first-child { margin-top:0; }
+html.windows-desktop #source-dialog #source-form :is(input:not([type=checkbox]),select) { box-sizing:border-box; min-height:0; margin:0; padding:calc(7 * var(--fine)) calc(10 * var(--fine)); border:1px solid rgba(255,255,255,.12); border-radius:calc(9 * var(--fine)); background:rgba(0,0,0,.25); color:#fff; font-size:calc(13 * var(--fine)); line-height:1.3; outline:none; }
+html.windows-desktop #source-dialog #source-form :is(input,select):focus { box-shadow:0 0 0 max(2px,var(--line)) var(--selection); }
+html.windows-desktop #source-dialog #source-form small { margin:0; color:rgba(255,255,255,.55); font-size:max(11px,calc(10 * var(--fine))); }
+html.windows-desktop #source-dialog #source-form .inline { display:flex; align-items:center; gap:calc(8 * var(--fine)); }
+html.windows-desktop body #source-dialog #show-password:not(#z) { display:grid; place-content:center; width:calc(44 * var(--fine)); min-height:0; height:calc(32 * var(--fine)); margin:0; padding:0; border:0; border-radius:calc(8 * var(--fine)); background:rgba(255,255,255,.14); box-shadow:none; color:#fff; font-size:calc(14 * var(--fine)); }
+html.windows-desktop #source-dialog #source-options { order:2; margin:0; font-size:calc(13 * var(--fine)); }
+html.windows-desktop #source-dialog #source-result { order:3; margin:0; }
+html.windows-desktop #source-dialog #source-result:empty { display:none; }
+html.windows-desktop #source-dialog .source-actions:not(#z) { order:4; display:flex; flex-direction:row-reverse; justify-content:space-between; margin:calc(5 * var(--fine)) 0 0; padding:calc(18 * var(--fine)) 0 0; border-top:1px solid rgba(255,255,255,.14); }
+html.windows-desktop body #source-dialog .source-actions button:not(#z.z) { min-height:0; margin:0; padding:calc(6 * var(--fine)) calc(14 * var(--fine)); border:0; border-radius:calc(8 * var(--fine)); box-shadow:none; color:#000; font-size:calc(13 * var(--fine)); font-weight:500; line-height:1.25; }
+html.windows-desktop body #source-dialog button:not(#z):focus-visible { outline:none; box-shadow:0 0 0 max(2px,var(--line)) var(--selection); }
+
+/* ---- Last touches of the player: the time of the bar, and nothing under an open panel ---- */
+html.windows-desktop #play-dialog .play-progress small:not(#z) { font-size:calc(20.5 * var(--mac)); font-weight:400; font-variant-numeric:tabular-nums; }
+html.windows-desktop:has(.zapping-panel[open]) #play-dialog :is(.play-tray,.player-head):not(#z) { opacity:0; pointer-events:none; }
+html.windows-desktop:has(dialog[open] .player-tracks) #play-dialog .play-tray:not(#z) { opacity:0; pointer-events:none; }
+
+/* ---- The other themes colour the guide and the windows too; a grid never has a panel of its own ---- */
+html.windows-desktop body:not([data-theme="glass"],.profile-contrast) .catalog .grid-stage:not(#z) { background:none; border-color:transparent; box-shadow:none; backdrop-filter:none; }
+html.windows-desktop body:not([data-theme="glass"],.profile-contrast) :is(.desk-guide .guide-panel,.guide-finder,.desk-decision,#lists-dialog,#source-dialog,#message-dialog:not(:has(.player-tracks,.player-settings)),.personal-dialog:not(.zapping-panel)):not(#z) { background:var(--glass); }

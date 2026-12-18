@@ -127,6 +127,18 @@ export function icon(name) {
   const e = document.createElement("i");
   e.className = "symbol";
   e.setAttribute("aria-hidden", "true");
+  // Windows wears the signs of the Mac application (windows-symbols.mjs), sized by the text.
+  const drawn = globalThis.dockSymbols?.[name];
+  if (drawn) {
+    const [w, h, art] = drawn;
+    e.classList.add("drawn");
+    e.dataset.symbol = name;
+    e.innerHTML = '<svg viewBox="' + [-w / 2, -h / 2, w, h].join(" ") + '">' + art + "</svg>";
+    // Set from here: the content policy of the application refuses a style written in the markup.
+    e.firstChild.style.width = w / 100 + "em";
+    e.firstChild.style.height = h / 100 + "em";
+    return e;
+  }
   e.innerHTML =
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
     (shapes[name] || shapes.file) +
@@ -298,9 +310,18 @@ export function storePlayback(viewed, progress) {
 export function textCount(n, one, many) {
   return n.toLocaleString(interfaceLocale) + " " + uiText(n === 1 ? one : many);
 }
-export function setBackdrop(space, custom, original, portrait, fullWidth = 3840) {
+export function setBackdrop(space, custom, original, portrait, fullWidth = 3840, shape = "") {
   document.body.dataset.space = space;
   const wall = $("#wall");
+  // Windows fades the picture of a title into its colour, as the Mac does (windows-look.mjs).
+  if (shape && globalThis.dockLook) {
+    const picture = safeImage(custom);
+    if (picture) {
+      globalThis.dockLook.backdrop(wall, picture, shape === "wide", document.body.dataset.motion === "off");
+      return;
+    }
+  }
+  globalThis.dockLook?.leave(wall);
   wall.classList.toggle("poster-wall", Boolean(portrait));
   if (!custom) {
     wall.replaceChildren();

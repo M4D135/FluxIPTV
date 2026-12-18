@@ -1,5 +1,29 @@
 # Suivi du travail — Dock IPTV (anciennement FLUX IPTV)
 
+## 18 décembre · 0.9.83 (127) — Windows reprend le dessin du Mac
+
+David, 18/12 : « la version windows est horrible, elle devait etre 100% pixel perfect comme la version macosx ! »
+
+- Tous les écrans de Windows sont redessinés d'après les captures et les mesures de l'application Mac : accueil,
+  catalogues (jaquettes, grandes, larges, liste), chaînes, fiches, favoris, recherche, guide, lecteur, réglages,
+  réglages du lecteur et fenêtres. Le point du Mac devient `--mac` en CSS : tout suit la taille de la fenêtre.
+- `web/windows.css` porte l'apparence, `windows-symbols.mjs` les pictogrammes redessinés, `windows-look.mjs` le fond
+  d'un titre fondu dans sa couleur, `windows-settings.mjs` et `windows-guide.mjs` les deux écrans dont la structure
+  change. `boot.js` ne les charge que sous Windows.
+- Police Inter 4.1 (licence OFL, accord de David) : San Francisco et SF Symbols ne sortent pas des appareils Apple.
+- La jaquette survolée montre l'étoile et « … », comme sur le Mac. Un clic droit ouvre « Favoris, listes et dock »,
+  qui mène à l'affichage du catalogue. Dans le guide, la flèche gauche depuis une chaîne rend la main à la colonne.
+- La politique de contenu d'Electron refuse un `style` écrit dans le balisage : les tailles des pictogrammes se posent
+  par le script. Un banc sans cette politique ne le voit pas.
+
+Linux et Android TV : 36 écrans comparés à la 0.9.82, identiques. Le paquet Android n'emporte ni la feuille de style
+ni la police de Windows. Mac et Apple TV ne changent pas.
+Essais : `ports/desktop/parity.mjs` garde les mesures prises sur le Mac (moins d'un point d'écart) et suit le nouveau
+trajet au clavier ; 256 essais web et neuf bancs navigateur.
+
+Réglages du Mac encore absents de Windows : couleurs des écrans, image du titre, portée du thème, jaquettes affichées
+et leur réserve, bibliothèques automatiques, sous-dossiers du dock.
+
 ## 18 décembre · 0.9.82 (126) — Lancement, fiche d’épisode et barre de lecture sur Android TV
 
 David, 18/12 : « sur android au lancement? pendant 10s on a ça, ensuite ça va », avec une photo de

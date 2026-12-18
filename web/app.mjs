@@ -3,6 +3,7 @@ import { t as uiText, interfaceLocale, setInterfaceLanguage, staticTranslations 
 import {checkPlatformUpdate, installedRelease} from "./platform-update.mjs";
 import {displayDefaults, deskScale, posterLayout, channelLayout, catalogGroups, catalogComparator, headings} from "./windows-display.mjs";
 import {historyRows,showGuide,guideShortcuts,displayPanel} from "./windows-catalog.mjs";
+import {deskGuide} from "./windows-guide.mjs";
 import {
   readSections,
   saveSections,
@@ -409,6 +410,8 @@ function readRoom(path) {
 let projection, projectionJob, visibleItems = [], observation;
 let versionPreferences = storeGet("versions", {version: 1, choices: {}});
 let activeQuery = normalizeCatalogQuery(), queryLanguages = [], resultSelection;
+// Windows: how the titles stand, and the choice of several, opened from the menu of a title.
+let showDisplay = null, selectSeveral = null;
 const revealedEpisodes = new Set(), itemHistoryKeys = new Map(), metadataCache = new Map();
 const sourceScope = () => portableScope(source?.filterID);
 const reference = item => itemReference(sourceScope(), projection?.stableID(item.id) || item.id);
@@ -485,6 +488,19 @@ function syncSleep() {
 function trackSettings() {
   return storeGet("tracks",library.activeProfile.portableState.audioPreferences);
 }
+/** What the settings of the Windows application show on their pages, where the others open a window. */
+const deskSettings={
+  get video() { return video; },
+  report:()=>player.report(), tracks:()=>player.tracks(true), select:manualTrack, preferences:trackSettings,
+  prefer(value) {
+    if(!storePut("tracks",value)) return false;
+    if(playbackPolicy) Object.assign(playbackPolicy,value);
+    player.applyPolicy();
+    return true;
+  },
+  positions:()=>Object.keys(storeGet("progress",{})).length,
+  clear:()=>writeWatchMaps({},{}),
+};
 function profileAudio() {
   audioPanel(trackSettings(),value=>{
     if(!storePut("tracks",value)) throw Error(uiText("Stockage plein"));
@@ -707,8 +723,12 @@ function rememberGuide(item,list) {
 }
 function desktopGuide(channels,selected) {
   const origin=source, version=projection;
+  const beside=globalThis.dockWindows && !$("#play-dialog").open ? main.querySelector(".catalog .sidebar") : null;
   stopPreview();
-  return showGuide({channels,selected,programmes:origin?.programmes?.bind(origin),
+  return (globalThis.dockWindows ? deskGuide : showGuide)({channels,selected,beside,logo:sleeve,
+    favorite:item=>{void keyFor(item);return favorites.Favoris.includes(itemHistoryKeys.get(projection?.stableID(item.id) || item.id));},
+    filter:beside && (subgroup || selectedRegions.map(code=>localeName(code,"live")).join(", ")),
+    programmes:origin?.programmes?.bind(origin),
     replay:archiveItem,remember:rememberGuide,
     play:item=>{if(origin===source && projection===version && permitted(item)) void openPlayer(item);}});
 }
@@ -716,41 +736,80 @@ function playingChannels() {
   return currentRows.some(i=>i.kind==="live" && i.id===nowPlaying?.id) ?
     currentRows.filter(i=>i.kind==="live") : projection?.byKind.live || [];
 }
+/** The drawer of the channels over the picture, with its arrows from one category to the next:
+    the one of the Mac (channelDrawer). */
 function channelPicker() {
-  const pool=playingChannels();
+  const playing=nowPlaying?.id;
   const list=openPersonalList(uiText("Liste des chaînes"),[],openItem);
-  list.body.replaceChildren();
+  const all=(projection?.byKind.live || []).filter(permitted), first=playingChannels();
+  const groups=[...new Set(all.map(i=>i.group).filter(Boolean))];
+  const own=first.length && first.length!==all.length && first.every(i=>i.group===first[0].group) ? first[0].group || "" : "";
+  const pages=[["",first.length && !own ? first : all],...groups.map(name=>[name,own===name ? first : all.filter(i=>i.group===name)])];
+  let page=Math.max(0,pages.findIndex(([name])=>name===own)), matches=pages[page][1];
   list.box.classList.add("zapping-panel");
-  const search=list.field(uiText("Rechercher une chaîne"));
+  const name=el("strong"), count=el("small"), names=el("div",null,"zapping-name");
+  names.append(name,count);
+  const turn=step=>{page=(page+step+pages.length)%pages.length;show();};
+  const head=el("div",null,"zapping-head");
+  head.append(namedButton(uiText("Catégorie précédente"),()=>turn(-1),"back"),names,
+    namedButton(uiText("Catégorie suivante"),()=>turn(1),"next"),
+    namedButton(uiText("Fermer la liste des chaînes"),list.close,"close"));
   const rows=el("div",null,"windows-channels");
-  list.body.append(rows);
-  let matches=pool;
-  function draw(from) {
-    rows.replaceChildren();
-    const start=Math.max(0,Math.min(from,Math.max(0,matches.length-50)));
-    if(start>0) rows.append(button(uiText("Précédente"),()=>draw(start-50),"back"));
-    for (const [offset,item] of matches.slice(start,start+50).entries()) {
-      const current=item.id===nowPlaying?.id;
-      const key=button(item.title,()=>{
-        list.close(); if(!current && permitted(item)) void openPlayer(item);
-      },current?"check":"live","side-row"+(current?" selected":""));
-      const logo=safeImage(item.art);
-      const copy=el("span",null,"channel-copy");
-      copy.append(el("strong",item.title),el("small",item.group||""));
-      key.replaceChildren(logo ? image(logo) : icon("live"),copy);
-      if (current) {key.append(icon("play"));key.setAttribute("aria-current","true");}
-      key.append(el("small",String(item.number ?? (matches===pool ? start+offset+1 : ""))));
-      rows.append(key);
-    }
-    if(start+50<matches.length) rows.append(button(uiText("Suivante"),()=>draw(start+50),"next"));
+  list.body.replaceChildren(head,rows,el("p",uiText("↑ ↓ choisir  ·  Entrée regarder  ·  ← → catégorie  ·  Échap fermer"),"zapping-keys"));
+  let from=0, to=0;
+  function row(item,index) {
+    const current=item.id===playing;
+    const key=button("",()=>{
+      list.close(); if(!current && permitted(item)) void openPlayer(item);
+    },null,"side-row"+(current?" selected":""));
+    const logo=safeImage(item.art), plate=el("span",null,"channel-logo"), copy=el("span",null,"channel-copy");
+    plate.append(logo ? image(logo) : icon("live"));
+    copy.append(el("strong",item.title),el("small",item.group||""));
+    key.append(plate,copy);
+    if (current) {const mark=el("span",null,"channel-playing");mark.append(icon("play"));key.append(mark);key.setAttribute("aria-current","true");}
+    key.append(el("small",String(item.number ?? index+1)));
+    key.dataset.index=index;
+    key.onpointermove=event=>{if (event.movementX || event.movementY) key.focus({preventScroll:true});};
+    return key;
   }
-  search.oninput=()=>{
-    const term=normalized(search.value.trim());
-    matches=term ? pool.filter(i=>normalized(i.title).includes(term)) : pool;
-    draw(0);
+  // Sixty rows at a time: a list of thirty thousand channels grows at the end that is reached.
+  function grow(step) {
+    if (step>0 && to<matches.length) {
+      const until=Math.min(matches.length,to+60);
+      rows.append(...matches.slice(to,until).map((item,n)=>row(item,to+n)));to=until;
+    } else if (step<0 && from>0) {
+      const start=Math.max(0,from-60), height=rows.scrollHeight;
+      rows.prepend(...matches.slice(start,from).map((item,n)=>row(item,start+n)));from=start;
+      rows.scrollTop+=rows.scrollHeight-height;
+    }
+  }
+  function show() {
+    matches=pages[page][1];
+    name.textContent=pages[page][0] || uiText(matches.length===all.length || own ? "Toutes les chaînes" : route()==="favoris" ? "Favoris" : "Liste des chaînes");
+    count.textContent=textCount(matches.length,"chaîne","chaînes");
+    const at=Math.max(0,matches.findIndex(i=>i.id===playing));
+    from=to=Math.max(0,at-30);rows.replaceChildren();grow(1);
+    const target=rows.querySelector(`[data-index="${at}"]`);
+    if (at) target?.scrollIntoView({block:"center"}); else rows.scrollTop=0;
+    target?.focus({preventScroll:true});
+  }
+  rows.onscroll=()=>{
+    if (rows.scrollTop+rows.clientHeight>rows.scrollHeight-400) grow(1);
+    if (rows.scrollTop<200) grow(-1);
   };
-  draw(pool.findIndex(item=>item.id===nowPlaying?.id)-4);
-  (rows.querySelector(".selected") || search).focus();
+  list.box.addEventListener("keydown",event=>{
+    const held=event.target.closest(".side-row");
+    const rtl=document.documentElement.dir==="rtl";
+    if (event.key==="ArrowLeft" || event.key==="ArrowRight") turn((event.key==="ArrowRight")!==rtl ? 1 : -1);
+    else if (event.key==="ArrowUp" || event.key==="ArrowDown") {
+      const index=Number(held?.dataset.index ?? from)+(event.key==="ArrowDown" ? 1 : -1);
+      if (index>=to) grow(1); else if (index<from) grow(-1);
+      const target=rows.querySelector(`[data-index="${index}"]`);
+      target?.focus({preventScroll:true});target?.scrollIntoView({block:"nearest"});
+    } else return;
+    event.preventDefault();event.stopPropagation();
+  });
+  show();
 }
 function programmeSearch() {
   const panel=openPersonalList(uiText("Rechercher dans le guide"),[],openItem);
@@ -1363,6 +1422,7 @@ async function addGeneralFavorite(item) {
 let favoriteStatusTimer;
 function filmFavorite(item) {
   const action = button(uiText("Favoris"), () => openCollection(item), "star", "favorite-control");
+  if (globalThis.dockWindows) { const hollow = icon("staroutline"); hollow.classList.add("hollow"); action.prepend(hollow); }
   keyFor(item).then((key) => { action.dataset.favoriteKey = key; updateStars(); });
   return onHold(action, () => addGeneralFavorite(item));
 }
@@ -1420,14 +1480,17 @@ async function openCollection(item) {
     return ok;
   }
   function toggleRow(container, label, symbol, selected, save) {
+    // On the Mac a circle says what is held, and the kind of the list stands at the end.
+    const sign = on => globalThis.dockWindows ? on ? "checkedfull" : "circle" : on ? "check" : symbol;
     const row = button(label, () => {
       const next = row.getAttribute("aria-pressed") !== "true";
       if (save(next)) {
         row.setAttribute("aria-pressed", String(next));
-        row.firstChild.replaceWith(icon(next ? "check" : symbol));
+        row.firstChild.replaceWith(icon(sign(next)));
       }
-    }, selected ? "check" : symbol, "assign-row");
+    }, sign(selected), "assign-row");
     row.setAttribute("aria-pressed", String(selected));
+    if (globalThis.dockWindows && (symbol !== "star" || label === uiText("Favoris"))) row.append(icon(symbol));
     container.append(row);
     return row;
   }
@@ -1501,7 +1564,16 @@ async function openCollection(item) {
   error.hidden = true;
   box.append(el("small", uiText("Listes"), "eyebrow"), listRows, createList,
     el("small", uiText("Dock"), "eyebrow"), dockRows, createDock(false), createDock(true), error);
-  box.append(button(uiText("Options du titre"),()=>{dialog.close(); itemTools(item);}));
+  const keys = [button(uiText("Options du titre"),()=>{dialog.close(); itemTools(item);},globalThis.dockWindows ? "ellipsis" : null)];
+  if (globalThis.dockWindows && launcher?.closest(".media-grid")) {
+    keys.push(button(uiText("Affichage"),()=>{dialog.close(); showDisplay?.();},"grid","catalog-presentation"));
+    if (!library.activeProfile.isChild) keys.push(button(uiText("Sélection multiple"),()=>{dialog.close(); selectSeveral?.();},"list"));
+  }
+  if (globalThis.dockWindows) {
+    const row = el("div", null, "title-keys");
+    row.append(...keys);
+    pinned.after(row);
+  } else box.append(...keys);
   listRows.querySelector("button")?.focus();
 }
 
@@ -2583,10 +2655,12 @@ function startPlayer(i, key, seconds, fallback=false) {
     playDialog.querySelector(".play-logo")?.remove();
     const live=i.kind==="live";
     const channelNumber=live ? i.number || (projection?.byKind.live.indexOf(i) ?? -1)+1 : 0;
-    const details=live ? [uiText("En direct").toUpperCase(),channelNumber ? "N° "+channelNumber : "",i.group]
-      : [i.year,i.duration,i.genre];
+    const details=live ? [channelNumber ? "N° "+channelNumber : "",i.group] : [i.year,i.duration,i.genre];
     if (live && safeImage(i.art)) names.before(image(safeImage(i.art),"play-logo"));
-    const meta=el("p",details.filter(Boolean).join(" · "),"play-meta");
+    const meta=el("p",details.filter(Boolean).join("  ·  "),"play-meta");
+    if (live) meta.prepend(el("strong",uiText("En direct").toUpperCase()));
+    const star=playDialog.querySelector(".player-star");
+    star.dataset.favoriteKey=i.seriesKey || key;updateStars();
     meta.classList.toggle("live",live);
     $("#play-title").after(meta);
   }
@@ -2686,6 +2760,18 @@ function sleeve(i, cls = "") {
   } else if (i.kind === "live") channelLogoFallback(cover, i);
   return cover;
 }
+/** The case of a sheet: under Windows its spine carries the name of the title, as on the Mac. */
+function sheetSleeve(i, cls = "") {
+  const cover = sleeve(i, cls);
+  if (globalThis.dockWindows) cover.prepend(el("span", i.title, "spine"));
+  return cover;
+}
+/** A fact of a title; the sheet of the Mac signs the year and the length. */
+function factBadge(text, sign) {
+  const fact = badge(text);
+  if (globalThis.dockWindows && sign) fact.prepend(icon(sign));
+  return fact;
+}
 // The sheet of a title has no key for the title before or after it: "pas de film suivant
 // precedent… ça fait des boutons supplementaire a gerer c pas pratique telecommande" (David,
 // 2/12), then, asked whether they stay where they were left, "vire" (3/12). Every version is
@@ -2707,10 +2793,12 @@ function filmSheet(i) {
   const preview = i.kind === "movie" ? filmPreview(i, detail, job.signal, trailerOptions()) : null;
   const top = el("div", null, "detail-top");
   const back = button(uiText("Retour au catalogue"), () => detail.close(), "back");
-  const options=globalThis.dockWindows ? namedButton(uiText("Options du titre"),()=>itemTools(i),"list")
+  const options=globalThis.dockWindows ? namedButton(uiText("Options du titre"),()=>itemTools(i),"books")
     : button(uiText("Options du titre"),()=>itemTools(i));
   if (globalThis.dockWindows) options.classList.add("title-options");
-  top.append(back,options,badge(i.kind === "series" ? uiText("Série") : uiText("Cinéma"), "orange"));
+  const nature = badge(i.kind === "series" ? uiText("Série") : uiText("Cinéma"), "orange");
+  if (globalThis.dockWindows) nature.prepend(icon(i.kind === "series" ? "series" : "movie"));
+  top.append(back,options,nature);
   const col = el("section", null, "detail-copy");
   const tags = el("div", null, "tags");
   const actions = el("div", null, "inline");
@@ -2719,7 +2807,7 @@ function filmSheet(i) {
   // The order of the Mac: read, favour, then the whole description as one icon key, then the
   // trailer (David, 6/12). The description waits for the synopsis it has to show.
   let synopsisText = "";
-  const describe = namedButton(uiText("Description complète"), () => notice(i.title, synopsisText), "list");
+  const describe = namedButton(uiText("Description complète"), () => notice(i.title, synopsisText), globalThis.dockWindows ? "text" : "list");
   describe.disabled = true;
   actions.append(primaryActions, describe);
   const previewControls = el("div", null, "film-action-slot");
@@ -2729,12 +2817,14 @@ function filmSheet(i) {
   const synopsis = el("section", null, "film-synopsis");
   const title = el("h1", i.title);
   title.title = i.title;
-  col.append(title, tags, actions, synopsis);
+  const crew = globalThis.dockWindows ? el("div", null, "film-crew") : null;
+  col.append(title, tags, actions, synopsis, ...(crew ? [crew] : []));
   const media = el("aside", null, "detail-poster");
-  media.append(sleeve(i));
+  media.append(sheetSleeve(i));
   const credits = el("section", null, "credits");
   box.dataset.layout = "film";
   box.replaceChildren(top, col, media, credits);
+  if (globalThis.dockWindows) box.append(el("p", uiText("Directions : choisir  ·  Valider : ouvrir  ·  Lecture : regarder  ·  Retour : fermer"), "sheet-keys"));
   primaryActions.firstElementChild.focus({preventScroll:true});
   const observers = [];
   function disconnectReaders() {
@@ -2807,10 +2897,10 @@ function filmSheet(i) {
     // The poster follows what the sheet knows of the title: when the provider had none and the
     // outside fills it, the sleeve is drawn again (lot 2, MISSION.md).
     const sleeveNow = media.querySelector(".sleeve");
-    if (safeImage(info.art) && sleeveNow && sleeveNow.dataset.art !== String(info.art)) sleeveNow.replaceWith(sleeve(info));
+    if (safeImage(info.art) && sleeveNow && sleeveNow.dataset.art !== String(info.art)) sleeveNow.replaceWith(sheetSleeve(info));
     tags.replaceChildren();
     for (const tag of [info.year, info.duration, info.rating && "★ " + info.rating, info.country, ...String(info.genre || "").split(/[,·]/)])
-      if (String(tag || "").trim()) tags.append(badge(String(tag).trim()));
+      if (String(tag || "").trim()) tags.append(factBadge(String(tag).trim(), tag === info.year ? "calendar" : tag === info.duration ? "clock" : ""));
     // What the stream holds, as its provider says it: definition, HDR, codec, sound (10/12).
     for (const tag of Array.isArray(info.technical) ? info.technical : []) tags.append(badge(tag, "tech"));
     keyFor(i).then(key => { if (!job.signal.aborted && !tags.querySelector(".watch-marker")) markItem(tags, key); });
@@ -2822,8 +2912,13 @@ function filmSheet(i) {
       fitSynopsis();
     }
     credits.replaceChildren();
+    crew?.replaceChildren();
     for (const [label, val] of [["Réalisation", info.director], ["Production", info.producer]]) {
-      if (val) credits.append(el("p", uiText(label) + "   " + val));
+      if (val && crew) {
+        const line = el("p", uiText(label));
+        line.append(el("span", String(val)));
+        crew.append(line);
+      } else if (val) credits.append(el("p", uiText(label) + "   " + val));
     }
     const cast = Array.isArray(info.cast) ? info.cast : String(info.cast || "").split(/[,;]/).filter(name => name.trim());
     if (!cast.length) return;
@@ -2937,13 +3032,20 @@ async function seriesScreen(i) {
   const first = resume || ordered.find(ep => !state(ep).completed) || ordered[0];
   box.replaceChildren();
   const art = safeImage(series.backdrop || series.art);
-  if (art) box.append(image(art, "detail-bg season-bg"));
+  // Under Windows the sheet stands over the backdrop of its title in the catalogue, as on the Mac.
+  const seasonWall = picture => {
+    if (!globalThis.dockLook) return image(picture, "detail-bg season-bg");
+    const wall = el("div", null, "detail-bg season-bg");
+    globalThis.dockLook.backdrop(wall, picture, true, true);
+    return wall;
+  };
+  if (art) box.append(seasonWall(art));
   const desktopSeries=!!globalThis.dockWindows;
   const rail = el("aside", null, "series-rail");
   const back = button(uiText(desktopSeries ? "Retour au catalogue" : "Retour"), () => detail.close(), "back");
   const picker = el("div", null, "series-seasons");
   picker.setAttribute("aria-label", uiText("Saisons"));
-  rail.append(back, button(uiText("Options du titre"), () => itemTools(i,entries.map(ep=>itemReference(sourceScope(),ep.id)))), sleeve(series, "series-cover"), picker);
+  rail.append(back, button(uiText("Options du titre"), () => itemTools(i,entries.map(ep=>itemReference(sourceScope(),ep.id)))), sheetSleeve(series, "series-cover"), picker);
   const column = el("section", null, "series-episodes");
   const heading = el("div", null, "series-count");
   const seasonNote = el("p", null, "series-season-note");
@@ -2961,9 +3063,16 @@ async function seriesScreen(i) {
     // Keep the same episode buttons and state. Only their layout and the arrow axes differ.
     const options=rail.querySelector("button:nth-child(2)");
     const seriesTitle=column.querySelector("h1");
-    rail.append(column.querySelector(".kind-series"),options);
+    const nature=column.querySelector(".kind-series");
+    nature.prepend(icon("series"));
+    rail.append(nature);
+    options.className="title-options";
+    options.replaceChildren(icon("books"));
+    options.title=uiText("Options du titre");
+    options.setAttribute("aria-label",options.title);
     side.replaceChildren(rail.querySelector(".series-cover"));
     column.replaceChildren(seriesTitle,panel,heading,seasonNote);
+    panel.titleOptions=options;
     box.append(rail,column,side,picker,grid);
     picker.onkeydown=event=>{
       const active=event.target.closest("[data-season]");
@@ -2991,9 +3100,9 @@ async function seriesScreen(i) {
   function dress() {
     box.querySelector(".season-bg")?.remove();
     const picture = safeImage(series.backdrop || series.art);
-    if (picture) box.prepend(image(picture, "detail-bg season-bg"));
+    if (picture) box.prepend(seasonWall(picture));
     const cover = (desktopSeries ? side : rail).querySelector(".sleeve");
-    if (cover) cover.replaceWith(sleeve(series, "series-cover"));
+    if (cover) cover.replaceWith(sheetSleeve(series, "series-cover"));
   }
   filmPreview(series, detail, job.signal, { ...trailerOptions(), hideWhenNone: true }).update(series, trailerSlot, side, true);
   const seasonName = n => n === "0" ? uiText("Spéciaux") : uiText("Saison %@", n);
@@ -3022,8 +3131,9 @@ async function seriesScreen(i) {
     const code = episodeCode(ep) || ep.title;
     still.append(badge(code));
     const tags = el("div", null, "tags");
-    for (const tag of [ep.duration, ep.released || series.year, (ep.rating || series.rating) && "★ " + (ep.rating || series.rating), ...String(series.genre || "").split(/[,·]/)]) {
-      if (tag?.trim()) tags.append(badge(tag.trim()));
+    const year = ep.released || series.year;
+    for (const tag of [...(desktopSeries ? [year, ep.duration] : [ep.duration, year]), (ep.rating || series.rating) && "★ " + (ep.rating || series.rating), ...String(series.genre || "").split(/[,·]/)]) {
+      if (tag?.trim()) tags.append(factBadge(tag.trim(), tag === year ? "calendar" : tag === ep.duration ? "clock" : ""));
     }
     for (const tag of Array.isArray(ep.technical) ? ep.technical : []) tags.append(badge(tag, "tech"));
     const actions = el("div", null, "inline");
@@ -3039,9 +3149,12 @@ async function seriesScreen(i) {
     const masked = spoiler(ep, keys.get(ep.id));
     if (masked) actions.append(button(uiText("Révéler cet épisode"), () => { revealedEpisodes.add(keys.get(ep.id)); display(String(ep.season ?? 1), ep.id); }));
     const synopsis = masked ? "" : ep.synopsis || series.synopsis;
-    if (synopsis) actions.append(namedButton(uiText("Description complète"), () => notice(ep.title, synopsis), "list"));
+    if (synopsis) actions.append(namedButton(uiText("Description complète"), () => notice(ep.title, synopsis), desktopSeries ? "text" : "list"));
     if (desktopSeries) {
-      actions.append(trailerSlot);
+      mark.classList.add("sign-only");
+      mark.title=mark.getAttribute("aria-label");
+      mark.querySelector(".symbol")?.replaceWith(icon(state(ep).completed ? "checkedfull" : "checked"));
+      actions.append(trailerSlot,panel.titleOptions);
       const name=[seasonName(shown.season),uiText("Épisode %@",ep.episode)];
       if (ep.title && ep.title!==name[1]) name.push(ep.title);
       panel.replaceChildren(tags,actions);
@@ -3136,6 +3249,7 @@ async function seriesScreen(i) {
     if (dest) { event.preventDefault(); event.stopPropagation(); dest.focus(); }
   };
   display(String(first?.season ?? numbers[0] ?? 1), first?.id);
+  if (desktopSeries) panel.querySelector(".accent")?.focus({preventScroll:true});
   const refreshAfterPlayer=()=>{if (detail.open && !job.signal.aborted) display(shown.season,shown.episode);};
   detail.addEventListener("flux-playback-return",refreshAfterPlayer);
   job.signal.addEventListener("abort",()=>detail.removeEventListener("flux-playback-return",refreshAfterPlayer),{once:true});
@@ -3243,9 +3357,12 @@ async function browse(path, previousRow) {
   reveal.hidden = !folded;
   if (folded) top.append(screenNavigation(leaveScreen, backLabel()));
   top.append(reveal, titles, searchBox);
-  top.append(namedButton(uiText("Filtres de recherche"), () => openFilters(kind, path), "search"));
+  // The Mac keeps one line above its catalogue: the filters belong to the search screen there, and
+  // what is rarer to the menu of a title and to the settings.
+  const filters = namedButton(uiText("Filtres de recherche"), () => openFilters(kind, path), windows ? "filter" : "search");
+  if (!windows || path === "recherche") top.append(filters);
   if (path === "recherche" && kind === "live") top.append(namedButton(uiText("Rechercher dans le guide"),programmeSearch,"clock"));
-  if (!library.activeProfile.isChild) {
+  if (!library.activeProfile.isChild && (!windows || resultSelection)) {
     const several = namedButton(uiText("Sélection multiple"), () => {
       if (resultSelection) selectionTools();
       else { resultSelection = new Map(); browse(path).then(() => keepRemote("[data-several]")); }
@@ -3254,8 +3371,8 @@ async function browse(path, previousRow) {
     top.append(several);
   }
   if (windows) {
-    const display = namedButton(uiText("Affichage"),()=>{
-      const dialog=$("#message-dialog"), body=$("#message-body");
+    showDisplay = () => {
+      const dialog=$("#message-dialog"), body=$("#message-body"), selected=lastFocus;
       body.replaceChildren(el("h2",uiText("Affichage")));
       let update;
       displayPanel(body,prefs,(key,value)=>{
@@ -3266,12 +3383,17 @@ async function browse(path, previousRow) {
       body.append(button(uiText("Terminé"),()=>dialog.close()));
       dialog.addEventListener("close",async()=>{
         await update;
-        if(route()===path && !dialog.open) main.querySelector(".catalog-presentation")?.focus({preventScroll:true});
+        if(route()!==path || dialog.open) return;
+        await gridDrawn;
+        lastFocus=selected; catalogGrid?.focusSelected();
       },{once:true});
       showDialog(dialog);
-    },"grid");
-    display.classList.add("catalog-presentation");
-    top.append(display);
+    };
+    selectSeveral = () => { resultSelection = new Map(); browse(path).then(() => main.querySelector("[data-several]")?.focus()); };
+    top.oncontextmenu = event => {
+      if (event.target.closest("input")) return;
+      event.preventDefault(); showDisplay();
+    };
   } else if (scope !== "direct") {
     // The list of the provider, A to Z, then the latest added first when the provider dates its
     // titles (« recupere le max d'informations depuis le flux iptv », David, 10/12).
@@ -3305,7 +3427,10 @@ async function browse(path, previousRow) {
     const horizontal = prefs.catalogScrollAxis === "horizontal";
     axisLabel.textContent = uiText(horizontal ? "Horizontal" : "Vertical");
     axisButton.setAttribute("aria-label", uiText("Défilement du catalogue") + " · " + axisLabel.textContent);
-    if(windows) axisButton.title = axisButton.getAttribute("aria-label");
+    if(windows) {
+      axisButton.title = axisButton.getAttribute("aria-label");
+      axisButton.querySelector(".symbol").replaceWith(icon(horizontal ? "across" : "direction"));
+    }
     axisButton.setAttribute("aria-pressed", String(horizontal));
   }
   axisButton.addEventListener("keydown", event => {
@@ -3313,10 +3438,11 @@ async function browse(path, previousRow) {
     event.preventDefault(); event.stopPropagation(); catalogGrid?.focusSelected();
   });
   syncAxisButton();
-  top.append(axisButton);
+  if (windows) top.insertBefore(axisButton, again); else top.append(axisButton);
   const zones = namedButton(uiText("Parcourir les zones"), cycleZone, "layout");
   zones.className = "pill catalog-zones";
-  zones.append(icon("remote"));
+  if (windows && globalThis.dockLook) zones.replaceChildren(...globalThis.dockLook.zones(["top", "column", "content", "dock"]));
+  else zones.append(icon("remote"));
   top.append(zones);
   const banner = el("div", null, "catalog-banner");
   const grid = el(
@@ -3600,7 +3726,7 @@ async function browse(path, previousRow) {
         }, {once: true});
         showDialog(d);
         (rows.get(selectedRegions[0]) || rows.get("")).focus();
-      }, "globe", "region",
+      }, windows && kind !== "live" ? "bubble" : "globe", "region",
     );
     const catInput = el("input");
     catInput.type = "search";
@@ -3615,7 +3741,21 @@ async function browse(path, previousRow) {
       const guide=guideShortcuts(frame,()=>desktopGuide(rows,lastFocus),windowsRoom);
       sideTop.after(guide);
     }
-    listRows.append(catInput, lang);
+    if (windows) {
+      const box = el("label", null, "side-filter");
+      box.append(icon("search"), catInput);
+      sideTop.parentNode.insertBefore(box, listRows);
+      // Titles without any known language leave nothing to choose: the Mac shows no row then.
+      if (kind === "live" || regions.some(code => code !== "unclassified")) {
+        if (selectedRegions.length > 1) {
+          lang.lastChild.textContent = localeName(selectedRegions[0], kind);
+          lang.append(el("small", "+" + (selectedRegions.length - 1)));
+        }
+        lang.classList.toggle("selected", selectedRegions.length > 0);
+        lang.append(icon("updown"));
+        side.insertBefore(lang, listRows);
+      }
+    } else listRows.append(catInput, lang);
     const starred = sideRow(
       uiText("Favoris"),
       () =>
@@ -3651,7 +3791,9 @@ async function browse(path, previousRow) {
     if (windowsRoom) {
       const label = {live:"Chaînes récentes",movie:"Derniers films vus",series:"Dernières séries vues"}[kind];
       const history=sideRow(uiText(label),()=>choose(()=>{sublist=":watched";subgroup="";}),
-        "clock",watched,0,"function watched");
+        "history",watched,0,"function watched");
+      // As the automatic lists of the Mac: none before anything was watched.
+      history.hidden = !watched;
       listRows.append(history);
       if (recent.length || Object.keys(viewed).length) {
         const load=async()=>{
@@ -3659,6 +3801,7 @@ async function browse(path, previousRow) {
           if(gen!==viewGeneration || route()!==path) return;
           const rows=historyRows(kind,index,recent,viewed);
           history.querySelector("small").textContent=String(rows.length);
+          history.hidden=!rows.length && !watched;
           if(watched) subset=rows;
           if(resume) subset=historyRows(kind,index,recent,viewed,true);
         };
@@ -3679,7 +3822,7 @@ async function browse(path, previousRow) {
               sublist = ":recents";
               subgroup = "";
             }),
-          "clock",
+          windows ? "history" : "clock",
           sublist === ":recents",
           null,
           "function",
@@ -3746,6 +3889,7 @@ async function browse(path, previousRow) {
   function raise(tile) {
     if (tile === raisedTile && catalogFront?.isConnected) return;
     clearCatalogFront();
+    if (windows) { raisedTile?.classList.remove("lifted"); tile?.classList.add("lifted"); }
     raisedTile = tile;
     // Fluide lifts nothing above the grid: the selection is a plain outline (David, 10/12).
     if (!tile || fluid()) return;
@@ -3757,9 +3901,24 @@ async function browse(path, previousRow) {
     for (const node of tile.children) face.append(node.cloneNode(true));
     face.querySelector(".channel-preview")?.remove();
     layer.append(face);
+    if (windows && kind !== "live") liftActions(layer, tile);
     document.body.append(layer);
     catalogFront = layer;
     positionZoom();
+  }
+  /** The star and the options of the sleeve under the pointer, as on the Mac. */
+  function liftActions(layer, tile) {
+    const item = rows.find(i => i.id === tile.dataset.catalogId);
+    if (!item) return;
+    const keys = el("div", null, "lift-actions");
+    for (const sign of [tile.classList.contains("is-favorite") ? "star" : "staroutline", "ellipsis"]) {
+      const key = namedButton(uiText("Favoris et listes"), () => openCollection(item), sign);
+      key.tabIndex = -1;
+      keys.append(key);
+    }
+    onHold(keys.firstChild, () => void addGeneralFavorite(item));
+    layer.append(keys);
+    layer.onmouseleave = event => { if (raisedTile === tile && !tile.contains(event.relatedTarget)) raise(null); };
   }
   grid.onscroll = positionZoom;
   let selectedTile;
@@ -3776,12 +3935,18 @@ async function browse(path, previousRow) {
       el("p", i.group || r.title, "eyebrow"),
       el("h2", i.title),
     );
-    const meta = [i.year, i.duration, i.genre].filter(Boolean).join(" · ");
-    if (meta) banner.append(el("p", meta));
+    const meta = [i.year, i.duration, windows ? String(i.genre || "").split(/\s*[·,/|;]\s*/).slice(0, 3).filter(Boolean).join(", ") : i.genre]
+      .filter(Boolean).join(windows ? "\u2002·\u2002" : " · ");
+    if (windows) {
+      const facts = el("p", meta, "facts"), note = Number(String(i.rating || "").replace(",", "."));
+      if (note) facts.append(el("span", uiText("Note %@", note.toLocaleString(interfaceLocale, {maximumFractionDigits:1})), "note"));
+      if (tile.classList.contains("is-favorite")) facts.append(icon("star"));
+      if (facts.childNodes.length) banner.append(facts);
+    } else if (meta) banner.append(el("p", meta));
     if (i.synopsis) banner.append(el("p", i.synopsis, "synopsis"));
     // In Fluide the picture of the screen stays still: a new picture behind the whole screen at
     // every key is most of what a box draws (David, 10/12).
-    if (!fluid()) dress(scope, i.backdrop || i.art);
+    if (!fluid()) dress(scope, i.backdrop || i.art, i.backdrop ? "wide" : "soft");
   }
   const tileMap = new Map();
   let drawRequest=0, previousSearch;
@@ -3866,7 +4031,7 @@ async function browse(path, previousRow) {
       b.append(cover);
       if (windows && kind!=="live" && (["list","wide"].includes(prefs.catalogLook) || prefs.sleeveNames==="shown")) {
         const info=el("span",null,"poster-info");
-        info.append(el("strong",i.title),el("small",[i.year,i.duration,i.genre].filter(Boolean).join(" · ")));
+        info.append(el("strong",i.title),el("small",[i.year,i.duration,String(i.genre||"").split(/\s*[·,/|;]\s*/).slice(0,2).filter(Boolean).join(", ")].filter(Boolean).join(" · ") || i.group || ""));
         if (prefs.catalogLook==="wide" && !wide && i.synopsis) info.append(el("span",i.synopsis));
         b.classList.toggle("panorama",!!wide);
         b.append(info);
@@ -3899,7 +4064,11 @@ async function browse(path, previousRow) {
         raise(b);
         previewItem(i, catalogFront?.querySelector(".sleeve") || cover);
       };
-      b.onmouseleave = () => { stopPreview(); if (raisedTile === b) raise(null); };
+      b.onmouseleave = event => {
+        if (catalogFront?.contains(event.relatedTarget)) return;
+        stopPreview();
+        if (raisedTile === b) raise(null);
+      };
       b.oncontextmenu = (e) => {
         e.preventDefault();
         openCollection(i);
@@ -3995,7 +4164,7 @@ function render(returnToDock = false, entry = undefined) {
       settings(
         {
           source,
-          profiles: profilePanel, audioPreferences:profileAudio, diagnostic:()=>diagnosticPanel(player.report(),globalThis.dockWindows ? ()=>player.report() : null),
+          profiles: profilePanel, audioPreferences:profileAudio, diagnostic:()=>diagnosticPanel(player.report(),globalThis.dockWindows ? ()=>player.report() : null), desk:deskSettings,
           child: library.activeProfile.isChild,
           prefs,
           quality: qualityState,
@@ -4187,15 +4356,16 @@ mountControls(
       row.append(rate);
       if (globalThis.dockWindows) {
         const close=()=>d.close();
-        const playback={video,row,timer:()=>timerPanel(sleepTimer,nowPlaying,syncSleep)};
+        const playback={video,row,item:nowPlaying,timer:sleepTimer,timed:syncSleep};
         const change=section=>{
-          const layout=settings({playback,prefs,save:savePref,goBack:close,source,
-            audioPreferences:profileAudio, diagnostic:()=>diagnosticPanel(player.report(),()=>player.report())},section,change);
+          const layout=settings({playback,prefs,save:savePref,goBack:close,source,quality:qualityState,television,
+            child:library.activeProfile.isChild,profiles:profilePanel,restoreCause:restoreCause(),desk:deskSettings},section,change);
           b.replaceChildren(layout);
           layout.querySelector(".sidebar .selected")?.focus({preventScroll:true});
         };
         change("Vidéo");
         showDialog(d);
+        b.querySelector(".sidebar .selected")?.focus({preventScroll:true});
         d.addEventListener("close",()=>{if(!d.open) b.replaceChildren();},{once:true});
         return;
       }

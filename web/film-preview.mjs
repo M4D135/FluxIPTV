@@ -18,7 +18,7 @@ export function filmPreview(item, dialog, signal, { online = () => true, languag
   // The key of the trailer holds its place from the opening of the sheet, as on the Mac: dimmed
   // while the search runs, plain when there is none, and the countdown runs along its foot (David,
   // 4/12 and 6/12). No ✕ key to stay on the sheet: any gesture cancels the countdown.
-  const trigger = button("", () => activate(), "play", "trailer-key");
+  const trigger = button("", () => activate(), globalThis.dockWindows ? "playbox" : "play", "trailer-key");
   const triggerText = document.createTextNode(uiText("Bande-annonce"));
   trigger.append(triggerText);
   const indicator = el("span", null, "preview-progress");

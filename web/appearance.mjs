@@ -11,7 +11,7 @@ import {
   showDialog,
 } from "./desktop.mjs";
 
-const spaces = {
+export const spaces = {
   all: "Tous les écrans",
   accueil: "Accueil",
   ...Object.fromEntries(Object.entries(rooms).map(([k, r]) => [k, r.label])),
@@ -47,7 +47,7 @@ const pictures = [
   ["store-2", "Galerie de verre"],
   ["store-3", "Comptoir Art déco"],
 ];
-const themes = {
+export const themes = {
   glass: "Verre",
   vivid: "Couleurs",
   smoked: "Fumé",
@@ -99,7 +99,7 @@ function preference(prefs, type, scope, defaultValue) {
     (local && local !== "follow" ? local : prefs[type + "_all"]) || defaultValue
   );
 }
-function themePreview(theme) {
+export function themePreview(theme) {
   const strip = el("span", null, "theme-preview");
   strip.dataset.theme = theme;
   strip.setAttribute("aria-hidden", "true");
@@ -167,7 +167,7 @@ const intervals = [
 let slideTimer;
 let slideKey = "";
 
-function slidesFor(prefs, scope) {
+export function slidesFor(prefs, scope) {
   const saved = prefs["slides_" + scope];
   return Array.isArray(saved)
     ? saved.filter((id) => pictures.some(([key]) => key === id))
@@ -204,7 +204,7 @@ function drawAlbum(prefs, room, scope) {
       });
   }, seconds * 1000);
 }
-export function showAppearance(prefs, room, media) {
+export function showAppearance(prefs, room, media, shape) {
   const art = preference(prefs, "art", room, "default");
   showLook(preference(prefs, "theme", room, "glass"));
   if (art === "slides" && !fluid()) {
@@ -221,7 +221,7 @@ export function showAppearance(prefs, room, media) {
   slideKey = "";
   const picture = pictures.some(([id]) => id === art) ? art : defaultArt[room];
   if (art === "none") setBackdrop("plain");
-  else if (media && art === "default") setBackdrop(room, media);
+  else if (media && art === "default") setBackdrop(room, media, null, null, 3840, shape);
   else setWallpaper(room, picture);
 }
 export function openStudio(prefs, save, first) {
@@ -432,4 +432,5 @@ export function openStudio(prefs, save, first) {
   draw();
   showDialog(dialog);
   selectedChoice()?.focus();
+  return dialog;
 }

@@ -43,7 +43,7 @@ export function mountControls(
     });
   }
   const time = el("span", null, "pill");
-  const programmes=native ? button(uiText("Programmes"),()=>canArchive?.() ? archive?.() : guide?.(),"guide","player-programmes") : null;
+  const programmes=native ? button(uiText("Programmes"),()=>canArchive?.() ? archive?.() : guide?.(),"stack","player-programmes") : null;
   if (native) head.append(programmes, full);
   else head.append(full,time);
   const foot = el("div", null, "play-tray glass"),
@@ -110,14 +110,24 @@ export function mountControls(
     end.textContent = live && lag > 2 ? "−" + playbackTime(lag) + " · " + uiText("Direct") : live || !range ? uiText("Direct") : playbackTime(range[1]);
     scrub.disabled = !range;
     if (range && !dragRange) scrub.value = String(Math.round(1000 * (shown - range[0]) / (range[1] - range[0])));
+    if (native) scrub.style.setProperty("--at", Number(scrub.value) / 10 + "%");
     const failed = video.dataset.failed === "true";
     playback.lastChild.textContent = failed ? uiText("Réessayer") : video.paused ? uiText("Lecture") : uiText("Pause");
-    playback.firstChild.textContent = failed ? "↻" : video.paused ? "▶" : "Ⅱ";
+    if (native) {
+      sign(playback, failed ? "refresh" : video.paused ? "play" : "pause");
+      sign(sound, video.muted ? "mute" : "loud");
+    } else playback.firstChild.textContent = failed ? "↻" : video.paused ? "▶" : "Ⅱ";
     sound.lastChild.textContent = video.muted ? uiText("Muet") : uiText("Son");
     if (!native) time.textContent = new Intl.DateTimeFormat(interfaceLocale, {
       hour: "2-digit",
       minute: "2-digit",
     }).format(new Date());
+  }
+  /** Windows draws the signs of the Mac: a key changes its own only when its state does. */
+  function sign(key, name) {
+    if (key.dataset.sign === name) return;
+    key.dataset.sign = name;
+    key.firstChild.replaceWith(icon(name));
   }
   function seek(delta) {
     const range = seekRange();
@@ -186,9 +196,10 @@ export function mountControls(
     window.addEventListener("blur", stop);
     return key;
   }
-  const channelList = control("Chaînes", icon("list"), channels);
+  const listSign = native ? "bullets" : "list";
+  const channelList = control("Chaînes", icon(listSign), channels);
   const guideButton = native ? control("Guide TV", icon("guide"),guide) : null;
-  const episodeList = control("Épisodes", icon("list"), () => episodes?.());
+  const episodeList = control("Épisodes", icon(listSign), () => episodes?.());
   const step = direction => video.dataset.kind === "live" ? changeChannel(direction) : changeEpisode?.(direction);
   const previous = control("Précédente", "◀", () => step(-1));
   const rewind = seekButton("−15 s", "↶", -1);
@@ -205,32 +216,40 @@ export function mountControls(
     actions.insertBefore(next,favorite);
     previous.classList.add("new-group");
     playback.classList.add("play-toggle");
-    previous.firstChild.textContent="⏮";
-    next.firstChild.textContent="⏭";
+    sign(previous,"previous");
+    sign(next,"following");
+    sign(rewind,"back15");
+    sign(forward,"ahead15");
+    sign(direct,"onair");
     favorite.classList.add("new-group");
+    favorite.classList.add("player-star");
+    favorite.firstChild.replaceWith(icon("staroutline"),icon("star"));
   }
-  const tracks=control("Langues", icon("list"), () => {
+  const tracks=control("Langues", icon(native ? "captions" : "list"), () => {
     const d = document.querySelector("#message-dialog"),
       box = document.querySelector("#message-body");
     const groups = controller.tracks();
-    box.replaceChildren(el("h2", uiText(native ? "Audio et sous-titres" : "Langues et sous-titres")));
+    const heading = el("h2", uiText(native ? "Audio et sous-titres" : "Langues et sous-titres"));
+    if (native) heading.prepend(icon("captionsfull"));
+    box.replaceChildren(heading);
     const columns=native ? el("div",null,"player-tracks") : box;
     if (native) box.append(columns);
     for (const [kind, arr] of Object.entries(groups)) {
-      if (!arr.length) continue;
+      if (!arr.length && !native) continue;
       const column=native ? el("section") : columns;
       if (native) columns.append(column);
       column.append(el("h3", kind==="audio" ? uiText("Audio") : uiText("Sous-titres"), "eyebrow"));
+      if (!arr.length) column.append(el("p", uiText(kind==="audio" ? "Ce flux n’annonce pas ses pistes audio." : "Ce flux n’annonce aucun sous-titre.")));
       for (const track of arr) {
         const key=button(track.id===-1 ? uiText("Désactivés") : track.label,()=>{
           controller.selectTrack(kind,track.id);
           d.close();
-        },track.selected ? "check" : null,"assign-row");
+        },track.selected ? (native ? "checkedfull" : "check") : native ? "circle" : null,"assign-row");
         if (native) key.setAttribute("aria-pressed",String(track.selected));
         column.append(key);
       }
     }
-    if (!groups.audio.length && !groups.subtitles.length)
+    if (!native && !groups.audio.length && !groups.subtitles.length)
       box.append(el("p", uiText("Le flux ne fournit pas de pistes supplémentaires.")));
     if (native) columns.onkeydown=event=>{
       const key=event.target.closest("button");
@@ -248,7 +267,8 @@ export function mountControls(
       if (!focus?.matches("button")) return;
       event.preventDefault();event.stopPropagation();focus.focus();
     };
-    box.append(button(uiText("Fermer"), () => d.close()));
+    if (native) heading.append(namedButton(uiText("Fermer"), () => d.close(), "close"));
+    else box.append(button(uiText("Fermer"), () => d.close()));
     showDialog(d);
     if (native) columns.querySelector('[aria-pressed="true"]')?.focus();
   });
@@ -256,7 +276,7 @@ export function mountControls(
   const fallbackButton=control("Autre version",icon("list"),()=>recoveryVersion?.());
   const archiveButton=control("Guide et replay",icon("clock"),()=>archive?.());
   const timerButton=openTimer && !native ? control("Minuterie",icon("clock"),openTimer) : null;
-  control("Réglages", icon("gear"), settings);
+  control("Réglages", icon(native ? "gearoutline" : "gear"), settings);
   const sound = control("Son", icon("audio"), () => {
     video.muted = !video.muted;
     refresh();

@@ -228,7 +228,10 @@ export function showGuide({channels, selected, programmes, play, replay, remembe
 }
 
 export function displayPanel(body, prefs, save, options) {
+  const only = options?.only;
+  if (only) options = undefined;
   function row(label, key, values) {
+    if (only && !only.includes(key)) return;
     const group=el("fieldset",null,"prefs-choice");
     group.dataset.choice=key;
     group.append(el("legend",t(label)));

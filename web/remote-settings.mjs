@@ -1,5 +1,5 @@
 import { t } from "./interface-language.mjs";
-import { el, button, showDialog } from "./desktop.mjs";
+import { el, button, icon, showDialog } from "./desktop.mjs";
 import { remoteProfiles, remoteActions, describeRemoteKey } from "./remote-controls.mjs";
 
 export function remoteSettings(remote) {
@@ -101,6 +101,7 @@ export function remoteSettings(remote) {
       // The name read aloud takes the place of what the key shows: it says both.
       key.setAttribute("aria-label", t("Affecter : %@", t(label)) + " · " + bound);
       key.append(el("span", t(label)), el("kbd", bound));
+      if (globalThis.dockWindows) key.append(icon("keyboard"));
       row.append(key);
       if (id !== "back") {
         const clear = button(t("Effacer"), () => {

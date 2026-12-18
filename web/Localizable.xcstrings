@@ -29024,6 +29024,70 @@
      }
     }
    }
+  },
+  "PC Windows": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "PC Windows"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Windows PC"
+     }
+    }
+   }
+  },
+  "Verre ambré et pictogrammes ivoire.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Verre ambré et pictogrammes ivoire."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Amber glass and ivory symbols."
+     }
+    }
+   }
+  },
+  "Émail bleu profond et liserés dorés.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Émail bleu profond et liserés dorés."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Deep blue enamel with gold trim."
+     }
+    }
+   }
+  },
+  "Dernière reprise ratée : %@.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Dernière reprise ratée : %@."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Last failed resume: %@."
+     }
+    }
+   }
   }
  },
  "version": "1.0"
