@@ -1,6 +1,7 @@
 // Windows desktop only: what the sheet of styles cannot draw alone. boot.js loads this file
 // before the application when the Electron bridge exists; Android TV and Linux never do.
 import "./windows-symbols.mjs";
+import "./windows-dock.mjs";
 
 const composed = new Map();
 const wanted = new WeakMap();

@@ -47,7 +47,9 @@ try {
     await offer.getByRole("button",{name:"Plus tard",exact:true}).click();
     await page.unroute(manifest);
   }
-  assert(await page.locator("#dock").evaluate(dock => getComputedStyle(dock).backdropFilter !== "none"));
+  // Windows wears the dock of the Mac: its glass is a plate of its own behind the icons.
+  assert(await page.locator(process.platform==="win32" ? "#dock .dock-plate" : "#dock").evaluate(dock => getComputedStyle(dock).backdropFilter !== "none"));
+  if (process.platform==="win32") await page.locator("#dock.dock-bar [data-room=direct][aria-current]").waitFor();
   assert.equal(await page.locator("#wall").evaluate(wall => getComputedStyle(wall).filter), "none");
   assert.equal(await page.locator("body").getAttribute("data-focus-look"), "halo");
   const settingsLink = page.getByRole("link", {name:"Réglages", exact:true});

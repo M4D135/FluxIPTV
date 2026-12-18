@@ -362,6 +362,7 @@ function savePref(k, v) {
   applyPrefs();
   if (k === "dockOrder" || k === "dockRecentCount" || k === "dockResume") drawDock(true);
   if (k === "magnify") highlightDock(dock.querySelector(".magnified"));
+  if (k === "magnify" && globalThis.dockBar && homeShelf && route() === "accueil" && source) showHomeShelf();
   if (route() === "reglages") dress("reglages");
 }
 function applyPrefs() {
@@ -1702,6 +1703,7 @@ function followKept(last) {
   if (icon) { homeKept = icon.kept; if (homeShelf) showHomeShelf(); } else if (last) pickHome(homeRoom);
 }
 function highlightDock(target) {
+  if (globalThis.dockBar) { globalThis.dockBar.refresh(); return; }
   const items = [...dock.querySelectorAll(".dock-item")];
   const home = route() === "accueil" || document.body.classList.contains("is-welcome");
   const selected = target || items.find(item => item === document.activeElement) ||
@@ -1724,7 +1726,7 @@ function pointDock(item) {
 }
 // A stationary pointer can cross a tile boundary when keyboard focus resizes the dock.
 dock.addEventListener("pointermove", e => {
-  if (e.pointerType === "touch") return;
+  if (e.pointerType === "touch" || globalThis.dockBar) return;
   const item = e.target.closest(".dock-item");
   if (item && !item.classList.contains("magnified")) pointDock(item);
 });
@@ -1750,6 +1752,40 @@ function giveDockBack(last) {
   const own = [...dock.children].find(item => dockName(item) === dockHeld.name);
   (dockHeld.stand = own || preferredDockItem())?.focus({ preventScroll: true });
   if (own || last) dockHeld = null;
+}
+/** What the menu and the gestures of the Windows dock change (windows-dock.mjs). */
+const dockDesk = {
+  prefs: () => prefs, save: savePref, recentCount: dockRecentCount, hover: pointDock,
+  theme: () => document.body.dataset.theme || "glass",
+  setTheme(theme) {
+    // A screen with a theme of its own keeps it apart from the others.
+    const own = "theme_" + dressed[0], alone = prefs[own] && prefs[own] !== "follow";
+    savePref(alone ? own : "theme_all", theme);
+    dress(...dressed);
+  },
+  orderRooms(order) {
+    savePref("dockOrder", order);
+    if (route() === "reglages" && section === "Dock") render();
+  },
+  orderKeys: (id, keys) => changeSection(id, entry => { entry.keys = [...keys, ...entry.keys.filter(key => !keys.includes(key))]; }),
+  setSymbol: (id, symbol) => changeSection(id, entry => { if (symbol) entry.symbol = symbol; else delete entry.symbol; }),
+  remove(tile) {
+    if (tile.kind === "shortcut") { changeSection(tile.section.id, entry => { entry.keys = entry.keys.filter(key => key !== tile.key); }); return; }
+    recent = recent.filter(key => key !== tile.key && viewed[key]?.seriesKey !== tile.key);
+    storePut("recents", recent);
+    drawDock(true);
+  },
+  settings() {
+    section = "Dock";
+    if (route() === "reglages") render(); else location.hash = "reglages";
+  },
+};
+function changeSection(id, change) {
+  const sections = readSections(), entry = sections.find(one => one.id === id);
+  if (!entry) return;
+  change(entry);
+  saveSections(sections);
+  drawDock(true);
 }
 /** `held`: the same screen draws it again. A screen that opens gives the remote its own place. */
 async function drawDock(held = false) {
@@ -1791,7 +1827,7 @@ async function drawDock(held = false) {
       });
     }
     a.setAttribute("aria-label", uiText(r.label));
-    if (k === path)
+    if (k === path || globalThis.dockWindows && !source && path === "accueil" && k === "direct")
       a.setAttribute("aria-current", "page");
     const tile = el("span", null, "dock-tile");
     tile.append(icon(r.icon));
@@ -1811,7 +1847,7 @@ async function drawDock(held = false) {
       subgroup = "";
       if (route() === "favoris") void browse("favoris");
       else location.hash = "favoris";
-    }, () => prefs.magnify, () => 12 + Math.max(0, dockRecentCount() - 3));
+    }, () => prefs.magnify, () => 12 + Math.max(0, dockRecentCount() - 3), globalThis.dockWindows && dockDesk);
     highlightDock();
   }
   install([], new Map());
@@ -1826,11 +1862,11 @@ async function drawDock(held = false) {
     const token = source;
     const items = activity || sections.some(s => s.keys.length) ? await indexItems() : new Map();
     for (const folder of personal) {
-      const members = (await folderItems(folder.id)).slice(0,homeShelves.limits.folder);
+      const inside = await folderItems(folder.id), members = inside.slice(0,homeShelves.limits.folder);
       if (revision !== dockRevision || source !== token) return;
       const keys = await Promise.all(members.map(keyFor));
       members.forEach((i,n)=>items.set(keys[n],i));
-      sections.push({id:folder.id,name:folder.name,kind:folder.kind || members[0]?.kind || "movie",personal:true,folder:true,keys:keys.slice(0,12),items:members});
+      sections.push({id:folder.id,name:folder.name,kind:folder.kind || members[0]?.kind || "movie",personal:true,folder:true,keys:keys.slice(0,12),items:members,total:inside.length});
     }
     if (activity) {
       // Episode history uses the episode key. Its series opens at the saved episode.
@@ -1838,12 +1874,15 @@ async function drawDock(held = false) {
       const resume = prefs.dockResume === "on" && recent.find(key => viewed[key]?.resumable && items.has(activityItem(key)));
       const pinned = new Set(sections.filter(section => !section.folder).flatMap(section => section.keys));
       const keys = new Set(resume ? [activityItem(resume)] : []), most = dockRecentCount() + keys.size;
+      const badges = {};
       for (const key of recent) {
         if (keys.size >= most) break;
         const item = activityItem(key);
-        if (items.has(item) && !pinned.has(item)) keys.add(item);
+        if (!items.has(item) || pinned.has(item)) continue;
+        keys.add(item);
+        if (item !== key) badges[item] ??= viewed[key]?.code?.replace(" · ", "·");
       }
-      if (keys.size) sections.push({ id: "activity", folder: false, keys: [...keys],
+      if (keys.size) sections.push({ id: "activity", folder: false, keys: [...keys], badges,
         resume: resume ? { key: activityItem(resume), progress: viewed[resume].fraction } : null });
     }
     if (revision === dockRevision && source === token && path === route()) { install(sections, items); followKept(true); giveDockBack(true); }
@@ -1852,7 +1891,7 @@ async function drawDock(held = false) {
 function welcome() {
   const box = el("section", null, "welcome");
   box.append(
-    icon("flux"),
+    icon(globalThis.dockWindows ? "playstack" : "flux"),
     el("h1", uiText("Bienvenue dans Dock IPTV")),
     el("p", uiText("Chargez votre liste pour retrouver vos chaînes, films et séries.")),
   );
@@ -1905,6 +1944,12 @@ function homePlace() {
   if (globalThis.dockWindows) {
     const unit=deskScale(innerWidth,innerHeight);
     const top=58*1.35*unit;
+    // Under the name, the icons of the dock of the Mac application at their largest.
+    if (globalThis.dockBar?.iconsTop) {
+      const place=homeShelves.place({top,foot:globalThis.dockBar.iconsTop-24*unit,unit,width:innerWidth-56*unit});
+      if (place) { place.shelfTop+=24*unit; place.headlineTop+=24*unit; }
+      return place;
+    }
     const foot=dock.getBoundingClientRect().top;
     const zoom={off:0,light:1,normal:1.55,strong:2.1,maximum:2.7}[prefs.magnify]??1.55;
     const growth=dock.querySelector(".dock-tile")?.offsetHeight*zoom*.36 || 0;

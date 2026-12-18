@@ -145,7 +145,9 @@ export function restEntry(hidden) {
 /// `room`: how many icons the bar may hold where the screen has the place for them. Beyond the
 /// twelve of every bar, more of the titles watched last were asked for: those of the home screen
 /// draw closer before any goes into « Autres », so that the number chosen is the number seen.
-export function renderSections(dock, roomButtons, sections, items, open, manage, openFolder, magnification, room = () => 12) {
+export function renderSections(dock, roomButtons, sections, items, open, manage, openFolder, magnification, room = () => 12, desk) {
+  // The Windows application draws the dock of the Mac one (windows-dock.mjs).
+  if (desk && globalThis.dockBar) return globalThis.dockBar.show(dock, { roomButtons, sections, items, open, manage, openFolder, ...desk });
   const entries = roomButtons.map(node => ({
     label: node.getAttribute("aria-label"), icon: rooms[node.dataset.room].icon,
     node, run: () => node.click(),

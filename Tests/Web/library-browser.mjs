@@ -109,6 +109,8 @@ async function checkFavorite() {
 async function readFolder(expected) {
   stage="ouvrir dossier "+JSON.stringify(expected);
   await go("accueil");await page.locator("body.room-home").waitFor();
+  // The dock is drawn again when its lists are read: no hand is faster than that.
+  await page.waitForTimeout(200);
   await btn("Films à voir").or(btn("Autres")).first().waitFor();
   if (!await btn("Films à voir").count()) {await btn("Autres").focus();await page.keyboard.press("Enter");}
   await btn("Films à voir").focus();await page.keyboard.press("Enter");

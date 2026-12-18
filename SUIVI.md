@@ -16,10 +16,22 @@ David, 18/12 : « la version windows est horrible, elle devait etre 100% pixel p
 - La politique de contenu d'Electron refuse un `style` écrit dans le balisage : les tailles des pictogrammes se posent
   par le script. Un banc sans cette politique ne le voit pas.
 
+Le dock (David, le même jour : « le dock n'a rien a voir aussi ») est réécrit sur les mesures de `FluxDock` :
+
+- Loupe autour du pointeur qui garde l'icône sous la souris, ressorts, halo, nom au-dessus des miniatures, traits entre
+  les groupes, barre qui déborde rangée dans « Autres », quatre positions et les 19 thèmes, dont les images en pixels.
+- Les dossiers et les listes s'ouvrent en éventail au-dessus de leur icône, le fond s'assombrit. Un clic droit donne le
+  menu du Mac : ouvrir, icône du dossier (26 dessins), gérer, retirer, position, thème, agrandissement, sélection.
+- Une icône se déplace en la glissant. Au clavier : flèches, Début, Fin, Entrée, Échap.
+- `windows-dock.mjs` dessine, `windows-loupe.mjs` calcule (sans page, essayé par `Tests/Web/windows-dock.test.mjs`),
+  `windows-pixels.mjs` peint les thèmes en pixels. `dock-sections.mjs` leur passe la main sous Windows seulement.
+- L'accueil centre ses rangées basses comme SwiftUI, et l'écran de bienvenue est celui du Mac.
+
 Linux et Android TV : 36 écrans comparés à la 0.9.82, identiques. Le paquet Android n'emporte ni la feuille de style
 ni la police de Windows. Mac et Apple TV ne changent pas.
 Essais : `ports/desktop/parity.mjs` garde les mesures prises sur le Mac (moins d'un point d'écart) et suit le nouveau
-trajet au clavier ; 256 essais web et neuf bancs navigateur.
+trajet au clavier ; 262 essais web et neuf bancs navigateur. `library-browser.mjs` attend que le dock soit
+redessiné : il appuyait deux millisecondes avant, et échouait au hasard, 0.9.82 comprise.
 
 Réglages du Mac encore absents de Windows : couleurs des écrans, image du titre, portée du thème, jaquettes affichées
 et leur réserve, bibliothèques automatiques, sous-dossiers du dock.

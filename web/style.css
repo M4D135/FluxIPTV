@@ -3050,7 +3050,7 @@ html.windows-desktop {
   --desk-pt:calc(1.35 * var(--mac));
 }
 html.windows-desktop body { --pad:calc(28 * var(--mac)); }
-html.windows-desktop body[data-theme="glass"]:not(.profile-contrast,.is-welcome) :is(#dock,#home-bar .pill,.catalog .grid-stage) {
+html.windows-desktop body[data-theme="glass"]:not(.profile-contrast,.is-welcome) :is(#home-bar .pill,.catalog .grid-stage) {
   background:transparent; border-color:transparent; box-shadow:none; backdrop-filter:none;
 }
 html.windows-desktop body.room-home #shade {
@@ -3068,21 +3068,6 @@ html.windows-desktop .room-home #home-source {
 html.windows-desktop .room-home :is(.home-name.over-shelf,.home-strip) { padding-inline:calc(72 * var(--mac)); }
 html.windows-desktop .home-name.over-shelf:not(.of-tile) h1 { font-size:calc(55 * var(--mac)); }
 html.windows-desktop .home-name.over-shelf p { font-size:max(13px,calc(23 * var(--mac))); }
-html.windows-desktop .room-home #desk-bar { padding-bottom:calc(46 * var(--mac)); }
-html.windows-desktop .room-home #dock {
-  gap:calc(12 * var(--mac) * var(--dock-fit,1)); padding:calc(24 * var(--mac)); min-height:0;
-}
-html.windows-desktop .room-home #dock .dock-item {
-  --tile:calc(115.2 * var(--mac) * var(--dock-fit,1));
-  --cell:calc(165.6 * var(--mac) * var(--dock-fit,1));
-  gap:calc(13 * var(--mac));
-}
-html.windows-desktop .room-home #dock .dock-label { font-size:max(11px,calc(18.6 * var(--mac))); }
-html.windows-desktop body:not(.room-home):not(.is-welcome) #desk-bar { padding-bottom:calc(41 * var(--mac)); }
-html.windows-desktop body:not(.room-home):not(.is-welcome) #dock { gap:calc(5.4 * var(--mac)); }
-html.windows-desktop body:not(.room-home):not(.is-welcome) #dock .dock-item {
-  --tile:calc(67.5 * var(--mac)); --cell:calc(99.9 * var(--mac)); gap:calc(6.75 * var(--mac));
-}
 html.windows-desktop .workbench.catalog {
   top:calc(24 * var(--mac)); gap:calc(19 * var(--mac)); padding-inline-end:calc(8 * var(--mac));
 }
