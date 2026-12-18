@@ -329,6 +329,17 @@ function createBar(dock) {
     const halo = el("i", null, "bar-halo"), mark = el("i", null, "bar-mark");
     node.replaceChildren(halo, drawFace(tile, look, m, chosen), el("span", tile.name, "bar-name"), mark);
   }
+  // The names are measured with the font of the application, which may arrive after the first drawing.
+  document.fonts?.ready.then(() => {
+    for (const tile of tiles) {
+      const name = tile.node.querySelector(".bar-name");
+      name.fitted = null;
+      name.textContent = tile.name;
+      name.style.fontSize = "";
+      name.classList.remove("cut");
+      fitName(tile);
+    }
+  });
   /** The name of a destination gives up to a fifth of its size before it is cut; that of a title
       ends on its last whole letter, without the space before the dots. */
   function fitName(tile) {
@@ -427,7 +438,11 @@ function createBar(dock) {
   // ---- The pointer. The magnifier starts on the plate and follows in the room where icons grow.
   function track(event) {
     if (!m || event.pointerType === "touch" || !dock.isConnected || document.querySelector(".bar-menu")) return;
+    // The button let go outside the window.
+    if (drag && !(event.buttons & 1)) { drop(); return; }
     if (drag) { pull(event); return; }
+    // A sheet or the player stands over the dock.
+    if (document.querySelector("dialog[open]:not(.bar-fan)")) { rest(); return; }
     const box = dock.getBoundingClientRect();
     if (!box.width) { rest(); return; }
     const along = (vertical ? event.clientY - box.top : event.clientX - box.left) - m.pad;
@@ -495,13 +510,13 @@ function createBar(dock) {
   }, true);
   function drop() {
     press = null;
+    if (suppressed) setTimeout(() => { suppressed = false; }, 200);
     if (!drag) return;
     const { tile, shift, from, run } = drag;
     drag = null;
     tile.node.sliding.set(shift);
     tile.node.sliding.to(0);
     wake();
-    setTimeout(() => { suppressed = false; }, 200);
     if (tiles.indexOf(tile) === from) return;
     const order = tiles.slice(run[0], run[1] + 1);
     // The icon lands before the dock is written again.
@@ -512,7 +527,7 @@ function createBar(dock) {
   dock.addEventListener("click", event => {
     if (suppressed) { event.preventDefault(); event.stopPropagation(); return; }
     const node = event.target.closest(".dock-item");
-    if (fan && node) {
+    if (fan && !fan.closing && node) {
       const same = fan.anchor === node.tile.id;
       closeFan();
       if (same) { event.preventDefault(); event.stopPropagation(); }
@@ -694,6 +709,8 @@ function createBar(dock) {
   return {
     show(next) {
       ctx = next;
+      // Drawn again under an icon that is held: it goes back to its place.
+      if (drag) { drag.tile.node.sliding.set(0); drag = press = null; }
       collect();
       layout(true);
       for (const id of kept.keys()) if (!tiles.some(tile => tile.id === id)) kept.delete(id);
@@ -705,6 +722,8 @@ function createBar(dock) {
     closeFan,
     /** From the top of the window: where the icons of the home bar rise at their largest. */
     get iconsTop() {
+      layout();
+      if (!m) return 0;
       const tv = deskScale(innerWidth, innerHeight), height = innerHeight - 44 * tv;
       return 24 * tv + height - m.edge - m.height - m.pad * 2 - m.growth + nameBottom(m, ctx.prefs().magnify);
     },
