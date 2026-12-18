@@ -2,7 +2,9 @@
 
 ## 18 décembre · 0.9.84 (128) — Les réglages du Mac sous Windows, et les défauts connus
 
-David, 18/12 : « oui, ajoute les réglages du Mac qui manquent à Windows et corrige tout partout ». Pas encore publiée.
+David, 18/12 : « oui, ajoute les réglages du Mac qui manquent à Windows et corrige tout partout », puis « ok » pour pousser et publier.
+Publiée le 18 décembre 2026 au soir sur flux.estrasse.fr : cinq paquets et leurs empreintes conformes, annonces Windows et
+Mac signées. Essai GitHub Windows et Linux 50392497821 réussi sur `239f170c`. Rien d’installé sur les Apple TV.
 
 Ajouté à Windows, d’après les vues du Mac :
 
@@ -26,8 +28,8 @@ Défauts corrigés :
 - Anglais : près de quarante textes sans traduction, dont dix fonds dessinés et dix-sept icônes de dossier.
 
 Contrôles : 284 essais web, neuf bancs navigateur, mesures du Mac (`parity.mjs`), Linux et Android TV identiques à la
-0.9.83 sur 36 écrans, code Swift vérifié par le compilateur. Le nouveau passage de `smoke.mjs` (studio, liens, images
-gardées) n’a tourné que dans Chrome : l’essai GitHub sous Windows reste à faire, ainsi qu’un essai sur un vrai PC.
+0.9.83 sur 36 écrans, applications Mac et Apple TV compilées. Le nouveau passage de `smoke.mjs` (studio, confidentialité,
+liens, images gardées) réussit dans la vraie application sous Windows. Reste un essai sur un vrai PC, à la main.
 Saisons et épisodes ne se gardent toujours pas dans le dock hors du Mac et de l’Apple TV.
 
 ## 18 décembre · 0.9.83 (127) — Windows reprend le dessin du Mac
