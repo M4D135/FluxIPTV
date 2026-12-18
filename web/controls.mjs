@@ -12,7 +12,7 @@ export function mountControls(
   dialog,
   video,
   controller,
-  { favorites, quickFavorite, settings, channels, guide, changeChannel, skipSeconds, episodes, adjacent, changeEpisode, hasEpisodes = () => false, remote = false, timer:openTimer, timerLabel, diagnostic, archive, recoveryVersion, canChangeVersion, canArchive, seekPreview },
+  { favorites, quickFavorite, settings, channels, guide, changeChannel, skipSeconds, episodes, adjacent, changeEpisode, hasEpisodes = () => false, remote = false, timer:openTimer, timerLabel, archive, recoveryVersion, canChangeVersion, canArchive, seekPreview },
 ) {
   const head = dialog.querySelector(".player-head");
   const native = globalThis.dockWindows;
@@ -256,7 +256,6 @@ export function mountControls(
   const fallbackButton=control("Autre version",icon("list"),()=>recoveryVersion?.());
   const archiveButton=control("Guide et replay",icon("clock"),()=>archive?.());
   const timerButton=openTimer && !native ? control("Minuterie",icon("clock"),openTimer) : null;
-  if (diagnostic && !native) control("Diagnostic de lecture",icon("list"),diagnostic);
   control("Réglages", icon("gear"), settings);
   const sound = control("Son", icon("audio"), () => {
     video.muted = !video.muted;

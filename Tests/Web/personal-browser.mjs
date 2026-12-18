@@ -124,12 +124,8 @@ try {
   await btn("Voir le film").click();
   await page.waitForFunction(()=>document.querySelector("#player")?.currentSrc.includes("edition=4K"));
   await page.waitForFunction(()=>document.querySelector("#player")?.currentTime > 0);
-  await btn("Diagnostic de lecture").click();
-  await modal().getByText("Résolution · 640 × 360",{exact:false}).or(modal().getByText(/^Résolution · [0-9]/)).first().waitFor();
-  const download=page.waitForEvent("download");await btn("Exporter le diagnostic").click();
-  const report=JSON.parse(await readFile(await (await download).path(),"utf8"));
-  assert.equal(report.engine,"native");assert.ok(report.width>0);assert.ok(!JSON.stringify(report).includes("dock.test"));assert.ok(!JSON.stringify(report).includes("edition="));
-  await modal().getByRole("button",{name:"Retour",exact:true}).click();
+  // The bar of the player keeps to playing: « diag de lecture inutile » (David, 18/12).
+  assert.equal(await page.locator(".play-actions").getByText("Diagnostic de lecture").count(),0);
   await btn("Minuterie").click();await modal().getByLabel("Durée (minutes)").fill("1");await btn("Arrêter après cette durée").click();
   await page.getByRole("button",{name:/^Minuterie ·/}).waitFor();await page.getByRole("button",{name:/^Minuterie ·/}).click();await btn("Annuler la minuterie").click();
   async function seekTo(seconds) {
@@ -143,7 +139,16 @@ try {
     await version.selectOption(hd);await btn("Employer cette version").click();
     await btn("Voir le film").click();
   }
-  await seekTo(48); await route("direct"); await page.locator(".media-item").first().waitFor();
+  await seekTo(48);
+  // The settings tell the last playback once it is over.
+  await route("reglages"); await page.locator(".settings .sidebar").getByRole("button",{name:"Diagnostic",exact:true}).click();
+  await btn("Diagnostic de lecture").click();
+  await modal().getByText("Résolution · 640 × 360",{exact:false}).or(modal().getByText(/^Résolution · [0-9]/)).first().waitFor();
+  const download=page.waitForEvent("download");await btn("Exporter le diagnostic").click();
+  const report=JSON.parse(await readFile(await (await download).path(),"utf8"));
+  assert.equal(report.engine,"native");assert.ok(report.width>0);assert.ok(!JSON.stringify(report).includes("dock.test"));assert.ok(!JSON.stringify(report).includes("edition="));
+  await modal().getByRole("button",{name:"Retour",exact:true}).click();
+  await route("direct"); await page.locator(".media-item").first().waitFor();
   await route("films");await chooseHD();
   await page.waitForFunction(()=>{const video=document.querySelector("#player");return video.currentSrc.includes("edition=HD") && video.duration>200 && video.currentTime<5;});
   await seekTo(73);await route("direct"); await page.locator(".media-item").first().waitFor();

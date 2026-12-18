@@ -1,6 +1,6 @@
 # Suivi du travail — Dock IPTV (anciennement FLUX IPTV)
 
-## 18 décembre · 0.9.82 (126) — Lancement sur Android TV
+## 18 décembre · 0.9.82 (126) — Lancement, fiche d’épisode et barre de lecture sur Android TV
 
 David, 18/12 : « sur android au lancement? pendant 10s on a ça, ensuite ça va », avec une photo de
 l’accueil qui disait « Séries · 0 séries ». La liste gardée s’ouvre en une seconde, puis son catalogue
@@ -15,10 +15,23 @@ l’accueil qui disait « Séries · 0 séries ». La liste gardée s’ouvre en
 - Préparation : 597 → 340 ms dans Node sur 165 000 titres, mêmes identités sur 10 millions d’éléments
   comparés. Dans Chrome ralenti six fois, l’accueil donne le bon compte à 1,2 s au lieu de 5,4 à 8,7 s.
 
+David, 18/12, deux photos : « carnage sur android, diag de lecture inutile ».
+
+- Barre de lecture : centrée depuis le milieu de l’écran, elle n’en recevait que la moitié et cassait ses
+  noms (« Langue / s »). Elle prend la place de ses touches, jusqu’à 96 % de l’écran ; quinze touches à la
+  fois tiennent sur 960 × 540. Les signes écrits (pause, ±15 s) sont agrandis, et la touche choisie ne
+  porte plus que son anneau, sans le cadre des anciens moteurs.
+- « Diagnostic de lecture » quitte la barre. Il reste dans Réglages › Diagnostic, après la lecture.
+- Fiche d’un épisode : les touches passent à la ligne au lieu de se serrer (« r S1 », « Dans les fav »,
+  « Marqu / er / comm / e vu ») et ont toutes la même taille.
+- `sheet-geometry-browser-smoke.mjs` mesure aussi les noms coupés, les mots cassés et la barre du lecteur, avec
+  la feuille de style des anciens moteurs : 18 échecs sur 27 mesures sur la 0.9.81, aucun ensuite.
+- Windows : cadres de la fiche et du lecteur identiques à ceux de la 0.9.81, à trois tailles d’écran.
+
 Le changement est dans `web/` : il concerne Android TV, Windows et Linux. Mac et Apple TV ne changent pas.
 Essais : `Tests/Web/catalog-identity-equivalence.test.mjs`, `Tests/Web/catalogue-launch-browser-smoke.mjs`.
-Pas encore essayé sur un vrai boîtier. `library-browser.mjs` en mode Android TV échoue par intermittence, déjà
-sur la 0.9.81.
+Pas encore essayé sur un vrai boîtier. `library-browser.mjs` échoue par intermittence à l’ouverture d’un dossier
+du dock : 2 fois sur 20 sur la 0.9.81 comme ici.
 
 Reste à faire : « À chaque démarrage » n’actualise jamais la liste. `restoreSource()` demande la vérification
 pendant que `restoring` est encore vrai, et elle se retire aussitôt.

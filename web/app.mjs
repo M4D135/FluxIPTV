@@ -4149,7 +4149,7 @@ mountControls(
   },
   {
     timer:()=>timerPanel(sleepTimer,nowPlaying,syncSleep),timerLabel:sleepLabel,
-    diagnostic:()=>diagnosticPanel(player.report(),globalThis.dockWindows ? ()=>player.report() : null),archive:archiveGuide,canArchive:()=>!!nowPlaying?.parentalChannel || (nowPlaying?.kind==="live" && !!source?.programmes),
+    archive:archiveGuide,canArchive:()=>!!nowPlaying?.parentalChannel || (nowPlaying?.kind==="live" && !!source?.programmes),
     recoveryVersion:offerVersion,canChangeVersion:()=>remainingVersions().length>0,seekPreview:t=>thumbnails.nearest(t),
     skipSeconds: () => Number(prefs.skipSeconds) || 15,
     remote: tvRemote,

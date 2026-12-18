@@ -2136,7 +2136,12 @@ body[data-dock="off"]:not(.room-home) #dock { display: none; }
   border-radius: 1.35em;
   padding: 0.65em 1em 0.6em;
   font-size: clamp(12px, 1.04vw, 18px);
+  /* Centred from the middle of the screen, the bar was only ever given half of it, and its keys
+     broke their names to hold there: « Langue / s » on the television of David (18/12). */
+  width: -webkit-max-content;
+  width: max-content;
   min-width: min(94vw, 40em);
+  max-width: 96vw;
 }
 .play-progress,
 .play-actions {
@@ -2154,7 +2159,13 @@ body[data-dock="off"]:not(.room-home) #dock { display: none; }
   white-space: nowrap;
 }
 .play-actions {
+  align-items: flex-start;
   margin-top: 0.5em;
+}
+/* A name too long for the bar goes to a second line between two words, never inside one. */
+html:not(.windows-desktop) .play-actions button > span {
+  overflow-wrap: normal;
+  line-height: 1.2;
 }
 .play-actions button {
   display: flex;
@@ -2195,6 +2206,11 @@ body[data-glass="off"] #play-dialog {
 .play-actions button:hover:not(:disabled) {
   background: transparent;
 }
+/* The key chosen by the remote wears the ring of its sign alone: the frame that every focused
+   button of an older engine takes was drawn around it as well (David, 18/12). */
+html:not(.windows-desktop) .play-actions button:focus {
+  outline: none;
+}
 body[data-glass="on"] .player-head button:hover,
 body[data-glass="on"] .player-head button:focus {
   -webkit-backdrop-filter: blur(14px);
@@ -2203,6 +2219,13 @@ body[data-glass="on"] .player-head button:focus {
 .play-actions .symbol svg {
   width: 50%;
   height: 50%;
+}
+/* The signs written as characters, pause or fifteen seconds back, were half the size of the drawn ones. */
+html:not(.windows-desktop) .play-actions button > b {
+  width: 1.767em;
+  height: 1.767em;
+  font-size: 1.5em;
+  line-height: 1;
 }
 .hide-controls .player-head,
 .hide-controls .play-tray {
@@ -2550,11 +2573,13 @@ body:is([data-theme="neon"], [data-theme="neon90"]) :is(.catalog-top .catalog-se
 #details .film-actions button { min-height: 2.65em; padding: .44em .6em; margin-inline-end: .38em; font-size: .92em; }
 #details .detail-primary-actions { display: flex; flex: 0 1 auto; min-width: 0; align-items: stretch; gap: .55em; max-width: 100%; }
 #details .film-actions .detail-primary-actions { margin-inline-end: .38em; }
-/* The row holds in its panel: buttons squeeze, the label reduces then shows « … » (David, 5/12). */
-#details .detail-primary-actions button { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-inline-end: 0; }
+/* The row holds in its panel (David, 5/12) by going to a second line: squeezed, the keys of an
+   episode read « r S1 », « Dans les fav » and « Marqu / er / comm / e vu » (David, 18/12). */
+#details .detail-primary-actions { flex-wrap: wrap; }
+#details .detail-primary-actions button { flex: 0 1 auto; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-inline-end: 0; }
 /* "favoris pas en jaune (…) que l'etoile, sinon couleur fond du bouton normale et cadre et
    police aussi" (David, 3/12). */
-#details .detail-primary-actions .favorite-control { min-width: 0; min-height: 3.2em; padding: .65em 1em; font-size: 1em; }
+#details .detail-primary-actions .favorite-control { min-height: 3.2em; padding: .65em 1em; font-size: 1em; }
 #details .detail-primary-actions .favorite-control .symbol { width: 1.4em; height: 1.4em; color: var(--star); }
 #details .film-actions [hidden], #details .preview-progress[hidden], #details .film-pages[hidden] { display: none; }
 #details .detail-poster {
@@ -2788,7 +2813,11 @@ body[data-dock="off"] .settings-symbol {display:none}
 .episode-name small { color:#fd8ef2; font-weight:700; }
 .series-preview { background:#080e16ad; padding:.65em; border-radius:.8em; }
 .series-preview h2 { margin:.4em 0; font-size:1.35em; }
-.series-preview .inline { margin-block:.7em; }
+.series-preview .inline { margin-block:.7em; flex-wrap:wrap; }
+.series-preview .inline > button { overflow-wrap:normal; }
+/* One size for the keys of an episode, those of the film sheet: « Regarder » and « Dans les favoris »
+   share a line of the panel of a television. */
+html:not(.windows-desktop) #details .series-preview .inline button { min-height:2.65em; padding:.44em .6em; font-size:.92em; }
 .series-preview p { border-top:1px solid #ffffff39; padding-top:.8em; }
 .series-still { position:relative; aspect-ratio:16/9; border-radius:.55em; overflow:hidden; background:#161e27; }
 @supports not (aspect-ratio: 16/9) {
