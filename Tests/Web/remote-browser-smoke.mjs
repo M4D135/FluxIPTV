@@ -75,7 +75,8 @@ export async function remoteSettingsSmoke(page, {screenshots, prefix = "web"} = 
   assert.equal(await page.evaluate(() => localStorage.getItem("flux.web.remote-controls")), before);
   await assign("settings", "m");
   await page.keyboard.press("ArrowRight");
-  assert.equal(await page.evaluate(() => document.activeElement.textContent), "Réaffecter");
+  // The key wears its sign only (19/12): its name is the one it is read by.
+  assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-label")), "Réaffecter");
   await page.keyboard.press("Enter");
   assert.equal(await binding("settings").locator("kbd").innerText(), "M");
   assert.equal(await binding("movies").locator("kbd").innerText(), "Non affectée");
