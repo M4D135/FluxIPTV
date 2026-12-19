@@ -9,6 +9,7 @@ import {
   icon,
   setBackdrop,
   showDialog,
+  namedButton,
 } from "./desktop.mjs";
 
 import { drawnPictures, planOf, slotAt } from "./windows-backdrops.mjs";
@@ -305,7 +306,7 @@ export function openStudio(prefs, save, first) {
     tabBar.append(b);
     shelfButtons.set(id, b);
   }
-  const finish = button(uiText("Terminé"), () => dialog.close(), "check", "action-confirm");
+  const finish = namedButton(uiText("Terminé"), () => dialog.close(), "check", "action-confirm");
   const footer = el("div", null, "studio-actions");
   footer.append(finish);
   const selectedChoice = () => content.querySelector('[aria-pressed="true"]') || content.firstElementChild;

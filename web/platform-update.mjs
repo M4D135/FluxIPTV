@@ -1,4 +1,4 @@
-import { button, el, storeGet, storePut } from "./desktop.mjs";
+import { button, el, storeGet, storePut, namedButton } from "./desktop.mjs";
 import { interfaceLocale, t } from "./interface-language.mjs";
 
 const releaseURL = "https://flux.estrasse.fr/version.json";
@@ -143,13 +143,13 @@ function windowsControls(dialog, latest, later, native) {
   meter.hidden = true;
   const keys = el("div",null,"inline");
   let busy = false, restarting = false;
-  const cancel = button(t("Annuler"), () => {
+  const cancel = namedButton(t("Annuler"), () => {
     if (restarting) return;
     cancel.disabled = true;
     native.cancelUpdate();
-  });
+  }, "close");
   cancel.hidden = true;
-  const update = button(t("Mettre à jour"), async () => {
+  const update = namedButton(t("Mettre à jour"), async () => {
     if (busy) return;
     busy = update.hidden = later.hidden = true;
     meter.hidden = cancel.hidden = cancel.disabled = false;
@@ -233,10 +233,10 @@ export async function checkPlatformUpdate({ manual = false } = {}) {
   const title = el("h2", t("Mise à jour disponible"));
   title.id = "platform-update-title";
   dialog.append(title, el("p", "Dock IPTV " + latest.version + " (" + latest.build + ")"));
-  const later = button(t("Plus tard"), () => dialog.close());
+  const later = namedButton(t("Plus tard"), () => dialog.close(), "clock");
   const direct = android ? androidUpdater() : null;
   if (hosted) {
-    dialog.append(button(t("Actualiser"), () => location.reload(), "refresh", "action"));
+    dialog.append(namedButton(t("Actualiser"), () => location.reload(), "refresh", "action"));
   } else if (desktop && globalThis.dockWindows) {
     windowsControls(dialog,latest,later,globalThis.dockWindows);
   } else {
@@ -263,7 +263,7 @@ export async function checkPlatformUpdate({ manual = false } = {}) {
         // leaving that question ends here: the same key tries again.
         update.focus();
       };
-      const update = button(t("Mettre à jour"), () => {
+      const update = namedButton(t("Mettre à jour"), () => {
         if (busy) return;
         const started = direct({ action: "start", version: latest.version, build: latest.build });
         // Another version already on its way: it installs first, and this key says so (audit of 0.9.61, finding 2).

@@ -1,5 +1,30 @@
 # Suivi du travail — Dock IPTV (anciennement FLUX IPTV)
 
+## 19 décembre · 0.9.85 (en cours) — Lot 2 : des touches à symbole, sans texte coupé (`web/`)
+
+David, 19/12 : « n'ecris rien dans les boutons … juste des logos et symbole faciles a comprendre pour eviter les crop
+de texte dans les boutons ». Windows, Linux et Android TV (le même `web/`). Commit local, rien de poussé ni de publié.
+
+- **Une touche d'action porte son seul symbole** (`namedButton`) ; son nom est son `title` et son `aria-label`. La souris
+  montre le nom ; au clavier ou à la télécommande, une bulle l'écrit sous la touche choisie pendant 2,5 s
+  (`showKeyNames`, `:focus-visible`, dans la fenêtre ouverte, jamais hors de l'écran). Fiches, lecteur, guide, fenêtres
+  de choix, mises à jour, réserve, sources.
+- **Le texte reste quand il est le contenu** : catégories, saisons, jours, pistes, profils, épisodes, valeurs des
+  réglages, lignes de menu, studio d'apparence, « Guide TV » de la colonne, noms du dock.
+- **Réglages, accueil, formulaire de source** : le symbole dans la touche, le nom écrit à côté, qui passe à la ligne
+  entre deux mots (`captionedKey`, un clic sur le nom presse la touche).
+- **Fiche d'une série** : « S1 · E1 » écrit à côté de ▶ ; **reprise** : l'heure à côté de ▶. **Bande-annonce** : ▶ dans
+  un cadre, ■ pendant la lecture ; l'état (« Pas de bande-annonce », chargement) écrit à côté de la touche.
+- **Lecteur** : plus de légende sous les icônes rondes ; les secondes du saut sont écrites dans la flèche.
+- Nouveaux symboles Linux/Android TV (texte, lecture encadrée, arrêt, points, cases, crayon, recommencer, marche, pile,
+  pause, muet, sauts) ; Windows gagne « arrêt ». Tuiles de thème de Windows : nom et description entiers.
+
+Contrôles : 284 essais web ; captures de tous les écrans de Windows en 1280 × 720 et en 900 × 600 comparées à
+`releve-0985/avant/`, avec un relevé automatique : aucune touche sans nom, aucune touche sans symbole, aucun texte coupé
+dans une touche ; bulle vérifiée au clavier ; Linux et Android TV comparés à la 0.9.84 (`releve-0985/apres/lot2/`).
+**Pas changé** : les « … » des cartes du catalogue (ligne des genres, résumé) et des noms longs sous les icônes du dock,
+comme avant. **Pas vérifié** : la vraie application Windows et Linux, un vrai téléviseur.
+
 ## 19 décembre · 0.9.85 (en cours) — Lot 1 : la bande-annonce de Windows
 
 David, 19/12, photo de son PC HP : « version windows bug bande annonces », puis « go ameliorer ». Commit local, rien de

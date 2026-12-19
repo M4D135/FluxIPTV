@@ -131,10 +131,14 @@
           </fieldset>
           <div role="status" id="source-result"></div>
           <div class="source-actions">
-            <button id="connect" type="submit" class="action-confirm">
-              Vérifier et ajouter
-            </button>
-            <button type="button" class="action-cancel" data-dismiss>Annuler</button>
+            <span class="captioned-key">
+              <button id="connect" type="submit" class="action-confirm sign-key" title="Vérifier et ajouter" aria-label="Vérifier et ajouter"><i data-icon="check"></i></button>
+              <label class="key-caption" for="connect">Vérifier et ajouter</label>
+            </span>
+            <span class="captioned-key">
+              <button id="source-cancel" type="button" class="action-cancel sign-key" title="Annuler" aria-label="Annuler" data-dismiss><i data-icon="close"></i></button>
+              <label class="key-caption" for="source-cancel">Annuler</label>
+            </span>
           </div>
           <details id="source-options">
             <summary>Options</summary>
@@ -158,13 +162,13 @@
     <dialog id="play-dialog" class="sheet full" aria-labelledby="play-title">
       <video id="player" controls playsinline preload="none"></video>
       <div class="player-head">
-        <button data-dismiss><i data-icon="back"></i> Retour</button>
+        <button data-dismiss class="sign-key" title="Retour" aria-label="Retour"><i data-icon="back"></i></button>
         <div class="play-names">
           <h2 id="play-title"></h2>
           <p id="play-programme" hidden></p>
         </div>
-        <button id="player-next" hidden><i data-icon="next"></i> Épisode suivant</button>
-        <button id="player-fav"><i data-icon="star"></i> Favoris</button>
+        <button id="player-next" class="sign-key" title="Épisode suivant" aria-label="Épisode suivant" hidden><i data-icon="next"></i></button>
+        <button id="player-fav" class="sign-key" title="Favoris" aria-label="Favoris"><i data-icon="star"></i></button>
       </div>
       <div id="episode-panel" class="episode-panel" role="group" hidden></div>
       <div id="episode-offer" class="next-episode episode-offer" role="status" hidden>

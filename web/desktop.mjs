@@ -123,6 +123,22 @@ const shapes = {
   sparkle: '<path d="M12 2l2.4 6.6L21 11l-6.6 2.4L12 20l-2.4-6.6L3 11l6.6-2.4Z"/>',
   keyboard:
     '<rect x="1" y="5" width="22" height="15" rx="2"/><path d="M5 10h2m3 0h2m3 0h2m-10 5h10"/>',
+  // The keys of signs (19/12): each one the sign of the Windows application, in a line.
+  text: '<path d="M4 6h16M4 10h16M4 14h16M4 18h10"/>',
+  playbox: '<rect x="2" y="4" width="20" height="16" rx="2"/><path fill="currentColor" d="M10 8.5v7l6-3.5Z"/>',
+  stop: '<rect x="2" y="4" width="20" height="16" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor"/>',
+  ellipsis: '<path stroke-width="3" d="M5 12h.01M12 12h.01M19 12h.01"/>',
+  checked: '<circle cx="12" cy="12" r="9.5"/><path d="m7.5 12.5 3 3 6-7"/>',
+  checkedfull: '<circle cx="12" cy="12" r="10.5" fill="currentColor"/><path stroke="#111" d="m7.5 12.5 3 3 6-7"/>',
+  pencil: '<path d="M4 20h4L20 8l-4-4L4 16Z"/><path d="m14 6 4 4"/>',
+  restart: '<path d="M4.5 13a7.5 7.5 0 1 0 2.6-6.6"/><path d="M5 2.5V7h4.5"/>',
+  power: '<path d="M12 2v9"/><path d="M6.3 6.3a8 8 0 1 0 11.4 0"/>',
+  stack: '<rect x="3" y="9" width="18" height="12" rx="2"/><path d="M6 6h12M8 3h8"/>',
+  pause: '<path fill="currentColor" stroke="none" d="M6 4h4v16H6Zm8 0h4v16h-4Z"/>',
+  mute: '<path d="M3 9h4l5-5v16l-5-5H3Z"/><path d="m16 9 6 6m0-6-6 6"/>',
+  // The jumps of the player: a turning arrow, its seconds written inside by the player.
+  back15: '<path d="M12 3.5a8.5 8.5 0 1 1-7.4 4.3"/><path fill="currentColor" stroke="none" d="M7.5 3.5 13 .3v6.4Z"/>',
+  ahead15: '<path d="M12 3.5a8.5 8.5 0 1 0 7.4 4.3"/><path fill="currentColor" stroke="none" d="M16.5 3.5 11 .3v6.4Z"/>',
 };
 export function icon(name) {
   const e = document.createElement("i");
@@ -198,11 +214,69 @@ export function onHold(button, action) {
   button.addEventListener("contextmenu", event => event.preventDefault());
   return button;
 }
-export function namedButton(label, action, symbol) {
-  const e = button("", action, symbol);
+/** A key of action wears its sign only; its name is its title, read aloud, and shown under it while
+    it is chosen (« n'ecris rien dans les boutons … juste des logos et symbole faciles a comprendre
+    pour eviter les crop de texte dans les boutons », David, 19/12). */
+export function namedButton(label, action, symbol, cls = "") {
+  const e = button("", action, symbol, ("sign-key " + cls).trim());
+  if (symbol) e.dataset.sign = symbol;
   e.title = label;
   e.setAttribute("aria-label", label);
   return e;
+}
+/** In the settings, at home and in the form of a source, the name is written beside the key, out of
+    it: it goes to the line when it is long, and a click on it presses the key. `.key` is the key.
+    `caption` is what is written when it is not the whole name: « S1·E1 », the time to resume at. */
+export function captionedKey(label, action, symbol, cls = "", caption = label) {
+  const key = namedButton(label, action, symbol, cls), box = el("span", null, "captioned-key");
+  caption = el("span", caption, "key-caption");
+  caption.setAttribute("aria-hidden", "true");
+  caption.onclick = () => { if (!key.disabled) key.click(); };
+  box.append(key, caption);
+  box.key = key;
+  return box;
+}
+/** A key whose action changes with what it does: Lecture and Pause, the sound, seen, the trailer. */
+export function renameKey(key, label, symbol) {
+  key.title = label;
+  key.setAttribute("aria-label", label);
+  if (!symbol || key.dataset.sign === symbol) return key;
+  const sign = icon(symbol), old = key.querySelector(":scope > .symbol");
+  if (old) old.replaceWith(sign);
+  else key.prepend(sign);
+  key.dataset.sign = symbol;
+  return key;
+}
+/** The name of a key of signs, under it for a moment when the keyboard or the remote chooses it; the
+    mouse has its title. Inside the open dialog, else it would be drawn under it, and never off the
+    screen. */
+export function showKeyNames() {
+  let bubble, timer;
+  const hide = () => { clearTimeout(timer); bubble?.remove(); bubble = null; };
+  document.addEventListener("focusin", event => {
+    hide();
+    const key = event.target instanceof Element ? event.target.closest(".sign-key") : null;
+    const name = key?.getAttribute("aria-label");
+    if (!name) return;
+    // An old engine of a television does not know :focus-visible: its keys are chosen by the remote.
+    let chosen = true;
+    try { chosen = key.matches(":focus-visible"); } catch {}
+    if (!chosen) return;
+    bubble = el("span", name, "key-name");
+    bubble.setAttribute("aria-hidden", "true");
+    (key.closest("dialog[open]") || document.body).append(bubble);
+    const box = key.getBoundingClientRect(), own = bubble.getBoundingClientRect();
+    const left = Math.max(6, Math.min(innerWidth - own.width - 6, box.left + (box.width - own.width) / 2));
+    const top = box.bottom + 6 + own.height <= innerHeight - 6 ? box.bottom + 6 : Math.max(6, box.top - 6 - own.height);
+    bubble.style.left = left + "px";
+    bubble.style.top = top + "px";
+    // A dialog with a filter or a transform holds what is fixed in it: the bubble is put back.
+    const placed = bubble.getBoundingClientRect();
+    bubble.style.left = 2 * left - placed.left + "px";
+    bubble.style.top = 2 * top - placed.top + "px";
+    timer = setTimeout(hide, 2500);
+  });
+  document.addEventListener("focusout", hide);
 }
 export function badge(text, cls = "") {
   return el("span", text, "badge " + cls);
@@ -363,7 +437,7 @@ export function notice(title, text) {
   box.replaceChildren(
     el("h2", title),
     el("p", text),
-    button(uiText("Fermer"), () => d.close()),
+    namedButton(uiText("Fermer"), () => d.close(), "close"),
   );
   showDialog(d);
 }

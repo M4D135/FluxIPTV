@@ -27,6 +27,8 @@ import {
   notice,
   storeGet,
   storePut,
+  captionedKey,
+  renameKey,
 } from "./desktop.mjs";
 import { maskedKey, tmdbKey } from "./tmdb.mjs";
 const sheetSources = "Les bandes-annonces sont cherchées dans la langue de l’application, sinon dans la version originale : d’abord celle du fournisseur, puis Wikidata, TMDB avec votre clé, KinoCheck, le magasin iTunes et Internet Archive. Le nom et l’année du titre leur sont envoyés, l’identifiant d’une vidéo à YouTube, le nom d’un acteur à TVmaze pour son portrait et le numéro public du film à KinoCheck. Le film lui-même n’est jamais lu à leur place. Ce que le fournisseur ne donne pas est complété à l’ouverture d’une fiche, jamais pour les tuiles d’une grille : le résumé de Wikipédia dans la langue de l’interface seulement — par Wikidata, et rien si l’article n’existe pas dans cette langue —, les images d’épisodes de TVmaze dans toutes les langues avec leur résumé en anglais seulement, et avec votre clé TMDB l’affiche, l’image large et le résumé. Le titre et l’année, puis le numéro IMDb pour TVmaze : rien d’autre ne sort de l’appareil.";
@@ -158,7 +160,7 @@ export function settings(ctx, section, change) {
   }
   /** A key of the Mac application, on a line of its own. */
   function deskKey(label, run, sign, cls = "") {
-    const key = button(uiText(label), run, sign, "desk-key " + cls);
+    const key = captionedKey(uiText(label), run, sign, "desk-key " + cls);
     group.append(key);
     return key;
   }
@@ -182,7 +184,7 @@ export function settings(ctx, section, change) {
     panel.append(label);
   }
   if (section === "Profils") {
-    panel.append(button(uiText("Gérer les profils"), ctx.profiles, "folder", "accent"));
+    panel.append(captionedKey(uiText("Gérer les profils"), ctx.profiles, "folder", "accent"));
   } else if (section === "Sources") {
     if (desk && source) {
       panel.append(deskAccount(source, ctx));
@@ -217,8 +219,8 @@ export function settings(ctx, section, change) {
         account.trial ? uiText("Essai") : "",
       ].filter(Boolean);
       if (terms.length) name.append(el("small", terms.join(" · "), "source-terms"));
-      const again = button(uiText("Actualiser"), ctx.refresh, "refresh");
-      again.dataset.refresh = "";
+      const again = captionedKey(uiText("Actualiser"), ctx.refresh, "refresh");
+      again.key.dataset.refresh = "";
       row.append(
         name,
         again,
@@ -237,7 +239,7 @@ export function settings(ctx, section, change) {
         info(uiText("Dernière mise à jour : %@.", ctx.listDate));
         // « même chemin que Actualiser » (David, 7/12) : the list of the source on screen is
         // asked again at its provider, whatever is kept of it on the device.
-        group.append(button(uiText("Mettre à jour maintenant"), ctx.refresh, "refresh", desk ? "action-key" : ""));
+        group.append(captionedKey(uiText("Mettre à jour maintenant"), ctx.refresh, "down", desk ? "action-key" : ""));
       }
       group = panel;
     } else if (desk) panel.append(el("p", uiText("Aucune source pour l’instant. Ajoutez votre abonnement ou votre playlist pour retrouver vos chaînes, films et séries."), "settings-empty"));
@@ -254,7 +256,7 @@ export function settings(ctx, section, change) {
     panel.append(kept);
     if (!source)
       panel.append(
-        button(
+        captionedKey(
           uiText("Catalogue local de démonstration"),
           ctx.demo,
           "play",
@@ -356,7 +358,7 @@ export function settings(ctx, section, change) {
           catalogSpacing: displayDefaults.catalogSpacing, sleeveNames: displayDefaults.sleeveNames, catalogDensity: displayDefaults.catalogDensity})) save(key, value);
         showAppearance(prefs, "reglages");
         change(section);
-      });
+      }, "restart");
     }
   } else if (section === "Graphismes") {
     // The presets of the Apple application, with its names and its texts (David, 10/12 : « on a
@@ -428,7 +430,7 @@ export function settings(ctx, section, change) {
       delay.disabled = !preview.checked;
       info(uiText("Un seul aperçu à la fois, muet au départ. Le bouton Son active son audio ; Regarder ouvre la chaîne. Changer de chaîne, de catégorie ou d’espace arrête l’aperçu précédent."));
     }
-    if (desk) deskKey("Graphismes par défaut", () => { save("quality", "auto"); save("previewDelay", "1"); change(section); });
+    if (desk) deskKey("Graphismes par défaut", () => { save("quality", "auto"); save("previewDelay", "1"); change(section); }, "restart");
     sync();
   } else if (section === "Dock") {
     card(uiText("Emplacement"), uiText(desk ? "Au-dessus ou en dessous de la colonne de navigation, le dock affiche ses raccourcis et laisse toute la hauteur au catalogue. Vous pouvez aussi le placer sur un bord de l’écran. Sur l’accueil, il reste en bas."
@@ -500,11 +502,11 @@ export function settings(ctx, section, change) {
       }
     }
     showOrder();
-    group.append(orderList, button(uiText("Dock par défaut"), () => {
+    group.append(orderList, captionedKey(uiText("Dock par défaut"), () => {
       for (const [key, value] of Object.entries({dock:globalThis.dockWindows ? "on" : "off", dockPosition:"bottom", dockOrder:[], magnify:"normal", focusLook:"halo"}))
         save(key, value);
       change("Dock");
-    }, null, desk ? "desk-key" : ""));
+    }, "restart", desk ? "desk-key" : ""));
     card(uiText("Raccourcis et dossiers"), uiText(desk ? "Une chaîne, un film ou une série se gardent dans le dock depuis « Favoris, listes et dock » : l’étoile d’un titre, ou un clic droit sur lui. Une section s’y tient à part, entre deux séparateurs. Un dossier y est une seule icône, qui s’ouvre en éventail ; il peut en contenir d’autres, et porter l’icône de votre choix. Une liste de favoris y devient aussi un dossier, depuis son écran."
       : "Ajoutez une chaîne, un film ou une série depuis « Favoris, listes et dock ». Un dossier regroupe plusieurs titres sous une seule icône."));
     toggle(uiText("Afficher la vidéo en cours"), "dockResume");
@@ -596,7 +598,7 @@ export function settings(ctx, section, change) {
       uiText("Les connexions IPTV vont directement du navigateur au fournisseur. Les adresses HTTP et HTTPS sont acceptées. Le fournisseur doit autoriser les requêtes depuis Dock IPTV."),
     );
     if (source && !ctx.playback && !desk)
-      panel.append(button(uiText("Actualiser la source"), ctx.refresh, "refresh"));
+      panel.append(captionedKey(uiText("Actualiser la source"), ctx.refresh, "refresh"));
   } else if (desk && section === "Audio et sous-titres") {
     deskTracks({card, group: () => group, ctx, change: () => change(section)});
     choice("Son à l’ouverture", "muted", [["off", "Activé"], ["on", "Muet"]]);
@@ -611,7 +613,7 @@ export function settings(ctx, section, change) {
       row.append(slider);
       panel.append(row);
     }
-    panel.append(button(uiText("Préférences de pistes du profil"),ctx.audioPreferences,"audio"));
+    panel.append(captionedKey(uiText("Préférences de pistes du profil"),ctx.audioPreferences,"audio"));
     choice("Son à l’ouverture", "muted", [
       ["off", "Activé"],
       ["on", "Muet"],
@@ -627,7 +629,7 @@ export function settings(ctx, section, change) {
       info(uiText("Pour un ampli ou une barre de son en HDMI qui décode le Dolby et le DTS. S’applique au prochain démarrage de Dock IPTV ; à couper si le son disparaît."));
     }
   } else if (desk && section === "Bibliothèque") {
-    if (!ctx.child) panel.append(button(uiText("Ma bibliothèque"), ctx.profiles, "person", "action-key"));
+    if (!ctx.child) panel.append(captionedKey(uiText("Ma bibliothèque"), ctx.profiles, "person", "action-key"));
     card("Défilement du catalogue", "Choisissez le sens de la grille continue. Le titre sélectionné reste visible.");
     choice("Défilement du catalogue", "catalogScrollAxis", [["vertical", "Vertical"], ["horizontal", "Horizontal"]]);
     card("Catégories de la colonne", "Celles du fournisseur, ou les films et les séries rassemblés par lettre, année, genre, note ou date d’ajout. Un titre sans cette information attend dans un groupe à part.");
@@ -656,20 +658,20 @@ export function settings(ctx, section, change) {
         ),
       );
     panel.append(
-      button(uiText("Ouvrir les favoris"), () => (location.hash = "favoris"), "star"),
+      captionedKey(uiText("Ouvrir les favoris"), () => (location.hash = "favoris"), "star"),
     );
   } else if (desk) {
     deskReport({card, group: () => group, info, ctx, deskKey, change, update: !ctx.playback && checkPlatformUpdate});
   } else if (!ctx.playback) {
     const status = el("p");
     status.setAttribute("role", "status");
-    const check = button(uiText("Rechercher une mise à jour…"), async () => {
-      if (check.getAttribute("aria-disabled") === "true") return;
-      check.setAttribute("aria-disabled", "true");
+    const check = captionedKey(uiText("Rechercher une mise à jour…"), async () => {
+      if (check.key.getAttribute("aria-disabled") === "true") return;
+      check.key.setAttribute("aria-disabled", "true");
       status.textContent = uiText("Vérification…");
       try { status.textContent = await checkPlatformUpdate({ manual: true }) || ""; }
       catch { status.textContent = uiText("Vérification interrompue. Vous pouvez réessayer."); }
-      finally { check.removeAttribute("aria-disabled"); }
+      finally { check.key.removeAttribute("aria-disabled"); }
     }, "refresh");
     panel.append(check, status);
     // « android il m'a oublié la liste !!!!! » (David, 5/12) : la cause de la dernière reprise
@@ -687,7 +689,7 @@ export function settings(ctx, section, change) {
     if (ctx.vlcGuarded) {
       card("État du lecteur", "Aucune adresse de flux ni aucun mot de passe ne sont affichés ici.");
       info(uiText("Session VLC précédente non terminée : lecteur de l’appareil uniquement"));
-      group.append(button(uiText("Effacer le marqueur de récupération"), ctx.trustVlc, "refresh"));
+      group.append(captionedKey(uiText("Effacer le marqueur de récupération"), ctx.trustVlc, "refresh"));
     }
     if (ctx.devicePlayers?.includes("vlc") || ctx.vlcGuarded) {
       card("Licences", "Les composants libres que contient l’application, et l’adresse de leur code.");
@@ -699,7 +701,7 @@ export function settings(ctx, section, change) {
     version.textContent = "Dock IPTV " + release.version + (desk ? "" : " (" + release.build + ")");
   }).catch(() => {});
   layout.append(nav, frame);
-  if(section==="Diagnostic" && !desk) panel.append(button(uiText("Diagnostic de lecture"),ctx.diagnostic,"list"));
+  if(section==="Diagnostic" && !desk) panel.append(captionedKey(uiText("Diagnostic de lecture"),ctx.diagnostic,"list"));
   return layout;
 }
 /** The folders of the dock, for the televisions and Linux: their names, and a new one. */
@@ -707,7 +709,7 @@ function dockFolders(group, change) {
   for (const folder of readSections().filter(entry => entry.folder)) {
     const row = el("div", null, "setting-row dock-folder-row");
     const name = el("span", folder.name);
-    const rename = button(uiText("Renommer"), () => {
+    const rename = namedButton(uiText("Renommer"), () => {
       const editor = el("form", null, "inline");
       const input = el("input");
       input.value = name.textContent;
@@ -720,7 +722,7 @@ function dockFolders(group, change) {
         rename.hidden = false;
         rename.focus();
       };
-      editor.append(input, el("button", uiText("Enregistrer"), "action-confirm"), button(uiText("Annuler"), done, "close", "action-cancel"));
+      editor.append(input, renameKey(el("button", null, "action-confirm sign-key"), uiText("Enregistrer"), "check"), namedButton(uiText("Annuler"), done, "close", "action-cancel"));
       editor.onsubmit = event => {
         event.preventDefault();
         const next = input.value.trim(), sections = readSections();
@@ -744,7 +746,7 @@ function dockFolders(group, change) {
       row.append(editor);
       input.focus();
       input.select();
-    });
+    }, "pencil");
     rename.dataset.renameFolder = folder.id;
     rename.setAttribute("aria-label", uiText("Renommer %@", folder.name));
     row.append(icon("folder"), name, el("small", textCount(folder.keys.length, "titre", "titres")), rename);
@@ -758,7 +760,7 @@ function dockFolders(group, change) {
   field.required = true;
   field.maxLength = 40;
   field.oninput = () => field.setCustomValidity("");
-  const create = el("button", uiText("Créer le dossier"));
+  const create = renameKey(el("button", null, "sign-key"), uiText("Créer le dossier"), "plus");
   form.append(field, create);
   form.onsubmit = event => {
     event.preventDefault();

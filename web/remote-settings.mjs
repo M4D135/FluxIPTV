@@ -1,5 +1,5 @@
 import { t } from "./interface-language.mjs";
-import { el, button, icon, showDialog } from "./desktop.mjs";
+import { el, button, icon, showDialog, namedButton, captionedKey } from "./desktop.mjs";
 import { remoteProfiles, remoteActions, describeRemoteKey } from "./remote-controls.mjs";
 
 export function remoteSettings(remote) {
@@ -48,7 +48,7 @@ export function remoteSettings(remote) {
     const {dialog, heading, body, actions} = dialogFor(action ? t("Affecter : %@", t(label)) : t("Détecter une touche"), launcher);
     body.append(el("p", t("Appuyez sur une touche"), "remote-capture-prompt"),
       el("p", t("Retour ou Échap pour annuler. Expiration après 10 secondes.")));
-    const cancel = button(t("Annuler"), () => dialog.close());
+    const cancel = namedButton(t("Annuler"), () => dialog.close(), "close");
     actions.append(cancel);
     showDialog(dialog);
     remote.capture(result => {
@@ -66,7 +66,7 @@ export function remoteSettings(remote) {
         heading.textContent = t("Touche détectée");
         body.replaceChildren(el("kbd", described, "remote-detected"), el("p", result.action
           ? t("Action actuelle : %@", t(remoteActions.find(([id]) => id === result.action)[1])) : t("Cette touche n’est pas affectée.")));
-        actions.replaceChildren(button(t("Fermer"), () => dialog.close()));
+        actions.replaceChildren(namedButton(t("Fermer"), () => dialog.close(), "close"));
         actions.firstChild.focus();
         return;
       }
@@ -84,7 +84,7 @@ export function remoteSettings(remote) {
         body.replaceChildren(el("kbd", described, "remote-detected"),
           el("p", t("Cette touche commande « %@ ». La réaffecter à « %@ » ?",
             t(remoteActions.find(([id]) => id === result.action)[1]), t(label))));
-        actions.replaceChildren(button(t("Annuler"), () => dialog.close()), button(t("Réaffecter"), () => save(true)));
+        actions.replaceChildren(namedButton(t("Annuler"), () => dialog.close(), "close"), namedButton(t("Réaffecter"), () => save(true), "check"));
         actions.firstChild.focus();
       } else save();
     });
@@ -104,10 +104,10 @@ export function remoteSettings(remote) {
       if (globalThis.dockWindows) key.append(icon("keyboard"));
       row.append(key);
       if (id !== "back") {
-        const clear = button(t("Effacer"), () => {
+        const clear = namedButton(t("Effacer"), () => {
           if (!remote.assign(id, null).saved) { failed(); return; }
           refresh(); actionRows.querySelector('[data-remote-action="' + id + '"]')?.focus();
-        });
+        }, "close");
         clear.setAttribute("aria-label", t("Effacer la touche : %@", t(label)));
         clear.disabled = !remote.state.profiles[remote.state.profile][id].length;
         row.append(clear);
@@ -116,16 +116,16 @@ export function remoteSettings(remote) {
     }
   }
   const tools = el("section", null, "prefs-card");
-  const detect = button(t("Détecter une touche"), () => capture(null, detect));
-  const reset = button(t("Rétablir ce profil"), () => {
-    const {dialog, body, actions} = dialogFor(t("Rétablir ce profil"), reset);
+  const detect = captionedKey(t("Détecter une touche"), () => capture(null, detect.key), "search");
+  const reset = captionedKey(t("Rétablir ce profil"), () => {
+    const {dialog, body, actions} = dialogFor(t("Rétablir ce profil"), reset.key);
     body.append(el("p", t("Les touches de ce profil retrouveront leurs valeurs par défaut. Les autres profils sont conservés.")));
-    actions.append(button(t("Annuler"), () => dialog.close()), button(t("Rétablir"), () => {
+    actions.append(namedButton(t("Annuler"), () => dialog.close(), "close"), namedButton(t("Rétablir"), () => {
       if (!remote.resetProfile()) { failed(); return; }
       refresh(); status.textContent = t("Profil rétabli."); dialog.close();
-    }));
+    }, "check"));
     showDialog(dialog);
-  });
+  }, "restart");
   tools.append(detect, reset,
     el("p", t("Le mode pointeur est géré par l’appareil ; Dock IPTV ne peut pas le réaffecter ici.")));
   panel.append(tools);

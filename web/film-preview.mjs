@@ -1,5 +1,5 @@
 import { t as uiText } from "./interface-language.mjs";
-import { button, el, namedButton } from "./desktop.mjs";
+import { el, namedButton, renameKey } from "./desktop.mjs";
 import { createPlayer } from "./player.mjs";
 import { followTrailers } from "./trailers.mjs";
 
@@ -31,17 +31,19 @@ export function filmPreview(item, dialog, signal, { online = () => true, languag
   const controls = el("div", null, "preview-actions");
   // The key of the trailer holds its place from the opening of the sheet, as on the Mac: dimmed
   // while the search runs, plain when there is none, and the countdown runs along its foot (David,
-  // 4/12 and 6/12). No ✕ key to stay on the sheet: any gesture cancels the countdown.
-  const trigger = button("", () => activate(), globalThis.dockWindows ? "playbox" : "play", "trailer-key");
-  const triggerText = document.createTextNode(uiText("Bande-annonce"));
-  trigger.append(triggerText);
+  // 4/12 and 6/12). No ✕ key to stay on the sheet: any gesture cancels the countdown. It wears its
+  // sign only, a square while the trailer plays (19/12); what it waits for is written beside it.
+  const trigger = namedButton(uiText("Bande-annonce"), () => activate(), "playbox", "trailer-key");
   const indicator = el("span", null, "preview-progress");
-  const label = el("span"), bar = el("progress");
+  const label = el("span", null, "preview-note"), bar = el("progress");
   bar.max = delay;
-  indicator.hidden = true;
-  indicator.append(bar, label);
+  // Nothing found is written beside the grey key, where « Pas de b… » was cut inside it (19/12).
+  const none = el("span", uiText("Pas de bande-annonce"), "preview-note");
+  indicator.hidden = label.hidden = none.hidden = true;
+  indicator.append(bar);
   trigger.append(indicator);
-  controls.append(trigger, nav);
+  controls.append(trigger, label, none, nav);
+  const sayNone = () => { none.hidden = !label.hidden || !(searched && trigger.disabled); };
 
   function name() {
     if (overlay) return uiText("Revoir la jaquette");
@@ -51,14 +53,12 @@ export function filmPreview(item, dialog, signal, { online = () => true, languag
     return uiText("Pas de bande-annonce");
   }
   function setName() {
-    const text = name();
-    triggerText.textContent = text;
-    trigger.title = text;
-    trigger.setAttribute("aria-label", text);
+    renameKey(trigger, name(), overlay ? "stop" : "playbox");
     trigger.disabled = !(overlay || left().length || routes.length);
     // In the sheet of a series the key is there only when a trailer is known: most series have none.
     controls.hidden = hideWhenNone && trigger.disabled;
     trigger.classList.toggle("is-searching", !searched && !routes.length && !overlay);
+    sayNone();
   }
   function activate() {
     if (overlay) { close(true); return; }
@@ -66,12 +66,14 @@ export function filmPreview(item, dialog, signal, { online = () => true, languag
   }
   setName();
 
-  function progress(text, value) {
+  function progress(text, value, still = false) {
     label.textContent = text;
-    indicator.hidden = !text;
+    label.hidden = !text;
+    indicator.hidden = !text || still;
     bar.setAttribute("aria-label", text || uiText("Chargement de l’aperçu"));
     if (value == null) bar.removeAttribute("value");
     else bar.value = value;
+    sayNone();
   }
   function cancel() {
     cancelled = true;
@@ -119,7 +121,7 @@ export function filmPreview(item, dialog, signal, { online = () => true, languag
     const finish = () => close(nav.contains(document.activeElement));
     const unavailable = () => {
       finish();
-      progress(uiText("Bande-annonce indisponible."));
+      progress(uiText("Bande-annonce indisponible."), null, true);
     };
     const screen = el("div", null, "preview-screen");
     current.append(screen);
@@ -134,13 +136,12 @@ export function filmPreview(item, dialog, signal, { online = () => true, languag
       embed.allowFullscreen = true;
       embed.referrerPolicy = "origin";
       let playing = false, muted = automatic, origin = youtube, handshake;
-      const play = button(uiText("Lecture"), () => send({event:"command",func:playing ? "pauseVideo" : "playVideo"}));
+      const play = namedButton(uiText("Lecture"), () => send({event:"command",func:playing ? "pauseVideo" : "playVideo"}), "play");
       const sound = namedButton(muted ? uiText("Activer le son") : uiText("Couper le son"), () => {
         muted = !muted;
         send({event:"command",func:muted ? "mute" : "unMute"});
-        sound.title = muted ? uiText("Activer le son") : uiText("Couper le son");
-        sound.setAttribute("aria-label", sound.title);
-      }, "audio");
+        renameKey(sound, muted ? uiText("Activer le son") : uiText("Couper le son"), muted ? "mute" : "audio");
+      }, muted ? "mute" : "audio");
       const fallback = () => {
         if (overlay !== current || next()) return;
         unavailable();
@@ -160,7 +161,7 @@ export function filmPreview(item, dialog, signal, { online = () => true, languag
         const state = data?.event === "onStateChange" ? data.info : data?.info?.playerState;
         if (state === 1 || state === 2) {
           playing = state === 1;
-          play.textContent = playing ? uiText("Pause") : uiText("Lecture");
+          renameKey(play, playing ? uiText("Pause") : uiText("Lecture"), playing ? "pause" : "play");
         }
         if (state === 1) { clearTimeout(deadline); reveal(); }
         if (state === 0) finish();
@@ -190,23 +191,22 @@ export function filmPreview(item, dialog, signal, { online = () => true, languag
     status.setAttribute("role", "status");
     function load(interactive = !automatic) {
       progress(uiText("Chargement…"));
-      play.textContent = uiText("Lecture");
+      renameKey(play, uiText("Lecture"), "play");
       player.play(trailer.url, true, [], 0, interactive);
     }
     // Before the first image, what the player says is written under the key of the trailer.
     const say = text => { if (current.classList.contains("is-playing")) status.textContent = text; else progress(text || uiText("Chargement…")); };
-    const play = button(uiText("Lecture"), () => {
+    const play = namedButton(uiText("Lecture"), () => {
       if (video.dataset.failed) load(true);
       else if (video.paused) video.play().catch(() => say(uiText("Lecture indisponible.")));
       else video.pause();
-    });
+    }, "play");
     const sound = namedButton(video.muted ? uiText("Activer le son") : uiText("Couper le son"), () => {
       video.muted = !video.muted;
-      sound.title = video.muted ? uiText("Activer le son") : uiText("Couper le son");
-      sound.setAttribute("aria-label", sound.title);
-    }, "audio");
-    video.onplaying = () => { play.textContent = uiText("Pause"); reveal(); status.textContent = ""; };
-    video.onpause = () => { if (!video.dataset.failed) play.textContent = uiText("Lecture"); };
+      renameKey(sound, video.muted ? uiText("Activer le son") : uiText("Couper le son"), video.muted ? "mute" : "audio");
+    }, video.muted ? "mute" : "audio");
+    video.onplaying = () => { renameKey(play, uiText("Pause"), "pause"); reveal(); status.textContent = ""; };
+    video.onpause = () => { if (!video.dataset.failed) renameKey(play, uiText("Lecture"), "play"); };
     video.onended = finish;
     nav.append(play, sound);
     screen.append(video);

@@ -1,7 +1,7 @@
 // The pages of the settings on Windows, as PlaybackSettingsView.swift draws them on the Mac
 // (David, 18/12: « elle devait etre 100% pixel perfect comme la version macosx »).
 import { t, interfaceLanguages, interfaceLocale } from "./interface-language.mjs";
-import { el, button, namedButton, icon, badge, rooms, textCount, showDialog } from "./desktop.mjs";
+import { el, button, namedButton, icon, badge, rooms, textCount, showDialog, captionedKey, renameKey } from "./desktop.mjs";
 import { spaces, themePreview, themes } from "./appearance.mjs";
 import { keepsOwn, planOf, screens, themeFamilies, themeWords } from "./windows-backdrops.mjs";
 import { remoteSettings } from "./remote-settings.mjs";
@@ -83,7 +83,7 @@ export function deskAccount(source, ctx) {
     textCount(source.items.filter(item => item.kind === rooms[room].kind).length, rooms[room].one, rooms[room].many))].join("  ·  ")));
   const terms = accountTerms(source.account);
   if (terms) told.append(el("small", terms, "source-terms"));
-  const again = button(t("Actualiser"), ctx.refresh, "refresh", "action-key");
+  const again = namedButton(t("Actualiser"), ctx.refresh, "refresh", "action-key");
   again.dataset.refresh = "";
   row.append(icon(source.type === "Xtream Codes" ? "server" : "file"), told, ...sourceKeys(again, () => ctx.edit("active"), ctx.disconnect));
   return row;
@@ -93,10 +93,10 @@ function sourceKeys(first, edit, remove) {
   const keys = el("div", null, "source-keys"), asking = el("div", null, "source-keys");
   const ask = namedButton(t("Supprimer"), () => { keys.hidden = true; asking.hidden = false; asking.querySelector("button").focus(); }, "trash");
   ask.classList.add("action-key");
-  keys.append(first, button(t("Modifier"), edit, "pencil", "action-key"), ask);
+  keys.append(first, namedButton(t("Modifier"), edit, "pencil", "action-key"), ask);
   asking.append(el("strong", t("Supprimer cette source ?")),
-    button(t("Annuler"), () => { asking.hidden = true; keys.hidden = false; ask.focus(); }, "close", "action-key"),
-    button(t("Supprimer"), remove, "trash", "action-key danger"));
+    namedButton(t("Annuler"), () => { asking.hidden = true; keys.hidden = false; ask.focus(); }, "close", "action-key"),
+    namedButton(t("Supprimer"), remove, "trash", "action-key danger"));
   asking.hidden = true;
   return [keys, asking];
 }
@@ -112,7 +112,7 @@ export function waitingAccounts(ctx) {
         textCount(note.totals[room.kind], room.one, room.many))].join("  ·  ")));
       const terms = accountTerms(note?.account);
       if (terms) told.append(el("small", terms, "source-terms"));
-      const use = button(t("Utiliser"), () => { use.disabled = true; void ctx.use(id); }, "checked", "action-key use");
+      const use = namedButton(t("Utiliser"), () => { use.disabled = true; void ctx.use(id); }, "checked", "action-key use");
       row.append(icon(note?.type === "Xtream Codes" ? "server" : "file"), told, ...sourceKeys(use, () => ctx.edit(id), async () => { await ctx.drop(id).catch(() => {}); await show(); }));
       return row;
     }));
@@ -130,10 +130,10 @@ export function deskThemes({ card, group, deskKey, info, prefs, save, studio, pl
   if (!playing) {
     card("Thème", "L’apparence du dock et des fenêtres, sur tous les écrans ou écran par écran.");
     const keys = el("div", null, "desk-keys"), apart = own(prefs, "theme");
-    keys.append(button(t("Essayer en plein écran"), () => studio("theme"), "expand", "desk-key main theme-studio"));
+    keys.append(captionedKey(t("Essayer en plein écran"), () => studio("theme"), "expand", "desk-key main theme-studio"));
     group().append(keys);
     if (apart.length) {
-      keys.append(button(t("Le même thème sur tous les écrans"), () => { for (const space of apart) save("theme_" + space, "follow"); change(); }, null, "desk-key"));
+      keys.append(captionedKey(t("Le même thème sur tous les écrans"), () => { for (const space of apart) save("theme_" + space, "follow"); change(); }, "globe", "desk-key"));
       info(t("Gardent leur propre thème :") + " " +
         apart.map(space => t(spaces[space]) + " (" + t(themes[prefs["theme_" + space]] || "") + ")").join(", ") + ".");
     }
@@ -164,7 +164,7 @@ export function deskThemes({ card, group, deskKey, info, prefs, save, studio, pl
   const all = mode === "automatic" ? t("Automatique") : mode === "plain" ? t("Fond uni")
     : album.length > 1 ? t("Diaporama") + " (" + album.length + ")" : t("Image fixe");
   line.append(el("span", all + " · " + (apart ? t("Écran par écran") + " (" + apart + ")" : t("Tous les écrans"))),
-    button(t("Essayer en plein écran"), () => studio("art"), "expand", "desk-key main"));
+    captionedKey(t("Essayer en plein écran"), () => studio("art"), "expand", "desk-key main"));
   group().append(line);
   card("Couleurs des écrans", "La couleur des repères de chaque écran (titres, barres, touches) et celle de son fond quand il n’a pas d’image.");
   for (const [kind, title] of [["movie", "Films"], ["series", "Séries"], ["live", "TV"]]) {
@@ -197,14 +197,14 @@ export function deskThemes({ card, group, deskKey, info, prefs, save, studio, pl
 
 let minutes = 30, episodes = 1;
 export function deskTimer(group, { timer, item, timed }) {
-  const told = el("p"), stop = button(t("Annuler la minuterie"), () => { timer.cancel(); timed(); tell(); }, null, "desk-key");
+  const told = el("p"), stop = captionedKey(t("Annuler la minuterie"), () => { timer.cancel(); timed(); tell(); }, "close", "desk-key");
   function tell() {
     const { deadline, count } = timer.state;
     told.textContent = deadline ? t("Arrêt à %@", new Date(deadline).toLocaleTimeString(interfaceLocale, { hour: "2-digit", minute: "2-digit" }))
       : count ? t("%@ épisodes", count) : "";
     told.hidden = stop.hidden = !told.textContent;
   }
-  const start = (label, run) => button(t(label), () => { if (run()) { timed(); tell(); } }, null, "desk-key");
+  const start = (label, run) => captionedKey(t(label), () => { if (run()) { timed(); tell(); } }, "clock", "desk-key");
   group.append(told, chips(t("Durée"), [5, 10, 15, 20, 30, 45, 60, 90, 120, 180].map(n => [n, n + " min"]), minutes, n => { minutes = n; }),
     start("Arrêter après cette durée", () => timer.minutes(minutes)));
   if (item?.kind === "episode" && item.seriesKey) group.append(
@@ -245,11 +245,11 @@ export function deskTracks({ card, group, ctx, change }) {
   const { video } = desk, row = el("div", null, "volume-line"), slider = el("input");
   Object.assign(slider, { type: "range", min: "0", max: "100" });
   slider.setAttribute("aria-label", t("Volume"));
-  const mute = button("", () => { video.muted = !video.muted; tell(); }, null, "desk-key");
+  const mute = namedButton(t("Sourdine"), () => { video.muted = !video.muted; tell(); }, "audio", "desk-key");
   function tell() {
     slider.value = String(Math.round(video.volume * 100));
     slider.style.setProperty("--at", slider.value + "%");
-    mute.textContent = t(video.muted ? "Rétablir le son" : "Sourdine");
+    renameKey(mute, t(video.muted ? "Rétablir le son" : "Sourdine"), video.muted ? "mute" : "audio");
   }
   slider.oninput = () => { video.volume = slider.valueAsNumber / 100; video.muted = false; tell(); };
   tell();
@@ -260,23 +260,23 @@ export function deskTracks({ card, group, ctx, change }) {
 /** How many positions are kept, and the key that forgets them. */
 export function deskHistory(group, told, desk) {
   const tell = () => { told.textContent = t("%lld positions enregistrées").replace("%lld", desk.positions()); };
-  const clear = button(t("Effacer l’historique"), () => {
+  const clear = captionedKey(t("Effacer l’historique"), () => {
     const box = el("dialog", null, "glass desk-decision"), keys = el("div", null, "inline");
     const title = el("h2", t("Effacer les positions de reprise ?"));
     title.id = "desk-decision-title";
     box.setAttribute("aria-labelledby", title.id);
-    const cancel = button(t("Annuler"), () => box.close(), null, "desk-key");
-    keys.append(button(t("Effacer"), () => { desk.clear(); tell(); box.close(); }, null, "desk-key danger"), cancel);
+    const cancel = namedButton(t("Annuler"), () => box.close(), "close", "desk-key");
+    keys.append(namedButton(t("Effacer"), () => { desk.clear(); tell(); box.close(); }, "trash", "desk-key danger"), cancel);
     box.append(title, keys);
-    box.addEventListener("close", () => { box.remove(); clear.focus(); }, { once: true });
+    box.addEventListener("close", () => { box.remove(); clear.key.focus(); }, { once: true });
     document.body.append(box);
     showDialog(box);
     cancel.focus();
-  }, null, "desk-key danger");
+  }, "trash", "desk-key danger");
   tell();
   group.append(clear, el("p", t("Les identifiants restent dans le stockage choisi pour chaque source. Les sources et les favoris ne sont pas supprimés par cette action."), "secondary-text"));
   if (globalThis.dockWindows?.openLink) {
-    const policy = button(t("Politique de confidentialité"), () => void privacyWindow(policy), null, "desk-key");
+    const policy = captionedKey(t("Politique de confidentialité"), () => void privacyWindow(policy.key), "globe", "desk-key");
     group.append(policy);
   }
 }
@@ -286,7 +286,7 @@ export async function privacyWindow(from) {
   const box = el("dialog", null, "glass desk-policy"), head = el("header"), body = el("div", null, "policy-text"), title = el("h2", t("Politique de confidentialité"));
   title.id = "desk-policy-title";
   box.setAttribute("aria-labelledby", title.id);
-  const close = button(t("Fermer"), () => box.close(), null, "desk-key");
+  const close = namedButton(t("Fermer"), () => box.close(), "close", "desk-key");
   head.append(title, close);
   body.tabIndex = 0;
   for (const part of told.trim().replace(/\r\n?/g, "\n").replace(/ (?=[:;?!»›])|(?<=«) /g, "\u00a0").split("\n\n").filter(part => !part.startsWith("# "))) {
@@ -320,20 +320,20 @@ export function deskReport({ card, group, info, ctx, deskKey, update }) {
   group().append(state);
   // What failed may play in another version of the same title.
   if (ctx.playback && ctx.desk.report()?.state === "failed")
-    for (const other of ctx.desk.others()) deskKey(t("Essayer %@", other.title), () => { ctx.goBack(); ctx.desk.play(other); });
-  if (ctx.playback) deskKey("Réessayer le flux", () => { ctx.desk.retry(); ctx.goBack(); });
+    for (const other of ctx.desk.others()) deskKey(t("Essayer %@", other.title), () => { ctx.goBack(); ctx.desk.play(other); }, "play");
+  if (ctx.playback) deskKey("Réessayer le flux", () => { ctx.desk.retry(); ctx.goBack(); }, "refresh");
   if (ctx.restoreCause) info(t("Dernière reprise ratée : %@.", ctx.restoreCause));
   if (update) {
     const told = el("p", null, "secondary-text");
     told.setAttribute("role", "status");
     const check = deskKey("Rechercher une mise à jour…", async () => {
-      if (check.getAttribute("aria-disabled") === "true") return;
-      check.setAttribute("aria-disabled", "true");
+      if (check.key.getAttribute("aria-disabled") === "true") return;
+      check.key.setAttribute("aria-disabled", "true");
       told.textContent = t("Vérification…");
       try { told.textContent = await update({ manual: true }) || ""; }
       catch { told.textContent = t("Vérification interrompue. Vous pouvez réessayer."); }
-      finally { check.removeAttribute("aria-disabled"); }
-    });
+      finally { check.key.removeAttribute("aria-disabled"); }
+    }, "refresh");
     group().append(told);
   }
   card("Mesures de lecture", "La lecture en cours, ou la dernière.");
@@ -399,7 +399,7 @@ export function deskBackChoice({ choice, info, deskKey, prefs, save, change }) {
   info(t(backWords[prefs.back] || backWords.bar));
   const told = row.nextElementSibling;
   row.addEventListener("click", () => { told.textContent = t(backWords[prefs.back] || backWords.bar); });
-  deskKey("Clavier par défaut", () => { save("back", "bar"); change(); });
+  deskKey("Clavier par défaut", () => { save("back", "bar"); change(); }, "restart");
 }
 
 /** The keys of the keyboard, in one card: the profile, the actions, then what to do with them. */

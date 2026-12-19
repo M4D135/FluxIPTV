@@ -474,8 +474,7 @@ html.windows-desktop #details[data-layout] :is(.detail-top,.film-actions,.series
 }
 html.windows-desktop #details[data-layout] :is(.detail-top,.series-rail) > button:first-child { gap:calc(15 * var(--mac)); }
 html.windows-desktop #details[data-layout] :is(.film-actions,.series-preview .inline) .detail-primary-actions button.accent:not(.x) { font-weight:700; background:rgba(255,255,255,.24); box-shadow:inset 0 0 0 2px rgba(255,255,255,.45); }
-html.windows-desktop #details[data-layout] :is(.film-actions,.series-preview .inline) .favorite-control:not(.x) { min-width:calc(150 * var(--mac)); }
-html.windows-desktop #details[data-layout] :is(.film-actions,.series-preview .inline) button:is([title],.sign-only):not(.x,.trailer-key) { min-width:calc(48 * var(--mac)); padding-inline:calc(8 * var(--mac)); gap:0; }
+html.windows-desktop #details[data-layout] :is(.film-actions,.series-preview .inline) button:is([title],.sign-only):not(.x) { min-width:calc(66 * var(--mac)); padding-inline:calc(8 * var(--mac)); gap:0; }
 html.windows-desktop #details[data-layout] .sign-only { font-size:0 !important; letter-spacing:0; }
 html.windows-desktop #details[data-layout] .sign-only .symbol { font-size:calc(22 * var(--mac)); }
 html.windows-desktop #details[data-layout] :is(.detail-top,.film-actions,.series-rail,.series-preview .inline) button:not(.x):is(:hover) { background:rgba(255,255,255,.2); }
@@ -533,9 +532,9 @@ html.windows-desktop #details .detail-primary-actions { display:flex; flex:0 0 a
 html.windows-desktop #details .film-actions .detail-primary-actions { margin:0; }
 html.windows-desktop #details .film-action-slot { flex:0 1 auto; min-width:0; }
 html.windows-desktop #details .film-action-slot .preview-actions { display:flex; min-width:0; gap:0; }
-html.windows-desktop #details[data-layout] .film-action-slot .trailer-key:not(#z) { position:relative; display:block; max-width:100%; flex:0 1 auto; overflow:hidden; text-overflow:ellipsis; line-height:calc(66 * var(--mac)); }
+html.windows-desktop #details[data-layout] .film-action-slot .trailer-key:not(#z) { position:relative; flex:0 0 auto; }
 html.windows-desktop #details .film-action-slot .preview-actions[hidden] { display:none; }
-html.windows-desktop #details .trailer-key > .symbol { vertical-align:middle; margin-inline-end:calc(14 * var(--mac)); margin-top:calc(-3 * var(--mac)); }
+html.windows-desktop #details .preview-note { margin-inline:calc(12 * var(--mac)) calc(4 * var(--mac)); font-size:calc(17 * var(--mac)); color:rgba(255,255,255,.78); }
 html.windows-desktop #details .trailer-key:disabled { opacity:.3; }
 html.windows-desktop #details .film-synopsis { flex:1 1 0; min-height:0; margin:0; padding:calc(8 * var(--mac)) 0 0; gap:calc(7 * var(--mac)); border-top:1px solid rgba(255,255,255,.40); }
 html.windows-desktop #details .film-synopsis p { margin:0; font-size:calc(24 * var(--mac)); line-height:calc(33.3 * var(--mac)); color:rgba(255,255,255,.94); }
@@ -840,8 +839,8 @@ html.windows-desktop .settings .selection-colors button:not([aria-pressed=true])
 html.windows-desktop .settings .theme-tiles { display:grid; grid-template-columns:repeat(auto-fill,minmax(calc(170 * var(--desk-pt)),1fr)); gap:calc(10 * var(--desk-pt)); }
 html.windows-desktop body .settings .theme-tiles > button:not(#z) { position:relative; display:flex; flex-direction:column; align-items:flex-start; gap:calc(9 * var(--desk-pt)); box-sizing:border-box; min-width:0; min-height:0; margin:0; padding:calc(12 * var(--desk-pt)); border:0; border-radius:calc(14 * var(--desk-pt)); background:rgba(255,255,255,.05); box-shadow:none; backdrop-filter:none; color:#fff; font-size:calc(22 * var(--mac)); font-weight:400; line-height:1.2; text-align:start; }
 html.windows-desktop body .settings :is(.theme-tiles > button,.dock-positions > button,.quality-preset)[aria-pressed=true]:not(#z) { background:rgba(255,255,255,.14); box-shadow:inset 0 0 0 2px rgba(60,211,254,.85); }
-html.windows-desktop .settings .theme-tiles strong { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:calc(22 * var(--mac)); font-weight:600; }
-html.windows-desktop .settings .theme-tiles small { min-height:calc(43.2 * var(--mac)); color:rgba(255,255,255,.55); font-size:calc(18 * var(--mac)); line-height:1.2; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
+html.windows-desktop .settings .theme-tiles strong { max-width:100%; overflow-wrap:break-word; font-size:calc(22 * var(--mac)); font-weight:600; }
+html.windows-desktop .settings .theme-tiles small { min-height:calc(43.2 * var(--mac)); color:rgba(255,255,255,.55); font-size:calc(18 * var(--mac)); line-height:1.2; display:block; }
 html.windows-desktop .settings .theme-tiles > button > .symbol { position:absolute; top:calc(14 * var(--desk-pt)); inset-inline-end:calc(12 * var(--desk-pt)); width:auto; height:auto; color:var(--cyan); font-size:calc(23 * var(--mac)); }
 html.windows-desktop .settings button:not([aria-pressed=true]) > .symbol[data-symbol=checkedfull] { display:none; }
 html.windows-desktop .settings .theme-preview:not(#z) { display:flex; gap:calc(4 * var(--desk-pt)); box-sizing:border-box; width:auto; height:auto; margin:0; padding:calc(5 * var(--desk-pt)); border-radius:calc(10 * var(--desk-pt)); }

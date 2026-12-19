@@ -15,9 +15,9 @@ export function dockShelves(group, shelves) {
   group.append(list);
   let items = new Map(), naming = "", asking = "", picking = "", creating = false;
 
-  const key = (label, sign, run, { bare = true, tint = "", id } = {}) => {
-    const node = bare ? namedButton(label, run, sign) : button(label, run, sign);
-    node.classList.add("action-key", ...bare ? ["bare"] : [], ...tint ? [tint] : []);
+  const key = (label, sign, run, { tint = "", id } = {}) => {
+    const node = namedButton(label, run, sign);
+    node.classList.add("action-key", "bare", ...tint ? [tint] : []);
     if (id) node.dataset.key = id;
     return node;
   };
@@ -65,10 +65,10 @@ export function dockShelves(group, shelves) {
         : [t("Dossier"), shortcuts, ...inside ? [textCount(inside, "dossier", "dossiers")] : []].join(" · ")));
       node.append(words);
       if (asking === section.id) {
-        node.append(key(t("Garder"), "close", () => { asking = ""; draw("ask-" + section.id); }, { bare: false, tint: "cancel", id: "keep" }),
+        node.append(key(t("Garder"), "close", () => { asking = ""; draw("ask-" + section.id); }, { tint: "cancel", id: "keep" }),
           key(t(!folder ? "Supprimer la section" : inside ? "Supprimer le dossier et ceux qu’il contient" : "Supprimer le dossier"), "trash", () => {
             asking = ""; keep(removeSection(sections, section.id), "create");
-          }, { bare: false, tint: "danger" }));
+          }, { tint: "danger" }));
       } else {
         if (folder) node.append(
           key(t("Icône de %@", name), "picture", () => { picking = picking === section.id ? "" : section.id; draw("icon-" + section.id); }, { id: "icon-" + section.id }),
@@ -111,7 +111,7 @@ export function dockShelves(group, shelves) {
   }
 
   function newFolder(sections) {
-    if (!creating) return key(t("Créer un dossier du dock"), "folderplus", () => { creating = true; draw(); list.querySelector(".shelf-row.creating input")?.focus(); }, { bare: false, id: "create" });
+    if (!creating) return key(t("Créer un dossier du dock"), "folderplus", () => { creating = true; draw(); list.querySelector(".shelf-row.creating input")?.focus(); }, { id: "create" });
     const node = el("div", null, "shelf-row folder creating");
     node.append(icon("folderplus"), typing("", t("Nom du dossier"), value => {
       const next = createFolder(sections, crypto.randomUUID(), value, "");
@@ -148,5 +148,5 @@ export function automaticShelves({ choice, deskKey, prefs, save, change }) {
   deskKey("Bibliothèques par défaut", () => {
     for (const [key, value] of Object.entries(shelfDefaults)) if (prefs[key] !== value) save(key, value);
     change("Dock");
-  });
+  }, "restart");
 }

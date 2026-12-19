@@ -37,6 +37,9 @@ import {
   showDialog,
   notice,
   sample,
+  renameKey,
+  showKeyNames,
+  captionedKey,
 } from "./desktop.mjs";
 import { bindSourceForm, digest, forgetAndroidHTTP, openPlaylist, sourceLoading, vaultForgetSource, vaultMirrorSource, vaultReadSource } from "./sources.mjs";
 import { canSaveSource, hasSavedSource, savedSource, savedSourceState, persistStorage, forgetSource, saveSource, saveCatalogue, keptCatalogue, forgetCatalogue, bringBack, forgetOther, otherSources, setAside } from "./saved-source.mjs";
@@ -360,6 +363,7 @@ if (television && !Number.isFinite(machine.speed)) setTimeout(() => {
 }, 5000);
 for (const i of document.querySelectorAll("[data-icon]"))
   i.replaceWith(icon(i.dataset.icon));
+showKeyNames();
 function route() {
   const n = location.hash.slice(1);
   return n in rooms ? n : "accueil";
@@ -1448,10 +1452,10 @@ function restoreFailed(error) {
   dialog.addEventListener("close", () => dialog.remove(), { once: true });
   const status = el("p", error.message);
   status.setAttribute("role", "status");
-  const retry = button(uiText("Réessayer"), () => { dialog.close(); void restoreSource(); });
-  dialog.append(status, retry, button(uiText("Charger une liste"), () => {
+  const retry = namedButton(uiText("Réessayer"), () => { dialog.close(); void restoreSource(); }, "refresh");
+  dialog.append(status, retry, namedButton(uiText("Charger une liste"), () => {
     dialog.close(); openSource();
-  }), button(uiText("Déconnecter la source"), () => { dialog.close(); void disconnectSource(); }));
+  }, "plusbox"), namedButton(uiText("Déconnecter la source"), () => { dialog.close(); void disconnectSource(); }, "power"));
   document.body.append(dialog);
   showDialog(dialog);
   retry.focus();
@@ -1549,8 +1553,7 @@ function updateStars() {
     const on = kept.has(element.dataset.favoriteKey);
     element.classList.toggle("is-favorite", on);
     if (element.classList.contains("favorite-control")) {
-      element.setAttribute("aria-label", on ? uiText("Dans les favoris") : uiText("Favoris"));
-      element.lastChild.textContent = on ? uiText("Dans les favoris") : uiText("Favoris");
+      renameKey(element, on ? uiText("Dans les favoris") : uiText("Favoris"));
     }
   }
 }
@@ -1574,7 +1577,7 @@ async function addGeneralFavorite(item) {
 }
 let favoriteStatusTimer;
 function filmFavorite(item) {
-  const action = button(uiText("Favoris"), () => openCollection(item), "star", "favorite-control");
+  const action = namedButton(uiText("Favoris"), () => openCollection(item), "star", "favorite-control");
   if (globalThis.dockWindows) { const hollow = icon("staroutline"); hollow.classList.add("hollow"); action.prepend(hollow); }
   keyFor(item).then((key) => { action.dataset.favoriteKey = key; updateStars(); });
   return onHold(action, () => addGeneralFavorite(item));
@@ -1679,7 +1682,7 @@ async function openCollection(item) {
       input.placeholder = uiText(placeholder);
       input.setAttribute("aria-label", input.placeholder);
       input.oninput = () => input.setCustomValidity("");
-      form.append(input, el("button", uiText("Créer")));
+      form.append(input, renameKey(el("button", null, "sign-key"), uiText("Créer"), "check"));
       form.onsubmit = event => {
         event.preventDefault();
         const name = input.value.trim();
@@ -1745,10 +1748,10 @@ async function openCollection(item) {
   }, "minuscircle", "assign-row forget-recent")] : [];
   box.append(el("small", uiText("Listes"), "eyebrow"), listRows, createList,
     el("small", uiText("Dock"), "eyebrow"), dockRows, ...forget, createDock(false), createDock(true), error);
-  const keys = [button(uiText("Options du titre"),()=>{dialog.close(); itemTools(item);},globalThis.dockWindows ? "ellipsis" : null)];
+  const keys = [namedButton(uiText("Options du titre"),()=>{dialog.close(); itemTools(item)},"ellipsis")];
   if (globalThis.dockWindows && launcher?.closest(".media-grid")) {
-    keys.push(button(uiText("Affichage"),()=>{dialog.close(); showDisplay?.();},"grid","catalog-presentation"));
-    if (!library.activeProfile.isChild) keys.push(button(uiText("Sélection multiple"),()=>{dialog.close(); selectSeveral?.();},"list"));
+    keys.push(namedButton(uiText("Affichage"),()=>{dialog.close(); showDisplay?.();},"grid","catalog-presentation"));
+    if (!library.activeProfile.isChild) keys.push(namedButton(uiText("Sélection multiple"),()=>{dialog.close(); selectSeveral?.();},"list"));
   }
   if (globalThis.dockWindows) {
     const row = el("div", null, "title-keys");
@@ -2170,7 +2173,7 @@ function welcome() {
   }
   box.append(
     types,
-    button(uiText("Charger une liste"), openSource, "plusbox", "accent welcome-load"),
+    captionedKey(uiText("Charger une liste"), openSource, "plusbox", "accent welcome-load"),
     downloadsLink(),
   );
   main.replaceChildren(box);
@@ -2472,8 +2475,8 @@ function offerNextEpisode() {
   const card = $("#next-episode"), time = $("#next-episode-time");
   const tell = () => { time.textContent = uiText("Épisode suivant dans %@ s", left); };
   $("#next-episode-title").textContent = cleanEpisode(next, itemHistoryKeys.get(next.id)).title;
-  const play = button(uiText("Lire maintenant"), () => { cancelNextEpisode(); openPlayer(next); }, "play", "accent");
-  $("#next-episode-actions").replaceChildren(play, button(uiText("Annuler"), cancelNextEpisode, "close", "action-cancel"));
+  const play = namedButton(uiText("Lire maintenant"), () => { cancelNextEpisode(); openPlayer(next); }, "play", "accent");
+  $("#next-episode-actions").replaceChildren(play, namedButton(uiText("Annuler"), cancelNextEpisode, "close", "action-cancel"));
   tell();
   card.hidden = false;
   if (tvRemote) play.focus();
@@ -2596,12 +2599,12 @@ async function offerEarlierEpisodes(item) {
   const remember = () => { delete answered[asked]; answered[asked] = Date.now(); keptOrTold(storePut("earlierEpisodesAsked", keptMarks(answered, ANSWERS_KEPT))); };
   $("#episode-offer-title").textContent = uiText("Marquer les épisodes précédents comme vus ?");
   $("#episode-offer-count").textContent = uiText("Épisodes précédents non vus : %@", unseen.length);
-  const yes = button(uiText("Marquer comme vus"), async () => {
+  const yes = namedButton(uiText("Marquer comme vus"), async () => {
     remember();
     closeEpisodeOffer();
     try { await changeWatched(unseen.map(ep=>({...ep,seriesKey:item.seriesKey})),true); } catch { keptOrTold(false); }
   }, "check", "accent");
-  $("#episode-offer-actions").replaceChildren(yes, button(uiText("Ignorer"), () => { remember(); closeEpisodeOffer(); }, "close", "action-cancel"));
+  $("#episode-offer-actions").replaceChildren(yes, namedButton(uiText("Ignorer"), () => { remember(); closeEpisodeOffer(); }, "close", "action-cancel"));
   $("#episode-offer").hidden = false;
   episodeOfferTimer = setTimeout(closeEpisodeOffer, 12000);
 }
@@ -2827,15 +2830,14 @@ async function setWatched(item, watched) {
   return keyFor(item);
 }
 function watchedButton(item, key, after) {
-  const control = button(uiText("Marquer comme vu"), async () => {
+  const control = namedButton(uiText("Marquer comme vu"), async () => {
     await setWatched(item, !viewed[key]?.completed);
     label();
     after?.();
-  }, "check");
+  }, "checked");
   const label = () => {
-    const text = uiText(viewed[key]?.completed ? "Marquer comme non vu" : "Marquer comme vu");
-    control.lastChild.textContent = text;
-    control.setAttribute("aria-label", text);
+    const seen = viewed[key]?.completed;
+    renameKey(control, uiText(seen ? "Marquer comme non vu" : "Marquer comme vu"), seen ? "checkedfull" : "checked");
   };
   label();
   return control;
@@ -2952,12 +2954,12 @@ async function openPlayer(i) {
       resumeDialog.close();
       if (request === playRequest && source === origin) startPlayer(i, key, seconds);
     };
-    const resume = button(uiText("Reprendre à %@", playbackTime(position)), () => choose(position), "play", "accent");
+    const resume = captionedKey(uiText("Reprendre à %@", playbackTime(position)), () => choose(position), "play", "accent", playbackTime(position));
     $("#resume-actions").replaceChildren(resume,
-      button(uiText("Lire depuis le début"), () => choose(0)),
-      button(uiText("Annuler"), () => resumeDialog.close(), "close", "action-cancel"));
+      namedButton(uiText("Lire depuis le début"), () => choose(0), "restart"),
+      namedButton(uiText("Annuler"), () => resumeDialog.close(), "close", "action-cancel"));
     showDialog(resumeDialog);
-    resume.focus();
+    resume.key.focus();
     return;
   }
   startPlayer(i, key, 0);
@@ -3127,9 +3129,8 @@ function filmSheet(i) {
   showDialog(detail);
   const preview = i.kind === "movie" ? filmPreview(i, detail, job.signal, trailerOptions()) : null;
   const top = el("div", null, "detail-top");
-  const back = button(uiText("Retour au catalogue"), () => detail.close(), "back");
-  const options=globalThis.dockWindows ? namedButton(uiText("Options du titre"),()=>itemTools(i),"books")
-    : button(uiText("Options du titre"),()=>itemTools(i));
+  const back = namedButton(uiText("Retour au catalogue"), () => detail.close(), "back");
+  const options=namedButton(uiText("Options du titre"),()=>itemTools(i),globalThis.dockWindows ? "books" : "ellipsis");
   if (globalThis.dockWindows) options.classList.add("title-options");
   const nature = badge(i.kind === "series" ? uiText("Série") : uiText("Cinéma"), "orange");
   if (globalThis.dockWindows) nature.prepend(icon(i.kind === "series" ? "series" : "movie"));
@@ -3138,7 +3139,7 @@ function filmSheet(i) {
   const tags = el("div", null, "tags");
   const actions = el("div", null, "inline");
   const primaryActions = el("div", null, "detail-primary-actions");
-  primaryActions.append(button(i.kind === "series" ? uiText("Regarder") : uiText("Voir le film"), () => { preview?.stop(); openPlayer(playable); }, "play", "accent"), filmFavorite(i));
+  primaryActions.append(namedButton(i.kind === "series" ? uiText("Regarder") : uiText("Voir le film"), () => { preview?.stop(); openPlayer(playable); }, "play", "accent"), filmFavorite(i));
   // The order of the Mac: read, favour, then the whole description as one icon key, then the
   // trailer (David, 6/12). The description waits for the synopsis it has to show.
   let synopsisText = "";
@@ -3343,7 +3344,7 @@ async function seriesScreen(i) {
   } catch {
     if (!job.signal.aborted) {
       box.replaceChildren(
-        button(uiText("Retour aux séries"), () => detail.close(), "back"),
+        namedButton(uiText("Retour aux séries"), () => detail.close(), "back"),
         el("p", uiText("Impossible de charger les épisodes.")),
       );
     }
@@ -3385,10 +3386,10 @@ async function seriesScreen(i) {
   if (art) box.append(seasonWall(art));
   const desktopSeries=!!globalThis.dockWindows;
   const rail = el("aside", null, "series-rail");
-  const back = button(uiText(desktopSeries ? "Retour au catalogue" : "Retour"), () => detail.close(), "back");
+  const back = namedButton(uiText(desktopSeries ? "Retour au catalogue" : "Retour"), () => detail.close(), "back");
   const picker = el("div", null, "series-seasons");
   picker.setAttribute("aria-label", uiText("Saisons"));
-  rail.append(back, button(uiText("Options du titre"), () => itemTools(i,entries.map(ep=>itemReference(sourceScope(),ep.id)))), sheetSleeve(series, "series-cover"), picker);
+  rail.append(back, namedButton(uiText("Options du titre"), () => itemTools(i,entries.map(ep=>itemReference(sourceScope(),ep.id))),"ellipsis"), sheetSleeve(series, "series-cover"), picker);
   const column = el("section", null, "series-episodes");
   const heading = el("div", null, "series-count");
   const seasonNote = el("p", null, "series-season-note");
@@ -3409,7 +3410,7 @@ async function seriesScreen(i) {
     const nature=column.querySelector(".kind-series");
     nature.prepend(icon("series"));
     rail.append(nature);
-    options.className="title-options";
+    options.classList.add("title-options");
     options.replaceChildren(icon("books"));
     options.title=uiText("Options du titre");
     options.setAttribute("aria-label",options.title);
@@ -3482,7 +3483,7 @@ async function seriesScreen(i) {
     const actions = el("div", null, "inline");
     const primaryActions = el("div", null, "detail-primary-actions");
     const action=desktopSeries && state(ep).resumable ? uiText("Reprendre") : uiText("Regarder");
-    primaryActions.append(button(action + " " + code, () => openPlayer(episodeItem(ep)), "play", "accent"), filmFavorite(i));
+    primaryActions.append(captionedKey(action + " " + code, () => openPlayer(episodeItem(ep)), "play", "accent", code), filmFavorite(i));
     const mark=watchedButton({ ...ep, seriesKey }, keys.get(ep.id),()=>{
       if (!detail.open || job.signal.aborted) return;
       display(String(ep.season ?? 1),ep.id);
@@ -3490,7 +3491,7 @@ async function seriesScreen(i) {
     });
     mark.classList.add("episode-watch-toggle");actions.append(primaryActions,mark);
     const masked = spoiler(ep, keys.get(ep.id));
-    if (masked) actions.append(button(uiText("Révéler cet épisode"), () => { revealedEpisodes.add(keys.get(ep.id)); display(String(ep.season ?? 1), ep.id); }));
+    if (masked) actions.append(namedButton(uiText("Révéler cet épisode"), () => { revealedEpisodes.add(keys.get(ep.id)); display(String(ep.season ?? 1), ep.id); },"eye"));
     const synopsis = masked ? "" : ep.synopsis || series.synopsis;
     if (synopsis) actions.append(namedButton(uiText("Description complète"), () => notice(ep.title, synopsis), desktopSeries ? "text" : "list"));
     if (desktopSeries) {
@@ -3723,7 +3724,7 @@ async function browse(path, previousRow) {
         savePref(key,value);
         update=browse(path);
       },{live:kind==="live",grouped:windowsRoom});
-      body.append(button(uiText("Terminé"),()=>dialog.close()));
+      body.append(namedButton(uiText("Terminé"),()=>dialog.close(),"check"));
       dialog.addEventListener("close",async()=>{
         await update;
         if(route()!==path || dialog.open) return;
@@ -3872,8 +3873,8 @@ async function browse(path, previousRow) {
     if (!id) return;
     const row = el("div", null, "list-keys");
     again.before(row);
-    const named = (label, sign, run, bare) => {
-      const key = bare ? namedButton(uiText(label), run, sign) : button(uiText(label), run, sign);
+    const named = (label, sign, run) => {
+      const key = namedButton(uiText(label), run, sign);
       key.classList.add("list-key");
       return key;
     };
@@ -3881,7 +3882,7 @@ async function browse(path, previousRow) {
       const shown = inDock(id);
       const dockKey = named(shown ? "Retirer du dock" : "Dossier dans le dock", "dockbar", () => { setStack(id, !shown); show(0); });
       dockKey.setAttribute("aria-pressed", String(shown));
-      row.replaceChildren(dockKey, ...own ? [named("Renommer", "pencil", rename), named("Supprimer", "trash", remove, true)] : []);
+      row.replaceChildren(dockKey, ...own ? [named("Renommer", "pencil", rename), named("Supprimer", "trash", remove)] : []);
       if (focus !== undefined) row.children[focus]?.focus();
     };
     function rename() {
@@ -3981,8 +3982,8 @@ async function browse(path, previousRow) {
               f.append(
                 el("h2", uiText("Nouvelle liste")),
                 name,
-                el("button", uiText("Créer")),
-                button(uiText("Annuler"), () => dialog.close(), "close", "action-cancel"),
+                renameKey(el("button", null, "sign-key"), uiText("Créer"), "check"),
+                namedButton(uiText("Annuler"), () => dialog.close(), "close", "action-cancel"),
               );
               f.onsubmit = (e) => {
                 e.preventDefault();
@@ -4125,7 +4126,7 @@ async function browse(path, previousRow) {
           rows.set(code, row); b.append(row);
         }
         mark();
-        b.append(button(uiText("Terminé"), () => d.close(), "check", "action-confirm"));
+        b.append(namedButton(uiText("Terminé"), () => d.close(), "check", "action-confirm"));
         d.addEventListener("close", () => {
           d.removeEventListener("cancel",keyboardBack); delete d.exitRegionSearch;
           if (route() !== path || gen !== viewGeneration) return;
@@ -4797,7 +4798,7 @@ mountControls(
       }
       b.append(
         row,
-        button(uiText("Fermer"), () => d.close()),
+        namedButton(uiText("Fermer"), () => d.close(), "close"),
       );
       showDialog(d);
     },

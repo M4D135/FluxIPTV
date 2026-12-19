@@ -1,5 +1,5 @@
 import { t as uiText, interfaceLocale } from "./interface-language.mjs";
-import { onHold, el, button, icon, namedButton, showDialog } from "./desktop.mjs";
+import { onHold, el, button, icon, namedButton, renameKey, showDialog } from "./desktop.mjs";
 export function playbackTime(n) {
   n = Math.max(0, Math.floor(n) || 0);
   const h = Math.floor(n / 3600),
@@ -43,7 +43,7 @@ export function mountControls(
     });
   }
   const time = el("span", null, "pill");
-  const programmes=native ? button(uiText("Programmes"),()=>canArchive?.() ? archive?.() : guide?.(),"stack","player-programmes") : null;
+  const programmes=native ? namedButton(uiText("Programmes"),()=>canArchive?.() ? archive?.() : guide?.(),"stack","player-programmes") : null;
   if (native) head.append(programmes, full);
   else head.append(full,time);
   const foot = el("div", null, "play-tray glass"),
@@ -88,23 +88,24 @@ export function mountControls(
     if (guideButton) guideButton.hidden = !live;
     if (programmes) {
       programmes.hidden=!live && !canArchive?.();
-      programmes.lastChild.textContent=uiText(live ? "Programmes" : "Revenir au direct");
+      renameKey(programmes, uiText(live ? "Programmes" : "Revenir au direct"));
     }
     episodeList.hidden = live || !hasEpisodes();
     previous.hidden = !live && !(native && adjacent?.(-1));
     next.hidden = !live && !(native && adjacent?.(1));
     if (native) {
-      previous.lastChild.textContent = live ? uiText("Précédente") : uiText("Précédent");
-      next.lastChild.textContent = live ? uiText("Suivante") : uiText("Suivant");
+      renameKey(previous, live ? uiText("Précédente") : uiText("Précédent"));
+      renameKey(next, live ? uiText("Suivante") : uiText("Suivant"));
       dialog.querySelector("#player-next").hidden = true;
     }
     rewind.hidden = forward.hidden = live && !range;
     if (native && live) forward.hidden = true;
     direct.hidden = !live || !range;
     archiveButton.hidden=!!native || !canArchive?.();fallbackButton.hidden=!failedVersion();
-    if(timerButton && timerLabel) {const label=timerLabel();timerButton.lastChild.textContent=label;timerButton.setAttribute("aria-label",label);}
-    rewind.lastChild.textContent = "−" + skipSeconds() + " s";
-    forward.lastChild.textContent = "+" + skipSeconds() + " s";
+    if(timerButton && timerLabel) renameKey(timerButton, timerLabel());
+    renameKey(rewind, "−" + skipSeconds() + " s");
+    renameKey(forward, "+" + skipSeconds() + " s");
+    for (const key of [rewind, forward]) key.querySelector(".skip-seconds").textContent = skipSeconds();
     first.textContent = live && range ? "−" + playbackTime(range[1] - range[0]) : playbackTime(shown);
     const lag = range ? range[1] - shown : 0;
     end.textContent = live && lag > 2 ? "−" + playbackTime(lag) + " · " + uiText("Direct") : live || !range ? uiText("Direct") : playbackTime(range[1]);
@@ -112,12 +113,12 @@ export function mountControls(
     if (range && !dragRange) scrub.value = String(Math.round(1000 * (shown - range[0]) / (range[1] - range[0])));
     if (native) scrub.style.setProperty("--at", Number(scrub.value) / 10 + "%");
     const failed = video.dataset.failed === "true";
-    playback.lastChild.textContent = failed ? uiText("Réessayer") : video.paused ? uiText("Lecture") : uiText("Pause");
+    renameKey(playback, failed ? uiText("Réessayer") : video.paused ? uiText("Lecture") : uiText("Pause"));
     if (native) {
       sign(playback, failed ? "refresh" : video.paused ? "play" : "pause");
       sign(sound, video.muted ? "mute" : "loud");
     } else playback.firstChild.textContent = failed ? "↻" : video.paused ? "▶" : "Ⅱ";
-    sound.lastChild.textContent = video.muted ? uiText("Muet") : uiText("Son");
+    renameKey(sound, video.muted ? uiText("Muet") : uiText("Son"));
     if (!native) time.textContent = new Intl.DateTimeFormat(interfaceLocale, {
       hour: "2-digit",
       minute: "2-digit",
@@ -144,12 +145,11 @@ export function mountControls(
     else video.pause();
   }
   const controlLabels = new Map();
+  // The round keys wear their sign without a name under it (19/12): the name is their title, and the
+  // bubble of a key chosen by the remote.
   function control(label, glyph, fn) {
-    const b = button("", fn);
-    b.append(
-      typeof glyph === "string" ? el("b", glyph) : glyph,
-      el("span", uiText(label)),
-    );
+    const b = namedButton(uiText(label), fn);
+    b.append(typeof glyph === "string" ? el("b", glyph) : glyph);
     actions.append(b);
     controlLabels.set(b, label);
     return b;
@@ -206,6 +206,11 @@ export function mountControls(
   const playback = control("Lecture", "▶", toggle);
   const next = control("Suivante", "▶", () => step(1));
   const forward = seekButton("+15 s", "↷", 1);
+  // The seconds of a jump are written inside its sign.
+  for (const [key, name] of [[rewind, "back15"], [forward, "ahead15"]]) {
+    sign(key, name);
+    key.firstChild.append(el("small", String(skipSeconds()), "skip-seconds"));
+  }
   const direct = control("Revenir au direct", "●", () => {
     const range = controller.liveRange();
     if (range) { applySeek(range[1], range); video.play().catch(() => {}); }
@@ -218,8 +223,6 @@ export function mountControls(
     playback.classList.add("play-toggle");
     sign(previous,"previous");
     sign(next,"following");
-    sign(rewind,"back15");
-    sign(forward,"ahead15");
     sign(direct,"onair");
     favorite.classList.add("new-group");
     favorite.classList.add("player-star");
@@ -268,7 +271,7 @@ export function mountControls(
       event.preventDefault();event.stopPropagation();focus.focus();
     };
     if (native) heading.append(namedButton(uiText("Fermer"), () => d.close(), "close"));
-    else box.append(button(uiText("Fermer"), () => d.close()));
+    else box.append(namedButton(uiText("Fermer"), () => d.close(), "close"));
     showDialog(d);
     if (native) columns.querySelector('[aria-pressed="true"]')?.focus();
   });
@@ -281,7 +284,6 @@ export function mountControls(
     video.muted = !video.muted;
     refresh();
   });
-  if (native) for (const node of actions.children) node.title=node.lastChild.textContent;
   const thumbnail=el("div",null,"seek-thumbnail");thumbnail.hidden=true;
   const clearThumbnail=()=>{clearTimeout(previewHideTimer);thumbnail.hidden=true;thumbnail.replaceChildren();};
   function showThumbnail(time) {
@@ -347,7 +349,7 @@ export function mountControls(
     }, true);
   }
   document.addEventListener("flux-language-change", () => {
-    for (const [node, key] of controlLabels) node.lastChild.textContent = uiText(key);
+    for (const [node, key] of controlLabels) renameKey(node, uiText(key));
     labelFull(dialog.classList.contains("native-fullscreen"));
     scrub.setAttribute("aria-label", uiText("Position de lecture"));
     refresh();

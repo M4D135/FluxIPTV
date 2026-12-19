@@ -2,7 +2,7 @@
 // the pictures and the sheets of the titles of its user, then of the others, a little at a time,
 // while nothing plays and the hand rests. And its card in the settings.
 import { t, interfaceLocale } from "./interface-language.mjs";
-import { el, button, icon, showDialog } from "./desktop.mjs";
+import { el, button, icon, showDialog, namedButton } from "./desktop.mjs";
 import { countFiches, ficheName, forgetFiches, freshFiches, keepFiches, writeFiche } from "./windows-fiches.mjs";
 
 export const reserveDefaults = { reserveRoom: 500, reserveDepth: "mine" };
@@ -155,16 +155,16 @@ export function reserveCard(group, { reserve, choice, prefs, save }) {
     : new Intl.NumberFormat(interfaceLocale, { style: "unit", unit: "gigabyte", maximumFractionDigits: 2 }).format(value / 1e9);
   const line = el("p", null, "secondary-text"), bar = el("progress");
   line.setAttribute("role", "status");
-  const key = (title, run, cls = "") => button(t(title), run, null, "desk-key " + cls);
-  const begin = key("Préparer maintenant", () => void reserve.begin(0)), hold = key("Mettre en pause", () => reserve.pause()), go = key("Reprendre", () => reserve.resume());
-  const empty = key("Vider", ask, "danger");
+  const key = (title, run, sign, cls = "") => namedButton(t(title), run, sign, "desk-key " + cls);
+  const begin = key("Préparer maintenant", () => void reserve.begin(0), "down"), hold = key("Mettre en pause", () => reserve.pause(), "pause"), go = key("Reprendre", () => reserve.resume(), "play");
+  const empty = key("Vider", ask, "trash", "danger");
   keys.append(hold, go, begin, empty);
   function ask() {
     const box = el("dialog", null, "glass desk-decision"), answers = el("div", null, "inline"), title = el("h2", t("Vider les jaquettes et les résumés gardés ?"));
     title.id = "desk-decision-title";
     box.setAttribute("aria-labelledby", title.id);
-    const cancel = button(t("Annuler"), () => box.close(), null, "desk-key");
-    answers.append(button(t("Vider"), () => { box.close(); void reserve.empty(); }, null, "desk-key danger"), cancel);
+    const cancel = namedButton(t("Annuler"), () => box.close(), "close", "desk-key");
+    answers.append(namedButton(t("Vider"), () => { box.close(); void reserve.empty(); }, "trash", "desk-key danger"), cancel);
     box.append(title, el("p", t("Vos listes, vos favoris et vos positions de lecture ne changent pas. Les jaquettes seront redemandées quand elles s’afficheront.")), answers);
     box.addEventListener("close", () => { box.remove(); empty.focus(); }, { once: true });
     document.body.append(box);

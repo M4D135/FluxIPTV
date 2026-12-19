@@ -75,6 +75,8 @@ export const symbols = {
   info: [117, 117, dot(0, 0, 45, dim) + dot(-1, -23, 6.500, full) + line("M-10-5H2v29M-13 24h27")],
   // The player.
   pause: [85, 98, box(-33, -43, 27, 86, 5, full) + box(6, -43, 27, 86, 5, full)],
+  // The trailer key while it plays: its frame, and the square that stops it (19/12).
+  stop: [141, 110, box(-53, -40, 106, 80, 12, dim) + box(-17, -17, 34, 34, 6, full)],
   earlier: [117, 127, line("M-26-31A45 45 0 1 0 26-31", dim) + fill("M8-53v29c0 3-2 3-4 2L-15-35c-2-2-2-4 0-5L4-55c2-1 4 0 4 2Z", "", " dim") + `<text y="23">15</text>`],
   later: [117, 127, line("M26-31A45 45 0 1 1-26-31", dim) + fill("M-8-53v29c0 3 2 3 4 2l19-13c2-2 2-4 0-5L-4-55c-2-1-4 0-4 2Z", "", " dim") + `<text y="23">15</text>`],
   back15: [117, 127, line("M-26-31A45 45 0 1 0 26-31") + fill("M8-53v29c0 3-2 3-4 2L-15-35c-2-2-2-4 0-5L4-55c2-1 4 0 4 2Z")],

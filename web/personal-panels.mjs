@@ -1,5 +1,5 @@
 import { t } from "./interface-language.mjs";
-import { el, button, showDialog } from "./desktop.mjs";
+import { el, button, showDialog, namedButton } from "./desktop.mjs";
 import { MAX_BACKUP_BYTES } from "./personal-library.mjs";
 import { normalizeCatalogQuery } from "./catalog-discovery.mjs";
 
@@ -7,7 +7,7 @@ function dialog(title) {
   const box = el("dialog", null, "personal-dialog glass");
   box.setAttribute("aria-label", title);
   const close = () => box.close();
-  box.append(el("h2", title), button(t("Retour"), close, "back"));
+  box.append(el("h2", title), namedButton(t("Retour"), close, "back"));
   const body = el("div", null, "personal-fields"), error = el("p", null, "personal-error");
   error.setAttribute("role","alert"); box.append(body, error);
   const origin = document.activeElement;

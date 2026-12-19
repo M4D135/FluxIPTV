@@ -2632,6 +2632,9 @@ body:is([data-theme="neon"], [data-theme="neon90"]) :is(.catalog-top .catalog-se
 }
 .preview-message { margin: 0; }
 .preview-message:empty { display: none; }
+/* What the trailer key waits for, beside it: the key wears its sign only (19/12). */
+.preview-note { margin-inline: .45em .2em; max-width: 11em; font-size: .8em; line-height: 1.15; color: var(--muted); }
+#details .preview-note[hidden] { display: none; }
 /* The synopsis takes the room the sheet leaves it and shows as much of the story as fits, ended
    by « … »: the whole of it stays one key away, in "Description complète" (David, 6/12). */
 .film-synopsis { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; margin-top: .6em; padding-top: .45em; border-top: 1px solid #ffffff40; }
@@ -3296,3 +3299,25 @@ html.windows-desktop .channel-copy { flex:1; text-align:start; min-width:0; }
 html.windows-desktop .channel-copy > * { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 html.windows-desktop .channel-copy small { color:#fffb; }
 html.windows-desktop .zapping-panel .selected { color:var(--cyan); background:#32c5de30; }
+
+/* Keys of signs (« n'ecris rien dans les boutons … juste des logos et symbole faciles a comprendre »,
+   David, 19/12): the sign alone, as wide as the key is high; its name is its title for the mouse, and
+   a bubble under it for a moment when the keyboard or the remote chooses it. */
+button.sign-key { padding-inline: .62em; }
+.key-name {
+  position: fixed; z-index: 2147483647; max-width: min(22em, 90vw); padding: .3em .65em; border-radius: .5em;
+  background: #101317f2; color: #fff; box-shadow: 0 .2em .8em #0009; pointer-events: none;
+  font-size: .85em; font-weight: 600; line-height: 1.25; text-align: center;
+  animation: key-name 2.5s ease-out both;
+}
+@keyframes key-name { 0%, 85% { opacity: 1; } 100% { opacity: 0; } }
+.captioned-key { display: inline-flex; align-items: center; gap: .5em; min-width: 0; max-width: 100%; }
+/* A long name goes to the line between two words; a word is cut only when it is longer than the whole line. */
+.captioned-key > .key-caption { min-width: 0; overflow-wrap: break-word; line-height: 1.2; cursor: default; }
+.captioned-key[hidden] { display: none; }
+/* The seconds of a jump, inside its turning arrow (19/12). */
+.play-actions button > :first-child { position: relative; }
+.play-actions .skip-seconds {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding-top: .3em;
+  font-size: .62em; font-style: normal; font-weight: 800; line-height: 1; pointer-events: none;
+}

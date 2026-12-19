@@ -2,7 +2,7 @@ import { declaredGuide,playlistGuide } from "./playlist-guide.mjs";
 import { canSaveSource, saveSource, forgetSource, hasSavedSource } from "./saved-source.mjs";
 import { t as uiText, interfaceLocale } from "./interface-language.mjs";
 import { advanceList, beginList, listFraction, listStatus, listSteps } from "./list-loading.mjs";
-import { button, el, icon, rooms } from "./desktop.mjs";
+import { button, el, icon, rooms, namedButton } from "./desktop.mjs";
 // Whether anything answers over TLS at this address. The application of Android asks it of an
 // address typed without a protocol, before it falls back on HTTP. An answer the page may not
 // read is an answer: nothing is read from it.
@@ -212,7 +212,7 @@ export function sourceLoading({ cancel, plain = false }) {
   bar.append(done);
   // A key rather than a field: the remote and the keys that were set for it act on it as they do
   // on every other key.
-  const stop = button(uiText("Annuler"), () => cancel(), null, "action-cancel");
+  const stop = namedButton(uiText("Annuler"), () => cancel(), "close", "action-cancel");
   const keys = el("div", null, "list-keys");
   keys.append(stop);
   panel.append(title, row, bar, keys);

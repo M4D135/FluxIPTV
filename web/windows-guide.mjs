@@ -42,7 +42,7 @@ export function deskGuide({channels, selected, programmes, play, replay, remembe
   band.append(name,search);
   if(!beside && channels[places.get(selected)]) band.append(el("strong",channels[places.get(selected)].title,"guide-playing"));
   const panel=el("section",null,"guide-panel"), bar=el("div",null,"guide-bar"), days=el("div",null,"guide-days");
-  const nowKey=button(t("Maintenant"),showNow,null,"guide-pill");
+  const nowKey=namedButton(t("Maintenant"),showNow,"live","guide-pill");
   const earlier=namedButton(t("Plus tôt"),()=>shift(-span),"back"), later=namedButton(t("Plus tard"),()=>shift(span),"next");
   earlier.classList.add("guide-turn"); later.classList.add("guide-turn");
   bar.append(days,nowKey,earlier,later);
@@ -93,7 +93,7 @@ export function deskGuide({channels, selected, programmes, play, replay, remembe
     status.hidden=!!programmes && !broken;
     if(status.hidden) return;
     status.replaceChildren(icon("calendar"),el("span",t(broken ? "Le guide est momentanément indisponible." : "Aucun guide fourni pour cette source.")));
-    if(broken) status.append(button(t("Réessayer"),()=>{failed.clear();drawRows(true);},null,"guide-pill"));
+    if(broken) status.append(namedButton(t("Réessayer"),()=>{failed.clear();drawRows(true);},"refresh","guide-pill"));
   }
   function choice(item,entry) { return held.item===item && held.entry===entry; }
   function cell(item,entry,key) {
@@ -305,11 +305,11 @@ export function deskGuide({channels, selected, programmes, play, replay, remembe
     if(item.group) names.append(el("small",item.group));
     head.append(mark,names);
     const keys=el("div",null,"guide-actions"), leave=()=>{veil.remove();panel.classList.remove("behind");for(const part of parts) part.inert=false;hold(item,entry);};
-    const main=button(t("Regarder la chaîne"),()=>watch(item),"play","main");
+    const main=namedButton(t("Regarder la chaîne"),()=>watch(item),"play","main");
     keys.append(main);
     const archive=entry.end<=Date.now() && entry.archiveClock!==false && replay(item,entry);
-    if(archive) keys.append(button(t("Revoir"),()=>watch(archive),"refresh","main"));
-    keys.append(button(t("Retour au guide"),leave,"back"));
+    if(archive) keys.append(namedButton(t("Revoir"),()=>watch(archive),"refresh","main"));
+    keys.append(namedButton(t("Retour au guide"),leave,"back"));
     card.append(head,el("h3",entry.title),about(item,entry),el("p",entry.description || t("Aucune description disponible.")),keys);
     const parts=[band,bar,status,hours,rows,preview];
     for(const part of parts) part.inert=true;
@@ -341,7 +341,7 @@ export function deskGuide({channels, selected, programmes, play, replay, remembe
     });
     sheet.append(el("h2",t("Rechercher un programme")),el("p",moment.format(start)+" – "+moment.format(start+span)),
       el("small",t("Guide partiel · %lld chaînes de cette page, programmes déjà chargés.").replace("%lld",known.length)),
-      field,results,say,button(t("Retour au guide"),()=>sheet.close(),null,"desk-key"));
+      field,results,say,namedButton(t("Retour au guide"),()=>sheet.close(),"back","desk-key"));
     sheet.addEventListener("close",()=>{
       sheet.remove();
       if(picked) { hold(picked.item,picked.entry); openDetail(picked.item,picked.entry); } else search.focus();

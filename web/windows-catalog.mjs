@@ -1,5 +1,5 @@
 import {displayChoices} from "./windows-display.mjs";
-import {button,el,showDialog} from "./desktop.mjs";
+import {button,el,showDialog,namedButton} from "./desktop.mjs";
 import {interfaceLocale,t} from "./interface-language.mjs";
 
 // Keys can refer to an episode, a series or a particular cut of a film.
@@ -113,12 +113,12 @@ export function showGuide({channels, selected, programmes, play, replay, remembe
     first=offset;
     render();
   }
-  const before=button(t("Heure précédente"),()=>shift(-1),"back");
-  const after=button(t("Heure suivante"),()=>shift(1),"next");
-  const previous=button(t("Précédente"),()=>page(-1),"back");
-  const next=button(t("Suivante"),()=>page(1),"next");
-  header.append(button(t("Retour"),close,"back"),el("h2",t("Guide TV")),before,
-    button(t("Maintenant"),()=>showDay(0),"clock"),after);
+  const before=namedButton(t("Heure précédente"),()=>shift(-1),"back");
+  const after=namedButton(t("Heure suivante"),()=>shift(1),"next");
+  const previous=namedButton(t("Précédente"),()=>page(-1),"back");
+  const next=namedButton(t("Suivante"),()=>page(1),"next");
+  header.append(namedButton(t("Retour"),close,"back"),el("h2",t("Guide TV")),before,
+    namedButton(t("Maintenant"),()=>showDay(0),"clock"),after);
   for(let d=0;d<7;d++) days.append(button(d===0?t("Aujourd’hui"):d===1?t("Demain"):dayName.format(stamps[d]),()=>showDay(d)));
   footer.append(previous,range,next);
   dialog.append(header,days,timeline,grid,footer);
