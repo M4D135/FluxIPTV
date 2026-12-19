@@ -236,7 +236,7 @@ struct AddSourceSheet: View {
                         HStack(spacing: 12) {
                             Text(chosenFile?.lastPathComponent ?? existing?.name ?? InterfaceLanguage.text("Aucun fichier sélectionné")).lineLimit(1)
                             Spacer()
-                            if existing == nil { Button("Parcourir…") { importingFile = true } }
+                            if existing == nil { Button { importingFile = true } label: { FluxSign("folder", "Parcourir…") } }
                         }
                     }
                 #endif
@@ -289,7 +289,7 @@ struct AddSourceSheet: View {
                         #endif
                     Text("Vérification…").font(.caption).foregroundStyle(.secondary)
                 }
-                Button(existing == nil ? "Vérifier et ajouter" : "Vérifier et enregistrer", action: submit)
+                Button(action: submit) { FluxSign("checkmark", existing == nil ? "Vérifier et ajouter" : "Vérifier et enregistrer") }
                     .fluxShortcut().buttonStyle(.borderedProminent).tint(FluxActionColor.confirm).foregroundStyle(.black).disabled(saving || !valid)
             }
         }
@@ -331,7 +331,7 @@ struct AddSourceSheet: View {
                     if editingGuide { focused = .guide }
                 } label: {
                     Label("Guide des programmes", systemImage: "calendar")
-                }.font(.system(size: 24, weight: .semibold)).disabled(saving)
+                }.deskKey().disabled(saving)
                 if guideShown { guideField.disabled(saving) }
                 Spacer(minLength: 0)
                 Label("En HTTP, les identifiants ne sont pas chiffrés sur le réseau.", systemImage: "lock.shield")
@@ -352,11 +352,11 @@ struct AddSourceSheet: View {
                         .padding(14).background(.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 14))
                 }
                 HStack(spacing: 24) {
-                    Button("Annuler", role: .cancel) { finish() }
+                    Button(role: .cancel) { finish() } label: { FluxSign("xmark", "Annuler") }
                     .buttonStyle(.borderedProminent).tint(FluxActionColor.cancel).foregroundStyle(.black)
                     .accessibilityIdentifier("source-cancel")
                     Spacer(minLength: 0)
-                    Button(existing == nil ? "Vérifier et ajouter" : "Vérifier et enregistrer", action: submit)
+                    Button(action: submit) { FluxSign("checkmark", existing == nil ? "Vérifier et ajouter" : "Vérifier et enregistrer") }
                         .buttonStyle(.borderedProminent).tint(FluxActionColor.confirm).foregroundStyle(.black)
                         .disabled(saving || !valid)
                         .focused($focused, equals: .submit)

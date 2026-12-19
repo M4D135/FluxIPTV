@@ -155,7 +155,7 @@ struct MediaDetailPresentation: View {
     /// The lists of the title, with the episode chosen here: the dock can
     /// keep an episode as it keeps its series.
     private var personalControl: some View {
-        control("personal", title: personalText("Ma bibliothèque", "My library"), icon: "books.vertical", iconOnly: true) {
+        control("personal", title: personalText("Ma bibliothèque", "My library"), icon: "books.vertical") {
             cancelAutomaticTrailer()
             personalSheet = true
         }
@@ -205,6 +205,13 @@ struct MediaDetailPresentation: View {
         // An episode left on the way says so on the key that goes on with it.
         let resumable = playback.history.entries[episode.id]?.resumable == true
         return InterfaceLanguage.format(resumable ? "Reprendre S%lld · E%lld" : "Voir S%lld · E%lld", season, number)
+    }
+    /// The season and the number of the chosen episode, beside the key that plays it (19/12).
+    private var episodeCode: String? {
+        guard item.isSeriesCollection, let episode = selectedEpisode else { return nil }
+        let season = episode.seasonNumber ?? selectedSeason?.number ?? 1
+        let number = episode.episodeNumber ?? ((episodes.firstIndex(where: { $0.id == episode.id }) ?? 0) + 1)
+        return "S\(season) · E\(number)"
     }
     private var selectionKey: String {
         "\(item.id)|\(initialSeasonNumber.map(String.init) ?? "")|\(initialEpisodeID ?? "")|\(seasonReload)|\(library.spoilerRevision)"
@@ -577,7 +584,7 @@ struct MediaDetailPresentation: View {
         if item.isSeriesCollection, let episode = selectedEpisode {
             let seen = playback.history.entries[episode.id]?.completed == true
             control("watched", title: seen ? "Marquer comme non vu" : "Marquer comme vu",
-                    icon: seen ? "checkmark.circle.fill" : "checkmark.circle", iconOnly: true) { toggleWatched() }
+                    icon: seen ? "checkmark.circle.fill" : "checkmark.circle") { toggleWatched() }
         }
     }
     private var canMarkWatched: Bool { item.isSeriesCollection && selectedEpisode != nil }
@@ -586,7 +593,8 @@ struct MediaDetailPresentation: View {
         playback.setWatched(episode.id, playback.history.entries[episode.id]?.completed != true)
     }
     private var playbackControl: some View {
-        control("play", title: startingPlayback ? "Ouverture…" : playbackTitle, icon: "play.fill", primary: true, action: startPlayback)
+        control("play", title: startingPlayback ? "Ouverture…" : playbackTitle, icon: "play.fill", primary: true,
+                caption: startingPlayback ? InterfaceLanguage.text("Ouverture…") : episodeCode, action: startPlayback)
             .disabled(startingPlayback || (item.isSeriesCollection && selectedEpisode == nil))
     }
     #if !os(tvOS)
@@ -702,51 +710,58 @@ struct MediaDetailPresentation: View {
             .accessibilityIdentifier("media-detail-keys")
     }
 
-    private func control(_ id: String, title: String, icon: String, primary: Bool = false, iconOnly: Bool = false, disabled: Bool = false, action: @escaping () -> Void) -> some View {
-        FluxHoldButton(hold: id == "favorite" ? quickFavorite : nil, action: { cancelAutomaticTrailer(); setFocus(id); action() }) {
-            Group {
-                if iconOnly { Image(systemName: icon).accessibilityLabel(LocalizedStringKey(title)) }
-                else {
+    /// Every key of the sheet wears its sign only (David, 19/12 : « n'ecris rien dans les boutons … juste des
+    /// logos et symbole faciles a comprendre pour eviter les crop de texte dans les boutons ») : its name is read
+    /// aloud, is the tip of the Mac, and is written under the key a television has chosen. `caption` is what the
+    /// sign cannot say — the episode it plays, a search that found nothing —, written beside the key.
+    private func control(_ id: String, title: String, icon: String, primary: Bool = false, disabled: Bool = false, caption: String? = nil, action: @escaping () -> Void) -> some View {
+        HStack(spacing: Desk.tv(12)) {
+            FluxHoldButton(hold: id == "favorite" ? quickFavorite : nil, action: { cancelAutomaticTrailer(); setFocus(id); action() }) {
+                Group {
                     // Only the star of the favourites is yellow: "favoris pas
                     // en jaune on confond avec ce qui est selectionné, que
                     // l'etoile" (David, 3/12).
-                    Label {
-                        Text(LocalizedStringKey(title))
-                    } icon: {
-                        if id == "favorite" { Image(systemName: icon).foregroundStyle(FluxStarStyle(selected: focusedID == id)) }
-                        else { Image(systemName: icon) }
-                    }.lineLimit(1)
+                    if id == "favorite" { Image(systemName: icon).foregroundStyle(FluxStarStyle(selected: focusedID == id)) }
+                    else { Image(systemName: icon) }
                 }
+                #if os(tvOS)
+                .background(focusReport(id))
+                #endif
             }
-            #if os(tvOS)
-            .background(focusReport(id))
-            #endif
+                .buttonStyle(MediaDetailControlStyle(highlighted: focusedID == id, primary: primary, compact: true))
+                #if os(macOS)
+                .focusable()
+                #endif
+                .focused($nativeFocus, equals: id)
+                .focusEffectDisabled()
+                .disabled(disabled)
+                #if os(tvOS)
+                .fluxPointerTarget(id, $nativeFocus)
+                #endif
+                .id(id)
+                .signName(Text(LocalizedStringKey(title)), id: "media-detail-\(id)", chosen: focusedID == id)
+                .accessibilityIdentifier("media-detail-\(id)")
+                #if os(tvOS) && FLUX_CATALOG_UI_TESTING
+                .background(TVCatalogControlFrameProbe(identifier: "media-detail-\(id)", disabled: disabled).allowsHitTesting(false))
+                #elseif os(macOS) && FLUX_CATALOG_UI_TESTING
+                .background(CatalogDetailControlFrameProbe(identifier: "media-detail-\(id)", disabled: disabled).allowsHitTesting(false))
+                #endif
+                #if !os(tvOS)
+                .onHover { inside in
+                    if inside {
+                        if focusedID != id { cancelAutomaticTrailer() }
+                        focusedID = id
+                    }
+                }
+                #endif
+            if let caption {
+                Text(verbatim: caption)
+                    .font(.system(size: Desk.tv(20), weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.86))
+                    .fixedSize()
+                    .accessibilityHidden(true)
+            }
         }
-            .buttonStyle(MediaDetailControlStyle(highlighted: focusedID == id, primary: primary, compact: iconOnly, roomy: id == "favorite"))
-            #if os(macOS)
-            .focusable()
-            #endif
-            .focused($nativeFocus, equals: id)
-            .focusEffectDisabled()
-            .disabled(disabled)
-            #if os(tvOS)
-            .fluxPointerTarget(id, $nativeFocus)
-            #endif
-            .id(id)
-            .accessibilityIdentifier("media-detail-\(id)")
-            #if os(tvOS) && FLUX_CATALOG_UI_TESTING
-            .background(TVCatalogControlFrameProbe(identifier: "media-detail-\(id)", disabled: disabled).allowsHitTesting(false))
-            #elseif os(macOS) && FLUX_CATALOG_UI_TESTING
-            .background(CatalogDetailControlFrameProbe(identifier: "media-detail-\(id)", disabled: disabled).allowsHitTesting(false))
-            #endif
-            #if !os(tvOS)
-            .onHover { inside in
-                if inside {
-                    if focusedID != id { cancelAutomaticTrailer() }
-                    focusedID = id
-                }
-            }
-            #endif
     }
 
     /// The largest size that still holds the whole text on one screen, or the
@@ -1082,7 +1097,8 @@ struct MediaDetailPresentation: View {
     /// retries a failure. While the search runs, or when there is none, the
     /// same key stays in the row, dimmed and out of the remote's way (4/12).
     private var trailerControl: some View {
-        return control("trailer", title: trailerTitle, icon: trailer.isPresented ? "photo" : "play.rectangle", disabled: !trailerFocusable, action: operateTrailer)
+        return control("trailer", title: trailerTitle, icon: trailer.isPresented ? "photo" : "play.rectangle", disabled: !trailerFocusable,
+                       caption: trailerFocusable || trailerSearching ? nil : InterfaceLanguage.text("Pas de bande-annonce"), action: operateTrailer)
             .opacity(trailerFocusable ? 1 : 0.45)
     }
 
@@ -1603,9 +1619,9 @@ private struct MediaDetailControlStyle: ButtonStyle {
             // The keys of a television, at the size of the window of a Mac.
             .font(.system(size: Desk.tv(22), weight: primary ? .bold : .semibold))
             .padding(.horizontal, Desk.tv(compact ? 8 : 18)).padding(.vertical, Desk.tv(12))
-            .frame(minWidth: roomy ? Desk.tv(150) : compact ? Desk.tv(48) : nil, minHeight: Desk.tv(66))
+            .frame(minWidth: roomy ? Desk.tv(150) : compact ? Desk.tv(primary ? 66 : 48) : nil, minHeight: Desk.tv(66))
             #if os(macOS)
-            .frame(minWidth: primary || roomy ? 100 : nil, minHeight: primary || roomy ? 44 : nil)
+            .frame(minWidth: (primary || roomy) && !compact ? 100 : nil, minHeight: primary || roomy ? 44 : nil)
             #endif
             .foregroundStyle(ink)
             .background(fill, in: shape)
@@ -1822,7 +1838,7 @@ extension MediaDetailPresentation {
                 playbackControl
                 control("favorite", title: isFavorite ? InterfaceLanguage.text("Dans les favoris") : InterfaceLanguage.text("Favoris"),
                         icon: isFavorite ? "star.fill" : "star", action: askFavorites)
-                control("description", title: "Description complète", icon: "text.alignleft", iconOnly: true) {
+                control("description", title: "Description complète", icon: "text.alignleft") {
                     descriptionChunk = 0; expandedDescription = true; setFocus("description-back")
                 }
                 trailerControlWithStatus
@@ -1883,7 +1899,7 @@ extension MediaDetailPresentation {
                     .foregroundStyle(.white.opacity(0.82)).accessibilityAddTraits(.isHeader)
                 HStack(alignment: .center, spacing: gap) {
                     if count > 1 {
-                        control("cast-previous", title: "Acteurs précédents", icon: "chevron.left", iconOnly: true) { moveCast(-1) }
+                        control("cast-previous", title: "Acteurs précédents", icon: "chevron.left") { moveCast(-1) }
                             .disabled(current == 0)
                     }
                     ForEach(indices, id: \.self) { index in
@@ -1894,7 +1910,7 @@ extension MediaDetailPresentation {
                     }
                     Spacer(minLength: 0)
                     if count > 1 {
-                        control("cast-next", title: "Acteurs suivants", icon: "chevron.right", iconOnly: true) { moveCast(1) }
+                        control("cast-next", title: "Acteurs suivants", icon: "chevron.right") { moveCast(1) }
                             .disabled(current + 1 >= count)
                     }
                 }
@@ -2005,7 +2021,7 @@ extension MediaDetailPresentation {
                 playbackControl
                 control("favorite", title: isFavorite ? InterfaceLanguage.text("Dans les favoris") : InterfaceLanguage.text("Favoris"), icon: isFavorite ? "star.fill" : "star", action: askFavorites)
                 watchedControl
-                control("description", title: "Description complète", icon: "text.alignleft", iconOnly: true) {
+                control("description", title: "Description complète", icon: "text.alignleft") {
                     descriptionChunk = 0; expandedDescription = true; setFocus("description-back")
                 }
                 // The key of the trailer of a series is there only when one is known: most series

@@ -30,8 +30,8 @@ struct PresetNameSheet: View {
             }
             HStack {
                 Spacer()
-                Button("Annuler", role: .cancel) { dismiss() }.fluxShortcut(cancel: true)
-                Button(editor.existing == nil ? "Créer" : "Enregistrer", action: commit)
+                Button(role: .cancel) { dismiss() } label: { FluxSign("xmark", "Annuler") }.fluxShortcut(cancel: true)
+                Button(action: commit) { FluxSign("checkmark", editor.existing == nil ? "Créer" : "Enregistrer") }
                     .fluxShortcut()
                     .buttonStyle(.borderedProminent)
                     .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)

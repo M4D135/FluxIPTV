@@ -17,7 +17,8 @@ extension View {
     }
 }
 
-/// One action of the transport bar, with its label under the round key.
+/// One action of the transport bar: its round key, which wears its sign only (David, 19/12). The name is
+/// read aloud and is the tip of the Mac; a television writes it under the key it has chosen.
 struct PlayerActionLabel: View {
     let symbol: String
     let title: String
@@ -50,12 +51,16 @@ struct PlayerActionLabel: View {
                 .shadow(color: .black.opacity(highlighted ? 0.4 : 0), radius: highlighted ? 10 : 0, y: highlighted ? 5 : 0)
                 .scaleEffect(highlighted && !reduceMotion ? 1.12 : 1)
                 .frame(width: room, height: room)
+            #if os(tvOS)
             if !compact {
                 Text(LocalizedStringKey(title))
-                    .font(Desk.font(.caption2, highlighted ? .semibold : .regular))
-                    .foregroundStyle(.white.opacity(highlighted ? 1 : 0.76))
-                    .lineLimit(1).minimumScaleFactor(0.85)
+                    .font(Desk.font(.caption2, .semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1).fixedSize()
+                    .opacity(highlighted ? 1 : 0)
+                    .accessibilityHidden(true)
             }
+            #endif
         }
         .frame(width: compact ? side + 4 : Self.width)
         .opacity(isEnabled ? 1 : 0.34)
@@ -118,8 +123,10 @@ struct PlayerTimeline: View {
     var body: some View {
         HStack(spacing: Desk.pt(12)) {
             if let item = playback.playingItem, item.id.hasPrefix("replay:"), playback.replayChannel(item) != nil {
-                Button("Retour au direct") { playback.returnToLive() }
-                    .deskKey()
+                Button { playback.returnToLive() } label: {
+                    Label("Retour au direct", systemImage: "dot.radiowaves.left.and.right")
+                }
+                .deskKey()
                     .accessibilityIdentifier("player-replay-live")
             }
             Text(progress.liveWindowSeconds > 0 ? "−" + PlaybackController.timeLabel(progress.liveWindowSeconds) : progress.elapsed).font(Desk.font(.caption).monospacedDigit())
@@ -948,20 +955,141 @@ struct PlayerTracksPanel: View {
     }
 }
 
+#if os(tvOS)
+/// The key of signs the remote is on, and where it stands.
+struct SignNamePlace {
+    let id: String
+    let title: Text
+    let bounds: Anchor<CGRect>
+}
+
+struct SignNameKey: PreferenceKey {
+    static var defaultValue: [SignNamePlace] { [] }
+    static func reduce(value: inout [SignNamePlace], nextValue: () -> [SignNamePlace]) {
+        value.append(contentsOf: nextValue())
+    }
+}
+
+/// The name of the chosen key, under it for a moment and above everything of the screen, as the bubble of
+/// the other ports (`showKeyNames`, 19/12); over the key when the bottom of the screen has no room for it.
+private struct SignNameBubble: View {
+    let title: Text
+    let box: CGRect
+    let screen: CGSize
+    @State private var shown = true
+
+    var body: some View {
+        let gap = Desk.pt(12), margin = Desk.pt(16)
+        let below = box.maxY + gap + Desk.pt(64) <= screen.height
+        Color.clear
+            .frame(width: box.width, height: box.height)
+            .overlay(alignment: below ? .bottom : .top) {
+                title
+                    .font(Desk.font(.caption, .semibold)).foregroundStyle(.white)
+                    .lineLimit(1).fixedSize()
+                    .padding(.horizontal, Desk.pt(14)).padding(.vertical, Desk.pt(7))
+                    .background(Color(white: 0.07).opacity(0.95), in: RoundedRectangle(cornerRadius: Desk.pt(10), style: .continuous))
+                    .shadow(color: .black.opacity(0.6), radius: Desk.pt(10), y: Desk.pt(3))
+                    .alignmentGuide(HorizontalAlignment.center) { d in
+                        box.midX - min(max(box.midX - d.width / 2, margin), screen.width - margin - d.width)
+                    }
+                    .alignmentGuide(below ? VerticalAlignment.bottom : VerticalAlignment.top) { d in
+                        below ? d[.top] - gap : d[.bottom] + gap
+                    }
+                    .opacity(shown ? 1 : 0)
+            }
+            .offset(x: box.minX, y: box.minY)
+            .task {
+                try? await Task.sleep(for: .seconds(2.1))
+                withAnimation(.easeOut(duration: 0.4)) { shown = false }
+            }
+    }
+}
+
+/// `signName` for a key that does not keep its own choice: the key tells whether the remote is on it.
+private struct ChosenSignName: ViewModifier {
+    let title: Text
+    let id: String
+    @Environment(\.isFocused) private var isFocused
+
+    func body(content: Content) -> some View { content.signName(title, id: id, chosen: isFocused) }
+}
+#endif
+
+extension View {
+    /// A key that wears its sign only (David, 19/12 : « n'ecris rien dans les boutons … juste des logos et
+    /// symbole faciles a comprendre ») : its name is read aloud, is the tip of the Mac, and is written under
+    /// the key a television has chosen, by the `signNames()` of its screen.
+    @ViewBuilder func signName(_ title: Text, id: String, chosen: Bool) -> some View {
+        #if os(tvOS)
+        self.accessibilityLabel(title)
+            .anchorPreference(key: SignNameKey.self, value: .bounds) { chosen ? [SignNamePlace(id: id, title: title, bounds: $0)] : [] }
+        #else
+        self.accessibilityLabel(title).help(title)
+        #endif
+    }
+
+    /// The same, inside the label of a key, which knows whether the remote is on it.
+    @ViewBuilder func signName(_ title: Text, id: String) -> some View {
+        #if os(tvOS)
+        modifier(ChosenSignName(title: title, id: id))
+        #else
+        self.accessibilityLabel(title).help(title)
+        #endif
+    }
+
+    /// Where a screen writes the name of its chosen key of signs, above all it shows (tvOS). Each sheet
+    /// and each cover is a screen of its own.
+    @ViewBuilder func signNames() -> some View {
+        #if os(tvOS)
+        self.overlayPreferenceValue(SignNameKey.self) { places in
+            GeometryReader { proxy in
+                if let place = places.last {
+                    SignNameBubble(title: place.title, box: proxy[place.bounds], screen: proxy.size).id(place.id)
+                }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+        .transformPreference(SignNameKey.self) { $0 = [] }
+        #else
+        self
+        #endif
+    }
+}
+
+/// The label of a plain key of signs: `Button(action: close) { FluxSign("xmark", "Fermer") }`.
+struct FluxSign: View {
+    let symbol: String
+    let title: String
+
+    init(_ symbol: String, _ title: String) {
+        self.symbol = symbol
+        self.title = title
+    }
+
+    var body: some View {
+        Image(systemName: symbol).signName(Text(LocalizedStringKey(title)), id: "sign-" + title)
+    }
+}
+
 /// A key of the desk that shows by itself when the remote is on it: white
 /// with a dark ink, as everywhere on a television. A pointer lights it too.
 struct DeskKeyStyle: ButtonStyle {
     var prominent = false
     var tint: Color = .cyan
+    /// A row whose text is what it shows — a programme found — keeps its whole frame around it.
+    var framed = false
 
     func makeBody(configuration: Configuration) -> some View {
-        Key(configuration: configuration, prominent: prominent, tint: tint)
+        Key(configuration: configuration, prominent: prominent, tint: tint, framed: framed)
     }
 
     private struct Key: View {
         let configuration: ButtonStyleConfiguration
         let prominent: Bool
         let tint: Color
+        let framed: Bool
         @Environment(\.isFocused) private var isFocused
         @Environment(\.isEnabled) private var isEnabled
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -972,23 +1100,62 @@ struct DeskKeyStyle: ButtonStyle {
 
         var body: some View {
             let lit = (isFocused || hovered || targeted) && isEnabled
-            let shape = RoundedRectangle(cornerRadius: Desk.pt(14), style: .continuous)
-            configuration.label
-                .font(Desk.font(.body, .semibold)).lineLimit(1)
-                .foregroundStyle(FluxSelection.ink(lit, otherwise: Color.white))
-                .padding(.horizontal, Desk.pt(18)).padding(.vertical, Desk.pt(10))
-                .background(FluxSelection.fill(lit, otherwise: prominent ? tint.opacity(0.34) : Color.white.opacity(0.10)), in: shape)
-                .overlay(shape.strokeBorder(FluxSelection.frame(lit, otherwise: Color.white.opacity(0.18)), lineWidth: lit ? FluxSelection.line : 1).allowsHitTesting(false))
-                .scaleEffect(configuration.isPressed ? 0.97 : lit && !reduceMotion ? 1.04 : 1)
+            Group {
+                if framed {
+                    let shape = RoundedRectangle(cornerRadius: Desk.pt(14), style: .continuous)
+                    configuration.label
+                        .font(Desk.font(.body, .semibold))
+                        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                        .foregroundStyle(FluxSelection.ink(lit, otherwise: Color.white))
+                        .padding(.horizontal, Desk.pt(18)).padding(.vertical, Desk.pt(10))
+                        .background(FluxSelection.fill(lit, otherwise: Color.white.opacity(0.10)), in: shape)
+                        .overlay(shape.strokeBorder(FluxSelection.frame(lit, otherwise: Color.white.opacity(0.18)), lineWidth: lit ? FluxSelection.line : 1).allowsHitTesting(false))
+                        .scaleEffect(configuration.isPressed ? 0.97 : lit && !reduceMotion ? 1.04 : 1)
+                        .contentShape(shape)
+                } else {
+                    configuration.label
+                        .labelStyle(DeskKeyLabelStyle(lit: lit, pressed: configuration.isPressed,
+                                                      prominent: prominent, tint: tint, reduceMotion: reduceMotion))
+                }
+            }
                 .opacity(isEnabled ? 1 : 0.4)
-                .contentShape(shape)
                 .animation(reduceMotion || !richMotion ? nil : .easeOut(duration: 0.14), value: lit)
                 #if os(tvOS)
                 // It leans with the thumb, as every control under the remote (0.9.18).
-                .fluxFocusLift(lit, in: shape, grow: 1, angle: 3)
+                .fluxFocusLift(lit, in: RoundedRectangle(cornerRadius: Desk.pt(14), style: .continuous), grow: 1, angle: 3)
                 #else
                 .onHover { hovered = $0 }
                 #endif
+        }
+    }
+
+    /// The symbol alone is the key; the name is written beside it, outside the
+    /// key, and runs to a second line rather than being cut (David, 19/12).
+    private struct DeskKeyLabelStyle: LabelStyle {
+        let lit: Bool
+        let pressed: Bool
+        let prominent: Bool
+        let tint: Color
+        let reduceMotion: Bool
+
+        func makeBody(configuration: Configuration) -> some View {
+            let shape = RoundedRectangle(cornerRadius: Desk.pt(14), style: .continuous)
+            HStack(spacing: Desk.pt(12)) {
+                configuration.icon
+                    .font(Desk.font(.body, .semibold))
+                    .frame(minWidth: Desk.pt(22))
+                    .foregroundStyle(FluxSelection.ink(lit, otherwise: Color.white))
+                    .padding(.horizontal, Desk.pt(14)).padding(.vertical, Desk.pt(10))
+                    .background(FluxSelection.fill(lit, otherwise: prominent ? tint.opacity(0.34) : Color.white.opacity(0.10)), in: shape)
+                    .overlay(shape.strokeBorder(FluxSelection.frame(lit, otherwise: Color.white.opacity(0.18)), lineWidth: lit ? FluxSelection.line : 1).allowsHitTesting(false))
+                    .scaleEffect(pressed ? 0.97 : lit && !reduceMotion ? 1.04 : 1)
+                configuration.title
+                    .font(Desk.font(.body))
+                    .foregroundStyle(Color.white.opacity(lit ? 1 : 0.86))
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .contentShape(Rectangle())
         }
     }
 }

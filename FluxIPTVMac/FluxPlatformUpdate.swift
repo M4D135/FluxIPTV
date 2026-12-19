@@ -115,8 +115,11 @@ struct FluxManualUpdateButton: View {
 
     var body: some View {
         VStack(alignment: .leading) {
-            Button(InterfaceLanguage.text(checking ? "Vérification…" : "Rechercher une mise à jour…"), action: check)
-                .deskKey()
+            Button(action: check) {
+                Label(LocalizedStringKey(InterfaceLanguage.text(checking ? "Vérification…" : "Rechercher une mise à jour…")),
+                      systemImage: "arrow.triangle.2.circlepath")
+            }
+            .deskKey()
                 .deskTarget("settings-check-update", perform: check)
                 .accessibilityIdentifier("settings-check-update")
             if let feedback, !checking {

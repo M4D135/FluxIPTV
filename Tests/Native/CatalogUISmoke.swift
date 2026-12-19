@@ -2348,7 +2348,8 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         let playControls = probes.filter { $0.controlIdentifier == "media-detail-play" }
         let playFrame = playControls.count == 1 ? playControls[0].convert(playControls[0].bounds, to: host) : CGRect.zero
         let playViewport = playControls.count == 1 ? playControls[0].convert(playControls[0].visibleRect, to: host) : CGRect.zero
-        let playLarge = playFrame.width >= 100 && playFrame.height >= 40
+        // Play wears its sign only since the 19/12 (« juste des logos ») : a square key, no longer a long one.
+        let playLarge = playFrame.width >= 40 && playFrame.height >= 40
         let playVisible = !playFrame.isEmpty && playViewport.insetBy(dx: -1, dy: -1).contains(playFrame) && host.bounds.insetBy(dx: -1, dy: -1).contains(playFrame)
         // The trailer key of a film keeps its place in the row, dimmed and
         // disabled when the film has none to play (David, 4/12); a series

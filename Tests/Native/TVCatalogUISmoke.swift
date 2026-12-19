@@ -707,7 +707,8 @@ private enum JournalFixture {
         // The channels of the list of the player.
         case "zapping": return CGSize(width: 300, height: 60)
         case "home", "home-full": return CGSize(width: 150, height: 150)
-        case "loading", "loading-guide", "loading-ondemand": return CGSize(width: 400, height: 60)
+        // Its key of Annuler wears its sign only since the 19/12, at the least 70 points square.
+        case "loading", "loading-guide", "loading-ondemand": return CGSize(width: 66, height: 60)
         // Its one full bar keeps icons larger than those of the dock.
         case "dock-home", "home-full-dock", "home-kept": return CGSize(width: 100, height: 100)
         // A title of the open folder: the size of an icon of the dock.
@@ -724,15 +725,18 @@ private enum JournalFixture {
             return ProcessInfo.processInfo.environment["FLUX_UI_DOCK_HIDDEN"] == "1"
                 ? CGSize(width: 170, height: 255) : CGSize(width: 130, height: 195)
         // Play is the same native action in both series fixtures. The
-        // portrait itself is measured separately by detailBoxEvidence.
-        case "series", "seasons": return CGSize(width: 180, height: 64)
+        // portrait itself is measured separately by detailBoxEvidence. It
+        // wears its sign only since the 19/12 (« juste des logos »): a square.
+        case "series", "seasons": return CGSize(width: 64, height: 64)
         case "search-empty": return CGSize(width: 240, height: 48)
-        case "welcome": return CGSize(width: 300, height: 72)
+        // A sign in the key, the name beside it since the 19/12: both are the key.
+        case "welcome": return CGSize(width: 250, height: 72)
         case "add-source": return CGSize(width: 500, height: 50)
         case "lists", "dock-lists": return CGSize(width: 400, height: 48)
         case "player", "player-film", "player-flow", "player-film-flow", "player-episode": return CGSize(width: 70, height: 70)
         case "player-tracks": return CGSize(width: 300, height: 44)
-        default: return CGSize(width: 180, height: 64)
+        // The Play of a film, a square of its sign only since the 19/12.
+        default: return CGSize(width: 64, height: 64)
         }
     }
 

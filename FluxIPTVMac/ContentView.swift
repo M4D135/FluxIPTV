@@ -3642,13 +3642,20 @@ struct FluxScreen: View, Equatable {
             .multilineTextAlignment(.center)
             Button { presentAddSource() } label: {
                 FluxFocused(id: "add-source", logical: selectedByKeyboard("add-source")) { focused in
-                    Label("Charger une liste", systemImage: "plus")
-                        .font(.system(size: Desk.tv(27), weight: .semibold))
-                        .padding(.horizontal, Desk.tv(33)).frame(minWidth: Desk.tv(300), minHeight: Desk.tv(72))
-                        .foregroundStyle(.black)
-                        .background(.white.opacity(focused ? 1 : 0.88), in: Capsule())
-                        .overlay { Capsule().inset(by: -Desk.tv(6)).stroke(.selectionFrame.opacity(focused ? 1 : 0), lineWidth: FluxSelection.line) }
-                        .contentShape(Capsule())
+                    // Its sign in the key, its name beside it (David, 19/12), as on the other ports.
+                    HStack(spacing: Desk.tv(18)) {
+                        Image(systemName: "plus")
+                            .font(.system(size: Desk.tv(30), weight: .semibold))
+                            .frame(width: Desk.tv(72), height: Desk.tv(72))
+                            .foregroundStyle(.black)
+                            .background(.white.opacity(focused ? 1 : 0.88), in: Circle())
+                            .overlay { Circle().inset(by: -Desk.tv(6)).stroke(.selectionFrame.opacity(focused ? 1 : 0), lineWidth: FluxSelection.line) }
+                        Text("Charger une liste")
+                            .font(.system(size: Desk.tv(27), weight: .semibold))
+                            .foregroundStyle(.white)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .contentShape(Rectangle())
                 }
             }.buttonStyle(FluxBareButtonStyle()).fluxFocus(nativeFocus, id: "add-source")
                 .id("add-source").accessibilityIdentifier("welcome-load-source")
@@ -3701,17 +3708,20 @@ struct FluxScreen: View, Equatable {
                 #endif
             }.font(.system(size: televisionLayout ? 23 : 14)).foregroundStyle(.secondary)
             Button { presentAddSource() } label: {
-                Label("Charger une liste", systemImage: "plus.rectangle.fill")
-                    .font(.system(size: televisionLayout ? 29 : 20, weight: .semibold))
-                    .padding(.horizontal, televisionLayout ? 34 : 24)
-                    .padding(.vertical, televisionLayout ? 23 : short ? 9 : 16)
-                    #if os(tvOS)
-                    .frame(minWidth: 300)
-                    #endif
-                    .fluxThemedNavigation(selected: true, tint: .cyan, radius: 24)
-                    .overlay(FluxFocused(id: "add-source", logical: selectedByKeyboard("add-source")) { focused in
-                        RoundedRectangle(cornerRadius: 24).strokeBorder(.selectionFrame.opacity(focused ? 1 : 0), lineWidth: FluxSelection.line)
-                    })
+                HStack(spacing: televisionLayout ? 18 : 12) {
+                    Image(systemName: "plus.rectangle.fill")
+                        .font(.system(size: televisionLayout ? 29 : 20, weight: .semibold))
+                        .padding(.horizontal, televisionLayout ? 22 : 14)
+                        .padding(.vertical, televisionLayout ? 23 : short ? 9 : 16)
+                        .fluxThemedNavigation(selected: true, tint: .cyan, radius: 24)
+                        .overlay(FluxFocused(id: "add-source", logical: selectedByKeyboard("add-source")) { focused in
+                            RoundedRectangle(cornerRadius: 24).strokeBorder(.selectionFrame.opacity(focused ? 1 : 0), lineWidth: FluxSelection.line)
+                        })
+                    Text("Charger une liste")
+                        .font(.system(size: televisionLayout ? 29 : 20, weight: .semibold))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .contentShape(Rectangle())
             }.buttonStyle(FluxBareButtonStyle()).fluxFocus(nativeFocus, id: "add-source")
                 .id("add-source").accessibilityIdentifier("welcome-load-source")
                 #if os(tvOS) && FLUX_CATALOG_UI_TESTING
@@ -3824,6 +3834,11 @@ struct FluxScreen: View, Equatable {
     /// 44 points high instead of 62.
     /// `verbatim`: the title is a name of the list, a category or a genre,
     /// written as it is in every language of the interface.
+    /// The keys of the navigation that keep their name: a tab, the categories, a filter, the countries, a
+    /// place to add a source. The others wear their sign only.
+    private static func namedNavigation(_ id: String) -> Bool {
+        id.hasPrefix("tab-") || ["categories", "continue-only", "live-reset", "group-all", "favorites-quick", "countries", "add-source"].contains(id)
+    }
     private func navButton(_ title: String, icon: String, id: String, active: Bool = false, iconOnly: Bool = false, compact: Bool = false, hold: (() -> Void)? = nil,
                            verbatim: Bool = false, action: @escaping () -> Void) -> some View {
         let radius = Desk.tv(compact ? 13 : 16)
@@ -3832,10 +3847,11 @@ struct FluxScreen: View, Equatable {
             FluxFocused(id: id, logical: selectedByKeyboard(id)) { focused in
                 HStack(spacing: Desk.tv(6)) {
                     Image(systemName: icon)
+                    // An action wears its sign only (David, 19/12); a tab, the categories, a filter or a place keeps its name.
                     #if os(macOS)
-                    if !iconOnly && (!compactChrome || id.hasPrefix("tab-") || id == "categories") { label.lineLimit(1) }
+                    if !iconOnly && Self.namedNavigation(id) && (!compactChrome || id.hasPrefix("tab-") || id == "categories") { label.lineLimit(1) }
                     #else
-                    if !iconOnly { label.lineLimit(1) }
+                    if !iconOnly && Self.namedNavigation(id) { label.lineLimit(1) }
                     #endif
                 }
                 // The keys of the desk are those of a television, at the size of the window.
@@ -3845,6 +3861,9 @@ struct FluxScreen: View, Equatable {
                 .background(active ? themeAccent.opacity(0.20) : Color.white.opacity(focused ? 0.13 : 0.035), in: RoundedRectangle(cornerRadius: radius))
                 .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(FluxSelection.frame(focused, otherwise: Color.white.opacity(active ? 0.18 : 0.04)), lineWidth: focused ? FluxSelection.line : 1).allowsHitTesting(false))
                 .fluxFocusLift(focused, in: RoundedRectangle(cornerRadius: radius))
+                #if os(tvOS)
+                .signName(label, id: id, chosen: focused && (iconOnly || !Self.namedNavigation(id)))
+                #endif
             }
         }.buttonStyle(FluxBareButtonStyle()).fluxFocus(nativeFocus, id: id).id(id).accessibilityLabel(label).fluxHelp(title)
             .accessibilityIdentifier("navigation-\(id)")
@@ -4211,7 +4230,7 @@ struct FluxScreen: View, Equatable {
                     Image(systemName: "magnifyingglass")
                     TextField(InterfaceLanguage.text("Rechercher une chaîne"), text: $library.search)
                         .focused($searchFocus).onSubmit { library.rememberSearch(); searchFocus = false; focusFirstItem() }
-                    Button("Fermer") { showingSearch = false; searchFocus = false; focusFirstItem() }
+                    Button { showingSearch = false; searchFocus = false; focusFirstItem() } label: { FluxSign("xmark", "Fermer") }
                 }.font(.system(size: 25)).padding(18).fluxWindow(radius: 20)
             }
             ScrollViewReader { categoryReader in
@@ -4316,7 +4335,7 @@ struct FluxScreen: View, Equatable {
                     Image(systemName: "shield.lefthalf.filled").foregroundStyle(.orange)
                     Text("VLC s’est interrompu la dernière fois : le lecteur Apple passe en premier.").font(.caption)
                     Spacer(minLength: 4)
-                    Button("Diagnostic") { presentSettings(diagnostic: true) }.buttonStyle(.bordered)
+                    Button { presentSettings(diagnostic: true) } label: { FluxSign("waveform.path.ecg", "Diagnostic") }.buttonStyle(.bordered)
                 }.padding(12).fluxWindow(radius: 16)
             }
             if let issue = library.credentialIssue, let source = library.selectedSource, source.kind != .m3uFile {
@@ -4464,7 +4483,7 @@ struct FluxScreen: View, Equatable {
                     Image(systemName: "shield.lefthalf.filled").foregroundStyle(.orange)
                     Text("VLC s’est interrompu la dernière fois : le lecteur Apple passe en premier.").font(.callout)
                     Spacer()
-                    Button("Diagnostic") { presentSettings(diagnostic: true) }.buttonStyle(.bordered)
+                    Button { presentSettings(diagnostic: true) } label: { FluxSign("waveform.path.ecg", "Diagnostic") }.buttonStyle(.bordered)
                 }.padding(12).fluxWindow(radius: 14).padding(.horizontal, 28)
             }
             if showingSearch {
@@ -4472,8 +4491,8 @@ struct FluxScreen: View, Equatable {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                     TextField(InterfaceLanguage.format("Rechercher dans %@", InterfaceLanguage.text(library.contentKind.frenchTitle.lowercased())), text: $library.search)
                         .focused($searchFocus).fluxFieldStyle().onSubmit { library.rememberSearch(); searchFocus = false; focusFirstItem() }
-                    Button("Effacer") { library.search = "" }
-                    Button("Fermer") { showingSearch = false; searchFocus = false }
+                    Button { library.search = "" } label: { FluxSign("xmark.circle", "Effacer") }
+                    Button { showingSearch = false; searchFocus = false } label: { FluxSign("xmark", "Fermer") }
                 }.padding(14).fluxWindow().padding(.horizontal, 26)
             }
             HStack {
@@ -5964,12 +5983,12 @@ struct FluxScreen: View, Equatable {
     /// plan of the screen never shows over the player, which is one part.
     private var playerHeading: some View {
         HStack(alignment: .center, spacing: Desk.pt(14)) {
-            playerPill("player-back", symbol: "chevron.backward", title: narrowPlayer ? nil : "Retour")
+            playerPill("player-back", symbol: "chevron.backward", title: nil)
             playerTitle
             Spacer(minLength: Desk.pt(8))
             #if os(macOS) || os(tvOS)
             if playback.playingItem?.kind == .live {
-                playerPill("player-programmes", symbol: "rectangle.stack", title: narrowPlayer ? nil : "Programmes")
+                playerPill("player-programmes", symbol: "rectangle.stack", title: nil)
             }
             #endif
             #if !os(tvOS)
@@ -6199,7 +6218,11 @@ struct FluxScreen: View, Equatable {
         .onHover { inside in hoveredPlayerButton = inside ? id : (hoveredPlayerButton == id ? nil : hoveredPlayerButton) }
         #endif
     }
-    /// `title` is spoken and shown as a tip; `short` is written under the key.
+    /// `title` is spoken and shown as a tip; `short` is written under the key a television has chosen.
+    /// The seconds of a jump are drawn in its arrow when the system has that sign (19/12).
+    private static func skipSymbol(_ name: String, _ seconds: Int) -> String {
+        [5, 10, 15, 30, 45, 60, 75, 90].contains(seconds) ? name + ".\(seconds)" : name
+    }
     private func playerButtonLabel(_ id: String) -> (title: String, icon: String, short: String) {
         let live = playback.playingItem?.kind == .live
         let skip = playback.settings.skipSeconds
@@ -6210,8 +6233,8 @@ struct FluxScreen: View, Equatable {
         case "player-full": label = cinema ? ("Quitter le plein écran", "arrow.down.right.and.arrow.up.left", "Fenêtre") : ("Plein écran", "arrow.up.left.and.arrow.down.right", "Plein écran")
         case "previous": label = live ? ("Chaîne précédente", "backward.end.fill", "Précédente") : ("Épisode précédent", "backward.end.fill", "Précédent")
         case "next": label = live ? ("Chaîne suivante", "forward.end.fill", "Suivante") : ("Épisode suivant", "forward.end.fill", "Suivant")
-        case "rewind": return (InterfaceLanguage.format("Reculer de %lld secondes", skip), "gobackward", "−" + InterfaceLanguage.format("%lld s", skip))
-        case "forward": return (InterfaceLanguage.format("Avancer de %lld secondes", skip), "goforward", "+" + InterfaceLanguage.format("%lld s", skip))
+        case "rewind": return (InterfaceLanguage.format("Reculer de %lld secondes", skip), Self.skipSymbol("gobackward", skip), "−" + InterfaceLanguage.format("%lld s", skip))
+        case "forward": return (InterfaceLanguage.format("Avancer de %lld secondes", skip), Self.skipSymbol("goforward", skip), "+" + InterfaceLanguage.format("%lld s", skip))
         case "live-edge": label = ("Revenir au direct", "dot.radiowaves.left.and.right", "Direct")
         case "playpause": label = playback.pauses ? ("Pause", "pause.fill", "Pause") : ("Lecture", "play.fill", "Lecture")
         case "mute": label = playback.muted ? ("Rétablir le son", "speaker.slash.fill", "Son") : ("Couper le son", "speaker.wave.2.fill", "Son")
@@ -6403,7 +6426,7 @@ struct FluxScreen: View, Equatable {
                     Button { library.selectedPresetID = nil; group = name; showingGroups = false } label: { HStack { Text(library.groupTitle(name)).lineLimit(2); Spacer(); if group == name { Image(systemName: "checkmark") } }.padding(10).frame(maxWidth: .infinity, alignment: .leading).background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12)) }.buttonStyle(.plain)
                 }
             }
-            Button("Fermer") { showingGroups = false }
+            Button { showingGroups = false } label: { FluxSign("xmark", "Fermer") }
         }
     }
     private var sourcesPanel: some View {
@@ -6416,7 +6439,7 @@ struct FluxScreen: View, Equatable {
                 }
             }
             Button("Ajouter une source") { showingSources = false; DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { addingSource = true } }.buttonStyle(.borderedProminent)
-            Button("Fermer") { showingSources = false }
+            Button { showingSources = false } label: { FluxSign("xmark", "Fermer") }
         }
     }
     private var listsPanel: some View {
@@ -6436,7 +6459,7 @@ struct FluxScreen: View, Equatable {
                 }
             }
             Button("Nouvelle liste") { afterListsDismiss = { presetEditor = PresetEditor(kind: library.contentKind, existing: nil) }; showingLists = false }.buttonStyle(.borderedProminent)
-            Button("Fermer") { showingLists = false }
+            Button { showingLists = false } label: { FluxSign("xmark", "Fermer") }
         }
     }
     private func itemPanel(_ item: IPTVItem) -> some View {
@@ -7977,6 +8000,7 @@ struct ContentView: View {
         #else
         screen($focus, relay).equatable()
             .onChange(of: focus) { _, id in relay.moved?(id) }
+            .signNames()
         #endif
     }
 }

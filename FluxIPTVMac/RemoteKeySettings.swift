@@ -67,12 +67,16 @@ struct RemoteKeySettings: View {
             // line of text ("que tout soit rangé parfaitement bien à sa
             // place", David, 2/12).
             HStack(spacing: Desk.pt(12)) {
-                Button("Détecter une touche") { keys.learn(nil) }
-                    .deskKey()
-                    .deskTarget("remote-detect") { keys.learn(nil) }
-                Button("Réinitialiser ce profil") { resetting = true }
-                    .deskKey()
-                    .deskTarget("remote-reset") { resetting = true }
+                Button { keys.learn(nil) } label: {
+                    Label("Détecter une touche", systemImage: "magnifyingglass")
+                }
+                .deskKey()
+                .deskTarget("remote-detect") { keys.learn(nil) }
+                Button { resetting = true } label: {
+                    Label("Réinitialiser ce profil", systemImage: "arrow.uturn.backward")
+                }
+                .deskKey()
+                .deskTarget("remote-reset") { resetting = true }
             }
             .padding(.top, Desk.pt(4))
             Text("Dans ce menu, les flèches, OK et Retour d’origine restent disponibles. Échap ou Retour/Menu annule la détection. Les raccourcis système et la saisie de texte sont conservés.")
@@ -137,12 +141,12 @@ private struct RemoteKeyCaptureView: View {
                     Text("Cette touche est déjà affectée à une autre action.").font(Desk.font(.headline))
                     Text(LocalizedStringKey(other.title)).foregroundStyle(.cyan)
                     HStack(spacing: Desk.pt(18)) {
-                        Button("Réaffecter") { keys.confirm(swapping: false) }
+                        Button { keys.confirm(swapping: false) } label: { FluxSign("checkmark", "Réaffecter") }
                         // Menu and Escape stay with Back: such an exchange would
                         // leave the other action without any key.
                         if let action = keys.capture.action, let key = keys.key(for: action),
                            !key.isCancellation || other == .back {
-                            Button("Échanger les touches") { keys.confirm(swapping: true) }
+                            Button { keys.confirm(swapping: true) } label: { FluxSign("arrow.left.arrow.right", "Échanger les touches") }
                         }
                     }
                     Text("Réaffecter retire la touche à l’autre action. Échanger lui donne la touche précédente.")
@@ -187,7 +191,7 @@ private struct RemoteKeyCaptureView: View {
     }
 
     private var cancelKey: some View {
-        Button("Annuler", role: .cancel) { keys.cancelCapture() }
+        Button(role: .cancel) { keys.cancelCapture() } label: { FluxSign("xmark", "Annuler") }
             .accessibilityIdentifier("remote-capture-cancel")
     }
 }

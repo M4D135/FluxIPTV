@@ -331,9 +331,9 @@ extension View {
 extension View {
     /// An action of the settings: a key of the desk on a television and on a
     /// Mac, the bordered button of the system on a phone.
-    @ViewBuilder func deskKey(prominent: Bool = false) -> some View {
+    @ViewBuilder func deskKey(prominent: Bool = false, framed: Bool = false) -> some View {
         #if os(tvOS) || os(macOS)
-        buttonStyle(DeskKeyStyle(prominent: prominent))
+        buttonStyle(DeskKeyStyle(prominent: prominent, framed: framed))
         #else
         if prominent { buttonStyle(.borderedProminent) } else { buttonStyle(.bordered) }
         #endif

@@ -609,9 +609,11 @@ struct ProgrammeGuideView: View {
             }
             Spacer(minLength: Desk.tv(12))
             Button(action: startProgrammeSearch) {
-                Image(systemName: "magnifyingglass").padding(Desk.tv(8))
+                GuideIconPill(symbol: "magnifyingglass", focused: isActive && focus == .search)
+                    .signName(Text("Rechercher un programme"), id: "guide-search", chosen: isActive && focus == .search)
             }
-            .deskKey()
+            .buttonStyle(FluxBareButtonStyle())
+            .focusEffectDisabled()
             .guideFocus($focus, equals: .search)
             .guideMove { moveInToolbar(from: .search, key: $0) }
             .accessibilityLabel("Rechercher un programme")
@@ -712,13 +714,15 @@ struct ProgrammeGuideView: View {
                                     Text(verbatim: show.title)
                                     Text(verbatim: listing.channel.name + " · " + time(show.start)).font(Desk.font(.caption))
                                 }
-                            }.deskKey()
+                            }.deskKey(framed: true)
                         }
                     }
                     if searchMatches.count > 100 { Text("Affinez la recherche pour voir d’autres programmes.") }
                 }
             }
-            Button("Retour au guide") { searchingGuide = false }.deskKey()
+            Button { searchingGuide = false } label: {
+                Label("Retour au guide", systemImage: "chevron.backward")
+            }.deskKey()
         }
         .padding(Desk.tv(24))
         .fluxWindow(radius: Desk.tv(26))
@@ -766,10 +770,8 @@ struct ProgrammeGuideView: View {
             Spacer(minLength: Desk.tv(8))
             HStack(spacing: Desk.tv(7)) {
                 Button(action: showNow) {
-                    GuidePillLabel(title: InterfaceLanguage.text("Maintenant"),
-                                   selected: isShowingNow,
-                                   focused: isActive && focus == .now,
-                                   accent: themeAccent)
+                    GuideIconPill(symbol: "clock", focused: isActive && focus == .now, selected: isShowingNow, accent: themeAccent)
+                        .signName(Text(verbatim: InterfaceLanguage.text("Maintenant")), id: "guide-now", chosen: isActive && focus == .now)
                 }
                 .buttonStyle(FluxBareButtonStyle())
                 .focusEffectDisabled()
@@ -884,8 +886,8 @@ struct ProgrammeGuideView: View {
                      : "Aucun guide fourni pour cette source.")
                 if library.guideStatus == .failed {
                     Button { Task { await library.loadGuide(force: true) } } label: {
-                        GuidePillLabel(title: InterfaceLanguage.text("Réessayer"), selected: false,
-                                       focused: isActive && focus == .retry, accent: themeAccent)
+                        GuideIconPill(symbol: "arrow.clockwise", focused: isActive && focus == .retry)
+                            .signName(Text(verbatim: InterfaceLanguage.text("Réessayer")), id: "guide-retry", chosen: isActive && focus == .retry)
                     }
                     .buttonStyle(FluxBareButtonStyle())
                     .focusEffectDisabled()
@@ -1965,15 +1967,18 @@ private struct GuidePillLabel: View {
 private struct GuideIconPill: View {
     let symbol: String
     let focused: Bool
+    /// « Maintenant » while the guide shows the present hour.
+    var selected = false
+    var accent: Color = .cyan
 
     var body: some View {
         Image(systemName: symbol)
             .font(Desk.font(.caption, .semibold))
             .foregroundStyle(.white)
             .frame(width: Desk.tv(34), height: Desk.tv(34))
-            .background(focused ? Color.white.opacity(0.16) : Color.white.opacity(0.08), in: Circle())
+            .background(selected ? accent.opacity(0.30) : focused ? Color.white.opacity(0.16) : Color.white.opacity(0.08), in: Circle())
             .overlay {
-                Circle().strokeBorder(FluxSelection.frame(focused, otherwise: Color.white.opacity(0.14)),
+                Circle().strokeBorder(FluxSelection.frame(focused, otherwise: selected ? accent.opacity(0.8) : Color.white.opacity(0.14)),
                                       lineWidth: focused ? FluxSelection.line : 1)
                     .allowsHitTesting(false)
             }
@@ -1991,12 +1996,12 @@ private struct GuideActionPill: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Desk.tv(14), style: .continuous)
         let fill: Color = prominent ? accent.opacity(focused ? 0.42 : 0.30) : Color.white.opacity(focused ? 0.16 : 0.08)
-        Label(title, systemImage: symbol)
+        // Its sign only, as every key of the sheets (David, 19/12).
+        Image(systemName: symbol)
             .font(Desk.font(.callout, .semibold))
-            .lineLimit(1)
-            .fixedSize()
+            .frame(minWidth: Desk.tv(22))
             .foregroundStyle(.white)
-            .padding(.horizontal, Desk.tv(18))
+            .padding(.horizontal, Desk.tv(14))
             .padding(.vertical, Desk.tv(11))
             .background(fill, in: shape)
             .overlay {
@@ -2007,6 +2012,7 @@ private struct GuideActionPill: View {
                 .allowsHitTesting(false)
             }
             .contentShape(shape)
+            .signName(Text(verbatim: title), id: "guide-action-" + symbol, chosen: focused)
     }
 }
 

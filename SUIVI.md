@@ -1,5 +1,39 @@
 # Suivi du travail — Dock IPTV (anciennement FLUX IPTV)
 
+## 19 décembre · 0.9.85 (en cours) — Lot 3 : des touches à symbole sur Mac et Apple TV (`FluxIPTVMac/`)
+
+La règle du lot 2 (David, 19/12 : « juste des logos et symbole faciles a comprendre pour eviter les crop de texte dans
+les boutons »), pour le Mac et l'Apple TV. Commit local, rien de poussé ni de publié.
+
+- **Une touche d'action porte son seul symbole** ; son nom est lu par VoiceOver, est la bulle d'aide du Mac (`.help`)
+  et, sur l'Apple TV, s'écrit sous la touche choisie pendant 2,5 s, au-dessus de tout l'écran (`signName`, `signNames()`
+  posé sur l'écran, chaque feuille et chaque couverture ; `FluxSign` pour les touches simples). Fiche, guide, sources
+  des réglages, dock et réserve, fenêtres et formulaires (Fermer, Annuler, Enregistrer, Réaffecter, Vérifier et
+  ajouter), panneau de chargement, recherche, colonne (Actualiser, Défilement, Dossier dans le dock…).
+- **Réglages, accueil, formulaire de source** : le symbole dans la touche, le nom à côté, qui passe à la ligne
+  (`DeskKeyStyle` dessine l'icône du `Label` dans la touche et son titre à côté ; chaque `.deskKey()` a reçu un
+  symbole). Aussi « Charger une liste » de l'accueil, « Ma bibliothèque », « Mettre à jour maintenant », « Guide des
+  programmes » (Apple TV).
+- **Fiche** : ▶ carré ; d'une série, « S1 · E2 » écrit à côté ; sans bande-annonce, « Pas de bande-annonce » à côté de
+  la touche grise ; « Retour au catalogue » devient ‹.
+- **Lecteur** : plus de nom sous les touches rondes du Mac ; l'Apple TV n'écrit que celui de la touche choisie ; les
+  secondes du saut dans la flèche (`gobackward.15`…, de 5 à 90 s) ; « Retour » et « Programmes » en symboles.
+- **Guide** : « Maintenant », « Réessayer », la recherche et les touches d'une émission en symboles ; les jours restent
+  écrits ; les résultats de recherche gardent leur cadre (`deskKey(framed:)`).
+- **Le texte reste** : onglets, catégories, pays, filtres, lignes de la colonne et des menus, valeurs des réglages,
+  panneaux personnels, menus contextuels, tuiles d'actions d'un titre, « Ouvrir dans VLC externe » (Mac, lecture en
+  échec).
+
+Contrôles : banc du Mac sans fenêtre (`FLUX_CATALOG_UI_BACKGROUND`, 17 écrans) réussi et comparé à
+`releve-0985/lot3/avant/` ; l'essai de la fiche est adapté (▶ est carré : 40 points au moins au lieu de 100). Apple TV :
+compilation et banc du simulateur (7 écrans, simulateur temporaire supprimé, `releve-0985/lot3/tv-apres/`) réussis ;
+tailles minimales du focus adaptées (▶ 64 × 64, Annuler du chargement, « Charger une liste »). Bulle du nom vérifiée
+dans le simulateur sur la fiche d'un film et d'une série (durée allongée le temps de l'essai, puis remise à 2,5 s,
+`releve-0985/lot3/tv-bulle.png`). Les captures du Mac (`cacheDisplay`) ne savent pas dessiner le verre du système :
+les textes posés dessus y sortent noirs sur noir, comme déjà en 0.9.84 (essai : `releve-0985/lot3/essai-verre-capture.png`) ;
+David confirme qu'ils sont blancs dans l'application. Avec `FLUX_UI_EFFECTS=material`, les réglages sortent lisibles
+(`releve-0985/lot3/reglages-lisibles.png`). **Pas vérifié** : un vrai Apple TV.
+
 ## 19 décembre · 0.9.85 (en cours) — Lot 2 : des touches à symbole, sans texte coupé (`web/`)
 
 David, 19/12 : « n'ecris rien dans les boutons … juste des logos et symbole faciles a comprendre pour eviter les crop

@@ -255,15 +255,20 @@ struct ListLoadingPanel: View {
     private func cancelKey(_ u: CGFloat) -> some View {
         let shape = RoundedRectangle(cornerRadius: 18 * u, style: .continuous)
         return key(Self.cancelID, .cancel, radius: 18 * u, action: cancel) {
-            Text(InterfaceLanguage.text("Annuler")).font(.system(size: 23 * u, weight: .semibold)).foregroundStyle(.black)
-                .lineLimit(1).fixedSize()
-                .padding(.horizontal, 30 * u)
+            // Its sign only (David, 19/12), as on the other ports.
+            Image(systemName: "xmark").font(.system(size: 26 * u, weight: .bold)).foregroundStyle(.black)
+                .frame(minWidth: 70 * u)
                 .frame(maxWidth: listed ? .infinity : nil)
                 .frame(height: 70 * u)
                 .background(FluxActionColor.cancel, in: shape)
                 .contentShape(shape)
         }
         .fluxShortcut(cancel: true)
+        #if os(tvOS)
+        .signName(Text(verbatim: InterfaceLanguage.text("Annuler")), id: Self.cancelID, chosen: focus == Self.cancelID)
+        #else
+        .signName(Text(verbatim: InterfaceLanguage.text("Annuler")), id: Self.cancelID, chosen: false)
+        #endif
         .accessibilityIdentifier(Self.cancelID)
         #if os(tvOS) && FLUX_CATALOG_UI_TESTING
         .background(TVCatalogControlFrameProbe(identifier: Self.cancelID).allowsHitTesting(false))

@@ -247,8 +247,10 @@ struct PlayerSurface: View {
                         Text(LocalizedStringKey(error)).font(Desk.font(.caption)).foregroundStyle(.white.opacity(0.72))
                             .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                     }
-                    Button("Réessayer") { playback.retry(preferred: playback.preferredEngine) }
-                        .deskKey(prominent: true)
+                    Button { playback.retry(preferred: playback.preferredEngine) } label: {
+                        Label("Réessayer", systemImage: "arrow.clockwise")
+                    }
+                    .deskKey(prominent: true)
                         .accessibilityIdentifier("player-retry")
                     ForEach(playback.availableFallbacks) { item in
                         Button {

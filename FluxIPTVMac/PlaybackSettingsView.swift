@@ -302,6 +302,7 @@ struct PlaybackSettingsView: View {
         .fullScreenCover(item: $sourceEditor) { editor in
             AddSourceSheet(existing: edited(editor), onSaved: { sourceEditor = nil; sourceSaved() })
                 .environmentObject(library)
+                .signNames()
         }
         // Closed, the studio gives the remote back to the key that opened it.
         // It covers the whole screen with a pointer of its own.
@@ -314,7 +315,7 @@ struct PlaybackSettingsView: View {
         #if os(tvOS)
         // The test card of the margins fills the whole picture, edges included.
         .fullScreenCover(isPresented: $calibratingScreen) { ScreenCalibrationView { calibratingScreen = false } }
-        .fullScreenCover(isPresented: $showingPrivacyPolicy) { FluxPrivacyPolicy().presentationBackground(.clear) }
+        .fullScreenCover(isPresented: $showingPrivacyPolicy) { FluxPrivacyPolicy().signNames().presentationBackground(.clear) }
         #else
         .fluxSheet(isPresented: $showingPrivacyPolicy) { FluxPrivacyPolicy() }
         #endif
@@ -334,7 +335,7 @@ struct PlaybackSettingsView: View {
                         Text(versionLabel + "  " + InterfaceLanguage.text("·  Centre de contrôle")).font(Desk.font(.caption)).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button("Fermer", action: close).buttonStyle(.bordered)
+                    Button(action: close) { FluxSign("xmark", "Fermer") }.buttonStyle(.bordered)
                 }
                 if wide {
                     HStack(alignment: .top, spacing: Desk.pt(22)) {
@@ -560,7 +561,7 @@ struct PlaybackSettingsView: View {
                 .font(Desk.font(.callout)).foregroundStyle(.white.opacity(0.86))
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: Desk.pt(8))
-            settingsKey("Relancer le flux", prominent: true) { playback.retry(preferred: nil); close() }
+            settingsKey("Relancer le flux", symbol: "arrow.clockwise", prominent: true) { playback.retry(preferred: nil); close() }
                 .accessibilityIdentifier("settings-restart")
         }
         .padding(Desk.pt(12)).modifier(SettingsCard())
@@ -573,23 +574,25 @@ struct PlaybackSettingsView: View {
     }
 
     /// A key of the settings, which the keyboard of a Mac reaches as the pointer does.
-    private func settingsKey(_ title: String, role: ButtonRole? = nil, prominent: Bool = false,
+    private func settingsKey(_ title: String, symbol: String, role: ButtonRole? = nil, prominent: Bool = false,
                              action: @escaping () -> Void) -> some View {
-        Button(LocalizedStringKey(title), role: role, action: action)
-            .deskKey(prominent: prominent)
-            .deskTarget("key-\(title)", perform: action)
+        Button(role: role, action: action) {
+            Label(LocalizedStringKey(title), systemImage: symbol)
+        }
+        .deskKey(prominent: prominent)
+        .deskTarget("key-\(title)", perform: action)
     }
 
     private var saveBar: some View {
         let bar = HStack {
-            Button("Annuler les changements") { draft = playback.settings }
+            Button { draft = playback.settings } label: { FluxSign("arrow.uturn.backward", "Annuler les changements") }
                 .buttonStyle(.borderedProminent).tint(FluxActionColor.cancel).foregroundStyle(.black)
             Spacer()
             if playback.playingItem != nil {
-                Button("Appliquer et relancer") { playback.saveSettings(draft, restart: true); close() }
+                Button { playback.saveSettings(draft, restart: true); close() } label: { FluxSign("arrow.clockwise", "Appliquer et relancer") }
                     .buttonStyle(.bordered).tint(FluxActionColor.confirm)
             }
-            Button("Enregistrer") { playback.saveSettings(draft, restart: false) }
+            Button { playback.saveSettings(draft, restart: false) } label: { FluxSign("checkmark", "Enregistrer") }
                 .buttonStyle(.borderedProminent).tint(FluxActionColor.confirm).foregroundStyle(.black)
         }.padding(Desk.pt(12))
         return Group {
@@ -744,14 +747,17 @@ struct PlaybackSettingsView: View {
                         Text("Volume")
                         Slider(value: Binding(get: { playback.localVolume }, set: { playback.setVolume($0) }), in: 0...1)
                             .accessibilityLabel("Volume")
-                        Button(playback.muted ? "Rétablir le son" : "Sourdine") { playback.toggleMute() }
-                            .deskKey()
+                        Button { playback.toggleMute() } label: {
+                            Label(playback.muted ? "Rétablir le son" : "Sourdine",
+                                  systemImage: playback.muted ? "speaker.wave.2" : "speaker.slash")
+                        }
+                        .deskKey()
                             .deskTarget("key-mute") { playback.toggleMute() }
                     }
                     #endif
                 }
             case .library:
-                actionButton(personalText("Ma bibliothèque", "My library"), icon: "person.2", key: "personal-library") { personalSheet = true }
+                settingsKey(personalText("Ma bibliothèque", "My library"), symbol: "person.2") { personalSheet = true }
                     .onChange(of: library.personalDestination?.id) { _, id in if id != nil { personalSheet = false } }
             .fluxSheet(isPresented: $personalSheet) { PersonalLibraryPanel(library: library, playback: playback) }
                 section("Défilement du catalogue", "Choisissez le sens de la grille continue. Le titre sélectionné reste visible.") {
@@ -771,9 +777,9 @@ struct PlaybackSettingsView: View {
                 section("Historique et confidentialité", "Les listes et les positions restent sur votre appareil.") {
                     Text("\(playback.history.entries.count) positions enregistrées")
                     DeskToggle(title: "Reprise automatique", isOn: Binding(get: { playback.resumeEnabled }, set: { playback.setResumeEnabled($0) }))
-                    settingsKey("Effacer l’historique", role: .destructive) { confirmingClear = true }
+                    settingsKey("Effacer l’historique", symbol: "trash", role: .destructive) { confirmingClear = true }
                     Text("Les identifiants restent dans le stockage choisi pour chaque source. Les sources et les favoris ne sont pas supprimés par cette action.").font(Desk.font(.caption)).foregroundStyle(.secondary)
-                    settingsKey(InterfaceLanguage.text("Politique de confidentialité")) { showingPrivacyPolicy = true }
+                    settingsKey(InterfaceLanguage.text("Politique de confidentialité"), symbol: "hand.raised") { showingPrivacyPolicy = true }
                         .accessibilityIdentifier("settings-privacy-policy")
                 }
             case .diagnostic:
@@ -799,17 +805,17 @@ struct PlaybackSettingsView: View {
                     if let error = playback.playbackError { reachable(Text(LocalizedStringKey(error)).foregroundStyle(.orange)) }
                     if playback.recoveryMode {
                         reachable(Label("Session VLC précédente non terminée : le lecteur Apple passe en premier", systemImage: "shield.lefthalf.filled").foregroundStyle(.orange))
-                        settingsKey("Effacer le marqueur de récupération") { playback.resumeNormalMode() }
+                        settingsKey("Effacer le marqueur de récupération", symbol: "arrow.counterclockwise") { playback.resumeNormalMode() }
                     } else {
                         reachable(Label("Mode normal", systemImage: "checkmark.circle"))
                     }
                     ForEach(playback.availableFallbacks) { option in
-                        settingsKey(InterfaceLanguage.format("Essayer %@", option.name)) { playback.playFallback(option.id); close() }
+                        settingsKey(InterfaceLanguage.format("Essayer %@", option.name), symbol: "play.rectangle") { playback.playFallback(option.id); close() }
                     }
                     if playback.playingItem != nil {
-                        settingsKey("Réessayer le flux") { playback.retry(); close() }
+                        settingsKey("Réessayer le flux", symbol: "arrow.clockwise") { playback.retry(); close() }
                         if let other = playback.otherEngine {
-                            settingsKey(other == .vlc ? "Pas d’image ? Essayer avec VLC" : "Essayer avec le lecteur Apple") { playback.tryOtherEngine(); close() }
+                            settingsKey(other == .vlc ? "Pas d’image ? Essayer avec VLC" : "Essayer avec le lecteur Apple", symbol: "arrow.triangle.2.circlepath") { playback.tryOtherEngine(); close() }
                                 .accessibilityIdentifier("settings-diagnostic-other-engine")
                         }
                     }
@@ -842,13 +848,13 @@ struct PlaybackSettingsView: View {
                 reachable(Text("Épisodes restants : \(remaining)"))
             }
             choice("Durée", value: $sleepMinutes, values: [5, 10, 15, 20, 30, 45, 60, 90, 120, 180], unit: "min")
-            settingsKey("Arrêter après cette durée") { playback.setSleepMinutes(sleepMinutes) }
+            settingsKey("Arrêter après cette durée", symbol: "timer") { playback.setSleepMinutes(sleepMinutes) }
             if playback.playingItem?.kind == .series {
                 choice("Épisodes", value: $sleepEpisodes, values: Array(1...20), unit: "")
-                settingsKey("Arrêter après ces épisodes") { playback.setSleepEpisodes(sleepEpisodes) }
+                settingsKey("Arrêter après ces épisodes", symbol: "list.number") { playback.setSleepEpisodes(sleepEpisodes) }
             }
             if playback.sleepTimer.isActive {
-                settingsKey("Annuler la minuterie") { playback.cancelSleepTimer() }
+                settingsKey("Annuler la minuterie", symbol: "xmark") { playback.cancelSleepTimer() }
             }
         }
     }
@@ -897,7 +903,7 @@ struct PlaybackSettingsView: View {
                 }
             }
             #if os(tvOS)
-            settingsKey("Exporter le diagnostic") {
+            settingsKey("Exporter le diagnostic", symbol: "square.and.arrow.up") {
                 if sharedReportCode != nil { sharedReportCode = nil }
                 else if let filter = CIFilter(name: "CIQRCodeGenerator") { sharedReportCode = reportCode(playback.diagnosticReport(), filter: filter) }
             }
@@ -1143,7 +1149,7 @@ struct PlaybackSettingsView: View {
                 }
                 // « même chemin que Actualiser » (David, 7/12) : the list of the source on screen
                 // is asked again at its provider, whatever is kept of it on the device.
-                actionButton("Mettre à jour maintenant", icon: "arrow.clockwise", key: "refresh-list") { library.reloadSelected() }
+                settingsKey("Mettre à jour maintenant", symbol: "arrow.clockwise") { library.reloadSelected() }
                     .disabled(library.isLoading)
             }
         }
@@ -1201,7 +1207,7 @@ struct PlaybackSettingsView: View {
                 #else
                 if source.kind != .m3uFile { actionButton("Modifier", icon: "pencil", key: "edit-\(key)") { sourceEditor = .existing(source) } }
                 #endif
-                actionButton("Supprimer", icon: "trash", iconOnly: true, key: "ask-\(key)") { removingSource = source }
+                actionButton("Supprimer", icon: "trash", key: "ask-\(key)") { removingSource = source }
             }
         }
         .padding(Desk.pt(16)).frame(maxWidth: .infinity, alignment: .leading)
@@ -1218,20 +1224,22 @@ struct PlaybackSettingsView: View {
 
     /// `key` names the button for the keyboard of a Mac where its title
     /// repeats on the page.
-    private func actionButton(_ title: String, icon: String, tint: Color? = nil, iconOnly: Bool = false, key: String? = nil,
+    /// A key of signs (David, 19/12 : « juste des logos et symbole faciles a comprendre ») : its name is read
+    /// aloud, is the tip of the Mac and is written under the key a television has chosen.
+    private func actionButton(_ title: String, icon: String, tint: Color? = nil, key: String? = nil,
                               action: @escaping () -> Void) -> some View {
         let shape = RoundedRectangle(cornerRadius: Desk.pt(13), style: .continuous)
         let tint = tint ?? (icon == "xmark" ? FluxActionColor.cancel : (icon == "checkmark" ? FluxActionColor.confirm : nil))
         return Button(action: action) {
-            Group {
-                if iconOnly { Image(systemName: icon) } else { Label(LocalizedStringKey(title), systemImage: icon) }
-            }
+            Image(systemName: icon)
             .font(Desk.font(.callout, .semibold)).lineLimit(1)
-            .padding(.horizontal, iconOnly ? 13 : 15).padding(.vertical, Desk.pt(11))
+            .frame(minWidth: Desk.pt(20))
+            .padding(.horizontal, 13).padding(.vertical, Desk.pt(11))
             .foregroundStyle(tint ?? .white)
             .background((tint ?? .white).opacity(tint == nil ? 0.09 : 0.18), in: shape)
             .overlay(shape.strokeBorder((tint ?? .white).opacity(0.22), lineWidth: 1).allowsHitTesting(false))
             .contentShape(shape)
+            .signName(Text(LocalizedStringKey(title)), id: "action-\(key ?? title)")
         }.buttonStyle(DeskFocusStyle(radius: Desk.pt(13))).accessibilityLabel(LocalizedStringKey(title))
         .deskTarget("action-\(key ?? title)", perform: action)
     }
@@ -1274,18 +1282,18 @@ struct PlaybackSettingsView: View {
                             .background(item.tint.opacity(0.16), in: RoundedRectangle(cornerRadius: Desk.pt(11), style: .continuous))
                         Text(LocalizedStringKey(item.title)).font(Desk.font(.body, .medium))
                         Spacer(minLength: Desk.pt(8))
-                        actionButton(InterfaceLanguage.format("Avancer %@", InterfaceLanguage.text(item.title)), icon: "chevron.up", iconOnly: true,
+                        actionButton(InterfaceLanguage.format("Avancer %@", InterfaceLanguage.text(item.title)), icon: "chevron.up",
                                      key: "Avancer \(item.title)") {
                             dockOrder = FluxDockItem.stored(FluxDockItem.moving(item, to: index - 1, in: order))
                         }.disabled(index == 0).opacity(index == 0 ? 0.35 : 1)
-                        actionButton(InterfaceLanguage.format("Reculer %@", InterfaceLanguage.text(item.title)), icon: "chevron.down", iconOnly: true,
+                        actionButton(InterfaceLanguage.format("Reculer %@", InterfaceLanguage.text(item.title)), icon: "chevron.down",
                                      key: "Reculer \(item.title)") {
                             dockOrder = FluxDockItem.stored(FluxDockItem.moving(item, to: index + 1, in: order))
                         }.disabled(index == order.count - 1).opacity(index == order.count - 1 ? 0.35 : 1)
                     }
                 }
                 // The theme has its own key on Apparence since the 0.9.16.
-                settingsKey("Dock par défaut") {
+                settingsKey("Dock par défaut", symbol: "arrow.uturn.backward") {
                     dockPosition = .defaultValue; dockShown = FluxDockVisibility.defaultValue; catalogAxisChoice = nil
                     dockOrder = ""; dockZoom = .defaultValue; dockLook = .defaultValue
                     #if os(tvOS)
@@ -1312,7 +1320,7 @@ struct PlaybackSettingsView: View {
                                 .font(Desk.font(.caption)).foregroundStyle(.secondary)
                         }
                         Spacer(minLength: Desk.pt(8))
-                        actionButton(InterfaceLanguage.format("Retirer le dossier %@ du dock", list.name), icon: "minus.circle", iconOnly: true, key: "stack-\(list.id)") {
+                        actionButton(InterfaceLanguage.format("Retirer le dossier %@ du dock", list.name), icon: "minus.circle", key: "stack-\(list.id)") {
                             library.setDockStack(list.id, shown: false)
                         }
                     }
@@ -1334,7 +1342,7 @@ struct PlaybackSettingsView: View {
                                    library.setAutoShelves(next)
                                }))
                 }
-                settingsKey("Bibliothèques par défaut") { library.setAutoShelves(AutoShelves()) }
+                settingsKey("Bibliothèques par défaut", symbol: "arrow.uturn.backward") { library.setAutoShelves(AutoShelves()) }
             }
         }
     }
@@ -1371,8 +1379,8 @@ struct PlaybackSettingsView: View {
                     .onExitCommand { endFolderCreation() }
                     #endif
                     .deskTarget("field-new-folder") { typeIn("new-folder") }
-                actionButton("Créer le dossier", icon: "checkmark", iconOnly: true, key: "new-folder-create") { createDockFolder() }
-                actionButton("Annuler", icon: "xmark", iconOnly: true, key: "new-folder-cancel") { endFolderCreation() }
+                actionButton("Créer le dossier", icon: "checkmark", key: "new-folder-create") { createDockFolder() }
+                actionButton("Annuler", icon: "xmark", key: "new-folder-cancel") { endFolderCreation() }
             }
         } else {
             actionButton("Créer un dossier du dock", icon: "folder.badge.plus", key: "new-folder") {
@@ -1423,9 +1431,9 @@ struct PlaybackSettingsView: View {
                 .focused($typing, equals: "tmdb-key")
                 #endif
                 .deskTarget("field-tmdb-key") { typeIn("tmdb-key") }
-            actionButton("Enregistrer", icon: "checkmark", iconOnly: true, key: "tmdb-key-save") { saveTMDBKey() }
+            actionButton("Enregistrer", icon: "checkmark", key: "tmdb-key-save") { saveTMDBKey() }
             if tmdbKeyStored {
-                actionButton("Effacer", icon: "xmark", iconOnly: true, key: "tmdb-key-clear") { clearTMDBKey() }
+                actionButton("Effacer", icon: "xmark", key: "tmdb-key-clear") { clearTMDBKey() }
             }
         }
     }
@@ -1484,8 +1492,8 @@ struct PlaybackSettingsView: View {
                     .onExitCommand { endRenaming(part) }
                     #endif
                     .deskTarget("field-rename-\(part.id)") { typeIn("rename-\(part.id)") }
-                actionButton("Enregistrer le nom", icon: "checkmark", iconOnly: true, key: "rename-save-\(part.id)") { renameDockSection(part) }
-                actionButton("Annuler", icon: "xmark", iconOnly: true, key: "rename-cancel-\(part.id)") { endRenaming(part) }
+                actionButton("Enregistrer le nom", icon: "checkmark", key: "rename-save-\(part.id)") { renameDockSection(part) }
+                actionButton("Annuler", icon: "xmark", key: "rename-cancel-\(part.id)") { endRenaming(part) }
             } else {
                 VStack(alignment: .leading, spacing: Desk.pt(2)) {
                     Text(name).font(Desk.font(.body, .semibold)).lineLimit(1)
@@ -1501,24 +1509,24 @@ struct PlaybackSettingsView: View {
                     }
                 } else {
                     if part.isFolder {
-                        actionButton(InterfaceLanguage.format("Icône de %@", name), icon: "photo.on.rectangle.angled", iconOnly: true, key: "symbol-\(part.id)") {
+                        actionButton(InterfaceLanguage.format("Icône de %@", name), icon: "photo.on.rectangle.angled", key: "symbol-\(part.id)") {
                             pickingSymbol = pickingSymbol == part.id ? nil : part.id
                         }
-                        actionButton(InterfaceLanguage.format("Ranger %@ ailleurs", name), icon: "arrow.turn.down.right", iconOnly: true, key: "move-\(part.id)") { moveDockFolder(part) }
+                        actionButton(InterfaceLanguage.format("Ranger %@ ailleurs", name), icon: "arrow.turn.down.right", key: "move-\(part.id)") { moveDockFolder(part) }
                     }
                     if !part.isDefault, part.parentID == nil {
                         // One icon that opens as a fan, or its shortcuts side by side in the bar.
                         actionButton(InterfaceLanguage.format(part.folded ? "Afficher les raccourcis de %@ dans le dock" : "Faire de %@ un dossier", name),
-                                     icon: part.folded ? "rectangle.split.3x1" : "folder", iconOnly: true, key: "fold-\(part.id)") {
+                                     icon: part.folded ? "rectangle.split.3x1" : "folder", key: "fold-\(part.id)") {
                             library.setDockFolded(part.id, !part.folded)
                         }
                     }
-                    actionButton(InterfaceLanguage.format("Renommer %@", name), icon: "pencil", iconOnly: true, key: "rename-\(part.id)") {
+                    actionButton(InterfaceLanguage.format("Renommer %@", name), icon: "pencil", key: "rename-\(part.id)") {
                         sectionName = part.name; sectionNameInvalid = false; confirmingSection = nil; renamingSection = part.id
                     }
                     .focused($folderAction, equals: part.id)
                     if !part.isDefault {
-                        actionButton(InterfaceLanguage.format("Supprimer %@", name), icon: "trash", iconOnly: true, key: "ask-\(part.id)") { renamingSection = nil; confirmingSection = part.id }
+                        actionButton(InterfaceLanguage.format("Supprimer %@", name), icon: "trash", key: "ask-\(part.id)") { renamingSection = nil; confirmingSection = part.id }
                     }
                 }
             }
@@ -1529,12 +1537,12 @@ struct PlaybackSettingsView: View {
         if pickingSymbol == part.id, part.isFolder {
             // The icons a folder may be given, and the pictures of its titles.
             DeskGrid(minimum: Desk.pt(54), spacing: Desk.pt(8)) {
-                actionButton("Images de ses titres", icon: "rectangle.stack.fill", tint: part.symbol == nil ? .cyan : nil, iconOnly: true,
+                actionButton("Images de ses titres", icon: "rectangle.stack.fill", tint: part.symbol == nil ? .cyan : nil,
                              key: "symbol-\(part.id)-covers") {
                     library.setDockSymbol(part.id, nil); pickingSymbol = nil; returnKeys(to: "action-symbol-\(part.id)")
                 }
                 ForEach(DockSection.symbols, id: \.self) { symbol in
-                    actionButton(DockSection.symbolTitle(symbol), icon: symbol, tint: part.symbol == symbol ? .cyan : nil, iconOnly: true,
+                    actionButton(DockSection.symbolTitle(symbol), icon: symbol, tint: part.symbol == symbol ? .cyan : nil,
                                  key: "symbol-\(part.id)-\(symbol)") {
                         library.setDockSymbol(part.id, symbol); pickingSymbol = nil; returnKeys(to: "action-symbol-\(part.id)")
                     }
@@ -1549,7 +1557,7 @@ struct PlaybackSettingsView: View {
                     .background(FluxDockItem(kind: shortcut.kind).tint.opacity(0.16), in: RoundedRectangle(cornerRadius: Desk.pt(9), style: .continuous))
                 Text(shortcut.title).font(Desk.font(.callout)).lineLimit(1)
                 Spacer(minLength: Desk.pt(8))
-                actionButton(InterfaceLanguage.format("Retirer %@ du dock", shortcut.title), icon: "minus.circle", iconOnly: true, key: "unpin-\(part.id)-\(shortcut.id)") {
+                actionButton(InterfaceLanguage.format("Retirer %@ du dock", shortcut.title), icon: "minus.circle", key: "unpin-\(part.id)-\(shortcut.id)") {
                     // From this section only: another one may keep it.
                     _ = library.assignDock(shortcut, to: library.dockShelf.sections(holding: shortcut.id).subtracting([part.id]))
                 }
@@ -1738,9 +1746,9 @@ struct PlaybackSettingsView: View {
             // la mire par exemple comme dans les jeux" (David, 2/12).
             section("Marges de l’écran", "Si l’image dépasse des bords du téléviseur, réglez-les avec la mire.") {
                 HStack(spacing: Desk.pt(12)) {
-                    settingsKey("Régler avec la mire", prominent: true) { calibratingScreen = true }
+                    settingsKey("Régler avec la mire", symbol: "viewfinder", prominent: true) { calibratingScreen = true }
                     if !DeskMargins.shared.value.isStandard {
-                        settingsKey("Valeurs d’origine") { DeskMargins.shared.save(.standard) }
+                        settingsKey("Valeurs d’origine", symbol: "arrow.uturn.backward") { DeskMargins.shared.save(.standard) }
                     }
                 }
                 let margins = DeskMargins.shared.value
@@ -1778,7 +1786,7 @@ struct PlaybackSettingsView: View {
                            selection: $livePreviewDelay).disabled(!automaticLivePreview)
                 Text("Un seul aperçu à la fois, muet au départ. Le bouton Son active son audio ; Regarder ouvre la chaîne. Changer de chaîne, de catégorie ou d’espace arrête l’aperçu précédent.")
                     .font(Desk.font(.caption)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                settingsKey("Graphismes par défaut") {
+                settingsKey("Graphismes par défaut", symbol: "arrow.uturn.backward") {
                     applyAutomatic(); livePreviewDelay = LiveTVPreviewDelay.platformDefault
                 }
             }
@@ -1832,7 +1840,7 @@ struct PlaybackSettingsView: View {
                            selection: $backBehavior)
                 Text(LocalizedStringKey(backCaption(backBehavior))).font(Desk.font(.caption)).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                settingsKey(Self.resetKeysTitle) {
+                settingsKey(Self.resetKeysTitle, symbol: "arrow.uturn.backward") {
                     backBehavior = .defaultValue
                     #if os(tvOS)
                     remoteMode = .defaultValue; remoteToggles = FluxRemoteMode.toggleDefault; zapSlide = .defaultValue
@@ -2030,7 +2038,7 @@ struct PlaybackSettingsView: View {
                     storedBackdrops = ""
                     if inline && !overPlayback { dockTheme = .defaultValue; spaceThemes = ""; themeScope = .defaultValue }
                 } label: {
-                    Text("Apparence par défaut")
+                    Label("Apparence par défaut", systemImage: "arrow.uturn.backward")
                 }
                 .deskKey()
                 .accessibilityIdentifier("settings-appearance-reset")
@@ -2176,7 +2184,7 @@ struct PlaybackSettingsView: View {
                 #if os(macOS) || os(tvOS)
                 studioAction(.dock)
                 #endif
-                if !own.isEmpty { settingsKey("Le même thème sur tous les écrans") { spaceThemes = "" } }
+                if !own.isEmpty { settingsKey("Le même thème sur tous les écrans", symbol: "rectangle.on.rectangle") { spaceThemes = "" } }
             }
             if !own.isEmpty {
                 Text(InterfaceLanguage.text("Gardent leur propre thème :") + " "
@@ -2385,7 +2393,7 @@ private struct FluxPrivacyPolicy: View {
             HStack {
                 Text("Politique de confidentialité").font(.title).accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button("Fermer") { dismiss() }
+                Button { dismiss() } label: { FluxSign("xmark", "Fermer") }
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: Desk.pt(16)) {

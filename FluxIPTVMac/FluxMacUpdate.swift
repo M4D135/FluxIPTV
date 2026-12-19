@@ -75,8 +75,11 @@ final class FluxMacUpdate: NSObject, ObservableObject, SPUUpdaterDelegate {
 struct FluxMacUpdateButton: View {
     @ObservedObject private var updater = FluxMacUpdate.shared
     var body: some View {
-        Button(InterfaceLanguage.text(updater.waitingForUserCheck ? "Vérification…" : "Rechercher une mise à jour…"), action: updater.check)
-            .deskKey()
+        Button(action: updater.check) {
+            Label(LocalizedStringKey(InterfaceLanguage.text(updater.waitingForUserCheck ? "Vérification…" : "Rechercher une mise à jour…")),
+                  systemImage: "arrow.triangle.2.circlepath")
+        }
+        .deskKey()
             .deskTarget("settings-check-update", perform: updater.check)
             .accessibilityIdentifier("settings-check-update")
     }

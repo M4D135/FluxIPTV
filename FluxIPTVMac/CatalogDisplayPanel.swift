@@ -112,7 +112,7 @@ struct CatalogDisplayPanel: View {
             DeskChoice(title: "Défilement du catalogue", options: CatalogScrollAxis.allCases.map { ($0, $0.title) }, selection: $axis)
             CatalogGroupingChoices(gathers: gathers)
             if ordered { DeskChoice(title: "Ordre des titres", options: CatalogOrder.allCases.map { ($0, $0.title) }, selection: $order) }
-            Button(action: close) { Text("Terminé") }
+            Button(action: close) { Label("Terminé", systemImage: "checkmark") }
                 .deskKey(prominent: true)
                 .deskTarget("display-done", perform: close)
                 .accessibilityIdentifier("catalog-display-done")

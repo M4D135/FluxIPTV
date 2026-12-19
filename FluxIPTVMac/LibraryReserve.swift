@@ -342,11 +342,11 @@ struct ReserveSettings: View {
         }
         HStack(spacing: Desk.pt(10)) {
             if depth != .seen {
-                if preparation.isRunning { key("Mettre en pause", "reserve-pause") { preparation.pause() } }
-                else if preparation.phase == .paused { key("Reprendre", "reserve-resume") { preparation.resume() } }
-                else { key("Préparer maintenant", "reserve-begin") { library.prepareReserve() } }
+                if preparation.isRunning { key("Mettre en pause", symbol: "pause.fill", "reserve-pause") { preparation.pause() } }
+                else if preparation.phase == .paused { key("Reprendre", symbol: "play.fill", "reserve-resume") { preparation.resume() } }
+                else { key("Préparer maintenant", symbol: "arrow.down.circle", "reserve-begin") { library.prepareReserve() } }
             }
-            key("Vider", "reserve-empty", role: .destructive) { emptying = true }
+            key("Vider", symbol: "trash", "reserve-empty", role: .destructive) { emptying = true }
                 .disabled(preparation.kept.map { $0.bytes == 0 } ?? true)
         }
         .task { await preparation.measure(library.titleReserve) }
@@ -360,9 +360,11 @@ struct ReserveSettings: View {
     private func caption(_ text: String) -> some View {
         Text(verbatim: text).font(Desk.font(.caption)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
-    private func key(_ title: String, _ id: String, role: ButtonRole? = nil, action: @escaping () -> Void) -> some View {
-        Button(LocalizedStringKey(title), role: role, action: action)
-            .deskKey().deskTarget("key-" + id, perform: action).accessibilityIdentifier("settings-" + id)
+    private func key(_ title: String, symbol: String, _ id: String, role: ButtonRole? = nil, action: @escaping () -> Void) -> some View {
+        Button(role: role, action: action) {
+            Label(LocalizedStringKey(title), systemImage: symbol)
+        }
+        .deskKey().deskTarget("key-" + id, perform: action).accessibilityIdentifier("settings-" + id)
     }
 
     private var explanation: String {
