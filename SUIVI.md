@@ -1,6 +1,22 @@
 # Suivi du travail — Dock IPTV (anciennement FLUX IPTV)
 
-## 19 décembre · 0.9.85 (en cours) — Lot 3 : des touches à symbole sur Mac et Apple TV (`FluxIPTVMac/`)
+## 19 décembre · 0.9.85 (129) — Publiée : des touches à symbole partout, la bande-annonce de Windows
+
+David, 19/12 : « go tout terminer », puis pour les Apple TV « Oui, écran éteint seulement » et « go osef pete tout ».
+Publiée le 19 décembre 2026 à 11 h 53 (Paris) sur flux.estrasse.fr depuis `c7c11965` (main et `work/claude-0985`) :
+cinq paquets, leurs empreintes et `SHA256SUMS` conformes en ligne (`verifier.sh` : 5 sur 5, APK retéléchargé identique,
+annonce Mac en 0.9.85, six fichiers du site identiques au dépôt), annonces Mac et Windows signées. Essai GitHub Windows
+et Linux 50478109906 réussi sur `ce81d4f4` ; 284 essais web. `DockUpdate.exe` repris de la 0.9.82 (source inchangée,
+arbre `6b19c82c` ; Go absent du Mac).
+
+Apple TV : Dock IPTV tournait en arrière-plan sur Chambre et Séjour (l'état de l'écran ne se lit pas) ; fermé à
+distance sur le mot de David, puis 0.9.85 (129) installée par-dessus la 0.9.81 (125), données gardées, application non
+relancée. Profil local jusqu'au 22 décembre 2026 à 12 h 01.
+
+Contenu : les lots 1 à 3 ci-dessous. **Pas vérifié** : une bande-annonce jouée jusqu'au bout sur un vrai PC, un vrai
+téléviseur Android, la 0.9.85 ouverte sur les Apple TV.
+
+## 19 décembre · 0.9.85 (129) — Lot 3 : des touches à symbole sur Mac et Apple TV (`FluxIPTVMac/`)
 
 La règle du lot 2 (David, 19/12 : « juste des logos et symbole faciles a comprendre pour eviter les crop de texte dans
 les boutons »), pour le Mac et l'Apple TV. Commit local, rien de poussé ni de publié.
@@ -34,7 +50,7 @@ les textes posés dessus y sortent noirs sur noir, comme déjà en 0.9.84 (essai
 David confirme qu'ils sont blancs dans l'application. Avec `FLUX_UI_EFFECTS=material`, les réglages sortent lisibles
 (`releve-0985/lot3/reglages-lisibles.png`). **Pas vérifié** : un vrai Apple TV.
 
-## 19 décembre · 0.9.85 (en cours) — Lot 2 : des touches à symbole, sans texte coupé (`web/`)
+## 19 décembre · 0.9.85 (129) — Lot 2 : des touches à symbole, sans texte coupé (`web/`)
 
 David, 19/12 : « n'ecris rien dans les boutons … juste des logos et symbole faciles a comprendre pour eviter les crop
 de texte dans les boutons ». Windows, Linux et Android TV (le même `web/`). Commit local, rien de poussé ni de publié.
@@ -61,7 +77,7 @@ comme avant. Essai GitHub `ports-desktop.yml` (run 50473294521, après l’adapt
 lisait le texte de « Réaffecter ») : applications Windows et Linux construites, installées et vérifiées. **Pas vérifié** :
 un vrai téléviseur.
 
-## 19 décembre · 0.9.85 (en cours) — Lot 1 : la bande-annonce de Windows
+## 19 décembre · 0.9.85 (129) — Lot 1 : la bande-annonce de Windows
 
 David, 19/12, photo de son PC HP : « version windows bug bande annonces », puis « go ameliorer ». Commit local, rien de
 poussé ni de publié.
