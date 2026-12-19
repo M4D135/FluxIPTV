@@ -23,7 +23,9 @@ Contrôles : 284 essais web ; captures de tous les écrans de Windows en 1280 ×
 `releve-0985/avant/`, avec un relevé automatique : aucune touche sans nom, aucune touche sans symbole, aucun texte coupé
 dans une touche ; bulle vérifiée au clavier ; Linux et Android TV comparés à la 0.9.84 (`releve-0985/apres/lot2/`).
 **Pas changé** : les « … » des cartes du catalogue (ligne des genres, résumé) et des noms longs sous les icônes du dock,
-comme avant. **Pas vérifié** : la vraie application Windows et Linux, un vrai téléviseur.
+comme avant. Essai GitHub `ports-desktop.yml` (run 50473294521, après l’adaptation de l’essai de la télécommande qui
+lisait le texte de « Réaffecter ») : applications Windows et Linux construites, installées et vérifiées. **Pas vérifié** :
+un vrai téléviseur.
 
 ## 19 décembre · 0.9.85 (en cours) — Lot 1 : la bande-annonce de Windows
 
@@ -46,8 +48,9 @@ poussé ni de publié.
 Contrôles : 284 essais web ; Chrome 159 sans fenêtre : page `file://` → page intermédiaire → YouTube joue, messages
 dans les deux sens ; une page publique est refusée par Chromium (`ERR_BLOCKED_BY_LOCAL_NETWORK_ACCESS_CHECKS`), d’où la
 permission. Banc `bande-annonce.mjs` : lancement automatique, à la main, YouTube refusé (fichier iTunes à la place),
-tout refusé, rien trouvé (`releve-0985/apres/lot1/`). **Pas vérifié** : la vraie application Windows et Linux ;
-`smoke.mjs` contrôle maintenant que la page intermédiaire se charge à son adresse (essai GitHub, sur go de David).
+tout refusé, rien trouvé (`releve-0985/apres/lot1/`). Essai GitHub du 19/12 (run 50473294521), dans les vraies
+applications Windows et Linux : la page intermédiaire se charge à son adresse et YouTube y répond (`onReady`, état -1),
+sans l’erreur 153. **Pas vérifié** : une bande-annonce qui joue jusqu’au bout sur un vrai PC.
 
 ## 18 décembre · 0.9.84 (128) — Les réglages du Mac sous Windows, et les défauts connus
 
