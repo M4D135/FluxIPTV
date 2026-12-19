@@ -99,7 +99,11 @@ function openWindow() {
   win.loadURL(home);
 }
 if (windows && !app.requestSingleInstanceLock()) app.quit();
-else app.whenReady().then(() => {
+else app.whenReady().then(async () => {
+  // The page that holds the player of YouTube (trailer-page.cjs): the sheets frame it, and ask
+  // where it is at flux://app/-/trailer-page. Without it the application still opens.
+  const trailers = await require("./trailer-page.cjs").trailerPage().catch(() => null);
+  const pagePolicy = trailers ? policy.replace("frame-src", "frame-src " + trailers.origin) : policy;
   if (windows) app.on("second-instance", () => {
     const win = BrowserWindow.getAllWindows()[0];
     if (win?.isMinimized()) win.restore();
@@ -112,6 +116,8 @@ else app.whenReady().then(() => {
     const url = new URL(request.url);
     if (url.host !== host || request.method !== "GET") return new Response(null, {status: 404});
     if (windows && url.pathname === "/-/picture") return pictures.answer(url.searchParams.get("u"));
+    if (url.pathname === "/-/trailer-page")
+      return new Response(trailers?.address ?? null, {status: trailers ? 200 : 404, headers: {"Content-Type": "text/plain"}});
     let relative;
     try { relative = decodeURIComponent(url.pathname).slice(1); } catch { return new Response(null, {status: 400}); }
     if (!relative || relative.split(/[\\/]/).some(part => part === "..") || /[:\\\x00]/.test(relative))
@@ -122,12 +128,16 @@ else app.whenReady().then(() => {
       const response = await net.fetch(pathToFileURL(file).href, {headers: range ? {Range: range} : {}});
       const headers = new Headers(response.headers);
       if (file.endsWith(".mjs")) headers.set("Content-Type", "text/javascript");
-      if (file.endsWith(".html")) headers.set("Content-Security-Policy", policy);
+      if (file.endsWith(".html")) headers.set("Content-Security-Policy", pagePolicy);
       return new Response(response.body, {status: response.status, headers});
     } catch { return new Response(null, {status: 404}); }
   });
+  // Chromium asks before a page that is not on the network reaches 127.0.0.1, where the page of the
+  // trailers is (Local Network Access): that permission is granted, under either name Chromium has
+  // given it, and no other.
+  const granted = ["fullscreen", "loopback-network", "local-network-access"];
   session.defaultSession.setPermissionRequestHandler((_contents, permission, callback) =>
-    callback(permission === "fullscreen"));
+    callback(granted.includes(permission)));
   Menu.setApplicationMenu(null);
   openWindow();
 });

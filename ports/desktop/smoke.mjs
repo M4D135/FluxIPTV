@@ -225,6 +225,30 @@ try {
     const video=document.querySelector(".film-preview video");
     return video?.currentSrc==="https://fixture.invalid/bande-annonce.mp4" && video.currentTime>0.2 && video.videoWidth>0;
   });
+  // The player of YouTube plays in a page of this computer (trailer-page.cjs), which the sheet frames:
+  // it must load at its address, under the policy of the page and the rules of Chromium on the
+  // loopback. What YouTube answers is only told: it may refuse the machines of GitHub.
+  const relay = await page.evaluate(() => fetch("-/trailer-page").then(answer => answer.text()));
+  assert.match(relay, /^http:\/\/127\.0\.0\.1:\d+\/youtube\.html$/);
+  await page.evaluate(address => {
+    const frame = document.createElement("iframe");
+    frame.id = "relay-test";
+    frame.allow = "autoplay; encrypted-media";
+    window.relayHeard = [];
+    addEventListener("message", event => {
+      if (event.source !== frame.contentWindow) return;
+      try { const data = JSON.parse(event.data); relayHeard.push(data.event === "infoDelivery" ? "état " + data.info?.playerState : data.event); } catch {}
+    });
+    window.relayAsk = setInterval(() => frame.contentWindow?.postMessage('{"event":"listening","id":"smoke"}', new URL(address).origin), 500);
+    frame.src = address + "?v=aMTvdZBfZf4&mute=1";
+    document.body.append(frame);
+  }, relay);
+  const relayFrame = await (await page.waitForSelector("#relay-test")).contentFrame();
+  await relayFrame.waitForFunction(() => document.querySelector("iframe")?.src.startsWith("https://www.youtube-nocookie.com/embed/aMTvdZBfZf4?"));
+  assert.equal(relayFrame.url().split("?")[0], relay);
+  await page.waitForFunction(() => relayHeard.some(said => said === "état 1" || said === "onError"), null, {timeout:15000}).catch(() => {});
+  console.log("Page des bandes-annonces chargée à son adresse ; YouTube a répondu :", await page.evaluate(() => [...new Set(relayHeard)].join(", ") || "rien"));
+  await page.evaluate(() => { clearInterval(relayAsk); document.querySelector("#relay-test").remove(); });
   console.log(process.platform, process.arch, "Dock, verre, direct HLS et bande-annonce synthétique distincte du film vérifiés");
 } finally {
   try { await app.close(); } finally { await rm(profile, {recursive:true, force:true, maxRetries:5}); }

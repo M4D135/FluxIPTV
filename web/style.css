@@ -2597,6 +2597,13 @@ body:is([data-theme="neon"], [data-theme="neon90"]) :is(.catalog-top .catalog-se
   position: absolute; top: 0; right: 0; bottom: 0; left: 0;
   display: flex; align-items: center; justify-content: center;
 }
+/* Until its first image the player waits over the cover without hiding it: transparent, never
+   hidden, or YouTube would not start (19/12). */
+.film-preview:not(.is-playing) { opacity: 0; pointer-events: none; }
+/* Until the trailer truly plays, its frame waits unseen over the sleeve, which stays: a player that
+   never answers leaves no white rectangle in the sheet (David, 19/12). */
+.film-preview:not(.is-playing) { pointer-events: none; }
+.film-preview:not(.is-playing) > .preview-screen { opacity: 0; }
 .preview-screen { position: relative; width: 100%; max-width: 108vh; overflow: hidden; border-radius: .65em; background: #000; }
 /* A percentage padding uses the frame's width on old engines before aspect-ratio. */
 .preview-screen::before { content: ""; display: block; padding-top: 56.25%; }

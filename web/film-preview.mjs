@@ -3,6 +3,20 @@ import { button, el, namedButton } from "./desktop.mjs";
 import { createPlayer } from "./player.mjs";
 import { followTrailers } from "./trailers.mjs";
 
+const youtube = "https://www.youtube-nocookie.com";
+let youtubePage;
+/** Where the player of YouTube is framed. The page of the application on Windows and Linux,
+    flux://app, has no web address to give it, and YouTube answers « erreur 153 » there (19/12): the
+    application serves a page of its own on this computer that passes the messages both ways
+    (ports/desktop/trailer-page.cjs). Android TV and the web frame the player directly. */
+function framePage() {
+  if (location.protocol === "https:") return Promise.resolve(null);
+  youtubePage ??= fetch("-/trailer-page").then(answer => answer.ok ? answer.text() : "")
+    .then(address => /^http:\/\/127\.0\.0\.1:\d+\/[\w.-]+$/.test(address) ? address : null, () => null);
+  // Only a page found is kept: the next trailer asks again.
+  return youtubePage.then(address => address || (youtubePage = undefined, null));
+}
+
 /** The trailer of a film inside its sheet, never the film itself: "extrait du film tu démarres le
     film c nase, on avait dit bande annonce youtube, fallback autre site" (David, 3/12). */
 export function filmPreview(item, dialog, signal, { online = () => true, language = () => "fr", tmdb = () => null, hideWhenNone = false } = {}) {
@@ -11,7 +25,7 @@ export function filmPreview(item, dialog, signal, { online = () => true, languag
   let timer, frame, cancelled = false, overlay, player, mediaSlot, host, routes = [], followed = false, searched = false;
   let releaseEmbed;
   // A trailer that does not answer is not tried again in this sheet.
-  const failed = new Set(), keyOf = route => route.dailymotion || route.youtube || route.url;
+  const failed = new Set(), keyOf = route => route.youtube || route.url;
   const left = () => routes.filter(route => !failed.has(keyOf(route)));
   const nav = el("div", null, "preview-toolbar");
   const controls = el("div", null, "preview-actions");
@@ -94,9 +108,21 @@ export function filmPreview(item, dialog, signal, { online = () => true, languag
       if (left().length) { close(false); start(automatic, true); return true; }
       return false;
     };
+    // The cover stays until the trailer really plays: the player waits in the sheet, transparent,
+    // and a white frame or a black screen is never shown in its place (photo of David, 19/12).
+    const reveal = () => {
+      if (overlay !== current || current.classList.contains("is-playing")) return;
+      current.classList.add("is-playing");
+      mediaSlot.classList.add("is-previewing");
+      progress("");
+    };
+    const finish = () => close(nav.contains(document.activeElement));
+    const unavailable = () => {
+      finish();
+      progress(uiText("Bande-annonce indisponible."));
+    };
     const screen = el("div", null, "preview-screen");
     current.append(screen);
-    mediaSlot.classList.add("is-previewing");
     mediaSlot.append(current);
     setName();
     progress(uiText("Chargement…"));
@@ -107,8 +133,7 @@ export function filmPreview(item, dialog, signal, { online = () => true, languag
       embed.allow = "autoplay; encrypted-media; fullscreen";
       embed.allowFullscreen = true;
       embed.referrerPolicy = "origin";
-      const origin = "https://www.youtube-nocookie.com";
-      let playing = false, muted = automatic;
+      let playing = false, muted = automatic, origin = youtube, handshake;
       const play = button(uiText("Lecture"), () => send({event:"command",func:playing ? "pauseVideo" : "playVideo"}));
       const sound = namedButton(muted ? uiText("Activer le son") : uiText("Couper le son"), () => {
         muted = !muted;
@@ -118,9 +143,7 @@ export function filmPreview(item, dialog, signal, { online = () => true, languag
       }, "audio");
       const fallback = () => {
         if (overlay !== current || next()) return;
-        releaseEmbed?.();
-        if (automatic) close(false);
-        progress(uiText("Bande-annonce indisponible."));
+        unavailable();
       };
       function send(message) { embed.contentWindow?.postMessage(JSON.stringify(message), origin); }
       function receive(event) {
@@ -133,53 +156,31 @@ export function filmPreview(item, dialog, signal, { online = () => true, languag
           clearInterval(handshake);
           for (const name of ["onError", "onStateChange"]) send({event:"command",func:"addEventListener",args:[name]});
         }
+        // 1 plays, 2 is paused, 0 is the end: the sheet closes as after a file.
         const state = data?.event === "onStateChange" ? data.info : data?.info?.playerState;
         if (state === 1 || state === 2) {
           playing = state === 1;
           play.textContent = playing ? uiText("Pause") : uiText("Lecture");
-          clearTimeout(deadline);
-          progress("");
         }
+        if (state === 1) { clearTimeout(deadline); reveal(); }
+        if (state === 0) finish();
       }
       const deadline = setTimeout(fallback, 15000);
-      const handshake = setInterval(() => send({event:"listening",id:"flux-preview"}), 500);
       releaseEmbed = () => { clearTimeout(deadline); clearInterval(handshake); window.removeEventListener("message",receive); };
       window.addEventListener("message", receive);
       embed.onerror = fallback;
-      embed.src = "https://www.youtube-nocookie.com/embed/" + trailer.youtube +
-        "?enablejsapi=1&origin=" + encodeURIComponent(location.origin) + "&autoplay=1&playsinline=1&mute=" + (automatic ? "1" : "0");
       nav.append(play, sound);
       screen.append(embed);
       if (!automatic) play.focus({preventScroll:true});
-      return;
-    }
-    if (trailer?.dailymotion) {
-      // The second embed player, for the French trailers that no other source keeps. Its own
-      // controls play it and say when a video is gone; the sheet only waits for the embed and
-      // lets it go to the next trailer when the address does not answer.
-      const embed = el("iframe");
-      embed.tabIndex = -1;
-      embed.title = uiText("Bande-annonce");
-      embed.allow = "autoplay; encrypted-media; fullscreen";
-      embed.allowFullscreen = true;
-      embed.referrerPolicy = "origin";
-      const fail = () => {
-        if (overlay !== current || next()) return;
-        releaseEmbed?.();
-        if (automatic) close(false);
-        progress(uiText("Bande-annonce indisponible."));
-      };
-      const deadline = setTimeout(fail, 15000);
-      releaseEmbed = () => clearTimeout(deadline);
-      embed.onload = () => {
+      void framePage().then(page => {
         if (overlay !== current) return;
-        clearTimeout(deadline);
-        progress("");
-      };
-      embed.onerror = fail;
-      embed.src = "https://www.dailymotion.com/embed/video/" + encodeURIComponent(trailer.dailymotion) +
-        "?autoplay=1&mute=" + (automatic ? "1" : "0");
-      screen.append(embed);
+        if (page) {
+          origin = new URL(page).origin;
+          embed.src = page + "?" + new URLSearchParams({ v: trailer.youtube, mute: automatic ? "1" : "0" });
+        } else embed.src = youtube + "/embed/" + trailer.youtube +
+          "?enablejsapi=1&origin=" + encodeURIComponent(location.origin) + "&autoplay=1&playsinline=1&mute=" + (automatic ? "1" : "0");
+        handshake = setInterval(() => send({event:"listening",id:"flux-preview"}), 500);
+      });
       return;
     }
     const video = el("video");
@@ -192,9 +193,11 @@ export function filmPreview(item, dialog, signal, { online = () => true, languag
       play.textContent = uiText("Lecture");
       player.play(trailer.url, true, [], 0, interactive);
     }
+    // Before the first image, what the player says is written under the key of the trailer.
+    const say = text => { if (current.classList.contains("is-playing")) status.textContent = text; else progress(text || uiText("Chargement…")); };
     const play = button(uiText("Lecture"), () => {
       if (video.dataset.failed) load(true);
-      else if (video.paused) video.play().catch(() => { status.textContent = uiText("Lecture indisponible."); });
+      else if (video.paused) video.play().catch(() => say(uiText("Lecture indisponible.")));
       else video.pause();
     });
     const sound = namedButton(video.muted ? uiText("Activer le son") : uiText("Couper le son"), () => {
@@ -202,8 +205,7 @@ export function filmPreview(item, dialog, signal, { online = () => true, languag
       sound.title = video.muted ? uiText("Activer le son") : uiText("Couper le son");
       sound.setAttribute("aria-label", sound.title);
     }, "audio");
-    function finish() { close(nav.contains(document.activeElement)); }
-    video.onplaying = () => { play.textContent = uiText("Pause"); progress(""); status.textContent = ""; };
+    video.onplaying = () => { play.textContent = uiText("Pause"); reveal(); status.textContent = ""; };
     video.onpause = () => { if (!video.dataset.failed) play.textContent = uiText("Lecture"); };
     video.onended = finish;
     nav.append(play, sound);
@@ -213,12 +215,10 @@ export function filmPreview(item, dialog, signal, { online = () => true, languag
     player = createPlayer(video, message => {
       if (overlay !== current) return;
       if (video.dataset.failed) {
-        if (next()) return;
-        if (automatic) { close(false); return; }
-        play.textContent = uiText("Réessayer");
+        if (!next()) unavailable();
+        return;
       }
-      if (message) progress("");
-      status.textContent = message;
+      say(message);
     });
     load();
   }

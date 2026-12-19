@@ -1,5 +1,29 @@
 # Suivi du travail — Dock IPTV (anciennement FLUX IPTV)
 
+## 19 décembre · 0.9.85 (en cours) — Lot 1 : la bande-annonce de Windows
+
+David, 19/12, photo de son PC HP : « version windows bug bande annonces », puis « go ameliorer ». Commit local, rien de
+poussé ni de publié.
+
+- **Le rectangle blanc** venait d’une vidéo Dailymotion : la politique de l’application n’autorise que YouTube, le
+  cadre restait vide et cachait la jaquette. Dailymotion est retiré (son lecteur répond 403 à toute application sans
+  compte chez lui) ; une adresse Dailymotion gardée sur un appareil est ignorée. Textes et politiques de
+  confidentialité mis à jour.
+- **YouTube sous Windows et Linux** : la page `flux://app` n’a pas d’adresse web et YouTube y répond « erreur 153 ».
+  L’application sert désormais sur 127.0.0.1, port libre, une seule page qui tient le lecteur et relaie ses messages
+  (`ports/desktop/trailer-page.cjs`) ; la fiche demande son adresse à `flux://app/-/trailer-page`. Android TV et le
+  web gardent le cadre direct. Chromium demande une permission avant qu’une page hors réseau atteigne 127.0.0.1
+  (« Local Network Access ») : `loopback-network` est accordée, rien d’autre.
+- **La jaquette reste** tant que la vidéo ne joue pas vraiment : le lecteur attend, transparent, et ne se montre qu’à
+  l’état 1 de YouTube ou à la première image d’un fichier. Échec : source suivante, sinon jaquette et « Bande-annonce
+  indisponible. ». Fin de la vidéo : retour à la jaquette.
+
+Contrôles : 284 essais web ; Chrome 159 sans fenêtre : page `file://` → page intermédiaire → YouTube joue, messages
+dans les deux sens ; une page publique est refusée par Chromium (`ERR_BLOCKED_BY_LOCAL_NETWORK_ACCESS_CHECKS`), d’où la
+permission. Banc `bande-annonce.mjs` : lancement automatique, à la main, YouTube refusé (fichier iTunes à la place),
+tout refusé, rien trouvé (`releve-0985/apres/lot1/`). **Pas vérifié** : la vraie application Windows et Linux ;
+`smoke.mjs` contrôle maintenant que la page intermédiaire se charge à son adresse (essai GitHub, sur go de David).
+
 ## 18 décembre · 0.9.84 (128) — Les réglages du Mac sous Windows, et les défauts connus
 
 David, 18/12 : « oui, ajoute les réglages du Mac qui manquent à Windows et corrige tout partout », puis « ok » pour pousser et publier.
