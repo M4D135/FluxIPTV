@@ -1,5 +1,6 @@
 import SwiftUI
 import ImageIO
+import CoreText
 import QuartzCore
 #if os(macOS)
 import AppKit
@@ -108,8 +109,11 @@ import UIKit
 
 /// The picture behind the screen, and the title it belongs to.
 @MainActor final class SelectionPicture: ObservableObject {
+    @Published var frame = CGRect.zero
+    private(set) var ink: SelectionInk?
     @Published fileprivate(set) var shown: SelectionStage.Picture? {
         didSet {
+            ink = shown.flatMap { SelectionInk($0.bitmap.image) }
             #if FLUX_CATALOG_UI_TESTING
             SelectionStage.benchPictureID = shown?.itemID
             #endif
@@ -292,16 +296,16 @@ enum SelectionBackdropComposer {
                      from: .zero, to: CGPoint(x: 0, y: h * 0.48))
         }
 
-        // The extra shade is optional. Protect the text even on a white poster,
-        // including small highlights outside the sample grid. Darken blends
+        // Keep the controls legible at the edges. The banner chooses its ink
+        // per letter, so leave more of its artwork visible. Darken blends
         // only channels brighter than the ink. Bake this into the cached image
         // once, so the fade needs no new layers. Keep in sync with .title-wall.
         context.setBlendMode(.darken)
         let ink: [CGFloat] = [18 / 255, 23 / 255, 32 / 255]
-        gradient(context, space, [0.92, 0.92, 0].map { colour(ink, $0) }, at: [0, 0.24, 0.40],
+        gradient(context, space, [0.92, 0.92, 0].map { colour(ink, $0) }, at: [0, 0.175, 0.198],
                  from: .zero, to: CGPoint(x: w, y: 0))
-        gradient(context, space, [0.89, 0.89, 0.79, 0.70, 0.70, 0.89, 0.89].map { colour(ink, $0) },
-                 at: [0, 0.13, 0.36, 0.53, 0.70, 0.88, 1],
+        gradient(context, space, [0.89, 0.89, 0.12, 0.12, 0.70, 0.89, 0.89].map { colour(ink, $0) },
+                 at: [0, 0.08, 0.135, 0.40, 0.57, 0.88, 1],
                  from: CGPoint(x: 0, y: h), to: .zero)
         return context.makeImage()
     }
@@ -395,6 +399,7 @@ struct SelectionBackdrop: View {
 
     var body: some View {
         SelectionPictureLayer(image: picture.shown?.bitmap.image, fade: fade)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { picture.frame = $0 }
             .ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
     }
 }
@@ -488,6 +493,141 @@ struct SelectionStageProbe: View {
 }
 #endif
 
+// The picture is already composed in sRGB. Hold its bytes once per selection,
+// then look up only the cells occupied by glyphs, including after a resize.
+struct SelectionInk {
+    private let bytes: CFData
+    private let width, height, stride: Int
+    init?(_ image: CGImage) {
+        guard image.bitsPerPixel == 32, let data = image.dataProvider?.data else { return nil }
+        bytes = data
+        width = image.width
+        height = image.height
+        stride = image.bytesPerRow
+    }
+    private static let linear = (0...255).map { component -> Double in
+        let c = Double(component) / 255
+        return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+    }
+
+    /// The same centre crop as SelectionPictureView.resizeAspectFill.
+    func darkLetter(in box: CGRect, wall: CGRect) -> Bool {
+        guard !wall.isEmpty, let pixels = CFDataGetBytePtr(bytes) else { return false }
+        let scale = min(CGFloat(width) / wall.width, CGFloat(height) / wall.height)
+        let x = (box.midX - wall.midX) * scale + CGFloat(width) / 2
+        let y = (box.midY - wall.midY) * scale + CGFloat(height) / 2
+        let dx = box.width * scale * 0.27, dy = box.height * scale * 0.24
+        func luma(_ x: CGFloat, _ y: CGFloat) -> Double {
+            let i = min(height - 1, max(0, Int(y))) * stride + min(width - 1, max(0, Int(x))) * 4
+            return 0.2126 * Self.linear[Int(pixels[i])] + 0.7152 * Self.linear[Int(pixels[i+1])]
+                + 0.0722 * Self.linear[Int(pixels[i+2])]
+        }
+        let average = (luma(x-dx, y-dy) + luma(x+dx, y-dy) + luma(x-dx, y+dy) + luma(x+dx, y+dy) + 2*luma(x, y)) / 6
+        // At this luminance pure black and white give the same contrast ratio.
+        return average > 0.179
+    }
+}
+
+#if os(macOS)
+private typealias BannerFont = NSFont
+#else
+private typealias BannerFont = UIFont
+#endif
+
+// The layout knows exactly where each glyph ended up after line wrapping,
+// ligatures, bidirectional shaping, tightening and truncation. Batch adjacent
+// glyphs of the same colour into one draw call.
+@available(macOS 15.0, tvOS 18.0, *)
+private struct SelectionRenderer: TextRenderer {
+    let ink: SelectionInk?
+    let origin: CGPoint
+    let wall: CGRect
+
+    func draw(layout: Text.Layout, in context: inout GraphicsContext) {
+        var black = context
+        black.addFilter(.colorMultiply(.black))
+        for line in layout {
+            for run in line {
+                guard let ink, !wall.isEmpty else { context.draw(run); continue }
+                var start = run.startIndex
+                var dark = false
+                for index in run.indices {
+                    let bounds = run[index].typographicBounds.rect.offsetBy(dx: origin.x, dy: origin.y)
+                    let next = ink.darkLetter(in: bounds, wall: wall)
+                    if next != dark {
+                        if index > start { (dark ? black : context).draw(run[start..<index]) }
+                        start = index
+                        dark = next
+                    }
+                }
+                if start < run.endIndex { (dark ? black : context).draw(run[start..<run.endIndex]) }
+            }
+        }
+    }
+}
+
+/// One native Text retains its normal wrapping, accessibility and line limits.
+private struct SelectionLabel: View {
+    @ObservedObject var picture: SelectionPicture
+    let value: String
+    let size: CGFloat
+    var weight: Font.Weight = .regular
+    var tracking: CGFloat = 0
+    var shrink = false
+    var fallback: Color = .white
+    @State private var rect = CGRect.zero
+
+    var body: some View {
+        Group {
+            if #available(macOS 15.0, tvOS 18.0, *) {
+                Text(verbatim: value).foregroundStyle(picture.ink == nil ? fallback : .white)
+                    .textRenderer(SelectionRenderer(ink: picture.ink, origin: rect.origin, wall: picture.frame))
+            } else {
+                // Older systems expose line offsets through Core Text.
+                Text(coloured())
+            }
+        }
+        .font(.system(size: size, weight: weight)).tracking(tracking)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { rect = $0 }
+    }
+
+    private func coloured() -> AttributedString {
+        var result = AttributedString(value)
+        result.foregroundColor = fallback
+        guard !value.isEmpty, !rect.isEmpty, !picture.frame.isEmpty, let ink = picture.ink else { return result }
+        let face: BannerFont.Weight = weight == .bold ? .bold : weight == .semibold ? .semibold : weight == .medium ? .medium : .regular
+        let font = BannerFont.systemFont(ofSize: size, weight: face)
+        let source = NSAttributedString(string: value, attributes: [.font: font, .kern: tracking])
+        let setter = CTTypesetterCreateWithAttributedString(source)
+        let lineHeight = ceil(font.ascender - font.descender + font.leading)
+        var start = 0, index = result.startIndex, top = rect.minY
+        result.foregroundColor = .white
+        while start < source.length && top < rect.maxY {
+            let count = shrink ? source.length : CTTypesetterSuggestLineBreak(setter, start, rect.width + 0.5)
+            guard count > 0 else { break }
+            let line = CTTypesetterCreateLine(setter, CFRange(location: start, length: count))
+            let width = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
+            let scale = shrink ? min(1, max(0.55, rect.width / max(1, width))) : 1
+            let h = min(rect.height, lineHeight)
+            var cursor = start
+            while cursor < start + count && index < result.endIndex {
+                let next = result.characters.index(after: index)
+                let end = cursor + result.characters[index].utf16.count
+                let a = CTLineGetOffsetForStringIndex(line, cursor, nil)
+                let b = CTLineGetOffsetForStringIndex(line, end, nil)
+                let cell = CGRect(x: rect.minX + min(a,b) * scale, y: top, width: abs(b-a) * scale, height: h)
+                if ink.darkLetter(in: cell, wall: picture.frame) { result[index..<next].foregroundColor = .black }
+                cursor = end
+                index = next
+            }
+            start = cursor
+            top += lineHeight
+            if shrink { break }
+        }
+        return result
+    }
+}
+
 // MARK: - The banner
 
 /// The name of the selected title and what is known of it, above the
@@ -505,8 +645,7 @@ struct SelectionBanner: View {
     let accent: Color
     /// Lines of the story: as many as the height of the banner holds.
     let storyLines: Int
-    /// How wide the text runs: the picture behind shows at its right, as
-    /// on Plex, and white text keeps off its brightest part.
+    /// How wide the text runs, leaving artwork visible on the right.
     let textWidth: CGFloat
     /// The story unfolded: the text stands at the foot of the banner, right
     /// above the sleeves, and the picture of the title fills what it leaves
@@ -589,20 +728,20 @@ struct SelectionBanner: View {
             if let item {
                 let details = stage.info(for: item).details
                 // A title without a category has « Sans catégorie », a key.
-                Text(InterfaceLanguage.text(item.group).uppercased())
-                    .font(Desk.font(.caption2, .semibold)).tracking(1.6).foregroundStyle(accent).lineLimit(1)
-                Text(item.name)
-                    .font(.system(size: Self.nameSize, weight: .bold)).lineLimit(1).minimumScaleFactor(0.55)
+                SelectionLabel(picture: stage.backdrop, value: InterfaceLanguage.text(item.group).uppercased(),
+                               size: labelSize(18), weight: .semibold, tracking: 1.6, fallback: accent).lineLimit(1)
+                SelectionLabel(picture: stage.backdrop, value: item.name, size: Self.nameSize, weight: .bold, shrink: true)
+                    .lineLimit(1).minimumScaleFactor(0.55)
                 facts(details)
                 if let story = renderedStory {
-                    Text(low ? pages[page] : story).font(Desk.font(.callout)).foregroundStyle(.white.opacity(0.9))
+                    SelectionLabel(picture: stage.backdrop, value: low ? pages[page] : story, size: labelSize(22))
                         .lineLimit(low ? nil : storyLines).fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("selection-banner-story")
                         .accessibilityLabel(low ? "Résumé, page \(page + 1) sur \(pages.count)" : "Résumé")
                         .accessibilityValue(low ? pages[page] : story)
                 }
                 if let credits = credits(details) {
-                    Text(credits).font(Desk.font(.caption)).foregroundStyle(.white.opacity(0.72)).lineLimit(1)
+                    SelectionLabel(picture: stage.backdrop, value: credits, size: labelSize(19)).lineLimit(1)
                 }
             } else {
                 Text(LocalizedStringKey(placeholder.title)).font(.system(size: Self.nameSize, weight: .bold)).lineLimit(1).minimumScaleFactor(0.55)
@@ -627,22 +766,27 @@ struct SelectionBanner: View {
         }
     }
 
+    private func labelSize(_ points: CGFloat) -> CGFloat { Desk.tv(points) * DeskTextScale.shared.value }
+
     /// Year, length, genres, rating and the star of a favourite, on one line.
     private func facts(_ details: IPTVDetails) -> some View {
         let plain = [TitleFacts.year(details.year), TitleFacts.duration(details.duration),
                      TitleFacts.genres(details.genre, limit: 3).joined(separator: ", ")]
             .compactMap { $0 }.filter { !$0.isEmpty }
         return HStack(spacing: Desk.tv(14)) {
-            if !plain.isEmpty { Text(plain.joined(separator: "  ·  ")).lineLimit(1) }
+            if !plain.isEmpty {
+                SelectionLabel(picture: stage.backdrop, value: plain.joined(separator: "  ·  "),
+                               size: labelSize(22), weight: .medium).lineLimit(1)
+            }
             // The star stays the mark of a favourite, as on the sleeves.
             if let rating = TitleFacts.rating(details.rating) {
                 Text("Note \(rating)")
                     .padding(.horizontal, Desk.tv(10)).padding(.vertical, Desk.tv(3))
-                    .background(.white.opacity(0.14), in: Capsule())
+                    .background(.black.opacity(0.65), in: Capsule())
             }
             if favorite { Image(systemName: "star.fill").foregroundStyle(.yellow).accessibilityLabel("Favori") }
         }
-        .font(Desk.font(.callout, .medium)).foregroundStyle(.white.opacity(0.84))
+        .font(Desk.font(.callout, .medium)).foregroundStyle(.white)
     }
 
     private func credits(_ details: IPTVDetails) -> String? {

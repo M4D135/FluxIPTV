@@ -29185,18 +29185,18 @@
     }
    }
   },
-  "Les zones claires du fond s’assombrissent sous le texte. Les jaquettes gardent leurs couleurs.": {
+  "Dans le catalogue, chaque lettre devient noire ou blanche selon la couleur du fond.": {
    "localizations": {
     "fr": {
      "stringUnit": {
       "state": "translated",
-      "value": "Les zones claires du fond s’assombrissent sous le texte. Les jaquettes gardent leurs couleurs."
+      "value": "Dans le catalogue, chaque lettre devient noire ou blanche selon la couleur du fond."
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "Bright areas of the background darken behind text. Covers keep their original colours."
+      "value": "In the catalogue, each letter turns black or white to match the brightness behind it."
      }
     }
    }

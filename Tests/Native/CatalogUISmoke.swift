@@ -344,7 +344,13 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                           let image = SelectionBackdropComposer.draw(source, style: style, width: 400, shade: shade),
                           let data = image.dataProvider?.data, let pixels = CFDataGetBytePtr(data)
                     else { throw CatalogUIFailure.assertion("Missing selection background") }
-                    for (x,y) in [(0.1,0.55), (0.32,0.14), (0.65,0.33), (0.93,0.08), (0.5,0.94), (0.82,0.60)] {
+                    if style == .soft && shade == .none {
+                        let ink = SelectionInk(image)
+                        let screen = CGRect(x: 0, y: 0, width: 400, height: 225)
+                        let letter = CGRect(x: 164, y: 50, width: 12, height: 16)
+                        try require(ink?.darkLetter(in: letter, wall: screen) == (rgb[1] > 0.1), "Incorrect letter colour on \(rgb)")
+                    }
+                    for (x,y) in [(0.1,0.55), (0.93,0.07), (0.5,0.94), (0.82,0.60)] {
                         let i = Int(y * Double(image.height)) * image.bytesPerRow + Int(x * Double(image.width)) * 4
                         let peak = max(pixels[i], pixels[i+1], pixels[i+2])
                         try require(peak <= (y == 0.60 ? 101 : 88), "Bright background under text at (\(x), \(y)) for \(style), \(shade): \(peak)")
@@ -355,7 +361,21 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                 }
             }
         }
-        print("Contrast: white, green, pastel and night backgrounds passed for both artwork styles and all shade levels.")
+        // An edge bisects a word. Read both sides after the square viewport crops the image.
+        let screen = CGRect(x: 5, y: 9, width: 200, height: 200)
+        for left in [CGFloat(0), CGFloat(1)] {
+            ctx.setFillColor(gray: left, alpha: 1)
+            ctx.fill(CGRect(x: 0, y: 0, width: 24, height: 72))
+            ctx.setFillColor(gray: 1 - left, alpha: 1)
+            ctx.fill(CGRect(x: 24, y: 0, width: 24, height: 72))
+            guard let source = ctx.makeImage(),
+                  let image = SelectionBackdropComposer.draw(source, style: .soft, width: 400, shade: .none),
+                  let ink = SelectionInk(image) else { throw CatalogUIFailure.assertion("Missing split artwork") }
+            let cells = (0..<8).map { CGRect(x: 65 + $0 * 10, y: 51, width: 10, height: 16) }
+            let dark = cells.map { ink.darkLetter(in: $0, wall: screen) }
+            try require(dark.first == (left == 1) && dark.last == (left == 0), "Letter colours did not flip across the word")
+        }
+        print("Contrast: light, dark and split artwork passed, including opposite letters in one word.")
     }
 
     @MainActor private static func run(output: URL) async throws {

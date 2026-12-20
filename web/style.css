@@ -161,6 +161,14 @@ span {
     linear-gradient(180deg, rgba(18,23,32,.89) 13%, rgba(18,23,32,.79) 36%,
       rgba(18,23,32,.70) 53%, rgba(18,23,32,.70) 70%, rgba(18,23,32,.89) 88%);
 }
+#wall.title-wall.letter-ink::after { background:var(--catalogue-shade); }
+#wall.letter-ink ~ #main .catalog-banner > * {
+  color:white;
+  text-shadow:none;
+}
+#wall.letter-ink ~ #main .catalog-banner .facts .note { color:white; background:rgb(0 0 0 / 65%); }
+.catalog-banner ::highlight(catalog-ink) { color:black; text-shadow:none; }
+.catalog-banner .dark-ink { color:black; text-shadow:none; }
 [dir="rtl"] #wall.title-wall::after { transform: scaleX(-1); }
 #wall img,
 .detail-bg {

@@ -1,3 +1,4 @@
+import { watchCatalogueInk } from "./catalogue-ink.mjs";
 import { t as uiText, interfaceLocale } from "./interface-language.mjs";
 import { keptPicture } from "./metadata.mjs";
 export const $ = (s) => document.querySelector(s);
@@ -301,7 +302,7 @@ export function safeImage(s) {
     return "";
   }
 }
-export function image(src, cls) {
+export function image(src, cls, sample = false) {
   const e = el("img", null, cls);
   e.alt = "";
   e.referrerPolicy = "no-referrer";
@@ -309,6 +310,17 @@ export function image(src, cls) {
   // Decoding happens off the main thread: on the boxes, a scroll does not wait for a logo.
   e.decoding = "async";
   e.onerror = () => e.remove();
+  if (sample && /^https?:/.test(src) && new URL(src).origin !== location.origin) {
+    // The Android image relay and many public CDNs allow anonymous sampling.
+    // An opaque source still displays, with the stronger protective shade.
+    const failed = e.onerror;
+    e.onerror = () => {
+      e.onerror = failed;
+      e.removeAttribute("crossorigin");
+      e.src = src;
+    };
+    e.crossOrigin = "anonymous";
+  }
   e.src = src;
   return e;
 }
@@ -392,6 +404,7 @@ export function setBackdrop(space, custom, original, portrait, fullWidth = 3840,
   document.body.dataset.space = space;
   const wall = $("#wall");
   wall.classList.toggle("title-wall", Boolean(shape && custom));
+  watchCatalogueInk(wall);
   // Windows fades the picture of a title into its colour, as the Mac does (windows-look.mjs).
   if (shape && globalThis.dockLook) {
     const picture = safeImage(custom);
@@ -411,7 +424,7 @@ export function setBackdrop(space, custom, original, portrait, fullWidth = 3840,
   const shown = wall.querySelectorAll("img"), current = shown[shown.length - 1];
   // The same picture without its large version (Fluide) replaces one that has it.
   if (src && (current?.src !== src || Boolean(current?.srcset) !== Boolean(original))) {
-    const photo = image(src);
+    const photo = image(src, null, Boolean(shape));
     if (original) {
       photo.sizes = "100vw";
       photo.srcset = src + " 960w, " + original + " " + fullWidth + "w";

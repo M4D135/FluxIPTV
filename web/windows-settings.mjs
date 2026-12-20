@@ -187,7 +187,7 @@ export function deskThemes({ card, group, deskKey, info, prefs, save, studio, pl
   card("Image du titre", "Derrière le film ou la série sélectionnés, leur image remplit l’écran. Elle est assombrie là où se lisent la fiche, le haut de l’écran et les titres, davantage sur une image claire.");
   const shown = prefs.sleeves !== "off";
   const caption = told(group(), "Assombrissement", "shade", shades, {
-    none: "Les zones claires du fond s’assombrissent sous le texte. Les jaquettes gardent leurs couleurs.",
+    none: "Dans le catalogue, chaque lettre devient noire ou blanche selon la couleur du fond.",
     light: "Un voile léger sous le texte, plus dense sur une image claire.",
     medium: "Un voile plus dense renforce le contraste sous le texte.",
     strong: "Le plus sombre, comme jusqu’à la 0.9.15.",
