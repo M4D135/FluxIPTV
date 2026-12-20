@@ -98,7 +98,9 @@ export async function desktopParity(page, directory) {
   assert.ok(await cards.first().evaluate(card=>card===document.activeElement));
   await page.keyboard.press("Escape");
   assert.ok(await list.evaluate(button=>button===document.activeElement));
-  await page.keyboard.press("Escape");
+  assert.ok(await banner.isHidden() && await player.isVisible());
+  // Another Escape leaves native fullscreen on Windows. Return closes playback.
+  await player.locator("[data-dismiss]").first().click();
   await player.waitFor({state:"hidden"});
   await episodes.first().focus();
   await page.keyboard.press("ArrowRight");
