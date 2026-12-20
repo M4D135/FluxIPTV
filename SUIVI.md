@@ -1,5 +1,25 @@
 # Suivi du travail — Dock IPTV (anciennement FLUX IPTV)
 
+## 21 décembre · 0.9.87 (131) — Contraste du catalogue, lettre par lettre
+
+Publiée sur [flux.estrasse.fr](https://flux.estrasse.fr/) à 0 h 37 (Paris) depuis `87b61c4c`.
+Sur le bandeau des films et séries, la couleur de chaque lettre suit la luminosité de la jaquette
+derrière elle, même à l’intérieur d’un mot. Le menu, les commandes et le dock restent sur un fond
+assombri. Dans les réglages, « Automatique » reprend la valeur enregistrée de « Aucun ». Lorsqu’un
+fournisseur autorise l’affichage de l’image mais bloque la lecture de ses pixels, le navigateur
+conserve le texte blanc sur un fond plus sombre.
+
+Le [contrôle Windows et Linux](https://github.com/M4D135/FluxIPTV/actions/runs/50695429463) a réussi
+sur `af78bfbc`. Les essais locaux couvrent les fonds blanc, vert vif, bleu pâle, noir et bicolore,
+dans les deux sens. Les 288 tests web et les 80 tests des scripts passent. Les 724 tests Swift
+comptent deux tests ignorés et aucun échec. Cinq captures ciblées sur Mac incluent le bandeau des
+épisodes. Les compilations de distribution macOS et tvOS ont réussi.
+
+Les cinq fichiers servis ont été retéléchargés intégralement et vérifiés par SHA-256. Les annonces
+Mac et Windows sont signées. Les modules Windows 0.9.86 et 0.9.87 valident la mise à jour. Le Mac
+universel conserve son certificat, et l’APK Android porte le certificat attendu. L’IPA tvOS reste
+à signer. Aucune installation sur les appareils de David.
+
 ## 20 décembre · 0.9.86 (130) — Vignettes du lecteur et mémorisation sous Windows
 
 La version `7d1b0173` est en ligne depuis 22 h 38 (Paris) sur flux.estrasse.fr.
