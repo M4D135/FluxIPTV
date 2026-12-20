@@ -580,7 +580,8 @@ export async function loadXtream(
   // An episode's mark, date, and what its stream holds in picture and sound.
   function episodeExtras(info) {
     const details = filmMetadata(info && typeof info === "object" ? info : {});
-    return Object.fromEntries(["rating", "released", "technical"].filter(key => details[key]).map(key => [key, details[key]]));
+    if (details.backdrop) details.backdrop = artwork(details.backdrop);
+    return Object.fromEntries(["rating", "released", "technical", "backdrop"].filter(key => details[key]).map(key => [key, details[key]]));
   }
   function catalogue(items) { let channels; return {
     items,
@@ -652,7 +653,7 @@ export async function loadXtream(
           title: record.title || record.name || "Épisode " + episode,
           season,
           episode,
-          art: artwork(record.info?.movie_image || record.cover || record.info?.cover),
+          art: artwork(record.info?.movie_image || record.movie_image || record.cover || record.info?.cover),
           duration: typeof record.info?.duration === "string" ? record.info.duration : "",
           synopsis: typeof record.info?.plot === "string" ? record.info.plot : "",
           ...episodeExtras(record.info),

@@ -75,6 +75,31 @@ export async function desktopParity(page, directory) {
   await episodes.first().waitFor();
   await capture("series-seasons");
   sizes.seriesBox=await frame(page.locator("#details .series-cover"));
+  // The player uses the sheet's thumbnails at the foot of the video, as on Mac and Apple TV.
+  await episodes.first().click();
+  const player=page.locator("#play-dialog"), banner=player.locator("#episode-panel");
+  await page.waitForFunction(()=>document.getElementById("player").currentTime>0);
+  await player.locator("#player").evaluate(video=>video.pause());
+  const list=player.getByRole("button",{name:"Épisodes",exact:true});
+  await list.click();
+  const cards=banner.locator(".episode-card");
+  await banner.locator(".episode-card[aria-current=true]:focus").waitFor();
+  await page.keyboard.press("ArrowRight");
+  assert.ok(await cards.nth(1).evaluate(card=>card===document.activeElement));
+  await cards.first().locator("img").evaluate(img=>img.decode());
+  const [x,y,w,h]=await frame(cards.first().locator(".episode-art"));
+  assert.ok(Math.abs(x-57)<1 && Math.abs(y-537)<1 && Math.abs(w-238.5)<1 && Math.abs(h-134)<1,
+    "Mac episode frame at 1366 × 768: "+[x,y,w,h]);
+  await capture("keys-episode-banner");
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("ArrowRight");
+  await banner.locator('[data-season="2"][aria-pressed=true]').waitFor();
+  await page.keyboard.press("ArrowDown");
+  assert.ok(await cards.first().evaluate(card=>card===document.activeElement));
+  await page.keyboard.press("Escape");
+  assert.ok(await list.evaluate(button=>button===document.activeElement));
+  await page.keyboard.press("Escape");
+  await player.waitFor({state:"hidden"});
   await episodes.first().focus();
   await page.keyboard.press("ArrowRight");
   await page.locator(".episode-list > button:nth-child(2):focus").waitFor();

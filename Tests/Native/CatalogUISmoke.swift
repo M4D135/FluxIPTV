@@ -512,6 +512,13 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             Scenario(kind: .movie, filename: "keys-player.png", player: "film",
                      actions: [.right, .right, .right, .select, .down, .back],
                      expectedFocus: PlayerTracks.buttonID),
+            // From Pause to Episodes, then across the cards and up to the seasons.
+            Scenario(kind: .series, filename: "keys-episode-banner.png", player: "episode-paused",
+                     actions: [.left, .left, .left, .select, .right],
+                     expectedFocus: "zap-episode-fixture-series-s12-e2"),
+            Scenario(kind: .series, filename: "keys-episode-season.png", player: "episode-paused",
+                     actions: [.left, .left, .left, .select, .up, .left, .down, .right],
+                     expectedFocus: "zap-episode-fixture-series-s11-e2"),
             // The bare picture of a channel: Up and Down change channel under
             // its banner, the commands stay away and the picture keeps the keys.
             Scenario(kind: .live, filename: "keys-zap.png", player: "banner",

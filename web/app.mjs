@@ -1,3 +1,4 @@
+import { episodeBanner, episodeCard } from "./windows-episodes.mjs";
 import {desktopNetwork,networkProfiles} from "./stream-policy.mjs";
 import { t as uiText, interfaceLocale, setInterfaceLanguage, staticTranslations } from "./interface-language.mjs";
 import {checkPlatformUpdate, installedRelease} from "./platform-update.mjs";
@@ -2457,7 +2458,7 @@ function nextEpisode(item = nowPlaying, step = 1) {
   if (item?.kind !== "episode" || !Array.isArray(item.sequence)) return null;
   const index = item.sequence.findIndex(ep => ep.id === item.id);
   const next = index >= 0 ? item.sequence[index + step] : null;
-  return next ? { ...next, kind: "episode", seriesKey: item.seriesKey, sequence: item.sequence, followed: true } : null;
+  return next ? { ...next, kind: "episode", seriesKey: item.seriesKey, seriesInfo: item.seriesInfo, sequence: item.sequence, followed: true } : null;
 }
 // « Enchaîner les épisodes » (David, 9/12): at the end of an episode the next one is told, then
 // opened after ten seconds unless it is played at once or cancelled.
@@ -2487,13 +2488,23 @@ function offerNextEpisode() {
     if (playDialog.open && nowPlaying?.id !== next.id) openPlayer(next);
   }, 1000);
 }
-// The episodes of the series on screen, beside the picture, as the channels of the television
-// (David, 9/12): a season at a time, the one playing first; OK plays, Back closes.
-let episodePanelLauncher;
+// One season at a time, the one playing first. Back closes the list before leaving the player.
+let episodePanelLauncher, episodePanelTimer;
+if (globalThis.dockWindows) {
+  const panel = $("#episode-panel");
+  const keepOpen = () => {
+    clearTimeout(episodePanelTimer);
+    episodePanelTimer = setTimeout(closeEpisodePanel, 12000);
+  };
+  for (const event of ["pointermove", "focusin", "keydown", "wheel"]) {
+    panel.addEventListener(event, keepOpen, {capture:true, passive:true});
+  }
+}
 function closeEpisodePanel() {
   const panel = $("#episode-panel");
   if (panel.hidden) return false;
   const held = panel.contains(document.activeElement), launcher = episodePanelLauncher;
+  clearTimeout(episodePanelTimer);
   panel.hidden = true;
   panel.replaceChildren();
   episodePanelLauncher = null;
@@ -2506,6 +2517,22 @@ async function openEpisodePanel(season, markIndex) {
   if (item?.kind !== "episode" || !Array.isArray(item.sequence)) return;
   const panel = $("#episode-panel");
   if (panel.hidden) episodePanelLauncher = document.activeElement;
+  if (globalThis.dockWindows) {
+    if (!item.sequence.length) return;
+    const keys = new Map(await Promise.all(item.sequence.map(async ep => [ep.id, await keyFor(ep)])));
+    if (nowPlaying !== item || !playDialog.open) return;
+    recordPosition();
+    const episode = ep => ({ ...ep, kind:"episode", seriesKey:item.seriesKey, seriesInfo:item.seriesInfo, sequence:item.sequence });
+    episodeBanner(panel, item, {
+      state:ep => viewed[keys.get(ep.id)],
+      clean:ep => cleanEpisode(ep, keys.get(ep.id)),
+      spoiler:ep => spoiler(ep, keys.get(ep.id)),
+      play:ep => openPlayer(episode(ep)),
+      mark:(ep, changed) => watchedButton(episode(ep), keys.get(ep.id), changed),
+      close:closeEpisodePanel,
+    });
+    return;
+  }
   const seasons = [...new Set(item.sequence.map(ep => String(ep.season ?? 1)))];
   const shown = season ?? String(item.season ?? seasons[0]);
   const list = item.sequence.filter(ep => String(ep.season ?? 1) === shown);
@@ -2631,7 +2658,7 @@ async function resumeEpisode(tile) {
     const read = async list => {
       for (const episode of list) {
         if (!stays()) return "left";
-        if (await keyFor(episode) === tile.resume) { openPlayer({ ...episode, kind: "episode", seriesKey, sequence }); return "found"; }
+        if (await keyFor(episode) === tile.resume) { openPlayer({ ...episode, kind: "episode", seriesKey, seriesInfo: series, sequence }); return "found"; }
       }
       return "none";
     };
@@ -2787,6 +2814,7 @@ function keepViewed() {
 function watchMarker(node, key) {
   node.dataset.watchKey = key;
   const entry = viewed[key];
+  node.classList.toggle("in-progress", !!entry?.resumable && !entry.completed);
   node.textContent = entry?.completed ? uiText("✓ Vu") : entry?.resumable ? uiText("À reprendre") : "";
   node.hidden = !node.textContent;
 }
@@ -3371,7 +3399,7 @@ async function seriesScreen(i) {
   const legacy = storeGet("progress", {});
   const state = ep => viewed[keys.get(ep.id)] || { resumable: Number(legacy[keys.get(ep.id)]) >= 30 };
   const ordered = numbers.flatMap(number => seasons.get(number));
-  const episodeItem = ep => ({ ...cleanEpisode(ep, keys.get(ep.id)), kind: "episode", seriesKey, sequence: ordered });
+  const episodeItem = ep => ({ ...cleanEpisode(ep, keys.get(ep.id)), kind: "episode", seriesKey, seriesInfo: series, sequence: ordered });
   const resume = ordered.filter(ep => state(ep).resumable).sort((a,b) => (state(b).time || 0) - (state(a).time || 0))[0];
   const first = resume || ordered.find(ep => !state(ep).completed) || ordered[0];
   box.replaceChildren();
@@ -3534,26 +3562,26 @@ async function seriesScreen(i) {
     seasonNote.textContent = profileSettings().hideSpoilers ? "" : fact?.synopsis || "";
     grid.replaceChildren();
     let target;
-    for (const original of list) {
+    for (const [index, original] of list.entries()) {
       const ep = cleanEpisode(original, keys.get(original.id));
       const row = button("", () => openPlayer(episodeItem(ep)));
-      const photo = safeImage(ep.art || (desktopSeries && series.backdrop) || series.art);
-      if (photo) row.append(image(photo, "episode-art"));
-      else if (desktopSeries) row.append(el("span",episodeCode(ep),"episode-art"));
-      if (desktopSeries) row.setAttribute("aria-label",episodeCode(ep)+" · "+ep.title);
-      const title = el("span", null, "episode-name");
-      title.append(el("small", uiText("Épisode %@", ep.episode)), el("strong", ep.title));
-      row.append(title);
-      markItem(row, keys.get(ep.id));
       const entry = state(ep);
-      if (entry.resumable && Number.isFinite(entry.fraction)) {
-        const progress = el("progress");
-        progress.value = entry.fraction;
-        progress.setAttribute("aria-label", uiText("Position de lecture"));
-        title.append(progress);
+      if (desktopSeries) episodeCard(row, ep, series, index, entry);
+      else {
+        const photo = safeImage(ep.art || series.art);
+        if (photo) row.append(image(photo, "episode-art"));
+        const title = el("span", null, "episode-name");
+        title.append(el("small", uiText("Épisode %@", ep.episode)), el("strong", ep.title));
+        row.append(title);
+        if (entry.resumable && Number.isFinite(entry.fraction)) {
+          const progress = el("progress");
+          progress.value = entry.fraction;
+          progress.setAttribute("aria-label", uiText("Position de lecture"));
+          title.append(progress);
+        }
+        if (ep.duration) row.append(el("small", ep.duration, "episode-duration"));
       }
-      const status=desktopSeries && entry.completed ? uiText("Vu") : desktopSeries && entry.resumable && entry.fraction ? Math.round(entry.fraction*100)+" %" : "";
-      if (ep.duration || status) row.append(el("small",[ep.duration,status].filter(Boolean).join(" · "),"episode-duration"));
+      markItem(row, keys.get(ep.id));
       row.onfocus = () => select(ep, row);
       row.onpointermove = event => {
         if (event.pointerType !== "touch" && (event.movementX || event.movementY)) select(ep, row);

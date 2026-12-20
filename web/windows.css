@@ -573,37 +573,76 @@ html.windows-desktop #details .series-side { display:flex; align-items:stretch; 
 html.windows-desktop #details .series-seasons {
   gap:calc(11 * var(--mac)); margin:calc(17 * var(--mac)) calc(-33.6 * var(--mac)) 0; padding:calc(12 * var(--mac)) calc(33.6 * var(--mac)); scroll-padding-inline:calc(33.6 * var(--mac)); overflow:auto hidden; scrollbar-width:none;
 }
-html.windows-desktop #details .series-seasons > button:not(#z) {
-  display:flex; align-items:center; gap:calc(10 * var(--mac)); box-sizing:border-box; height:calc(46 * var(--mac)); min-height:0; padding:0 calc(12 * var(--mac)) 0 calc(20 * var(--mac)); border:0; border-radius:2em;
+html.windows-desktop :is(#details,#episode-panel) .series-seasons > button:not(#z) {
+  display:flex; align-items:center; flex:none; width:auto; white-space:nowrap; margin:0; gap:calc(10 * var(--mac)); box-sizing:border-box; height:calc(46 * var(--mac)); min-height:0; padding:0 calc(12 * var(--mac)) 0 calc(20 * var(--mac)); border:0; border-radius:2em;
   font-size:calc(24 * var(--mac)); font-weight:500; line-height:1; color:rgba(255,255,255,.86); background:rgba(255,255,255,.08); box-shadow:none; backdrop-filter:none;
 }
-html.windows-desktop #details .series-seasons > button small { display:flex; align-items:center; height:calc(26 * var(--mac)); padding:0 calc(9 * var(--mac)); border-radius:2em; background:rgba(255,255,255,.12); color:rgba(255,255,255,.78); font-size:calc(18 * var(--mac)); font-weight:600; font-variant-numeric:tabular-nums; }
-html.windows-desktop #details .series-seasons > button:not(#z)[aria-pressed="true"] { font-weight:600; color:#fff; background:rgba(199,179,255,.30); box-shadow:inset 0 0 0 max(1px,calc(2 * var(--mac))) rgba(199,179,255,.75); }
-html.windows-desktop #details .series-seasons > button:not(#z):hover { background:rgba(255,255,255,.18); }
-html.windows-desktop #details .series-seasons > button:not(#z):focus-visible { outline:0; color:var(--selection-ink); background:var(--selection-fill); box-shadow:inset 0 0 0 var(--line) var(--selection); }
+html.windows-desktop :is(#details,#episode-panel) .series-seasons > button small { display:flex; align-items:center; height:calc(26 * var(--mac)); padding:0 calc(9 * var(--mac)); border-radius:2em; background:rgba(255,255,255,.12); color:rgba(255,255,255,.78); font-size:calc(18 * var(--mac)); font-weight:600; font-variant-numeric:tabular-nums; }
+html.windows-desktop :is(#details,#episode-panel) .series-seasons > button:not(#z)[aria-pressed="true"] { font-weight:600; color:#fff; background:rgba(199,179,255,.30); box-shadow:inset 0 0 0 max(1px,calc(2 * var(--mac))) rgba(199,179,255,.75); }
+html.windows-desktop :is(#details,#episode-panel) .series-seasons > button:not(#z):hover { background:rgba(255,255,255,.18); }
+html.windows-desktop :is(#details,#episode-panel) .series-seasons > button:not(#z):focus-visible { outline:0; color:var(--selection-ink); background:var(--selection-fill); box-shadow:inset 0 0 0 var(--line) var(--selection); }
 html.windows-desktop #details .episode-list {
   gap:calc(18 * var(--mac)); height:auto; margin:0 calc(-33.6 * var(--mac)); padding:calc(12 * var(--mac)) calc(33.6 * var(--mac)) calc(37 * var(--mac)); scroll-padding-inline:calc(33.6 * var(--mac)); overflow:auto hidden; scrollbar-width:none; border-radius:0; background:none;
 }
 html.windows-desktop #details .series-seasons::-webkit-scrollbar, html.windows-desktop #details .episode-list::-webkit-scrollbar, html.windows-desktop #details .cast-row::-webkit-scrollbar { display:none; }
-html.windows-desktop #details .episode-list > button:not(#z) {
-  display:block; width:calc(336 * var(--mac)); min-height:0; padding:0 0 calc(6 * var(--mac)); border:0; border-radius:calc(16 * var(--mac)); background:none; box-shadow:none; backdrop-filter:none; color:#fff; transition:none;
+html.windows-desktop :is(#details,#episode-panel) .episode-list .episode-card:not(#z) {
+  display:block; position:relative; flex:none; margin:0; width:calc(336 * var(--mac)); min-height:0; padding:0 0 calc(6 * var(--mac)); border:0; border-radius:calc(16 * var(--mac)); background:none; box-shadow:none; backdrop-filter:none; color:#fff; transition:none;
 }
-html.windows-desktop #details .episode-list > button .episode-art { display:grid; place-items:center; width:100%; height:calc(189 * var(--mac)); aspect-ratio:auto; border-radius:calc(16 * var(--mac)); font-size:calc(30 * var(--mac)); font-weight:700; color:rgba(255,255,255,.22); object-fit:cover; }
-html.windows-desktop #details .episode-list > button:not(#z):focus-visible { outline:0; box-shadow:var(--frame); }
-html.windows-desktop #details .episode-list > button:focus-visible .episode-art { outline:0; }
-html.windows-desktop #details .episode-list .episode-name { margin:calc(8 * var(--mac)) 0 0; padding:0 calc(10 * var(--mac)); }
-html.windows-desktop #details .episode-list .episode-name strong { font-size:calc(22 * var(--mac)); font-weight:600; line-height:1.2; color:rgba(255,255,255,.9); }
-html.windows-desktop #details .episode-list [aria-current="true"] .episode-name strong { color:#fff; }
-html.windows-desktop #details .episode-list [aria-current="true"]::before {
+html.windows-desktop :is(#details,#episode-panel) .episode-list .episode-card .episode-art { display:grid; place-items:center; position:relative; overflow:hidden; background:linear-gradient(135deg,#c7b3ff57,#c7b3ff1a); width:100%; height:calc(189 * var(--mac)); aspect-ratio:auto; border-radius:calc(16 * var(--mac)); font-size:calc(72 * var(--mac)); font-weight:700; color:rgba(255,255,255,.22); }
+html.windows-desktop :is(#details,#episode-panel) .episode-list .episode-card:not(#z):focus-visible { outline:0; box-shadow:var(--frame); }
+html.windows-desktop :is(#details,#episode-panel) .episode-list .episode-card:focus-visible .episode-art { outline:0; }
+html.windows-desktop :is(#details,#episode-panel) .episode-list .episode-name { margin:calc(8 * var(--mac)) 0 0; padding:0 calc(10 * var(--mac)); }
+html.windows-desktop :is(#details,#episode-panel) .episode-list .episode-name strong { font-size:calc(22 * var(--mac)); font-weight:600; line-height:1.2; color:rgba(255,255,255,.9); }
+html.windows-desktop :is(#details,#episode-panel) .episode-list [aria-current="true"] .episode-name strong { color:#fff; }
+html.windows-desktop :is(#details,#episode-panel) .episode-list [aria-current="true"]::before {
   content:""; position:absolute; z-index:1; top:calc(8 * var(--mac)); left:calc(8 * var(--mac)); width:calc(31 * var(--mac)); height:calc(31 * var(--mac)); border-radius:50%;
   background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 31 31'%3E%3Cpath d='M11.5 9.2v12.6L22.6 15.5z' fill='%23fff' stroke='%23fff' stroke-width='1.6' stroke-linejoin='round'/%3E%3C/svg%3E") center/100% rgba(0,0,0,.65);
 }
-html.windows-desktop #details .episode-list .episode-duration { display:block; margin-top:calc(8 * var(--mac)); padding:0 calc(10 * var(--mac)); font-size:calc(19 * var(--mac)); font-weight:400; line-height:1.2; color:rgba(255,255,255,.66); font-variant-numeric:tabular-nums; white-space:pre; }
-html.windows-desktop #details .episode-list .episode-name progress { appearance:none; position:absolute; top:calc(182.5 * var(--mac)); left:0; width:100%; height:calc(6 * var(--mac)); margin:0; border:0; border-radius:0 0 calc(16 * var(--mac)) calc(16 * var(--mac)); overflow:hidden; background:rgba(0,0,0,.55); }
-html.windows-desktop #details .episode-list progress::-webkit-progress-bar { background:transparent; }
-html.windows-desktop #details .episode-list progress::-webkit-progress-value { background:#c7b3ff; }
+html.windows-desktop :is(#details,#episode-panel) .episode-list .episode-duration { display:block; margin-top:calc(8 * var(--mac)); padding:0 calc(10 * var(--mac)); font-size:calc(19 * var(--mac)); font-weight:400; line-height:1.2; color:rgba(255,255,255,.66); font-variant-numeric:tabular-nums; white-space:pre; }
+html.windows-desktop :is(#details,#episode-panel) .episode-list .episode-name progress { appearance:none; position:absolute; top:calc(182.5 * var(--mac)); left:0; width:100%; height:calc(6 * var(--mac)); margin:0; border:0; border-radius:0 0 calc(16 * var(--mac)) calc(16 * var(--mac)); overflow:hidden; background:rgba(0,0,0,.55); }
+html.windows-desktop :is(#details,#episode-panel) .episode-list progress::-webkit-progress-bar { background:transparent; }
+html.windows-desktop :is(#details,#episode-panel) .episode-list progress::-webkit-progress-value { background:#c7b3ff; }
 html.windows-desktop #details .episode-list .watch-marker { position:absolute; inset:calc(10 * var(--mac)) calc(10 * var(--mac)) auto auto; box-sizing:border-box; width:calc(28 * var(--mac)); height:calc(28 * var(--mac)); padding:0; border-radius:50%; font-size:0; background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Cpath d='M8.6 14.6l3.6 4.2 7.2-9.4' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/100% #299e5c; }
 html.windows-desktop #details .episode-list .watch-marker.in-progress { display:none; }
+
+html.windows-desktop .episode-card .episode-art img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+html.windows-desktop .episode-card .episode-name b { color:#ffffff99; margin-inline-end:.28em; }
+html.windows-desktop .episode-card:is(:focus,[aria-current="true"]) .episode-name b { color:#c7b3ff; }
+
+/* EpisodeBanner and EpisodeRailCard in the Apple player. The live channel drawer stays at the side. */
+html.windows-desktop #play-dialog:has(#episode-panel:not([hidden])) :is(.play-tray,.player-head) { visibility:hidden; }
+html.windows-desktop #play-dialog #episode-panel {
+  /* Desk.screenMargins (28 on each side and 20 below) plus playerChromeInset (34). */
+  inset:auto calc(62 * var(--mac)) calc(54 * var(--mac)); width:auto; gap:0; padding:0; overflow:hidden;
+  border-radius:calc(28 * var(--desk-pt)); box-shadow:var(--window);
+}
+html.windows-desktop body[data-theme="glass"][data-glass="on"] #episode-panel { background-color:var(--veil); }
+html.windows-desktop #episode-panel .episode-panel-head { padding-inline-end:calc(18 * var(--mac)); }
+html.windows-desktop #episode-panel .series-seasons,
+html.windows-desktop #episode-panel .episode-list {
+  flex:1; min-width:0; gap:calc(18 * var(--mac)); padding:calc(12 * var(--mac)) calc(18 * var(--mac));
+  overflow:auto hidden; scroll-padding-inline:calc(18 * var(--mac)); scrollbar-width:none;
+}
+html.windows-desktop #episode-panel .series-seasons { gap:calc(10 * var(--mac)); }
+html.windows-desktop #episode-panel .series-seasons img { width:calc(23 * var(--mac)); height:calc(34 * var(--mac)); border-radius:calc(5 * var(--mac)); object-fit:cover; }
+html.windows-desktop #episode-panel .episode-panel-head > button {
+  margin-inline-start:auto; width:calc(32 * var(--desk-pt)); height:calc(32 * var(--desk-pt)); padding:0; border:0; border-radius:50%; font-size:calc(13 * var(--desk-pt));
+}
+html.windows-desktop #episode-panel .episode-panel-head:has(.series-seasons[hidden]) { position:absolute; z-index:2; top:calc(12 * var(--mac)); right:0; }
+html.windows-desktop #episode-panel .episode-panel-head:has(.series-seasons[hidden]) button { background:#15151be6; }
+html.windows-desktop #episode-panel .episode-panel-head:has(.series-seasons[hidden]) + .episode-list { margin-inline-end:calc(64 * var(--mac)); }
+html.windows-desktop #episode-panel .episode-panel-row { position:relative; flex:none; height:calc(259 * var(--mac)); }
+html.windows-desktop #episode-panel .episode-list .episode-card:not(#z) { padding:0; align-self:start; }
+html.windows-desktop #episode-panel .episode-list .episode-card:not(#z):focus { outline:none; box-shadow:var(--frame); }
+html.windows-desktop #episode-panel .episode-card[aria-current]::after { display:none; }
+html.windows-desktop #episode-panel .episode-card:hover { background-color:#ffffff12; }
+html.windows-desktop #episode-panel .episode-panel-row .episode-panel-mark {
+  position:absolute; inset:calc(10 * var(--mac)) calc(10 * var(--mac)) auto auto; width:max(22px,calc(26 * var(--mac))); height:max(22px,calc(26 * var(--mac)));
+  min-height:0; padding:0; margin:0; border:0; border-radius:50%; background:#15151be6; color:white; font-size:max(15px,calc(20 * var(--mac))); opacity:0;
+}
+html.windows-desktop #episode-panel .episode-panel-row:hover .episode-panel-mark,
+html.windows-desktop #episode-panel .episode-panel-row .episode-panel-mark:focus { opacity:1; }
+html.windows-desktop #episode-panel .episode-panel-row .episode-panel-mark.is-watched { opacity:1; background-color:#299e5c; }
 
 /* ---- The player ---- */
 html.windows-desktop #play-dialog:not(.hide-controls)::before { background:linear-gradient(rgba(0,0,0,.66),transparent 26%,transparent 58%,rgba(0,0,0,.72)); }

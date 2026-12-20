@@ -355,9 +355,11 @@ export function mountControls(
     refresh();
   });
   video.controls = false;
+  if (native) episodeList.addEventListener("focus", wake);
   video.addEventListener("click", event => {
     if (!native) { wake(); toggle(); return; }
     if (event.detail > 1) return;
+    if (dialog.querySelector("#episode-panel:not([hidden])")) { episodes(); wake(); return; }
     if (dialog.classList.contains("hide-controls")) wake();
     else { clearTimeout(timer); dialog.classList.add("hide-controls"); }
   });
