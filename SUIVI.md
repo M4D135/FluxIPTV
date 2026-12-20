@@ -1,5 +1,25 @@
 # Suivi du travail — Dock IPTV (anciennement FLUX IPTV)
 
+## 20 décembre · 0.9.86 (130) — Vignettes du lecteur et mémorisation sous Windows
+
+La version `7d1b0173` est en ligne depuis 22 h 38 (Paris) sur flux.estrasse.fr.
+Les cinq téléchargements ont été relus intégralement et leurs empreintes SHA-256 correspondent.
+Le Mac universel porte le même certificat que la version précédente. Les annonces Mac et Windows
+sont signées. Le module de mise à jour Windows est identique à celui de la 0.9.85.
+L’IPA tvOS est à signer. Aucune installation sur les appareils de David.
+
+Mac et Apple TV partagent le bandeau des épisodes. Windows reprend les vignettes de la fiche en bas
+de l’image avec les saisons, la progression et les épisodes vus. Les chaînes gardent le volet latéral.
+Sous Windows, la case de mémorisation était décochée dans les options repliées. Elle est maintenant
+visible et cochée par défaut. Il faut ajouter une fois les listes qui n’avaient jamais été enregistrées.
+
+Le [contrôle Windows et Linux](https://github.com/M4D135/FluxIPTV/actions/runs/50683075524) a réussi
+sur `69643a10`, avec redémarrage du programme Windows, catalogue M3U, favoris, préférences et position.
+Les essais locaux couvrent aussi le lien M3U et Xtream hors ligne, l’import temporaire, la reprise d’une
+liste de la 0.9.85 et trois parcours du lecteur Mac. Les builds de distribution macOS et tvOS ont réussi.
+Après publication, le test de la fiche attend le remplacement des cartes à la fermeture du lecteur
+avant de naviguer. Trois passages locaux consécutifs ont réussi.
+
 ## 19 décembre · 0.9.85 (129) — Publiée : des touches à symbole partout, la bande-annonce de Windows
 
 David, 19/12 : « go tout terminer », puis pour les Apple TV « Oui, écran éteint seulement » et « go osef pete tout ».

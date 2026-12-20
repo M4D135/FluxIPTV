@@ -100,8 +100,13 @@ export async function desktopParity(page, directory) {
   assert.ok(await list.evaluate(button=>button===document.activeElement));
   assert.ok(await banner.isHidden() && await player.isVisible());
   // Another Escape leaves native fullscreen on Windows. Return closes playback.
+  const previousCard = await episodes.first().elementHandle();
   await player.locator("[data-dismiss]").first().click();
   await player.waitFor({state:"hidden"});
+  // The dialog's close event redraws the sheet on the next frame. Don't send
+  // navigation keys to the previous season controls during that redraw.
+  await page.waitForFunction(card => !card.isConnected, previousCard);
+  await previousCard.dispose();
   await episodes.first().focus();
   await page.keyboard.press("ArrowRight");
   await page.locator(".episode-list > button:nth-child(2):focus").waitFor();
