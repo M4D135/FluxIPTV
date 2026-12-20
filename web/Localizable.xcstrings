@@ -16577,18 +16577,18 @@
     }
    }
   },
-  "Un voile plus dense sous le texte ; l’image reste entière à droite.": {
+  "Un voile plus dense renforce le contraste sous le texte.": {
    "localizations": {
     "fr": {
      "stringUnit": {
       "state": "translated",
-      "value": "Un voile plus dense sous le texte ; l’image reste entière à droite."
+      "value": "Un voile plus dense renforce le contraste sous le texte."
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "Denser veil under text; image remains full on right."
+      "value": "A denser overlay increases the contrast behind text."
      }
     }
    }
@@ -29185,18 +29185,18 @@
     }
    }
   },
-  "L’image reste telle quelle : sur une image claire, le texte blanc se lit moins bien. Par défaut.": {
+  "Les zones claires du fond s’assombrissent sous le texte. Les jaquettes gardent leurs couleurs.": {
    "localizations": {
     "fr": {
      "stringUnit": {
       "state": "translated",
-      "value": "L’image reste telle quelle : sur une image claire, le texte blanc se lit moins bien. Par défaut."
+      "value": "Les zones claires du fond s’assombrissent sous le texte. Les jaquettes gardent leurs couleurs."
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "The image remains as is: on a light image, white text reads less well. Default."
+      "value": "Bright areas of the background darken behind text. Covers keep their original colours."
      }
     }
    }

@@ -187,9 +187,9 @@ export function deskThemes({ card, group, deskKey, info, prefs, save, studio, pl
   card("Image du titre", "Derrière le film ou la série sélectionnés, leur image remplit l’écran. Elle est assombrie là où se lisent la fiche, le haut de l’écran et les titres, davantage sur une image claire.");
   const shown = prefs.sleeves !== "off";
   const caption = told(group(), "Assombrissement", "shade", shades, {
-    none: "L’image reste telle quelle : sur une image claire, le texte blanc se lit moins bien. Par défaut.",
+    none: "Les zones claires du fond s’assombrissent sous le texte. Les jaquettes gardent leurs couleurs.",
     light: "Un voile léger sous le texte, plus dense sur une image claire.",
-    medium: "Un voile plus dense sous le texte ; l’image reste entière à droite.",
+    medium: "Un voile plus dense renforce le contraste sous le texte.",
     strong: "Le plus sombre, comme jusqu’à la 0.9.15.",
   }, prefs, save, shown);
   if (!shown) caption.textContent = t("Les jaquettes sont masquées (Fiches et jaquettes) : les écrans gardent leur fond.");

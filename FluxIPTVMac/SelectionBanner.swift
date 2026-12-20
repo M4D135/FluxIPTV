@@ -273,24 +273,36 @@ enum SelectionBackdropComposer {
                 context.fill(screen)
             }
         }
-        // How bright the picture came out where the text of the banner and
-        // the head of the screen stand, as an Apple TV lays them out: a sky
-        // by day is darkened under them far more than a night.
-        // Without any shade, nothing is measured nor laid.
-        guard shade.strength > 0 else { return context.makeImage() }
-        let behindText = brightness(context, CGRect(x: w * 0.29, y: h * 0.58, width: w * 0.39, height: h * 0.25))
-        let behindHead = brightness(context, CGRect(x: w * 0.29, y: h * 0.84, width: w * 0.71, height: h * 0.13))
-        let side = CGFloat(shade.side(brightness: Double(behindText)))
-        let head = CGFloat(shade.head(brightness: Double(behindHead)))
-        let foot = CGFloat(shade.foot)
-        // The banner is read at the left, the head of the screen at its top,
-        // the titles at its foot; the picture stays whole at the right.
-        gradient(context, space, [colour(black, side), colour(black, side), colour(black, 0)], at: [0, CGFloat(shade.sideHold), 1],
-                 from: .zero, to: CGPoint(x: w * 0.86, y: 0))
-        gradient(context, space, [colour(black, head), colour(black, head), colour(black, 0)], at: [0, 0.54, 1],
-                 from: CGPoint(x: 0, y: h), to: CGPoint(x: 0, y: h * 0.74))
-        gradient(context, space, colour(black, foot), colour(black, 0),
-                 from: .zero, to: CGPoint(x: 0, y: h * 0.48))
+        if shade.strength > 0 {
+            // How bright the picture came out where the text of the banner and
+            // the head of the screen stand, as an Apple TV lays them out: a sky
+            // by day is darkened under them far more than a night.
+            let behindText = brightness(context, CGRect(x: w * 0.29, y: h * 0.58, width: w * 0.39, height: h * 0.25))
+            let behindHead = brightness(context, CGRect(x: w * 0.29, y: h * 0.84, width: w * 0.71, height: h * 0.13))
+            let side = CGFloat(shade.side(brightness: Double(behindText)))
+            let head = CGFloat(shade.head(brightness: Double(behindHead)))
+            let foot = CGFloat(shade.foot)
+            // The banner is read at the left, the head of the screen at its top,
+            // the titles at its foot; the picture stays whole at the right.
+            gradient(context, space, [colour(black, side), colour(black, side), colour(black, 0)], at: [0, CGFloat(shade.sideHold), 1],
+                     from: .zero, to: CGPoint(x: w * 0.86, y: 0))
+            gradient(context, space, [colour(black, head), colour(black, head), colour(black, 0)], at: [0, 0.54, 1],
+                     from: CGPoint(x: 0, y: h), to: CGPoint(x: 0, y: h * 0.74))
+            gradient(context, space, colour(black, foot), colour(black, 0),
+                     from: .zero, to: CGPoint(x: 0, y: h * 0.48))
+        }
+
+        // The extra shade is optional. Protect the text even on a white poster,
+        // including small highlights outside the sample grid. Darken blends
+        // only channels brighter than the ink. Bake this into the cached image
+        // once, so the fade needs no new layers. Keep in sync with .title-wall.
+        context.setBlendMode(.darken)
+        let ink: [CGFloat] = [18 / 255, 23 / 255, 32 / 255]
+        gradient(context, space, [0.92, 0.92, 0].map { colour(ink, $0) }, at: [0, 0.24, 0.40],
+                 from: .zero, to: CGPoint(x: w, y: 0))
+        gradient(context, space, [0.89, 0.89, 0.79, 0.70, 0.70, 0.89, 0.89].map { colour(ink, $0) },
+                 at: [0, 0.13, 0.36, 0.53, 0.70, 0.88, 1],
+                 from: CGPoint(x: 0, y: h), to: .zero)
         return context.makeImage()
     }
 

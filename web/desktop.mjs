@@ -391,6 +391,7 @@ export function textCount(n, one, many) {
 export function setBackdrop(space, custom, original, portrait, fullWidth = 3840, shape = "") {
   document.body.dataset.space = space;
   const wall = $("#wall");
+  wall.classList.toggle("title-wall", Boolean(shape && custom));
   // Windows fades the picture of a title into its colour, as the Mac does (windows-look.mjs).
   if (shape && globalThis.dockLook) {
     const picture = safeImage(custom);

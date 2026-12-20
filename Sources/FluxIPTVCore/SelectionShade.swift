@@ -11,13 +11,13 @@ public enum SelectionShade: String, CaseIterable, Identifiable, Sendable {
     case none, light, medium, strong
 
     public static let storageKey = "fluxiptv.selection.shade.v1"
-    /// Use the original artwork unless the viewer chooses a shade.
+    /// No extra shade. The composer still protects text on bright backgrounds.
     public static let defaultValue: Self = .none
 
     public var id: String { rawValue }
     public var title: String {
         switch self {
-        case .none: "Aucun"
+        case .none: "Automatique"
         case .light: "Léger"
         case .medium: "Moyen"
         case .strong: "Fort"
@@ -57,7 +57,7 @@ public enum SelectionShade: String, CaseIterable, Identifiable, Sendable {
     /// picture keeps under the banner once darkened. A lighter level lays
     /// less black, but never so little that white text stops being read on
     /// a bright picture: on a sky, the end of the summary and the cast went
-    /// pale at Léger before this floor. Aucun keeps the picture as it is,
+    /// pale at Léger before this floor. Automatic adds no extra veil,
     /// and Fort is the 0.9.15, darker than both floors.
     public var bannerCeiling: Double? {
         switch self {

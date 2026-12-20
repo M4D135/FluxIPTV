@@ -147,6 +147,21 @@ span {
   background: var(--wall-image, none) center/cover no-repeat;
   background-color: #11151a;
 }
+/* Same reading zones as SelectionBackdropComposer. The wall is its own
+   stacking context. This stays below the covers and above both images of
+   a crossfade, including on TV engines that disable the normal #shade. */
+#wall.title-wall::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  mix-blend-mode: darken;
+  background:
+    linear-gradient(90deg, rgba(18,23,32,.92) 24%, rgba(18,23,32,0) 40%),
+    linear-gradient(180deg, rgba(18,23,32,.89) 13%, rgba(18,23,32,.79) 36%,
+      rgba(18,23,32,.70) 53%, rgba(18,23,32,.70) 70%, rgba(18,23,32,.89) 88%);
+}
+[dir="rtl"] #wall.title-wall::after { transform: scaleX(-1); }
 #wall img,
 .detail-bg {
   width: 100%;

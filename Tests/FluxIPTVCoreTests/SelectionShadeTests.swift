@@ -71,7 +71,7 @@ final class SelectionShadeTests: XCTestCase {
     func testTheDefaultIsLighterThanTheFirstVersionAndKeptByTheSettings() {
         XCTAssertEqual(SelectionShade.defaultValue, .none)
         XCTAssertLessThan(SelectionShade.defaultValue.strength, SelectionShade.strong.strength)
-        XCTAssertEqual(SelectionShade.allCases.map(\.title), ["Aucun", "Léger", "Moyen", "Fort"])
+        XCTAssertEqual(SelectionShade.allCases.map(\.title), ["Automatique", "Léger", "Moyen", "Fort"])
 
         let defaults = UserDefaults(suiteName: isolatedPreferences())!
         XCTAssertEqual(SelectionShade.stored(defaults), .none)

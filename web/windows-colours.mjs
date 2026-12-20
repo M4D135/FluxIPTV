@@ -31,7 +31,7 @@ export function scoped(theme, scope) {
     windows: scope === "dock" || theme === "floating" ? "glass" : theme };
 }
 
-export const shades = { none: "Aucun", light: "Léger", medium: "Moyen", strong: "Fort" };
+export const shades = { none: "Automatique", light: "Léger", medium: "Moyen", strong: "Fort" };
 const strengths = { none: 0, light: .4, medium: .7, strong: 1 };
 const clamp = (value, least, most) => Math.min(most, Math.max(least, value));
 /** How much black is laid by how bright the picture comes out, from 0 to 1. A lighter level lays

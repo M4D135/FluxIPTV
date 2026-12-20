@@ -114,7 +114,7 @@ function compose(art, wide, name) {
     }
     draw.drawImage(layer, w * .3, 0);
   }
-  // Without any shade, nothing is measured nor laid.
+  // Optional extra shade. The automatic contrast stays on the wall during fades.
   if (!shade.strength) return board;
   const side = veil(board, [w * .29, h * .17, w * .39, h * .25], darkness(name, "side", shade.side));
   const head = veil(board, [w * .29, h * .03, w * .71, h * .13], darkness(name, "head", shade.head));

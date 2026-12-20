@@ -329,8 +329,38 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         }
     }
 
+    /// Sample the actual composed bitmap, including the poster fallback without a wide image.
+    private static func checkSelectionContrast() throws {
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let ctx = CGContext(data: nil, width: 48, height: 72, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+        else { throw CatalogUIFailure.assertion("Missing contrast fixture context") }
+        for rgb: [CGFloat] in [[1, 1, 1], [0.4, 1, 0], [0.75, 0.9, 1], [0.03, 0.03, 0.03]] {
+            ctx.setFillColor(red: rgb[0], green: rgb[1], blue: rgb[2], alpha: 1)
+            ctx.fill(CGRect(x: 0, y: 0, width: 48, height: 72))
+            for style in [SelectionBackdropComposer.Style.soft, .wide] {
+                for shade in SelectionShade.allCases {
+                    guard let source = ctx.makeImage(),
+                          let image = SelectionBackdropComposer.draw(source, style: style, width: 400, shade: shade),
+                          let data = image.dataProvider?.data, let pixels = CFDataGetBytePtr(data)
+                    else { throw CatalogUIFailure.assertion("Missing selection background") }
+                    for (x,y) in [(0.1,0.55), (0.32,0.14), (0.65,0.33), (0.93,0.08), (0.5,0.94), (0.82,0.60)] {
+                        let i = Int(y * Double(image.height)) * image.bytesPerRow + Int(x * Double(image.width)) * 4
+                        let peak = max(pixels[i], pixels[i+1], pixels[i+2])
+                        try require(peak <= (y == 0.60 ? 101 : 88), "Bright background under text at (\(x), \(y)) for \(style), \(shade): \(peak)")
+                        if rgb[0] < 0.04, style == .soft, shade == .none {
+                            try require(peak >= 6, "Automatic contrast crushed the shadows")
+                        }
+                    }
+                }
+            }
+        }
+        print("Contrast: white, green, pastel and night backgrounds passed for both artwork styles and all shade levels.")
+    }
+
     @MainActor private static func run(output: URL) async throws {
         beginStage("catalogue and artwork fixtures")
+        try checkSelectionContrast()
         try await CatalogCountsSmoke.run()
         try await ListLoadingSmoke.run()
         for picture in FluxBackdropLibrary.all {
@@ -419,9 +449,7 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             Scenario(kind: .live, filename: "catalog-tv.png"),
             Scenario(kind: .movie, filename: "catalog-dvd-vhs.png"),
             Scenario(kind: .movie, filename: "catalog-films-pages.png", manyFilms: true),
-            // The picture of the selected film without darkening, then at its
-            // darkest, as up to the 0.9.15 (Réglages › Apparence › Image du
-            // titre, 0.9.16); the other captures show the default, Léger.
+            // Automatic contrast alone, then with the strongest optional shade.
             Scenario(kind: .movie, filename: "catalog-dvd-vhs-shade-none.png",
                      defaults: [SelectionShade.storageKey: SelectionShade.none.rawValue]),
             Scenario(kind: .movie, filename: "catalog-dvd-vhs-shade-strong.png",

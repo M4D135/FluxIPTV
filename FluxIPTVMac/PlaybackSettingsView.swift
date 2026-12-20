@@ -2222,9 +2222,9 @@ struct PlaybackSettingsView: View {
 
     private func shadeCaption(_ shade: SelectionShade) -> String {
         switch shade {
-        case .none: "L’image reste telle quelle : sur une image claire, le texte blanc se lit moins bien. Par défaut."
+        case .none: "Les zones claires du fond s’assombrissent sous le texte. Les jaquettes gardent leurs couleurs."
         case .light: "Un voile léger sous le texte, plus dense sur une image claire."
-        case .medium: "Un voile plus dense sous le texte ; l’image reste entière à droite."
+        case .medium: "Un voile plus dense renforce le contraste sous le texte."
         case .strong: "Le plus sombre, comme jusqu’à la 0.9.15."
         }
     }
