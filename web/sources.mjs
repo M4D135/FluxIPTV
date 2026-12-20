@@ -397,15 +397,20 @@ export function bindSourceForm(setSource, openLoading, making) {
     ])
       $("#" + id).value = "";
   }
+  // A Windows import should survive the next launch. Keep the choice in sight
+  // before submission, including for a local file, outside the folded options.
+  const rememberBox = $("#remember-source");
+  if (globalThis.dockWindows) $("#source-form .source-actions").before($("#remember-source-row"));
+  $("#remember-source-row").hidden = !canSaveSource;
+  rememberBox.checked = canSaveSource && (androidApp() || !!globalThis.dockWindows);
   $("#source-dialog").addEventListener("close", () => {
     cancelImport();
     clearPrivateInputs();
+    if (globalThis.dockWindows) rememberBox.checked = canSaveSource;
     $("#source-options").open = false;
     $("#password").type = "password";
     $("#show-password").setAttribute("aria-label", uiText("Afficher le mot de passe"));
   });
-  $("#remember-source-row").hidden = !canSaveSource;
-  $("#remember-source").checked = canSaveSource && androidApp();
   const tvForm = document.body.classList.contains("tv-remote");
   document.querySelectorAll("[data-format]").forEach(
     (b) =>
@@ -528,7 +533,7 @@ export function bindSourceForm(setSource, openLoading, making) {
     const { report } = loading;
     $("#connect").setAttribute("aria-disabled", "true");
     let config = { format, name: $("#source-name").value.trim() };
-    const remember = $("#remember-source").checked && canSaveSource;
+    const remember = rememberBox.checked && canSaveSource;
     let transportOrigin;
     // The application of Android reaches an HTTP provider itself, with no detour and no question.
     const reachDirectly = origin => {
@@ -631,6 +636,6 @@ export function bindSourceForm(setSource, openLoading, making) {
     for (const [id, value] of Object.entries({ server: config.server, username: config.username, password: config.password, address: config.address, "source-name": config.name }))
       $("#" + id).value = value || "";
     if (config.tvFormat) $("#format-tv").value = config.tvFormat;
-    $("#remember-source").checked = canSaveSource;
+    rememberBox.checked = canSaveSource;
   };
 }

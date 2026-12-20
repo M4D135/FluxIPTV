@@ -109,6 +109,8 @@ else app.whenReady().then(async () => {
     if (win?.isMinimized()) win.restore();
     win?.focus();
   });
+  // Also flush recent preferences and favourites on Quit and updater restarts.
+  if (windows) app.on("will-quit", () => session.defaultSession.flushStorageData());
   const root = path.join(__dirname, "web");
   if (windows) pictures = require("./pictures.cjs").pictureStore(path.join(app.getPath("userData"), "pictures"),
     (address, options) => net.fetch(address, options));

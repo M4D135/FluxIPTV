@@ -66,6 +66,10 @@ async function start() {
   await page.goto("https://dock.test/" + (single ? "?hidden" : ""));
   await page.locator(".welcome-load").click();
   await page.locator('[data-format="xtream"]').click();
+  const remember = page.locator("#remember-source");
+  assert.ok(await remember.isVisible() && await remember.isChecked());
+  // The first demo is temporary. The next launch must accept another one.
+  if (!single) await remember.uncheck();
   await page.locator("#server").fill("https://media.test");
   await page.locator("#username").fill("fixture");
   await page.locator("#password").fill("fixture");
@@ -148,6 +152,9 @@ try {
   await cards.first().click();
   assert.ok(await panel.isHidden());
   assert.ok(await page.locator("#player").evaluate(video => video.paused));
+  await page.goto("https://dock.test/?hidden");
+  await page.locator(".home-name").waitFor();
+  assert.equal(await page.evaluate(async () => (await (await import("./saved-source.mjs")).savedSource())?.format), "xtream");
   assert.deepEqual(errors,[]);
   console.log("Windows · bandeau en bas, images et replis, titre, vu, saisons, clavier, retour et lecture.");
 } catch (error) {

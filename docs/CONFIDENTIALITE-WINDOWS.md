@@ -1,8 +1,10 @@
 # Politique de confidentialité de Dock IPTV sur Windows
 
-Mise à jour le 18 décembre 2026. Dock IPTV lit sur votre ordinateur les sources que vous ajoutez. Vous pouvez l’utiliser sans compte Dock IPTV. L’application ne contient ni publicité ni outil de mesure d’audience.
+Mise à jour le 20 décembre 2026. Dock IPTV lit sur votre ordinateur les sources que vous ajoutez. Vous pouvez l’utiliser sans compte Dock IPTV. L’application ne contient ni publicité ni outil de mesure d’audience.
 
 ## Sources et stockage
+
+Sur Windows, « Mémoriser la source sur cet appareil » est coché par défaut pour les comptes Xtream, les adresses et les fichiers M3U. Décochez cette case avant de valider pour utiliser la source uniquement pendant la session en cours.
 
 Lorsque vous ajoutez un compte Xtream ou une adresse M3U avec « Mémoriser la source sur cet appareil », l’application garde le serveur, le lien et, s’il y en a, les identifiants dans le dossier de données de votre session Windows. Ils y sont chiffrés, avec une clé rangée dans le même dossier : elle évite qu’ils se lisent en clair dans un fichier, elle ne les protège pas d’une personne ou d’un programme qui a accès à votre session. Sans cette option, la source n’est gardée qu’en mémoire et disparaît à la fermeture. La liste du fournisseur, ou la copie d’une playlist importée, est gardée chiffrée de la même façon pour s’ouvrir sans attendre. Les URL d’une playlist peuvent elles-mêmes contenir des identifiants.
 

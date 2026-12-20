@@ -204,6 +204,47 @@ export async function desktopParity(page, directory) {
   console.log("Dock Windows: display, grouping, keyboard, resize, player and overlays passed");
 }
 
+// A reload cannot tell us whether the portable application keeps its data
+// after exit. Supply a file from memory, then start a second process without it.
+export async function desktopRestart(launch) {
+  const playlist = '#EXTM3U\n#EXTINF:-1 tvg-type="movie" group-title="Films",Film de reprise\nhttps://fixture.invalid/movie.mp4\n';
+  for (const first of [true, false]) {
+    const app = await launch();
+    try {
+      const page = await app.firstWindow();
+      page.setDefaultTimeout(15000);
+      await page.route(/^https?:/, route => route.abort());
+      if (first) {
+        await page.locator(".welcome-load").click();
+        await page.locator('[data-format="file"]').click();
+        const remember = page.locator("#remember-source");
+        assert.ok(await remember.isVisible() && await remember.isChecked());
+        await page.locator("#playlist").setInputFiles({
+          name:"reprise.m3u", mimeType:"audio/x-mpegurl", buffer:Buffer.from(playlist)
+        });
+        await page.locator("#connect").click();
+      }
+      await page.locator(".home-name").waitFor();
+      if (first) {
+        assert.ok(await page.evaluate(async () => {
+          const {storePut,storePlayback} = await import("./desktop.mjs");
+          return storePut("preferences",{cacheMS:5000, ficheFacts:"off"}) &&
+            storePut("collections",{Favoris:["fixture"]}) &&
+            storePlayback({fixture:{resumable:true}},{fixture:49});
+        }));
+      } else {
+        assert.deepEqual(await page.evaluate(async () => {
+          const {storeGet} = await import("./desktop.mjs");
+          return [storeGet("preferences",{}).cacheMS, storeGet("collections",{}).Favoris, storeGet("progress",{}).fixture];
+        }), [5000, ["fixture"], 49]);
+        await page.locator("#dock [data-room=films]").click();
+        await page.locator(".media-item").filter({hasText:"Film de reprise"}).first().waitFor();
+      }
+    } finally { await app.close(); }
+  }
+  console.log("Windows: M3U, favourites, settings and playback restored after exit.");
+}
+
 if (import.meta.main) {
   const { _electron }=await import("playwright-core");
   const { mkdtemp,rm }=await import("node:fs/promises");
@@ -211,6 +252,8 @@ if (import.meta.main) {
   const profile=await mkdtemp(path.join(tmpdir(),"dock-display-"));
   let app;
   try {
+    await desktopRestart(() => _electron.launch({executablePath:path.resolve(process.argv[2]),
+      args:["--user-data-dir="+path.join(profile,"restart")]}));
     app=await _electron.launch({executablePath:path.resolve(process.argv[2]),
       args:["--user-data-dir="+profile,"--force-device-scale-factor=1","--autoplay-policy=no-user-gesture-required"]});
     const page=await app.firstWindow();

@@ -12,6 +12,8 @@ Le workflow `ports-desktop.yml` utilise Node 24 et Go 1.25 ou plus récent. La c
 
 Le test `update-smoke.cjs` emploie une paire de clés éphémère et un dossier temporaire. Il vérifie le passage d’un ancien exécutable à un nouveau, le redémarrage, la playlist et le profil. Le test `smoke.mjs` lance le vrai programme extrait du ZIP avec un profil vierge et vérifie aussi le refus d’écriture web, le guide et la fenêtre native.
 
+Sur Windows, `parity.mjs` importe un fichier M3U sans modifier la case de mémorisation. Il quitte complètement l’application puis la rouvre avec le même profil, sans le fichier d’origine. Il vérifie le retour du film dans le catalogue, des favoris, du réglage réseau et de la position de lecture. Le parcours des séries vérifie aussi les vignettes en bas du lecteur et le passage d’une saison à l’autre au clavier.
+
 Pour le contrôle manuel, partir d’une fenêtre redimensionnée, puis d’une fenêtre maximisée. Lancer une chaîne, un film et un épisode. Seul le lecteur principal doit occuper tout l’écran. Vérifier Échap, F11, Ctrl + Maj + F, le bouton et le double-clic. Un clic simple doit masquer ou afficher les commandes. Retour doit rétablir l’état de la fenêtre avant lecture. Les bandes dues au format de la vidéo doivent conserver les proportions de l’image.
 
 ## Vérifier le passage de la vignette au plein écran sur tvOS
