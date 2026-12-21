@@ -1,5 +1,26 @@
 # Suivi du travail — Dock IPTV (anciennement FLUX IPTV)
 
+## 21 décembre · 0.9.91 (135) — Zapping sur Windows et erreur HTTP 521
+
+Publiée sur [flux.estrasse.fr](https://flux.estrasse.fr/) à 3 h 23 (Paris) depuis `31e568e4`.
+Sur Windows, le direct s’arrête dès que le lecteur reçoit une 521. Le code reste visible
+et l’utilisateur peut relancer la chaîne ou en choisir une autre. Le chargeur HLS respecte
+aussi la désactivation de la reconnexion et le réglage de zéro tentative.
+
+En changeant de chaîne pendant la lecture, la 0.9.90 demandait quatre fois la même liste HLS
+en sept secondes sur une erreur 521 simulée. La 0.9.91 la demande une seule fois.
+Les [tests Windows et Linux](https://github.com/M4D135/FluxIPTV/actions/runs/50713551514) sur `ea992f9a`
+utilisent le code de `54526550` avec le déclenchement du test activé sur la branche de validation.
+Sous Windows, le test ouvre le direct, passe à la deuxième chaîne, contrôle le code affiché
+et le nombre de demandes puis vérifie la reprise vidéo. Les essais locaux avec le ZIP Windows
+couvrent aussi une 521 en cours de lecture et le redémarrage avec et sans catalogue conservé.
+Une 521 reçue à la connexion au compte reste une réponse du serveur, de cause indéterminée.
+
+Les 300 tests JavaScript et les 80 tests Python passent. Sur 724 tests Swift, deux ont été ignorés,
+aucun n’a échoué. Les cinq téléchargements ont été vérifiés intégralement par SHA-256. Les annonces
+Mac et Windows sont signées. Les modules Windows 0.9.90 et 0.9.91 acceptent l’annonce publiée.
+Le paquet Apple TV est fourni sans signature.
+
 ## 21 décembre · 0.9.90 (134) — Redirections de l’API Xtream
 
 Publiée sur [flux.estrasse.fr](https://flux.estrasse.fr/) à 2 h 04 (Paris) depuis `39b5937f`.
