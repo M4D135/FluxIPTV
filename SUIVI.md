@@ -20,6 +20,12 @@ Mac et Windows sont signées. Les modules Windows 0.9.86 et 0.9.87 valident la m
 universel conserve son certificat, et l’APK Android porte le certificat attendu. L’IPA tvOS reste
 à signer. Aucune installation sur les appareils de David.
 
+Après publication, le [test Mac](https://github.com/M4D135/FluxIPTV/actions/runs/50695429475)
+a validé le contraste puis échoué sur le repli de la colonne TV. Même résultat en local sur
+`af78bfbc`. Depuis « Toutes les chaînes », il faut monter par les pays et le guide avant de
+rejoindre l’en-tête. Le scénario corrigé ajoute la pression sur Haut manquante. Trois passages
+sur Mac vérifient le repli et le retour à la première chaîne. Aucun changement dans les paquets.
+
 ## 20 décembre · 0.9.86 (130) — Vignettes du lecteur et mémorisation sous Windows
 
 La version `7d1b0173` est en ligne depuis 22 h 38 (Paris) sur flux.estrasse.fr.

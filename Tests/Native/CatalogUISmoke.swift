@@ -631,11 +631,9 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             // many a row holds.
             Scenario(kind: .live, filename: "keys-edge-right.png", actions: Array(repeating: .right, count: 5),
                      expectedFocus: "fixture-live-5", defaults: [Self.keyGap: 0.6]),
-            // Up from the first row of the column reaches the key that folds
-            // it, at the top of the column; OK folds it, and the table has
-            // the remote on its first channel. Up from that channel reaches
-            // the catalogue axis; Search is one Left away on the same row.
-            Scenario(kind: .live, filename: "keys-fold-column.png", actions: [.left, .up, .up, .right, .right, .select],
+            // From All, go up past Countries and the live guide to Back.
+            // Two steps right reach Fold. OK returns to the first channel.
+            Scenario(kind: .live, filename: "keys-fold-column.png", actions: [.left, .up, .up, .up, .right, .right, .select],
                      expectedFocus: "fixture-live-0", expectedDefaults: [DeskFolds.storageKey: "column-live"]),
             Scenario(kind: .live, filename: "keys-up-axis.png", actions: [.up],
                      expectedFocus: "catalog-axis"),
