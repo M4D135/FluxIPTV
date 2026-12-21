@@ -179,11 +179,16 @@ try {
   // No CORS header on the API. Only the native desktop client can read it.
   const picture = await readFile(new URL("../../web/assets/flux.png", import.meta.url));
   const asked = [];
+  let moved = 0;
   provider = createServer((request,response)=>{
     const url=new URL(request.url,"http://127.0.0.1");
     if (url.pathname==="/jaquette.png") return response.writeHead(200, {"content-type":"image/png"}).end(picture);
-    if (url.pathname==="/moved/player_api.php")
+    if (url.pathname==="/portal/player_api.php")
+      return response.writeHead(302, {Location:"https://other.invalid/new/player_api.php"+url.search}).end();
+    if (url.pathname==="/moved/player_api.php") {
+      moved++;
       return response.writeHead(302, {Location:"/catalogue/player_api.php"}).end();
+    }
     if (url.pathname!=="/catalogue/player_api.php" || request.method!=="GET") return response.writeHead(404).end();
     if (request.headers.cookie || request.headers.referer || url.searchParams.get("username")!=="fixture" ||
         url.searchParams.get("password")!=="fixture") return response.writeHead(403).end();
@@ -211,15 +216,27 @@ try {
   await page.getByRole("button",{name:"Sources",exact:true}).click();
   await page.locator(".add-source").click();
   await page.locator('[data-format="xtream"]').click();
-  await page.locator("#server").fill(endpoint + "/moved");
+  await app.evaluate(({dialog})=>{
+    globalThis.confirmations = [];
+    dialog.showMessageBox = async (_window,options)=>{
+      globalThis.confirmations.push([options.defaultId,options.cancelId,options.detail]);
+      return {response:0};
+    };
+  });
+  await page.locator("#server").fill(endpoint + "/portal");
   await page.locator("#username").fill("fixture");
   await page.locator("#password").fill("fixture");
   await page.locator("#connect").click();
   await page.locator("#source-result").filter({hasText:"[REDIRECTION]"}).waitFor();
   assert.doesNotMatch(await page.locator("#source-result").innerText(),/fixture|127\.0\.0\.1|player_api/);
+  const prompts = await app.evaluate(()=>globalThis.confirmations);
+  assert.equal(prompts.length,1);
+  assert.deepEqual(prompts[0].slice(0,2),[0,0]);
+  assert.ok(prompts[0][2].includes("https://other.invalid"));
+  assert.doesNotMatch(prompts[0][2],/fixture|player_api|username=|password=/);
   assert.deepEqual(asked,[]);
   console.log("Diagnostic de redirection Xtream sans adresse ni identifiants vérifié");
-  await page.locator("#server").fill(endpoint + "/catalogue");
+  await page.locator("#server").fill(endpoint + "/moved");
   await page.locator("#connect").click();
   // Loading hides the form while the request is still in flight. Its close
   // and the return to Home mark the successful activation of the new source.
@@ -232,6 +249,8 @@ try {
     return video?.currentSrc==="https://fixture.invalid/bande-annonce.mp4" && video.currentTime>0.2 && video.videoWidth>0;
   });
   assert.equal(asked[0],"account");
+  assert.equal(moved,1);
+  console.log("Redirection Xtream valide suivie une seule fois, adresse finale utilisée pour le catalogue");
   for (const action of ["get_live_streams","get_vod_streams","get_series","get_vod_info"]) assert.ok(asked.includes(action),action);
   provider.closeAllConnections();
   await new Promise(resolve => provider.close(resolve));

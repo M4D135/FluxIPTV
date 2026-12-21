@@ -300,6 +300,15 @@ export async function loadXtream(
     return routed ? routed.href : "";
   }
   const auth = new URLSearchParams({ username, password });
+  const desktop = globalThis.location?.protocol === "flux:" && location.host === "app";
+  // The desktop transport only returns an endpoint after checking every hop.
+  // The URL object is also the first endpoint for TV, movies and episodes.
+  function useEndpoint(href) {
+    const target = address(href);
+    if (target && !target.username && !target.password && !target.search && !target.hash &&
+        target.pathname.endsWith("/") && (base.protocol === "http:" || target.protocol === "https:"))
+      base.href = target.href;
+  }
   async function request(action, params = {}, activeSignal = signal) {
     const url = new URL("player_api.php", base);
     url.search = new URLSearchParams(auth).toString();
@@ -308,7 +317,6 @@ export async function loadXtream(
       url.searchParams.set(key, value);
     let response;
     const protocol = base.protocol === "https:" ? "HTTPS" : "HTTP";
-    const desktop = globalThis.location?.protocol === "flux:" && location.host === "app";
     try {
       // Desktop providers need not expose their API to a browser origin.
       // Keep the address out of the local request URL and preserve aborts.
@@ -340,7 +348,9 @@ export async function loadXtream(
     }
     if (desktop && response.headers.get("X-Dock-Unreachable") === "1") {
       if (activeSignal?.aborted) throw activeSignal.reason || new DOMException("Aborted", "AbortError");
-      throw desktopConnectionError(response.headers.get("X-Dock-Reason"), protocol, action);
+      const error = desktopConnectionError(response.headers.get("X-Dock-Reason"), protocol, action);
+      if (error.connectionCode === "REDIRECTION") error.refused = true;
+      throw error;
     }
     if (!response.ok) {
       // `refused` marks an account its provider turns away: no other way in is tried with it.
@@ -352,6 +362,7 @@ export async function loadXtream(
         `Le fournisseur a renvoyé une erreur HTTP ${response.status}.`,
       ), { status: response.status });
     }
+    if (desktop && !action) useEndpoint(response.headers.get("X-Dock-Endpoint"));
     try {
       return await response.json();
     } catch {
@@ -368,6 +379,7 @@ export async function loadXtream(
   let subscription = {};
   if (kept) {
     subscription = accountOf(kept.account);
+    if (desktop) useEndpoint(kept.account?.endpoints?.[0]);
     // The other door of the provider, as it said it the day the list was read.
     for (const href of kept.account?.endpoints || []) {
       const endpoint = address(href);

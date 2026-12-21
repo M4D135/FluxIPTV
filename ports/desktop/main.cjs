@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, protocol, net, session, shell, ipcMain } = require("electron");
+const { app, BrowserWindow, Menu, protocol, net, session, shell, ipcMain, dialog } = require("electron");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const host = "app";
@@ -12,6 +12,17 @@ const links = ["www.tvmaze.com/api#licensing", "archive.org/details/movie_traile
   "www.tvmaze.com/site/privacy", "policies.google.com/privacy", "archive.org/about/terms.php", "foundation.wikimedia.org/wiki/Policy:Privacy_policy",
   "www.apple.com/legal/privacy/fr-ww/", "kinocheck.com/api-terms-of-use", "www.themoviedb.org/privacy-policy"].map(link => "https://" + link);
 let pictures;
+async function confirmProvider(from, to, signal) {
+  const win = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0];
+  if (!win || win.isDestroyed() || signal.aborted) return false;
+  const cleartext = to.startsWith("http:") ? "\nLa connexion HTTP est en clair." : "";
+  const result = await dialog.showMessageBox(win, {
+    type:"warning", title:"Dock IPTV", message:"Autoriser le changement de serveur Xtream ?",
+    detail:`Serveur actuel\n${from}\n\nServeur proposé\n${to}\n\nCe serveur recevra votre identifiant et votre mot de passe.${cleartext} N’acceptez que si votre fournisseur vous a confirmé cette adresse.`,
+    buttons:["Annuler","Autoriser ce serveur"], defaultId:0, cancelId:0, noLink:true, signal
+  });
+  return result.response === 1 && !signal.aborted && !win.isDestroyed();
+}
 function connectWindows(win) {
   const contents = win.webContents;
   const trusted = event => !win.isDestroyed() && event.sender === contents &&
@@ -116,8 +127,10 @@ else app.whenReady().then(async () => {
     (address, options) => net.fetch(address, options));
   protocol.handle(scheme, async request => {
     const url = new URL(request.url);
-    if (url.href === "flux://app/-/xtream")
-      return require("./xtream.cjs").catalogue(request, (address, options) => net.fetch(address, options));
+    if (url.href === "flux://app/-/xtream") {
+      const {catalogue, requestOnce} = require("./xtream.cjs");
+      return catalogue(request, (address, options) => requestOnce(net, address, options), confirmProvider);
+    }
     if (url.host !== host || request.method !== "GET") return new Response(null, {status: 404});
     if (windows && url.pathname === "/-/picture") return pictures.answer(url.searchParams.get("u"));
     if (url.pathname === "/-/trailer-page")

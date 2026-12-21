@@ -21,7 +21,7 @@ test("desktop Xtream preserves paths, ports, escaping, HTTP and HTTPS and return
     assert.equal(url,address);
     assert.equal(options.method,"GET");
     assert.equal(options.credentials,"omit");
-    assert.equal(options.redirect,"error");
+    assert.equal(options.redirect,"manual");
     assert.equal(options.cache,"no-store");
     assert.equal(options.referrerPolicy,"no-referrer");
     assert.equal(reply.headers.get("set-cookie"),null);
@@ -135,4 +135,99 @@ test("desktop diagnostics distinguish local failure, aborted import, real HTTP e
     return new Response(null,{status:502,headers:{"X-Dock-Unreachable":"1","X-Dock-Reason":"DELAI"}});
   });
   await assert.rejects(loadXtream(source),/Catalogue Xtream HTTPS \[DELAI\]/);
+});
+
+const moved = (location, status = 302) => ({location, status, method:"GET"});
+test("an API relocation keeps exactly the original operation and exposes only the new base",async()=>{
+  for (const status of [301,302,303,307,308]) {
+    const seen = [];
+    const reply = await catalogue(post(api),async (url,options)=>{
+      seen.push(url);
+      assert.equal(options.redirect,"manual");
+      if (seen.length===1) return moved("../new/player_api.php",status);
+      return Response.json({ok:true},{headers:{"X-Dock-Endpoint":"https://other.invalid/"}});
+    });
+    assert.deepEqual(seen,[api,api.replace("/sub/","/new/")]);
+    assert.equal(reply.headers.get("X-Dock-Endpoint"),"http://fixture.invalid:8080/new/");
+    assert.deepEqual(await reply.json(),{ok:true});
+  }
+});
+
+test("no credentials leave for a different server or port before explicit approval",async()=>{
+  for(const origin of ["http://alt.invalid:8080","https://alt.invalid","http://fixture.invalid:88"]){
+    for(const allow of [false,true]){
+      const seen = [], prompts = [];
+      const target = new URL("/next/player_api.php",origin);
+      target.search=new URL(api).search;
+      const reply=await catalogue(post(api),async url=>{
+        seen.push(url);
+        return seen.length===1 ? moved(target.href) : Response.json({ok:true});
+      },async (from,to)=>{
+        assert.deepEqual(seen,[api]);
+        prompts.push([from,to]);
+        return allow;
+      });
+      assert.deepEqual(prompts,[["http://fixture.invalid:8080",origin]]);
+      assert.deepEqual(seen,allow?[api,target.href]:[api]);
+      assert.equal(reply.headers.get("X-Dock-Endpoint"),allow?origin+"/next/":null);
+      assert.equal(reply.headers.get("X-Dock-Reason"),allow?null:"REDIRECTION");
+    }
+  }
+});
+
+test("same-host secure upgrade, cancellation, unsafe redirects, changed queries and loops",async()=>{
+  const plain=api.replace(":8080",""), secure=plain.replace("http:","https:");
+  const upgrade=await catalogue(post(plain),async url=>url===plain?moved(secure):Response.json({ok:true}));
+  assert.equal(upgrade.headers.get("X-Dock-Endpoint"),"https://fixture.invalid/sub/");
+  for (const [from,to] of [[secure,plain],[api,api],[api,"/login"],[api,"file:///player_api.php"],
+    [api,"http://user@other.invalid/player_api.php"],[api,"/player_api.php#info"],
+    [api,"/player_api.php?username=other"],[api,api+"&action=get_series"],[api,"/x%2fy/player_api.php"],
+    [api+"&action=get_series","http://other.invalid/player_api.php"]]) {
+    let calls=0,prompts=0;
+    const refusal=await catalogue(post(from),async()=>{calls++;return moved(to);},()=>{prompts++;return true;});
+    assert.equal(refusal.headers.get("X-Dock-Reason"),"REDIRECTION");
+    assert.equal(calls,1);
+    assert.equal(prompts,0);
+  }
+  let calls=0;
+  const loop=await catalogue(post(api),async()=>moved("/path"+(++calls)+"/player_api.php"));
+  assert.equal(calls,5);
+  assert.equal(loop.headers.get("X-Dock-Reason"),"REDIRECTION");
+  const ctrl=new AbortController();
+  calls=0;
+  await assert.rejects(providerResponse(api,ctrl.signal,async()=>{calls++;return moved("https://alt.invalid/player_api.php");},
+    ()=>{ctrl.abort();return true;}),{name:"AbortError"});
+  assert.equal(calls,1);
+});
+
+test("the approved endpoint serves catalogue, playback, and episode details after reopening",async t=>{
+  const {loadXtream}=await import("../../web/catalogue.mjs");
+  const original=global.location;
+  global.location=new URL("flux://app/index.html");
+  t.after(()=>{if(original===undefined)delete global.location;else global.location=original;});
+  let first=0,permissions=0;
+  t.mock.method(global,"fetch",async (url,options)=>catalogue(new Request(url,options),async address=>{
+    const current=new URL(address);
+    if(current.hostname==="fixture.invalid") {
+      first++;
+      return moved("https://new.invalid/path/player_api.php");
+    }
+    assert.equal(current.origin+current.pathname,"https://new.invalid/path/player_api.php");
+    const action=current.searchParams.get("action");
+    if(!action)return Response.json({user_info:{auth:1,status:"Active"}});
+    if(action.endsWith("_categories")) return Response.json([{category_id:"1",category_name:"Test"}]);
+    if(action==="get_series")return Response.json([{series_id:90,name:"Test",category_id:"1"}]);
+    if(action==="get_series_info")return Response.json({episodes:{1:[{id:7,episode_num:1,title:"T",container_extension:"mp4"}]}});
+    return Response.json([{stream_id:101,name:"Test",category_id:"1",container_extension:"mp4"}]);
+  },async()=>{permissions++;return true;}));
+  const source={server:"http://fixture.invalid",username:"demo",password:"demo"};
+  const list=await loadXtream(source);
+  assert.deepEqual(list.account.endpoints,["https://new.invalid/path/"]);
+  assert.equal(list.items.length,3);
+  for(const item of list.items.filter(x=>x.kind!=="series")) assert.match(item.url,/^https:\/\/new\.invalid\/path\//);
+  const reopened=await loadXtream(source,undefined,undefined,list);
+  const episodes=await reopened.episodes("series-90");
+  assert.match(episodes[0].url,/^https:\/\/new\.invalid\/path\/series\//);
+  assert.equal(first,1);
+  assert.equal(permissions,1);
 });

@@ -37,7 +37,49 @@ function networkReason(error) {
   return "RESEAU";
 }
 
-async function providerResponse(address, signal, request) {
+// A manual ClientRequest exposes Location before contacting the destination.
+// net.fetch with a manual redirect only reports that it was cancelled.
+function requestOnce(net, address, {signal, ...options}) {
+  return new Promise((resolve, reject) => {
+    signal.throwIfAborted();
+    const client = net.request({...options, url:address});
+    const stop = () => { reject(signal.reason); client.abort(); };
+    signal.addEventListener("abort", stop, {once:true});
+    client.once("close", () => signal.removeEventListener("abort", stop));
+    client.once("error", reject);
+    // Never call followRedirect. Chromium cancels the hop when this returns.
+    client.once("redirect", (status, method, url) => resolve({status, method, location:url}));
+    client.once("response", message => {
+      const {statusCode:status} = message;
+      if (status < 200 || status >= 300 || status === 204 || status === 205) {
+        message.on("error", reject);
+        message.resume();
+        resolve({status, ok:status >= 200 && status < 300});
+        return;
+      }
+      const body = require("node:stream").Readable.toWeb(message);
+      resolve({status, ok:true, body});
+    });
+    client.end();
+  });
+}
+
+function redirectedAPI(from, location) {
+  let next;
+  try { next = new URL(location, from); } catch { return null; }
+  if (!["http:", "https:"].includes(next.protocol) || next.username || next.password || next.hash ||
+      (from.protocol === "https:" && next.protocol !== "https:") ||
+      !next.pathname.endsWith("/player_api.php") || /%2f|%5c/i.test(next.pathname)) return null;
+  // A directory redirect may drop the query. Only replay this same operation,
+  // never parameters provided by another party or a changed account.
+  const query = from.searchParams;
+  if (next.search && (next.searchParams.size !== query.size ||
+      [...query].some(([name,value]) => next.searchParams.get(name) !== value))) return null;
+  next.search = from.search;
+  return next;
+}
+
+async function providerResponse(address, signal, request, confirm) {
   let api;
   try { api = new URL(address); } catch { return new Response(null, {status:400}); }
   const query = api.searchParams;
@@ -47,10 +89,29 @@ async function providerResponse(address, signal, request) {
       Array.from(query.keys()).some(name => !fields.has(name) || query.getAll(name).length !== 1)) {
     return new Response(null, {status:400});
   }
-  signal.throwIfAborted();
-  const reply = await request(api.href, {
-    method:"GET", signal, redirect:"error", credentials:"omit", cache:"no-store", referrerPolicy:"no-referrer",
-  });
+  let reply;
+  const seen = new Set([api.href]);
+  const blocked = () => { throw Object.assign(new Error(), {code:"ERR_UNSAFE_REDIRECT"}); };
+  while (true) {
+    signal.throwIfAborted();
+    reply = await request(api.href, {
+      method:"GET", signal, redirect:"manual", credentials:"omit", cache:"no-store", referrerPolicy:"no-referrer",
+    });
+    if (reply.status < 300 || reply.status >= 400) break;
+    if (![301,302,303,307,308].includes(reply.status) || reply.method !== "GET" || !reply.location) blocked();
+    const next = redirectedAPI(api, reply.location);
+    if (!next || seen.size >= 5 || seen.has(next.href)) blocked();
+    const upgrade = api.protocol === "http:" && next.protocol === "https:" &&
+      api.hostname === next.hostname && !api.port && !next.port;
+    if (api.origin !== next.origin && !upgrade) {
+      // Only a sign-in may ask. Background EPG and metadata must never open
+      // dialogs or send the account to a different server on their own.
+      signal.throwIfAborted();
+      if (query.has("action") || !confirm || await confirm(api.origin, next.origin, signal) !== true) blocked();
+    }
+    seen.add(next.href);
+    api = next;
+  }
   // Pass the body as a stream. No provider headers, cookies, HTML documents
   // or redirects belong to the origin of the installed application.
   const headers = {"Content-Type":"application/json", "Cache-Control":"no-store", "X-Content-Type-Options":"nosniff"};
@@ -58,10 +119,11 @@ async function providerResponse(address, signal, request) {
     await reply.body?.cancel();
     return new Response(null, {status:reply.status, headers});
   }
+  if (seen.size > 1 && !query.has("action")) headers["X-Dock-Endpoint"] = new URL(".", api).href;
   return new Response(reply.body, {status:reply.status, headers});
 }
 
-async function catalogue(request, fetch) {
+async function catalogue(request, fetch, confirm) {
   // A non-simple POST from our own page only. Reject navigation, cross-origin
   // preflights and attempts to open the route as a document.
   // Electron omits Origin for same-scheme requests. Require an explicit
@@ -75,7 +137,7 @@ async function catalogue(request, fetch) {
   try {
     const address = await request.json();
     if (typeof address !== "string") return new Response(null, {status:400});
-    return await providerResponse(address, request.signal, fetch);
+    return await providerResponse(address, request.signal, fetch, confirm);
   } catch (error) {
     // Network errors must stay distinct from a provider's HTTP refusal.
     // Never log a provider URL or surface it in an error.
@@ -84,4 +146,4 @@ async function catalogue(request, fetch) {
     }});
   }
 }
-module.exports = {catalogue, providerResponse};
+module.exports = {catalogue, providerResponse, requestOnce};
