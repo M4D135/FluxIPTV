@@ -1,5 +1,26 @@
 # Suivi du travail — Dock IPTV (anciennement FLUX IPTV)
 
+## 21 décembre · 0.9.90 (134) — Redirections de l’API Xtream
+
+Publiée sur [flux.estrasse.fr](https://flux.estrasse.fr/) à 2 h 04 (Paris) depuis `39b5937f`.
+Sur Windows et Linux, le chargement du compte suit un déplacement de l’API sur le même serveur
+et le passage de HTTP à HTTPS sur le même hôte aux ports habituels. Si le serveur ou le port
+change, une confirmation affiche les deux origines. « Annuler » est sélectionné par défaut.
+Le refus interrompt la demande. Les boucles, les changements de paramètres, les pages étrangères
+à l’API et les retours de HTTPS vers HTTP restent bloqués.
+
+L’adresse validée est utilisée pour le catalogue et les adresses de lecture construites par Dock IPTV.
+Les [tests Windows et Linux](https://github.com/M4D135/FluxIPTV/actions/runs/50704624389) sur `1d4b3d57`
+couvrent une redirection refusée, un déplacement accepté sur le même serveur et une fiche de film.
+Essais Electron avec les modules extraits des deux paquets et des serveurs simulés. Le changement de
+serveur a été testé en cas de refus et d’accord, ainsi que la réouverture de la liste. Aucun compte réel
+utilisé. La destination exacte de la redirection du fournisseur reste à vérifier sur l’appareil.
+
+Les 298 tests JavaScript et les 80 tests Python passent. Sur 724 tests Swift, deux ont été ignorés,
+aucun n’a échoué. Les cinq téléchargements ont été vérifiés intégralement par SHA-256. Les annonces
+Mac et Windows sont signées. Les modules Windows 0.9.89 et 0.9.90 acceptent l’annonce publiée.
+L’IPA Apple TV reste à signer.
+
 ## 21 décembre · 0.9.89 (133) — Diagnostic de la connexion Xtream
 
 Publiée sur [flux.estrasse.fr](https://flux.estrasse.fr/) à 1 h 52 (Paris) depuis `7577dc3d`.
