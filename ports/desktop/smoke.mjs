@@ -11,6 +11,7 @@ const app = await electron.launch({
   executablePath: path.resolve(process.argv[2]),
   args: ["--user-data-dir=" + profile, "--autoplay-policy=no-user-gesture-required"]
 });
+let provider;
 try {
   const page = await app.firstWindow();
   await page.locator(".welcome-load").waitFor();
@@ -173,47 +174,42 @@ try {
     await page.keyboard.press("Escape");
     await page.locator(".desk-policy").waitFor({state:"detached"});
     assert.deepEqual(await app.evaluate(() => globalThis.opened), ["https://github.com/M4D135/FluxIPTV/blob/main/docs/CONFIDENTIALITE-WINDOWS.md"]);
-    // A picture kept on the computer shows once its server is gone.
-    const picture = await readFile(new URL("../../web/assets/flux.png", import.meta.url));
-    const server = createServer((_request, response) => response.writeHead(200, {"content-type":"image/png"}).end(picture));
-    await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
-    const address = `http://127.0.0.1:${server.address().port}/jaquette.png`;
-    assert.deepEqual(await page.evaluate(async address => [await dockWindows.pictures.missing([address]), await dockWindows.pictures.ahead(address)], address), [[address], "kept"]);
-    server.closeAllConnections();
-    await new Promise(resolve => server.close(resolve));
-    assert.ok(await page.evaluate(async address => {
-      const { keptPicture } = await import("./metadata.mjs"), shown = new Image();
-      shown.src = keptPicture(address);
-      await shown.decode();
-      return shown.naturalWidth > 0 && shown.src.startsWith("flux://app/-/picture?u=");
-    }, address));
-    assert.ok((await page.evaluate(() => dockWindows.pictures.census())).count > 0);
-    await page.evaluate(() => dockWindows.pictures.empty());
-    assert.equal((await page.evaluate(() => dockWindows.pictures.census())).bytes, 0);
-    console.log("Studio, confidentialité, liens et images gardées vérifiés");
   }
-  // Only a source that supplies a distinct trailer should enable the control.
-  // Intercept the synthetic provider before entering its dummy account.
-  const trailer=await readFile(new URL("../../web/assets/series.mp4",import.meta.url));
-  await page.route("https://fixture.invalid/**",async route=>{
-    const url=new URL(route.request().url()),headers={"access-control-allow-origin":"*"};
-    if (url.pathname==="/bande-annonce.mp4") {
-      return route.fulfill({contentType:"video/mp4",headers,body:trailer});
-    }
-    if (url.pathname!=="/player_api.php") return route.abort();
+  // Serve the provider on the same isolated loopback fixture as the cover.
+  // No CORS header on the API. Only the native desktop client can read it.
+  const picture = await readFile(new URL("../../web/assets/flux.png", import.meta.url));
+  const asked = [];
+  provider = createServer((request,response)=>{
+    const url=new URL(request.url,"http://127.0.0.1");
+    if (url.pathname==="/jaquette.png") return response.writeHead(200, {"content-type":"image/png"}).end(picture);
+    if (url.pathname!=="/catalogue/player_api.php" || request.method!=="GET") return response.writeHead(404).end();
+    if (request.headers.cookie || request.headers.referer || url.searchParams.get("username")!=="fixture" ||
+        url.searchParams.get("password")!=="fixture") return response.writeHead(403).end();
+    asked.push(url.searchParams.get("action") || "account");
     const action=url.searchParams.get("action");
     let json=[];
     if (!action) json={user_info:{auth:1,status:"Active"}};
     else if(action.endsWith("_categories")) json=[{category_id:"1",category_name:"Validation"}];
     else if(action==="get_vod_streams") json=[{name:"Film de validation",stream_id:1,category_id:"1",container_extension:"mp4"}];
     else if(action==="get_vod_info") json={info:{plot:"Film de validation",trailer_url:"https://fixture.invalid/bande-annonce.mp4"}};
-    return route.fulfill({json,headers});
+    response.writeHead(200, {"Content-Type":"application/json"}).end(JSON.stringify(json));
   });
+  await new Promise(resolve => provider.listen(0, "127.0.0.1", resolve));
+  const endpoint = `http://127.0.0.1:${provider.address().port}`;
+  const address = endpoint + "/jaquette.png";
+  if (process.platform === "win32") {
+    assert.deepEqual(await page.evaluate(async address => [await dockWindows.pictures.missing([address]), await dockWindows.pictures.ahead(address)], address), [[address], "kept"]);
+  }
+  // Only a source that supplies a distinct trailer should enable the control.
+  const trailer=await readFile(new URL("../../web/assets/series.mp4",import.meta.url));
+  await page.route("https://fixture.invalid/bande-annonce.mp4", route=>route.fulfill({
+    contentType:"video/mp4",headers:{"access-control-allow-origin":"*"},body:trailer
+  }));
   await page.evaluate(()=>location.hash="reglages");
   await page.getByRole("button",{name:"Sources",exact:true}).click();
   await page.locator(".add-source").click();
   await page.locator('[data-format="xtream"]').click();
-  await page.locator("#server").fill("https://fixture.invalid");await page.locator("#username").fill("fixture");await page.locator("#password").fill("fixture");
+  await page.locator("#server").fill(endpoint + "/catalogue");await page.locator("#username").fill("fixture");await page.locator("#password").fill("fixture");
   await page.locator("#connect").click();
   // Loading hides the form while the request is still in flight. Its close
   // and the return to Home mark the successful activation of the new source.
@@ -225,6 +221,24 @@ try {
     const video=document.querySelector(".film-preview video");
     return video?.currentSrc==="https://fixture.invalid/bande-annonce.mp4" && video.currentTime>0.2 && video.videoWidth>0;
   });
+  assert.equal(asked[0],"account");
+  for (const action of ["get_live_streams","get_vod_streams","get_series","get_vod_info"]) assert.ok(asked.includes(action),action);
+  provider.closeAllConnections();
+  await new Promise(resolve => provider.close(resolve));
+  provider = null;
+  console.log("Connexion Xtream HTTP et fiche du film sans en-tête CORS vérifiées");
+  if (process.platform === "win32") {
+    assert.ok(await page.evaluate(async address => {
+      const { keptPicture } = await import("./metadata.mjs"), shown = new Image();
+      shown.src = keptPicture(address);
+      await shown.decode();
+      return shown.naturalWidth > 0 && shown.src.startsWith("flux://app/-/picture?u=");
+    }, address));
+    assert.ok((await page.evaluate(() => dockWindows.pictures.census())).count > 0);
+    await page.evaluate(() => dockWindows.pictures.empty());
+    assert.equal((await page.evaluate(() => dockWindows.pictures.census())).bytes, 0);
+    console.log("Studio, confidentialité, liens et images gardées vérifiés");
+  }
   // The player of YouTube plays in a page of this computer (trailer-page.cjs), which the sheet frames:
   // it must load at its address, under the policy of the page and the rules of Chromium on the
   // loopback. What YouTube answers is only told: it may refuse the machines of GitHub.
@@ -251,5 +265,7 @@ try {
   await page.evaluate(() => { clearInterval(relayAsk); document.querySelector("#relay-test").remove(); });
   console.log(process.platform, process.arch, "Dock, verre, direct HLS et bande-annonce synthétique distincte du film vérifiés");
 } finally {
+  provider?.closeAllConnections();
+  provider?.close();
   try { await app.close(); } finally { await rm(profile, {recursive:true, force:true, maxRetries:5}); }
 }

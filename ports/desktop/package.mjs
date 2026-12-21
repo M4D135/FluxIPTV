@@ -14,7 +14,7 @@ let helper;
 try {
   const { devDependencies, scripts, ...release } = pkg;
   await fs.writeFile(path.join(temp, "package.json"), JSON.stringify(release));
-  for (const file of ["main.cjs", "trailer-page.cjs"]) await fs.copyFile(path.join(here, file), path.join(temp, file));
+  for (const file of ["main.cjs", "trailer-page.cjs", "xtream.cjs"]) await fs.copyFile(path.join(here, file), path.join(temp, file));
   if (platform === "win32") {
     if (arch !== "x64") throw new Error("Windows x64 requis pour le canal de mise à jour");
     for (const file of ["preload.cjs", "history.cjs", "pictures.cjs", "windows-update.cjs"])

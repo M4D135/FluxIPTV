@@ -116,6 +116,8 @@ else app.whenReady().then(async () => {
     (address, options) => net.fetch(address, options));
   protocol.handle(scheme, async request => {
     const url = new URL(request.url);
+    if (url.href === "flux://app/-/xtream")
+      return require("./xtream.cjs").catalogue(request, (address, options) => net.fetch(address, options));
     if (url.host !== host || request.method !== "GET") return new Response(null, {status: 404});
     if (windows && url.pathname === "/-/picture") return pictures.answer(url.searchParams.get("u"));
     if (url.pathname === "/-/trailer-page")

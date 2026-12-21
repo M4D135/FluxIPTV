@@ -11,7 +11,7 @@ export function accountOf(value) {
   }).filter(([, kept]) => kept !== undefined));
 }
 
-/** Every provider request originates in the visitor's browser. */
+/** Only HTTP(S) addresses are meaningful to a provider. */
 function address(value, base) {
   if (typeof value !== "string" || !value.trim()) return null;
   try {
@@ -284,13 +284,22 @@ export async function loadXtream(
       url.searchParams.set(key, value);
     let response;
     try {
-      response = await fetch(transport(url), {
+      // Desktop providers need not expose their API to a browser origin.
+      // Keep the address out of the local request URL and preserve aborts.
+      const desktop = globalThis.location?.protocol === "flux:" && location.host === "app";
+      response = await fetch(desktop ? "flux://app/-/xtream" : transport(url), {
+        ...(desktop ? {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Dock-Catalogue": "xtream" },
+          body: JSON.stringify(url.href),
+        } : {}),
         redirect: "error",
         signal: activeSignal,
         credentials: "omit",
         cache: "no-store",
         referrerPolicy: "no-referrer",
       });
+      if (desktop && response.headers.get("X-Dock-Unreachable") === "1") throw new Error();
     } catch {
       if (activeSignal?.aborted) throw activeSignal.reason || new DOMException("Aborted", "AbortError");
       // From an HTTPS page the browser refuses an HTTP provider: say so, and name the
