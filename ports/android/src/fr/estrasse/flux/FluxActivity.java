@@ -8,10 +8,15 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.SystemClock;
+import android.util.Log;
+import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.webkit.*;
+import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 import java.io.*;
 import java.util.*;
 
@@ -19,8 +24,9 @@ public final class FluxActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
     private static final String START = "https://" + HOST + "/index.html";
     private static final int PICK_LIST = 42;
-    /** When Android last took the page back, in the time since the device started. */
-    private static long pageLost = -60000;
+    private static final String MANUAL_RENDERER_RETRY = "manual-renderer-retry";
+    private static final RendererRecovery rendererRecovery = new RendererRecovery();
+    private boolean manualRendererRetry, restartPosted;
     private WebView web;
     private FrameLayout frame;
     private View fullscreen;
@@ -43,6 +49,11 @@ public final class FluxActivity extends Activity {
             return insets;
         });
         setContentView(frame);
+        manualRendererRetry = state != null && state.getBoolean(MANUAL_RENDERER_RETRY);
+        if (manualRendererRetry) {
+            showRendererRecovery();
+            return;
+        }
         web = new WebView(this);
         httpSources = new HttpSourceAccess(this);
         media = new MediaAccess(this, httpSources);
@@ -106,19 +117,24 @@ public final class FluxActivity extends Activity {
                     return new WebResourceResponse(type == null ? "application/octet-stream" : type, null, 200, "OK", headers, input);
                 } catch (IOException ignored) { return missing(); }
             }
-            // A television short of memory takes back the process that draws the page, and ends the
-            // application with it unless it answers here: the page starts again, at once or when the
-            // application comes back to the screen. Twice within a minute, Android does as it wants.
+            // Android may kill the renderer under memory pressure. Returning false on the second
+            // loss also kills this app, allowing a TV launcher to reopen it and reload the source
+            // again. Always handle the loss; cap automatic recovery independently of cleanup.
             @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
-                long now = SystemClock.elapsedRealtime();
-                if (web == null || now - pageLost < 60000) return false;
-                pageLost = now;
-                nativePlayer.close();
+                if (view != web) return true; // Already detached by this activity.
+                manualRendererRetry = !rendererRecovery.allowAutomatic(SystemClock.elapsedRealtime());
+                Log.w("DockIPTV", "WebView renderer lost: " + (detail.didCrash() ? "crash" : "system")
+                    + (manualRendererRetry ? "; manual retry" : "; one automatic recovery"));
+                nativePlayer.destroy();
+                nativePlayer = null;
                 fullscreen = null;
-                frame.removeAllViews();
-                web.destroy();
+                exitFullscreen = null;
+                files = null;
                 web = null;
-                if (shown) recreate();
+                frame.removeAllViews();
+                view.destroy();
+                if (manualRendererRetry) showRendererRecovery();
+                else if (shown) restartRenderer();
                 return true;
             }
         });
@@ -163,6 +179,56 @@ public final class FluxActivity extends Activity {
             @Override public void onHideCustomView() { leaveFullscreen(); }
         });
         web.loadUrl(START + "?platform=androidtv");
+    }
+    private void restartRenderer() {
+        if (restartPosted || isFinishing() || isDestroyed()) return;
+        restartPosted = true;
+        frame.post(() -> {
+            restartPosted = false;
+            if (shown && web == null && !manualRendererRetry && !isFinishing() && !isDestroyed()) recreate();
+        });
+    }
+    private void showRendererRecovery() {
+        String language = getResources().getConfiguration().getLocales().get(0).getLanguage();
+        String explanation, retryText;
+        switch (language) {
+            case "fr":
+                explanation = "L’affichage s’est arrêté deux fois. Le chargement automatique est suspendu. Les données enregistrées ne sont pas effacées.";
+                retryText = "Réessayer";
+                break;
+            case "es":
+                explanation = "La pantalla se ha detenido dos veces. Se ha pausado la carga automática. No se borran los datos guardados.";
+                retryText = "Reintentar";
+                break;
+            default:
+                explanation = "The display stopped twice. Automatic loading is paused. Saved data is not deleted.";
+                retryText = "Try again";
+        }
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setGravity(Gravity.CENTER);
+        int padding = Math.round(32 * getResources().getDisplayMetrics().density);
+        panel.setPadding(padding, padding, padding, padding);
+        TextView message = new TextView(this);
+        message.setTextColor(Color.WHITE);
+        message.setTextSize(20);
+        message.setGravity(Gravity.CENTER);
+        message.setText(explanation);
+        panel.addView(message);
+        Button retry = new Button(this);
+        retry.setText(retryText);
+        retry.setOnClickListener(v -> {
+            retry.setEnabled(false);
+            manualRendererRetry = false;
+            restartRenderer();
+        });
+        panel.addView(retry);
+        frame.addView(panel, new FrameLayout.LayoutParams(-1, -1));
+        retry.requestFocus();
+    }
+    @Override protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putBoolean(MANUAL_RENDERER_RETRY, manualRendererRetry);
     }
     private static boolean localIndex(String address) {
         if (address == null) return false;
@@ -248,14 +314,17 @@ public final class FluxActivity extends Activity {
     @Override protected void onPause() {
         super.onPause();
         shown = false;
-        nativePlayer.leave();
+        if (nativePlayer != null) nativePlayer.leave();
         if (web != null) web.onPause();
     }
     @Override protected void onResume() {
         super.onResume();
         shown = true;
         // Its page was taken back while another application was on the screen.
-        if (web == null) { frame.post(this::recreate); return; }
+        if (web == null) {
+            if (!manualRendererRetry) restartRenderer();
+            return;
+        }
         web.onResume();
         // A television leaves its applications open: coming back to Dock IPTV checks the kept
         // list of its source, as the page does for a return to the front (David, 7/12).
@@ -263,9 +332,9 @@ public final class FluxActivity extends Activity {
             web.evaluateJavascript("document.dispatchEvent(new Event('visibilitychange'))", null);
     }
     @Override protected void onDestroy() {
-        nativePlayer.destroy();
-        media.close();
-        httpSources.close();
+        if (nativePlayer != null) nativePlayer.destroy();
+        if (media != null) media.close();
+        if (httpSources != null) httpSources.close();
         if (files != null) files.onReceiveValue(null);
         frame.removeAllViews();
         if (web != null) web.destroy();

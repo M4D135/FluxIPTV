@@ -43,6 +43,15 @@ async function launchSmoke(page, url) {
     open.onupgradeneeded = () => open.result.createObjectStore("kept");
     open.onsuccess = () => { const all = open.result.transaction("kept").objectStore("kept").getAllKeys(); all.onsuccess = () => { open.result.close(); done(all.result.length > 0); }; };
   }), null, { polling: 200 });
+  // An Android TV resume can dispatch visibilitychange more than once. A freshly
+  // imported list must not reopen the panel or request the provider again.
+  const afterImport = asked.length;
+  for (let i = 0; i < 4; i++) {
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await page.waitForTimeout(1250);
+    assert.equal(await page.locator("dialog.list-loading[open]").count(), 0);
+    assert.equal(asked.length, afterImport, "no provider request after a successful import");
+  }
   // A country is kept for the channels.
   await page.evaluate(() => { location.hash = "direct"; });
   await tiles();
