@@ -1,5 +1,25 @@
 # Suivi du travail — Dock IPTV (anciennement FLUX IPTV)
 
+## 21 décembre · 0.9.89 (133) — Diagnostic de la connexion Xtream
+
+Publiée sur [flux.estrasse.fr](https://flux.estrasse.fr/) à 1 h 52 (Paris) depuis `7577dc3d`.
+Sur Windows et Linux, le message précise si la connexion échoue au contrôle du compte ou au
+chargement du catalogue. Un code entre crochets distingue notamment un nom introuvable, une
+coupure, un refus de connexion, un proxy et une redirection refusée. Seuls des libellés prédéfinis
+passent au formulaire et à la reprise de la source. Une réponse HTTP du fournisseur garde son
+statut. Le diagnostic ne relance pas la requête et n’affiche ni adresse ni identifiants.
+
+Le [contrôle Windows et Linux](https://github.com/M4D135/FluxIPTV/actions/runs/50703394736) sur
+`bf8a8270` vérifie la redirection, la connexion HTTP et la fiche d’un film. Essais Electron avec les
+modules des deux paquets et un fournisseur simulé. Après fermeture et réouverture sans catalogue
+local, l’erreur DNS simulée apparaît et la source reste enregistrée. Le code à relever sur
+l’appareil concerné reste inconnu.
+
+Les 294 tests JavaScript et les 80 tests Python passent. Sur 724 tests Swift, deux ont été ignorés,
+aucun n’a échoué. Les cinq téléchargements ont été vérifiés intégralement par SHA-256. Les annonces
+Mac et Windows sont signées. Les modules Windows 0.9.88 et 0.9.89 acceptent l’annonce publiée.
+L’IPA Apple TV reste à signer.
+
 ## 21 décembre · 0.9.88 (132) — Connexion Xtream sous Windows et Linux
 
 Publiée sur [flux.estrasse.fr](https://flux.estrasse.fr/) à 1 h 36 (Paris) depuis `cc907287`.
