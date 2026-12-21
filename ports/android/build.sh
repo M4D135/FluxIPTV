@@ -40,6 +40,16 @@ fi
 # a television takes the 1920 version of the large pictures (« c lourd comme app , on doit
 # l'alleger », David, 10/12).
 cp -R "$repo/web" "$work/web"
+# An Android-only release must advertise the installed APK build, not the desktop build.
+python3 - "$work/AndroidManifest.xml" "$work/web/version.json" <<'ANDROID_RELEASE'
+import json, sys
+from pathlib import Path
+from xml.etree import ElementTree
+manifest = ElementTree.parse(sys.argv[1]).getroot()
+ns = "{http://schemas.android.com/apk/res/android}"
+release = dict(version=manifest.attrib[ns + "versionName"], build=int(manifest.attrib[ns + "versionCode"]))
+Path(sys.argv[2]).write_text(json.dumps(release, separators=(",", ":")) + "\n", encoding="ascii")
+ANDROID_RELEASE
 while IFS= read -r unused; do
   [[ -z $unused || $unused == \#* || $unused == *..* ]] || rm -rf -- "${work:?}/web/$unused"
 done < "$here/../hors-paquet.txt"

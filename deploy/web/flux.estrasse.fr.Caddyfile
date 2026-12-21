@@ -9,8 +9,21 @@ flux.estrasse.fr {
         rewrite /applications.html /index.html
         @macUpdate path_regexp macUpdate ^/mises-a-jour/([0-9]+\.[0-9]+\.[0-9]+)/FLUX-macOS\.zip$
         redir @macUpdate /telechargements/{re.macUpdate.1}/FLUX-macOS.zip 302
+        # Android 0.9.92 reaches this URL from the packaged WebView origin. Keep the
+        # shared version for all other clients, and use a separate Android release.
+        @releaseManifest path /version.json /android-version.json
+        header @releaseManifest {
+            Access-Control-Allow-Origin "*"
+            +Vary "Origin"
+            >Cache-Control "private, no-store"
+        }
+        @androidRelease {
+            path /version.json
+            header Origin https://appassets.androidplatform.net
+        }
+        rewrite @androidRelease /android-version.json
         @androidTV path /tv /tv/
-        redir @androidTV /telechargements/0.9.92/FLUX-Android.apk 302
+        redir @androidTV /telechargements/0.9.93/FLUX-Android.apk 302
         # An address typed with a remote: what is close to /tv leads to it.
         @androidNear path_regexp (?i)^/(tv[\s.,;:!_-]+|tv\.apk|apk|android|androidtv|android-tv|box)/?$
         redir @androidNear /tv 302
@@ -34,8 +47,6 @@ flux.estrasse.fr {
         Cache-Control "no-cache"
         Content-Security-Policy "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
     }
-    @releaseManifest path /version.json
-    header @releaseManifest Access-Control-Allow-Origin "*"
     file_server
     # A missing page says where the application is: on a television box an empty 404
     # reads « ERR_HTTP_RESPONSE_CODE_FAILURE », with no way out (David, 9/12).

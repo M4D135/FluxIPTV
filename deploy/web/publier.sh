@@ -9,6 +9,8 @@ git -C "$repo" diff --quiet "$revision" -- site web deploy/web
 untracked=$(git -C "$repo" ls-files --others --exclude-standard -- site web deploy/web)
 [[ -z "$untracked" ]] || { echo "Fichiers non suivis dans site, web ou deploy/web." >&2; exit 1; }
 version=$(git -C "$repo" show "$revision:web/version.json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])')
+android=$(git -C "$repo" show "$revision:site/android-version.json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])')
+[[ "$android" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
 hote=amiga
 racine=/home/ddd/apps/fluxiptv-web
@@ -18,21 +20,26 @@ trap 'ssh -n -o BatchMode=yes "$hote" "rm -rf -- \"$stage\"" || true' EXIT
 git -C "$repo" archive "$revision:site" | ssh -o BatchMode=yes "$hote" "tar -xf - -C '$stage'"
 git -C "$repo" archive "$revision:web" version.json mac-appcast.xml assets/flux.png | ssh -o BatchMode=yes "$hote" "tar -xf - -C '$stage'"
 git -C "$repo" show "$revision:deploy/web/flux.estrasse.fr.Caddyfile" | ssh -o BatchMode=yes "$hote" "cat > '$stage/.vhost'"
-ssh -o BatchMode=yes "$hote" bash -s -- "$racine" "$revision" "$stage" "$version" <<'REMOTE'
+ssh -o BatchMode=yes "$hote" bash -s -- "$racine" "$revision" "$stage" "$version" "$android" <<'REMOTE'
 set -euo pipefail
 # Parse the whole transaction before switching anything, even on a truncated SSH stream.
 {
-root=$1 rev=$2 tmp=$3 version=$4
+root=$1 rev=$2 tmp=$3 version=$4 android=$5
 exec 9>"$root/.publication.lock"
 flock 9
 hostfile="$HOME/apps/caddy-shared/vhosts.d/flux.estrasse.fr.Caddyfile"
 candidate="$hostfile.new-${tmp##*.}"
 release="$root/releases/$rev"
-for file in .vhost index.html introuvable.html site.css version.json windows-update.json mac-appcast.xml assets/flux.png assets/app-192.png; do
+for file in .vhost index.html introuvable.html site.css version.json android-version.json windows-update.json mac-appcast.xml assets/flux.png assets/app-192.png; do
   [[ -f "$tmp/$file" && -s "$tmp/$file" && ! -L "$tmp/$file" ]] || { echo "Fichier absent ou invalide : $file" >&2; exit 1; }
 done
 # The packages arrive separately. Check the exact bytes clients will receive before switching.
-grep -Fq "redir @androidTV /telechargements/$version/FLUX-Android.apk 302" "$tmp/.vhost"
+grep -Fq "redir @androidTV /telechargements/$android/FLUX-Android.apk 302" "$tmp/.vhost"
+(
+  cd "$root/telechargements/$android"
+  [[ -f FLUX-Android.apk && -s FLUX-Android.apk && -f FLUX-Android.apk.sha256 ]]
+  sha256sum -- FLUX-Android.apk | cmp - FLUX-Android.apk.sha256
+)
 if ! grep -Fq "<sparkle:shortVersionString>$version</sparkle:shortVersionString>" "$tmp/mac-appcast.xml"; then
   echo "Attention, l’annonce Sparkle ne propose pas la version $version." >&2
 fi
@@ -49,10 +56,11 @@ fi
     [[ -f "$package" && -s "$package" ]]
     if [[ $package == FLUX-Android.apk ]]; then
       check_link "/tv"
+      check_link "/telechargements/$android/$package.sha256"
     else
       check_link "/telechargements/$version/$package"
+      check_link "/telechargements/$version/$package.sha256"
     fi
-    check_link "/telechargements/$version/$package.sha256"
     [[ -f "$package.sha256" && -s "$package.sha256" ]]
     sha256sum -- "$package" | cmp - "$package.sha256"
     sums+=("$package.sha256")

@@ -33,6 +33,8 @@ class SiteTests(unittest.TestCase):
     def test_links_and_redirects(self):
         version = json.loads((ROOT / "web/version.json").read_text())["version"]
         folder = f"/telechargements/{version}/"
+        android = json.loads((ROOT / "site/android-version.json").read_text())["version"]
+        apk_folder = f"/telechargements/{android}/"
         packages = ["FLUX-macOS.zip", "FLUX-tvOS-non-signe.ipa", "FLUX-Android.apk",
                     "FLUX-Windows-x64.zip", f"flux-iptv_{version}_amd64.deb"]
         publisher = (ROOT / "deploy/web/publier.sh").read_text()
@@ -48,10 +50,10 @@ class SiteTests(unittest.TestCase):
         links = [HOST + folder + "SHA256SUMS"]
         for name in packages:
             links.extend([HOST + ("/tv" if name.endswith(".apk") else folder + name),
-                          HOST + folder + name + ".sha256"])
+                          HOST + (apk_folder if name.endswith(".apk") else folder) + name + ".sha256"])
         self.assertCountEqual(Page("index.html").links, links)
         self.assertCountEqual(Page("introuvable.html").links, ["/tv", "/"])
-        self.assertIn(f"redir @androidTV {folder}FLUX-Android.apk 302", CADDY)
+        self.assertIn(f"redir @androidTV {apk_folder}FLUX-Android.apk 302", CADDY)
         self.assertIn("rewrite /applications.html /index.html", CADDY)
         self.assertIn("@gone path /lg /lg/ /lg.html /iphone /iphone/", CADDY)
         self.assertIn("redir @gone / 302", CADDY)
@@ -66,7 +68,11 @@ class SiteTests(unittest.TestCase):
             self.assertGreater((ROOT / asset).stat().st_size, 0)
         self.assertIn("default-src 'none'; style-src 'self'; img-src 'self'", CADDY)
         self.assertIn("@releaseManifest path /version.json", CADDY)
-        self.assertIn('header @releaseManifest Access-Control-Allow-Origin "*"', CADDY)
+        self.assertIn('header @releaseManifest {', CADDY)
+        self.assertIn('Access-Control-Allow-Origin "*"', CADDY)
+        self.assertIn('+Vary "Origin"', CADDY)
+        self.assertIn('header Origin https://appassets.androidplatform.net', CADDY)
+        self.assertIn('rewrite @androidRelease /android-version.json', CADDY)
         self.assertIn('Cache-Control "no-cache"', CADDY)
 
     def test_package_root_matches_before_site_fallback_in_literal_route(self):
@@ -83,8 +89,9 @@ class SiteTests(unittest.TestCase):
         release = json.loads((ROOT / "web/version.json").read_text())
         android = ElementTree.parse(ROOT / "ports/android/AndroidManifest.xml").getroot()
         namespace = "{http://schemas.android.com/apk/res/android}"
-        self.assertEqual(android.get(namespace + "versionCode"), str(release["build"]))
-        self.assertEqual(android.get(namespace + "versionName"), release["version"])
+        android_release = json.loads((ROOT / "site/android-version.json").read_text())
+        self.assertEqual(android.get(namespace + "versionCode"), str(android_release["build"]))
+        self.assertEqual(android.get(namespace + "versionName"), android_release["version"])
         for name in ("package.json", "package-lock.json"):
             desktop = json.loads((ROOT / "ports/desktop" / name).read_text())
             self.assertEqual(desktop["version"], release["version"])
@@ -98,6 +105,7 @@ class SiteTests(unittest.TestCase):
         self.assertIn('check_link "/telechargements/$version/$package.sha256"', checks)
         self.assertIn('check_link "/telechargements/$version/$package"', checks)
         self.assertIn('check_link "/tv"', checks)
+        self.assertIn('check_link "/telechargements/$android/$package.sha256"', checks)
 
     def test_interrupted_remote_block_is_not_complete_shell_syntax(self):
         import subprocess
