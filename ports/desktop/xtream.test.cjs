@@ -70,3 +70,69 @@ test("cancelling an import interrupts the active request and prevents another on
   await assert.rejects(providerResponse(api,controller.signal,request),{name:"AbortError"});
   assert.deepEqual(calls,[controller.signal]);
 });
+
+test("only fixed transport codes pass from Electron to the Xtream form", async t => {
+  const {loadXtream} = await import("../../web/catalogue.mjs");
+  const original = global.location;
+  global.location = new URL("flux://app/index.html");
+  t.after(() => { if (original === undefined) delete global.location; else global.location = original; });
+  const source = {server:"http://fixture.invalid/sub",username:"demo",password:"private-marker"};
+  let fail;
+  const remote = t.mock.fn(async () => { throw fail; });
+  t.mock.method(global, "fetch", (url,options) => {
+    assert.equal(url,route);
+    return catalogue(new Request(url,options),remote);
+  });
+  const cases = [
+    ["ERR_NAME_NOT_RESOLVED","DNS"], ["ERR_DNS_SERVER_FAILED","DNS"],
+    ["ERR_PROXY_CONNECTION_FAILED","PROXY"], ["ERR_CONNECTION_REFUSED","REFUS"],
+    ["ERR_CONNECTION_TIMED_OUT","DELAI"], ["ERR_INTERNET_DISCONNECTED","HORS-LIGNE"],
+    ["ERR_CONNECTION_RESET","COUPURE"], ["ERR_BLOCKED_BY_CLIENT","BLOCAGE"],
+    ["ERR_CERT_AUTHORITY_INVALID","TLS"], ["ERR_ADDRESS_UNREACHABLE","INACCESSIBLE"],
+    ["ERR_FAILED","RESEAU"],
+  ].map(([code,reason])=>[new Error("net::"+code),reason]);
+  cases.push([new Error("Attempted to redirect, but redirect policy was 'error'"),"REDIRECTION"],
+    [new Error(api,{cause:{code:"ECONNREFUSED"}}),"REFUS"],
+    [new Error(api+"private-marker"),"RESEAU"]);
+  for (const [failure,reason] of cases) {
+    fail = failure;
+    const before = remote.mock.callCount();
+    await assert.rejects(loadXtream(source), error => {
+      assert.equal(error.connectionCode,reason);
+      assert.ok(error.message.includes("Compte Xtream HTTP ["+reason+"]"));
+      assert.doesNotMatch(error.message,/fixture|demo|private-marker|player_api|username|password|ERR_/);
+      return true;
+    });
+    assert.equal(remote.mock.callCount(),before+1);
+  }
+  const offline = await catalogue(post(api),remote);
+  assert.equal(offline.headers.get("X-Dock-Reason"),"RESEAU");
+  assert.doesNotMatch(JSON.stringify([...offline.headers]),/fixture|demo|private-marker/);
+});
+
+test("desktop diagnostics distinguish local failure, aborted import, real HTTP errors and failed lists", async t => {
+  const {loadXtream} = await import("../../web/catalogue.mjs");
+  const original = global.location;
+  global.location = new URL("flux://app/index.html");
+  t.after(() => { if (original === undefined) delete global.location; else global.location = original; });
+  const source = {server:"https://fixture.invalid",username:"demo",password:"private-marker"};
+  const request = t.mock.method(global, "fetch",async()=>{throw new Error(api);});
+  await assert.rejects(loadXtream(source),{connectionCode:"APP"});
+  const aborted = AbortSignal.abort();
+  await assert.rejects(loadXtream(source,aborted),{name:"AbortError"});
+  request.mock.mockImplementation(async()=>new Response(null,{status:502}));
+  await assert.rejects(loadXtream(source),{status:502});
+  request.mock.mockImplementation(async()=>new Response(null,{status:403}));
+  await assert.rejects(loadXtream(source),{refused:true});
+  request.mock.mockImplementation(async()=>new Response(null,{status:502,headers:{
+    "X-Dock-Unreachable":"1","X-Dock-Reason":"private-marker"
+  }}));
+  await assert.rejects(loadXtream(source),{connectionCode:"RESEAU"});
+  request.mock.mockImplementation(async(_url,{body})=>{
+    const action = new URL(JSON.parse(body)).searchParams.get("action");
+    if (!action) return Response.json({user_info:{auth:1,status:"Active"}});
+    if (action.endsWith("_categories")) return Response.json([]);
+    return new Response(null,{status:502,headers:{"X-Dock-Unreachable":"1","X-Dock-Reason":"DELAI"}});
+  });
+  await assert.rejects(loadXtream(source),/Catalogue Xtream HTTPS \[DELAI\]/);
+});

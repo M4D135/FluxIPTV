@@ -242,6 +242,30 @@ function extension(value, fallback) {
     ? value
     : fallback;
 }
+
+// Keep diagnostics independent of the address and of any provider text.
+const connectionAdvice = new Map([
+  ["DNS", "Le nom du serveur est introuvable. Vérifiez le nom et les réglages DNS de cet appareil."],
+  ["HORS-LIGNE", "Cet appareil est hors ligne. Vérifiez sa connexion Internet."],
+  ["INACCESSIBLE", "Aucun chemin réseau vers le serveur. Vérifiez la connexion de cet appareil."],
+  ["REFUS", "Connexion refusée avant toute réponse HTTP. Vérifiez le serveur et le port."],
+  ["DELAI", "Le serveur ne répond pas à temps. Réessayez dans un instant."],
+  ["COUPURE", "La connexion a été interrompue sans réponse complète. Réessayez."],
+  ["BLOCAGE", "Accès réseau bloqué. Vérifiez le port et les autorisations de Dock IPTV sur cet appareil."],
+  ["PROXY", "Connexion au proxy impossible. Vérifiez les réglages du proxy sur cet appareil."],
+  ["TLS", "Échec de la connexion sécurisée. Vérifiez la date de cet appareil et le certificat du serveur."],
+  ["REDIRECTION", "Redirection refusée. Demandez l’adresse directe du serveur à votre fournisseur."],
+  ["APP", "Le module de connexion de Dock IPTV ne répond pas. Fermez puis rouvrez l’application."],
+  ["RESEAU", "Impossible de joindre le fournisseur. Vérifiez l’adresse, le port et la connexion."],
+]);
+function desktopConnectionError(reason, protocol, action) {
+  const code = connectionAdvice.has(reason) ? reason : "RESEAU";
+  const step = uiText(action ? "Catalogue" : "Compte");
+  return Object.assign(new Error(
+    `${step} Xtream ${protocol} [${code}] · ${uiText(connectionAdvice.get(code))}`
+  ), { connectionCode:code });
+}
+
 // `kept` is the list as it was read the last time ({ items, account }): nothing is then asked
 // of the provider until a film or a series is opened. `report` is told how far a list has come,
 // with the events of list-loading.mjs.
@@ -283,10 +307,11 @@ export async function loadXtream(
     for (const [key, value] of Object.entries(params))
       url.searchParams.set(key, value);
     let response;
+    const protocol = base.protocol === "https:" ? "HTTPS" : "HTTP";
+    const desktop = globalThis.location?.protocol === "flux:" && location.host === "app";
     try {
       // Desktop providers need not expose their API to a browser origin.
       // Keep the address out of the local request URL and preserve aborts.
-      const desktop = globalThis.location?.protocol === "flux:" && location.host === "app";
       response = await fetch(desktop ? "flux://app/-/xtream" : transport(url), {
         ...(desktop ? {
           method: "POST",
@@ -299,9 +324,9 @@ export async function loadXtream(
         cache: "no-store",
         referrerPolicy: "no-referrer",
       });
-      if (desktop && response.headers.get("X-Dock-Unreachable") === "1") throw new Error();
     } catch {
       if (activeSignal?.aborted) throw activeSignal.reason || new DOMException("Aborted", "AbortError");
+      if (desktop) throw desktopConnectionError("APP", protocol, action);
       // From an HTTPS page the browser refuses an HTTP provider: say so, and name the
       // applications of the devices rather than an address to check (David, 5/12). The
       // Android application reaches its HTTP provider by its own transport: not this case.
@@ -309,10 +334,13 @@ export async function loadXtream(
         throw new Error(
           "Le navigateur du site interdit le http : pour un fournisseur uniquement HTTP, passez par une application de l’appareil (Android TV, Apple TV, Mac, Windows, Linux), ou ouvrez Dock IPTV via WireGuard.",
         );
-      const protocol = base.protocol === "https:" ? "HTTPS" : "HTTP";
       throw new Error(
         `Impossible de joindre le fournisseur en ${protocol}. Vérifiez l’adresse et l’autorisation d’accès depuis Dock IPTV.`,
       );
+    }
+    if (desktop && response.headers.get("X-Dock-Unreachable") === "1") {
+      if (activeSignal?.aborted) throw activeSignal.reason || new DOMException("Aborted", "AbortError");
+      throw desktopConnectionError(response.headers.get("X-Dock-Reason"), protocol, action);
     }
     if (!response.ok) {
       // `refused` marks an account its provider turns away: no other way in is tried with it.
@@ -527,8 +555,11 @@ export async function loadXtream(
   }));
   if (signal?.aborted)
     throw new DOMException(uiText("Chargement annulé."), "AbortError");
-  if (outcomes.some(part => part.status === "rejected") && !outcomes.some(part => part.value?.rows.length))
+  if (outcomes.some(part => part.status === "rejected") && !outcomes.some(part => part.value?.rows.length)) {
+    const failed = outcomes.find(part => part.reason?.connectionCode || part.reason?.status);
+    if (failed) throw failed.reason;
     throw new Error(uiText("Catalogue Xtream indisponible."));
+  }
   // An update keeps the titles on screen for a part that failed, or that came without its
   // categories: a provider that answered for its channels alone took every film away.
   const items = outcomes.flatMap((part, n) => {

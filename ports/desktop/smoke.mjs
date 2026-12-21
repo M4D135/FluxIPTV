@@ -182,6 +182,8 @@ try {
   provider = createServer((request,response)=>{
     const url=new URL(request.url,"http://127.0.0.1");
     if (url.pathname==="/jaquette.png") return response.writeHead(200, {"content-type":"image/png"}).end(picture);
+    if (url.pathname==="/moved/player_api.php")
+      return response.writeHead(302, {Location:"/catalogue/player_api.php"}).end();
     if (url.pathname!=="/catalogue/player_api.php" || request.method!=="GET") return response.writeHead(404).end();
     if (request.headers.cookie || request.headers.referer || url.searchParams.get("username")!=="fixture" ||
         url.searchParams.get("password")!=="fixture") return response.writeHead(403).end();
@@ -209,7 +211,15 @@ try {
   await page.getByRole("button",{name:"Sources",exact:true}).click();
   await page.locator(".add-source").click();
   await page.locator('[data-format="xtream"]').click();
-  await page.locator("#server").fill(endpoint + "/catalogue");await page.locator("#username").fill("fixture");await page.locator("#password").fill("fixture");
+  await page.locator("#server").fill(endpoint + "/moved");
+  await page.locator("#username").fill("fixture");
+  await page.locator("#password").fill("fixture");
+  await page.locator("#connect").click();
+  await page.locator("#source-result").filter({hasText:"[REDIRECTION]"}).waitFor();
+  assert.doesNotMatch(await page.locator("#source-result").innerText(),/fixture|127\.0\.0\.1|player_api/);
+  assert.deepEqual(asked,[]);
+  console.log("Diagnostic de redirection Xtream sans adresse ni identifiants vérifié");
+  await page.locator("#server").fill(endpoint + "/catalogue");
   await page.locator("#connect").click();
   // Loading hides the form while the request is still in flight. Its close
   // and the return to Home mark the successful activation of the new source.

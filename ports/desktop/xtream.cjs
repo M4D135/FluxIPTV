@@ -7,6 +7,36 @@ const actions = new Set([
 ]);
 const fields = new Set(["username", "password", "action", "series_id", "vod_id", "stream_id", "limit"]);
 
+// Electron reports net::ERR_* in the message, sometimes without a code.
+// Only these fixed labels may leave the main process. Do not copy exception
+// text, request paths, hostnames or response headers to the application.
+function networkReason(error) {
+  for (const cause of [error, error?.cause]) {
+    if (cause?.message === "Attempted to redirect, but redirect policy was 'error'") return "REDIRECTION";
+    for (const value of [cause?.code, cause?.message]) {
+      if (typeof value !== "string") continue;
+      const code = value.replace(/^net::/, "");
+      switch (code) {
+        case "ERR_NAME_NOT_RESOLVED": case "ERR_NAME_RESOLUTION_FAILED": case "ENOTFOUND": case "EAI_AGAIN": return "DNS";
+        case "ERR_INTERNET_DISCONNECTED": return "HORS-LIGNE";
+        case "ERR_ADDRESS_UNREACHABLE": case "ENETUNREACH": case "EHOSTUNREACH": return "INACCESSIBLE";
+        case "ERR_CONNECTION_REFUSED": case "ECONNREFUSED": return "REFUS";
+        case "ERR_TIMED_OUT": case "ERR_CONNECTION_TIMED_OUT": case "ETIMEDOUT": return "DELAI";
+        case "ERR_CONNECTION_RESET": case "ERR_CONNECTION_CLOSED": case "ERR_CONNECTION_ABORTED":
+        case "ERR_EMPTY_RESPONSE": case "ERR_NETWORK_CHANGED": case "ECONNRESET": return "COUPURE";
+        case "ERR_BLOCKED_BY_CLIENT": case "ERR_BLOCKED_BY_ADMINISTRATOR": case "ERR_NETWORK_ACCESS_DENIED":
+        case "ERR_ACCESS_DENIED": case "ERR_UNSAFE_PORT": return "BLOCAGE";
+        case "ERR_TUNNEL_CONNECTION_FAILED": case "ERR_NO_SUPPORTED_PROXIES": return "PROXY";
+        case "ERR_TOO_MANY_REDIRECTS": case "ERR_UNSAFE_REDIRECT": case "ERR_INVALID_REDIRECT": return "REDIRECTION";
+      }
+      if (/^ERR_DNS_[A-Z_]+$/.test(code)) return "DNS";
+      if (/^ERR_PROXY_[A-Z_]+$/.test(code)) return "PROXY";
+      if (/^ERR_(CERT|SSL|TLS)_[A-Z0-9_]+$/.test(code)) return "TLS";
+    }
+  }
+  return "RESEAU";
+}
+
 async function providerResponse(address, signal, request) {
   let api;
   try { api = new URL(address); } catch { return new Response(null, {status:400}); }
@@ -46,10 +76,12 @@ async function catalogue(request, fetch) {
     const address = await request.json();
     if (typeof address !== "string") return new Response(null, {status:400});
     return await providerResponse(address, request.signal, fetch);
-  } catch {
+  } catch (error) {
     // Network errors must stay distinct from a provider's HTTP refusal.
     // Never log a provider URL or surface it in an error.
-    return new Response(null,{status:502, headers:{"X-Dock-Unreachable":"1","Cache-Control":"no-store"}});
+    return new Response(null, {status:502, headers:{
+      "X-Dock-Unreachable":"1", "X-Dock-Reason":networkReason(error), "Cache-Control":"no-store"
+    }});
   }
 }
 module.exports = {catalogue, providerResponse};
