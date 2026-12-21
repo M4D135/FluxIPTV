@@ -2,7 +2,7 @@ name: Dock IPTV Windows et Linux
 on:
   workflow_dispatch:
   push:
-    branches: [work/fluxiptv-web, work/codex-0981, main]
+    branches: [work/codex-diagnostic-connexion-521, work/fluxiptv-web, work/codex-0981, main]
     paths: ['web/**', 'ports/desktop/**', 'scripts/web-tv/**', 'Tests/Web/**', '.gitattributes', '.github/workflows/ports-desktop.yml']
 permissions:
   contents: read
