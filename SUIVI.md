@@ -1,5 +1,23 @@
 # Suivi du travail — Dock IPTV (anciennement FLUX IPTV)
 
+## 21 décembre · 0.9.88 (132) — Connexion Xtream sous Windows et Linux
+
+Publiée sur [flux.estrasse.fr](https://flux.estrasse.fr/) à 1 h 36 (Paris) depuis `cc907287`.
+Sur Windows et Linux, le client réseau de l’application interroge directement l’API Xtream
+en HTTP ou HTTPS. Le catalogue et les fiches peuvent ainsi se charger même quand le fournisseur
+n’autorise pas les requêtes du navigateur. Les refus d’accès du fournisseur restent signalés.
+
+Les [essais Windows et Linux](https://github.com/M4D135/FluxIPTV/actions/runs/50701503509) sur
+`aa31fcf5` ont validé la connexion à un fournisseur HTTP de test sans en-tête CORS. Windows
+a conservé la liste M3U, les favoris, les réglages et la position après redémarrage.
+En local, les essais Electron sur le code extrait des paquets couvrent aussi le retour du
+catalogue Xtream après relance et un refus HTTP 403. Aucun compte réel utilisé.
+
+Les 292 tests JavaScript et les 80 tests Python passent. Sur 724 tests Swift, deux ont été
+ignorés et aucun n’a échoué. Les cinq téléchargements ont été vérifiés intégralement par
+SHA-256. Les annonces Mac et Windows sont signées. Les modules Windows de la 0.9.87 et de
+la 0.9.88 acceptent l’annonce publiée. L’IPA Apple TV reste à signer.
+
 ## 21 décembre · 0.9.87 (131) — Contraste du catalogue, lettre par lettre
 
 Publiée sur [flux.estrasse.fr](https://flux.estrasse.fr/) à 0 h 37 (Paris) depuis `87b61c4c`.
