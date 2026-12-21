@@ -1,5 +1,27 @@
 # Suivi du travail — Dock IPTV (anciennement FLUX IPTV)
 
+## 21 décembre · 0.9.92 (136) — Connexion Xtream et HTTP 521
+
+Publiée sur [flux.estrasse.fr](https://flux.estrasse.fr/) à 3 h 39 (Paris) depuis `579b5e02`.
+L’erreur indique si le compte a pu être vérifié avant l’échec du catalogue et signale
+la redirection observée. Le diagnostic utilise des libellés fixes et ne reprend aucune
+adresse ni donnée du compte. Dans Réglages → Sources sur Windows, une actualisation réussie
+affiche le protocole et la redirection éventuelle. Une liste ouverte depuis le stockage local
+ne suffit pas à valider la connexion.
+
+En cas de 521 sur les catégories, Windows, Linux et Android épargnent au serveur les relances
+automatiques observées après l’échec du catalogue. Sur macOS et Apple TV, le client Xtream
+évite de redemander les sections ayant répondu 521. La cause de la réponse sur l’ASUS reste à
+identifier. Les essais utilisent exclusivement des réponses simulées pour cette erreur.
+
+Les [tests Windows et Linux](https://github.com/M4D135/FluxIPTV/actions/runs/50715134311) sur `24d8a3dc`
+couvrent la connexion directe, la redirection, la réponse après validation du compte et le zapping.
+Le code de `25ceac23` est identique, seul le déclenchement du test change sur la branche de validation.
+Les 301 tests JavaScript, les 80 tests Python et les deux tests Java du relais HTTP passent.
+Sur 725 tests Swift, deux ont été ignorés et aucun n’a échoué. Les cinq téléchargements ont
+été contrôlés par SHA-256. Les modules Windows 0.9.91 et 0.9.92 acceptent l’annonce signée.
+L’IPA Apple TV reste à signer.
+
 ## 21 décembre · 0.9.91 (135) — Zapping sur Windows et erreur HTTP 521
 
 Publiée sur [flux.estrasse.fr](https://flux.estrasse.fr/) à 3 h 23 (Paris) depuis `31e568e4`.
