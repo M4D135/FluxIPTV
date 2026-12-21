@@ -361,6 +361,7 @@ public enum IPTVError: LocalizedError, Sendable {
     case invalidResponse
     case authenticationFailed
     case serverError(Int)
+    case xtreamUnavailable(catalogue: Bool, redirected: Bool, https: Bool)
     case missingCredentials
     case emptyCatalog
     case subscriptionExpired
@@ -378,6 +379,11 @@ public enum IPTVError: LocalizedError, Sendable {
         case .invalidPlaylist: return "La playlist ne contient aucun flux HTTP(S) utilisable."
         case .invalidResponse: return "Le serveur a renvoyé une réponse non reconnue."
         case .authenticationFailed: return "Identifiants Xtream incorrects ou compte non autorisé."
+        case .xtreamUnavailable(let catalogue, let redirected, let https):
+            let stage = catalogue ? "Compte vérifié. Catalogue indisponible." : "Vérification du compte impossible."
+            let scheme = https ? "HTTPS" : "HTTP"
+            let route = redirected ? "Redirection suivie vers \(scheme)." : "Requête \(scheme)."
+            return "HTTP 521 · \(stage) \(route)"
         case .serverError(let code): return "Le serveur a répondu avec l’erreur HTTP \(code)."
         case .missingCredentials: return "Les identifiants de cette source sont introuvables. Reconnectez-la sans la supprimer."
         case .emptyCatalog: return "Aucun contenu trouvé pour cette source."

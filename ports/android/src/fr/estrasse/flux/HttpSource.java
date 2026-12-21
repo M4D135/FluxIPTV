@@ -198,6 +198,11 @@ class HttpSource implements Closeable {
                 String mime = conn.getContentType();
                 mime = mime == null ? "application/octet-stream" : mime.split(";", 2)[0].trim();
                 Response response = new Response(status, mime);
+                if (hops > 0 && rawPath != null && rawPath.endsWith("/player_api.php")) {
+                    response.headers.put("X-Dock-Redirect", "https".equalsIgnoreCase(url.getScheme()) ? "HTTPS" : "HTTP");
+                    response.headers.put("Access-Control-Expose-Headers",
+                        response.headers.get("Access-Control-Expose-Headers") + ", X-Dock-Redirect");
+                }
                 // The sleeve of a film and the logo of a channel may stay in the memory of the page while
                 // it is open: a sleeve already seen was asked of the provider again each time it came back
                 // on screen, and the grid stayed empty meanwhile ("le temps que ça affiche les jaquettes

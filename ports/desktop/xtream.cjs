@@ -115,6 +115,9 @@ async function providerResponse(address, signal, request, confirm) {
   // Pass the body as a stream. No provider headers, cookies, HTML documents
   // or redirects belong to the origin of the installed application.
   const headers = {"Content-Type":"application/json", "Cache-Control":"no-store", "X-Content-Type-Options":"nosniff"};
+  // Report only a redirect we followed ourselves and the final scheme.
+  // Never pass through provider headers, a location or the response body on failure.
+  if (seen.size > 1) headers["X-Dock-Redirect"] = api.protocol === "https:" ? "HTTPS" : "HTTP";
   if (!reply.ok) {
     await reply.body?.cancel();
     return new Response(null, {status:reply.status, headers});

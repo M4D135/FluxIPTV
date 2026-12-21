@@ -138,6 +138,32 @@ test("desktop diagnostics distinguish local failure, aborted import, real HTTP e
 });
 
 const moved = (location, status = 302) => ({location, status, method:"GET"});
+test("521 at sign-in or during catalogue loading exposes only the stage and verified route", async t => {
+  const {loadXtream} = await import("../../web/catalogue.mjs");
+  const original = global.location;
+  global.location = new URL("flux://app/index.html");
+  t.after(() => { if (original === undefined) delete global.location; else global.location = original; });
+  const source = {server:"http://fixture.invalid",username:"demo",password:"private-marker"};
+  const fetch = t.mock.method(global,"fetch");
+  for (const signed of [false,true]) for (const redirected of [false,true]) {
+    const calls = [];
+    fetch.mock.mockImplementation((url,options) => catalogue(new Request(url,options),async address => {
+      const current = new URL(address);
+      const action = current.searchParams.get("action");
+      calls.push(action);
+      if (redirected && current.protocol === "http:") return moved("https://fixture.invalid/player_api.php");
+      if (signed && !action) return Response.json({user_info:{auth:1,status:"Active"}});
+      return new Response("private-marker",{status:521,headers:{"X-Dock-Redirect":"HTTPS","Location":api}});
+    }));
+    const stage = signed ? "Compte vérifié. Catalogue indisponible." : "Vérification du compte impossible.";
+    const route = redirected ? "Redirection suivie vers HTTPS." : "Requête HTTP.";
+    await assert.rejects(loadXtream(source),{status:521,message:`HTTP 521 · ${stage} ${route}`});
+    if (signed) await new Promise(resolve=>setTimeout(resolve,650));
+    assert.equal(calls.filter(action=>!action).length,redirected ? 2 : 1);
+    assert.equal(calls.filter(Boolean).length,signed ? 6 : 0);
+  }
+});
+
 test("an API relocation keeps exactly the original operation and exposes only the new base",async()=>{
   for (const status of [301,302,303,307,308]) {
     const seen = [];
@@ -222,10 +248,12 @@ test("the approved endpoint serves catalogue, playback, and episode details afte
   },async()=>{permissions++;return true;}));
   const source={server:"http://fixture.invalid",username:"demo",password:"demo"};
   const list=await loadXtream(source);
+  assert.equal(list.xtreamRoute,"Redirection suivie vers HTTPS.");
   assert.deepEqual(list.account.endpoints,["https://new.invalid/path/"]);
   assert.equal(list.items.length,3);
   for(const item of list.items.filter(x=>x.kind!=="series")) assert.match(item.url,/^https:\/\/new\.invalid\/path\//);
   const reopened=await loadXtream(source,undefined,undefined,list);
+  assert.equal(reopened.xtreamRoute,undefined, "a cached list has not checked the current route");
   const episodes=await reopened.episodes("series-90");
   assert.match(episodes[0].url,/^https:\/\/new\.invalid\/path\/series\//);
   assert.equal(first,1);

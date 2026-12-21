@@ -1492,12 +1492,13 @@ async function refresh() {
     if (!data.partial) listDate = Date.now();
     void keepList(old);
     render(false, asked);
-  } catch {
+  } catch (error) {
     sync.end();
     if (!job.signal.aborted)
       notice(
         uiText("Actualiser"),
-        uiText("Impossible de mettre à jour le catalogue. La source précédente reste disponible."),
+        error?.status === 521 ? error.message + " " + uiText("La source précédente reste disponible.") :
+          uiText("Impossible de mettre à jour le catalogue. La source précédente reste disponible."),
       );
   } finally { sync.end(); }
 }

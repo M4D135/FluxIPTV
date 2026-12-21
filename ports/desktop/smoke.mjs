@@ -183,6 +183,13 @@ try {
   provider = createServer((request,response)=>{
     const url=new URL(request.url,"http://127.0.0.1");
     if (url.pathname==="/jaquette.png") return response.writeHead(200, {"content-type":"image/png"}).end(picture);
+    if (url.pathname==="/outage/player_api.php")
+      return response.writeHead(302,{Location:"/unavailable/player_api.php"}).end();
+    if (url.pathname==="/unavailable/player_api.php" || url.pathname==="/partial/player_api.php") {
+      if (url.pathname.startsWith("/partial/") && !url.searchParams.has("action"))
+        return response.writeHead(200,{"Content-Type":"application/json"}).end(JSON.stringify({user_info:{auth:1}}));
+      return response.writeHead(521,{"X-Dock-Redirect":"HTTPS"}).end("private-marker");
+    }
     if (url.pathname==="/portal/player_api.php")
       return response.writeHead(302, {Location:"https://other.invalid/new/player_api.php"+url.search}).end();
     if (url.pathname==="/moved/player_api.php") {
@@ -238,6 +245,17 @@ try {
   assert.doesNotMatch(prompts[0][2],/fixture|player_api|username=|password=/);
   assert.deepEqual(asked,[]);
   console.log("Diagnostic de redirection Xtream sans adresse ni identifiants vérifié");
+  for (const [path, expected] of [
+    ["/unavailable", "Vérification du compte impossible. Requête HTTP."],
+    ["/outage", "Vérification du compte impossible. Redirection suivie vers HTTP."],
+    ["/partial", "Compte vérifié. Catalogue indisponible. Requête HTTP."],
+  ]) {
+    await page.locator("#server").fill(endpoint + path);
+    await page.locator("#connect").click();
+    await page.locator("#source-result").filter({hasText:"HTTP 521"}).waitFor();
+    assert.equal(await page.locator("#source-result").innerText(), "HTTP 521 · " + expected);
+  }
+  console.log("HTTP 521 à la vérification, après redirection et après acceptation du compte vérifiés");
   await page.locator("#server").fill(endpoint + "/moved");
   await page.locator("#connect").click();
   // Loading hides the form while the request is still in flight. Its close

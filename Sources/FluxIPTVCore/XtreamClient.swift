@@ -137,6 +137,7 @@ public struct XtreamClient: Sendable {
                 return .success(items)
             } catch {
                 if Task.isCancelled || attempt == 1 { return .failure(error) }
+                if case .xtreamUnavailable? = error as? IPTVError { return .failure(error) }
                 // Asked too often, it answers a little later.
                 let busy = (error as? IPTVError)?.asksToWait == true
                 if !busy, let error = error as? IPTVError, case .serverError(let status) = error,
@@ -420,6 +421,12 @@ public struct XtreamClient: Sendable {
         #endif
         guard let http = response as? HTTPURLResponse else { throw IPTVError.invalidResponse }
         if action == nil && (http.statusCode == 401 || http.statusCode == 403) { throw IPTVError.authenticationFailed }
+        // Tell account verification from a failed catalogue section. Only
+        // fixed labels may reach the UI, never the URL of an account.
+        if http.statusCode == 521, action == nil || ["get_live_streams", "get_vod_streams", "get_series"].contains(action ?? "") {
+            let final = http.url ?? url
+            throw IPTVError.xtreamUnavailable(catalogue: action != nil, redirected: final != url, https: final.scheme?.lowercased() == "https")
+        }
         guard (200...299).contains(http.statusCode) else { throw IPTVError.serverError(http.statusCode) }
         try Task.checkCancellation()
         guard let json = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) else {

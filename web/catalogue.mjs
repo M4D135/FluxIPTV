@@ -309,6 +309,7 @@ export async function loadXtream(
         target.pathname.endsWith("/") && (base.protocol === "http:" || target.protocol === "https:"))
       base.href = target.href;
   }
+  let accountRoute;
   async function request(action, params = {}, activeSignal = signal) {
     const url = new URL("player_api.php", base);
     url.search = new URLSearchParams(auth).toString();
@@ -352,17 +353,30 @@ export async function loadXtream(
       if (error.connectionCode === "REDIRECTION") error.refused = true;
       throw error;
     }
+    // Only the local transport knows which redirects were actually followed.
+    // The form, restore dialog and settings must never receive a provider URL.
+    const redirected = desktop || transportOrigin ? response.headers.get("X-Dock-Redirect") : null;
+    const moved = redirected === "HTTP" || redirected === "HTTPS";
+    const route = moved ? `Redirection suivie vers ${redirected}.` : `Requête ${protocol}.`;
     if (!response.ok) {
       // `refused` marks an account its provider turns away: no other way in is tried with it.
       if (!action && [401, 403, 511].includes(response.status))
         throw Object.assign(new Error(
           `Le fournisseur a refusé l’accès (HTTP ${response.status}). Vérifiez vos identifiants et l’état de votre abonnement.`,
         ), { refused: true });
+      if (response.status === 521 && (!action || catalogTypes.some(type => type.streams === action || type.categories === action))) {
+        const stage = action ? "Compte vérifié. Catalogue indisponible." : "Vérification du compte impossible.";
+        const details = action && accountRoute?.moved && !moved ? accountRoute.text : route;
+        throw Object.assign(new Error(`HTTP 521 · ${stage} ${details}`), { status:521 });
+      }
       throw Object.assign(new Error(
         `Le fournisseur a renvoyé une erreur HTTP ${response.status}.`,
       ), { status: response.status });
     }
-    if (desktop && !action) useEndpoint(response.headers.get("X-Dock-Endpoint"));
+    if (!action) {
+      accountRoute = {text:route, moved};
+      if (desktop) useEndpoint(response.headers.get("X-Dock-Endpoint"));
+    }
     try {
       return await response.json();
     } catch {
@@ -452,8 +466,11 @@ export async function loadXtream(
     let degraded = false;
     const askedCategories = () => request(type.categories)
       .then(providerRows)
-      .catch(async () => {
+      .catch(async error => {
+        // Do not schedule more requests after an unavailable provider or a cancelled import.
+        if (error?.status === 521 || signal?.aborted) { degraded = true; return []; }
         await new Promise(resolve => setTimeout(resolve, 500));
+        if (signal?.aborted) { degraded = true; return []; }
         return request(type.categories)
           .then(providerRows)
           .catch(() => { degraded = true; return []; });
@@ -587,7 +604,7 @@ export async function loadXtream(
   });
   // A catalogue of which a part failed, or whose categories the provider refused, is shown, and
   // asked for again the next time.
-  return { ...catalogue(items), partial: outcomes.some(part =>
+  return { ...catalogue(items), ...(desktop ? {xtreamRoute:accountRoute.text} : {}), partial: outcomes.some(part =>
     part.status === "rejected" || (part.status === "fulfilled" && part.value.degraded)) };
   // What a provider writes of a programme: text in base64, most often.
   function said(value) {

@@ -87,6 +87,25 @@ final class XtreamClientTests: XCTestCase {
         guard case .emptyCatalog? = empty as? IPTVError else { return XCTFail("\(String(describing: empty))") }
     }
 
+    func test521DuringSignInAndAfterSignInAreDistinct() async throws {
+        let server = try XCTUnwrap(URL(string: "http://account.invalid"))
+        for signed in [false, true] {
+            let client = answers { action in
+                if signed && action == nil { return (200, #"{"user_info":{"auth":1}}"#) }
+                return (521, "untrusted")
+            }
+            do {
+                _ = try await client.fetchCatalogSections(server: server, username: "test", password: "marker", sourceID: id)
+                XCTFail("Expected 521")
+            } catch let error as IPTVError {
+                let stage = signed ? "Compte vérifié. Catalogue indisponible." : "Vérification du compte impossible."
+                XCTAssertEqual(error.errorDescription, "HTTP 521 · \(stage) Requête HTTP.")
+            }
+        }
+        let moved = IPTVError.xtreamUnavailable(catalogue: false, redirected: true, https: true)
+        XCTAssertEqual(moved.errorDescription, "HTTP 521 · Vérification du compte impossible. Redirection suivie vers HTTPS.")
+    }
+
     func testProviderStatusAloneCannotReplaceAKeptFiche() async throws {
         let server = try XCTUnwrap(URL(string: "https://account.invalid"))
         let film = try XCTUnwrap(XtreamClient.decodeItems([["name": "Film", "stream_id": 5]], categories: [],

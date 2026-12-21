@@ -83,6 +83,7 @@ export function deskAccount(source, ctx) {
     textCount(source.items.filter(item => item.kind === rooms[room].kind).length, rooms[room].one, rooms[room].many))].join("  ·  ")));
   const terms = accountTerms(source.account);
   if (terms) told.append(el("small", terms, "source-terms"));
+  if (source.xtreamRoute) told.append(el("small", t("Compte Xtream") + " · " + source.xtreamRoute, "source-terms"));
   const again = namedButton(t("Actualiser"), ctx.refresh, "refresh", "action-key");
   again.dataset.refresh = "";
   row.append(icon(source.type === "Xtream Codes" ? "server" : "file"), told, ...sourceKeys(again, () => ctx.edit("active"), ctx.disconnect));

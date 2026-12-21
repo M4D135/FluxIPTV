@@ -32,6 +32,8 @@ public final class HttpSourceTest {
             String data = "";
             responseCode = 200;
             if (path.equals("/entry")) { responseCode = 302; headers.put("Location", "/nested/list"); }
+            else if (path.equals("/player_api.php")) { responseCode = 302; headers.put("Location", "/moved/player_api.php"); }
+            else if (path.equals("/moved/player_api.php")) { responseCode = 521; headers.put("X-Dock-Redirect", "untrusted"); }
             else if (path.equals("/foreign")) { responseCode = 307; headers.put("Location", "http://other.invalid/private"); }
             else if (path.equals("/other-port")) { responseCode = 301; headers.put("Location", "http://provider.invalid:81/private"); }
             else if (path.equals("/loop")) { responseCode = 302; headers.put("Location", "loop"); }
@@ -85,6 +87,11 @@ public final class HttpSourceTest {
         } : null);
         HttpSource source = new HttpSource(URI.create(PROVIDER), "fixture");
         assert !source.accepts(URI.create("https://guessed.flux-source.invalid/media"));
+        HttpSource.Response moved = get(source, "/player_api.php");
+        assert moved.code == 521 && "HTTP".equals(moved.headers.get("X-Dock-Redirect"));
+        assert moved.headers.get("Access-Control-Expose-Headers").contains("X-Dock-Redirect");
+        assert !moved.headers.containsKey("Location");
+        assert !get(source, "/moved/player_api.php").headers.containsKey("X-Dock-Redirect");
         HttpSource.Response list = get(source, "/entry");
         assert list.code == 200;
         String text = new String(read(list.body), StandardCharsets.UTF_8);
