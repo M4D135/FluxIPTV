@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { bestAudio, bufferSteps, cutMemory, hlsSettings, keptCuts, reconnectDelay, streamBuffer } from "../../web/stream-policy.mjs";
+import { bestAudio, bufferSteps, cutMemory, hlsSettings, keptCuts, reconnectDelay, streamBuffer, windowsLiveLoadPolicy } from "../../web/stream-policy.mjs";
 
 test("une chaîne est redemandée tant qu’on reste dessus, de plus en plus espacé, 30 s au plus", () => {
   assert.deepEqual([0, 1, 2, 3, 4, 5, 6, 7, 40].map(n => reconnectDelay(n, true)), [0, 1500, 3000, 6000, 12000, 20000, 30000, 30000, 30000]);
@@ -39,6 +39,29 @@ test("hls.js : patient avec les fragments, la variante à la taille de l’écra
   assert.ok(shaky.maxBufferLength > live.maxBufferLength);
   assert.equal(film.liveSyncDurationCount, undefined);
   assert.ok(film.maxBufferLength >= 30);
+});
+
+test("direct Windows : une 521 arrête les essais HLS, les autres décisions restent celles du lecteur", () => {
+  const policy = { errorRetry:{maxNumRetry:3}, timeoutRetry:{maxNumRetry:2} };
+  const enabled = windowsLiveLoadPolicy(policy, { reconnectLive:true, retries:3 });
+  const retry = enabled.errorRetry.shouldRetry;
+  assert.equal(retry({}, 0, false, {code:521}, true), false);
+  assert.equal(retry({}, 0, false, {code:503}, true), true);
+  assert.equal(retry({}, 3, false, {code:503}, false), false);
+  assert.equal(enabled.timeoutRetry, policy.timeoutRetry);
+  assert.equal(policy.errorRetry.shouldRetry, undefined);
+  const custom = windowsLiveLoadPolicy({ errorRetry:{shouldRetry:() => true} }, null);
+  assert.equal(custom.errorRetry.shouldRetry({}, 0, false, {code:521}, true), false);
+  assert.equal(custom.errorRetry.shouldRetry({}, 0, false, {code:503}, false), true);
+});
+
+test("direct Windows : la reconnexion désactivée coupe aussi les relances internes HLS", () => {
+  const policy = { errorRetry:{maxNumRetry:3}, timeoutRetry:{maxNumRetry:2}, maxLoadTimeMs:5000 };
+  for (const settings of [{reconnectLive:false, retries:3}, {reconnectLive:true, retries:0}]) {
+    assert.deepEqual(windowsLiveLoadPolicy(policy, settings), {errorRetry:null, timeoutRetry:null, maxLoadTimeMs:5000});
+  }
+  assert.equal(policy.errorRetry.maxNumRetry, 3);
+  assert.equal(policy.timeoutRetry.maxNumRetry, 2);
 });
 
 test("la piste audio : la langue voulue, puis le plus de canaux, puis le format le plus riche, Atmos devant", () => {

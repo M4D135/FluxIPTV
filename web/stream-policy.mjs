@@ -70,6 +70,20 @@ export function hlsSettings(live, buffer, mainDesktopPlayer=false) {
   return { ...patient, maxBufferLength: 30 + seconds * 2, maxMaxBufferLength: 120 };
 }
 
+// hls.js retries a manifest inside its loader, before the player learns of the
+// HTTP failure. Only change the per-request policy, never the shared defaults.
+export function windowsLiveLoadPolicy(policy, network) {
+  if (!policy) return policy;
+  if (network?.reconnectLive === false || network?.retries === 0)
+    return {...policy, errorRetry:null, timeoutRetry:null};
+  const retry = policy.errorRetry;
+  if (!retry) return policy;
+  return {...policy, errorRetry:{...retry, shouldRetry(options, count, timeout, response, fallback) {
+    if (response?.code === 521) return false;
+    return retry.shouldRetry?.(options, count, timeout, response, fallback) ?? fallback;
+  }}};
+}
+
 // The richness of a sound format: the more it carries, the higher.
 const formats = [[/truehd|mlp/, 6], [/e-?ac-?3|ec-?3|eac3|dolby digital plus|dd\+/, 5], [/dts/, 4], [/\bac-?3\b|dolby digital/, 3],
   [/aac|mp4a|opus|flac/, 2], [/mp3|mp2|mpga/, 1]];

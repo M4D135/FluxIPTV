@@ -197,6 +197,8 @@ try {
     let json=[];
     if (!action) json={user_info:{auth:1,status:"Active"}};
     else if(action.endsWith("_categories")) json=[{category_id:"1",category_name:"Validation"}];
+    else if(action==="get_live_streams" && process.platform==="win32")
+      json=[1,2].map(n=>({name:"Essai "+n,stream_id:n,category_id:"1"}));
     else if(action==="get_vod_streams") json=[{name:"Film de validation",stream_id:1,category_id:"1",container_extension:"mp4"}];
     else if(action==="get_vod_info") json={info:{plot:"Film de validation",trailer_url:"https://fixture.invalid/bande-annonce.mp4"}};
     response.writeHead(200, {"Content-Type":"application/json"}).end(JSON.stringify(json));
@@ -241,7 +243,48 @@ try {
   // Loading hides the form while the request is still in flight. Its close
   // and the return to Home mark the successful activation of the new source.
   await page.locator("#source-dialog[open]").waitFor({state:"detached"});
-  await page.locator(".room-home #dock [data-room=films]").click();
+  if (process.platform === "win32") {
+    // Change channels during playback. A single 521 must end the attempt, even
+    // when the catalogue advertises a second format for the same channel.
+    const streams = "**/live/fixture/fixture/**";
+    const requests = [];
+    let blocked = true;
+    await page.route(streams, async route => {
+      const file = new URL(route.request().url()).pathname.split("/").pop();
+      const headers = {"access-control-allow-origin":"*", "cache-control":"no-store"};
+      if (/^2\./.test(file)) {
+        requests.push(file);
+        if (blocked) return route.fulfill({status:521, headers, body:""});
+      }
+      const manifest = /^[12]\.m3u8$/.test(file);
+      if (!manifest && !/^direct-[012]\.ts$/.test(file)) return route.abort();
+      const asset = manifest ? "direct.m3u8" : file;
+      const body = await readFile(new URL("../../web/assets/" + asset, import.meta.url));
+      return route.fulfill({headers, body, contentType:manifest ? "application/vnd.apple.mpegurl" : "video/mp2t"});
+    });
+    const playing = () => page.waitForFunction(() => {
+      const video = document.querySelector("#player");
+      return video.currentTime > 0.15 && video.videoWidth > 0 && !video.paused;
+    });
+    await page.locator(".room-home #dock [data-room=direct]").click();
+    await page.locator(".media-grid .media-item").first().click();
+    await playing();
+    await page.keyboard.press("PageDown");
+    await page.locator("#player[data-failed=true]").waitFor({state:"attached",timeout:5000});
+    assert.match(await page.locator("#play-status").innerText(), /HTTP 521/);
+    assert.deepEqual(requests, ["2.m3u8"]);
+    blocked = false;
+    await page.locator("#play-dialog").getByRole("button",{name:"Réessayer",exact:true}).evaluate(button=>button.click());
+    await playing();
+    assert.deepEqual(requests, ["2.m3u8","2.m3u8"]);
+    await page.locator("#play-dialog [data-dismiss]").first().click();
+    await page.locator("#play-dialog").waitFor({state:"hidden"});
+    await page.unroute(streams);
+    await page.locator("#dock [data-room=films]").click();
+    console.log("Zapping Windows, HTTP 521 affichée, une seule requête et reprise manuelle vérifiés");
+  } else {
+    await page.locator(".room-home #dock [data-room=films]").click();
+  }
   await page.getByRole("option",{name:"Film de validation",exact:true}).click();
   await page.locator(".preview-actions .trailer-key").click();
   await page.waitForFunction(()=>{

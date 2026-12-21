@@ -4,7 +4,7 @@ import { choiceOf, formOf, isRadio, liveFailure, liveOrder, picturePatience, sil
   toldAfter, waitingNote } from "./live-opening.mjs";
 import { languageDisplay } from "./locale-names.mjs";
 import { interfaceLocale } from "./interface-language.mjs";
-import { bestAudio, hlsSettings, keptCuts, reconnectDelay, streamBuffer, variantLimit } from "./stream-policy.mjs";
+import { bestAudio, hlsSettings, keptCuts, reconnectDelay, streamBuffer, variantLimit, windowsLiveLoadPolicy } from "./stream-policy.mjs";
 
 // The code HttpSource answers a playlist that names another provider, so the page can say what it
 // does not do instead of a bare status (audit of 0.9.61, finding 3). Kept in step with the Java.
@@ -474,12 +474,14 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
     const asked = devicePlayer(), named = asked === true ? ["device"] : Array.isArray(asked) ? asked : [];
     const there = named.length ? devicePlayers() : [];
     const live = video.dataset.kind === "live";
+    const windowsLive = live && !!globalThis.dockWindows;
     let queue = attempts(video, [address, ...alternatives], named.filter(name => there.includes(name)));
     if (live) queue = liveOrder(queue, autoplay ? memory?.choice(channel) : null);
     let vodReady=false, recoveryCount=0, wasWanted=autoplay;
     const failures = new Map(), outcomes = [], opened = performance.now();
     // What gave its sound only is played again when nothing gives a picture.
     let audible = null, resigned = false, opening = autoplay, shownOnce = false, last = false, rounds = 0, roundAt = performance.now();
+    let serverUnavailable = false;
     const note = () => live && opening && performance.now() - opened >= toldAfter * 1000 ? waitingNote(last) : "";
     if (live && autoplay) told = setTimeout(() => { if (opening) message(note()); }, toldAfter * 1000);
     function next() {
@@ -496,7 +498,7 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
         // more spaced, as long as its viewer stays on it; the screen stays usable meanwhile
         // (« pallier à certains defauts du flux ou bug temporaires », David, 10/12).
         if (performance.now() - roundAt > 60000) rounds = 0;
-        if (live && shownOnce && !denied && (!network || (network.reconnectLive && rounds<network.retries))) {
+        if (live && shownOnce && !denied && !serverUnavailable && (!network || (network.reconnectLive && rounds<network.retries))) {
           freeze();
           if (network) {
             experience.state="reconnecting";
@@ -520,7 +522,8 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
         video.dataset.failed = "true";
         video.dispatchEvent(new Event("fluxplaystate"));
         const details = [...failures.values()].map(f => f.text).join(" · ");
-        if (live && !denied && !shownOnce && outcomes.length) message(liveFailure(outcomes), details);
+        if (serverUnavailable) message("Serveur vidéo indisponible (HTTP 521). Réessayez plus tard ou changez de chaîne.");
+        else if (live && !denied && !shownOnce && outcomes.length) message(liveFailure(outcomes), details);
         else message(denied ? "Le serveur répond HTTP 511. Vérifiez l’accès réseau et les connexions actives de votre abonnement, puis réessayez." :
           failures.size ? "Lecture impossible. " + details : "Lecture impossible. Aucune adresse vidéo compatible.",
         );
@@ -575,6 +578,15 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
       let received = false;
       function failed(reason, status, outcome = {}) {
         if (current !== generation) return;
+        // A 521 is a server response. Trying the same stream with a different
+        // decoder would hide it. Leave manual retry and channel changes usable.
+        if (windowsLive && Number(status) === 521) {
+          serverUnavailable = true;
+          audible = null;
+          queue = [];
+          next();
+          return;
+        }
         if (!live && vodReady && method!=="device" && interactive) {
           holdPosition();
           const transient=outcome.network===true && ![401,403,404,410,451,511].includes(Number(status));
@@ -787,6 +799,7 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
                 resource.protocol = "https:";
                 context.url = resource.href;
               }
+              if (windowsLive) config = {...config, loadPolicy:windowsLiveLoadPolicy(config.loadPolicy, network)};
               super.load(context, config, callbacks);
             }
           }
@@ -803,7 +816,7 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
             if (best >= 0 && best !== engine.audioTrack && !audioChosen) engine.audioTrack = best;
           });
           engine.on(Hls.Events.ERROR, (_event, error) => {
-            if (error.fatal) {
+            if (error.fatal || (windowsLive && error.response?.code === 521)) {
               // A playlist served by one provider naming another: the relay does not chase it, and
               // the page says that instead of blaming the browser or hiding behind a status
               // (audit of 0.9.61, finding 3). VLC reads such a playlist; the page does not follow.
