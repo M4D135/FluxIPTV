@@ -1,14 +1,14 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="fr.estrasse.flux.rust" android:versionCode="1" android:versionName="0.1.0">
+    package="fr.estrasse.flux.rust" android:versionCode="2" android:versionName="0.2.0">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-feature android:name="android.software.leanback" android:required="false"/>
     <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
-    <application android:hasCode="false" android:enableOnBackInvokedCallback="false" android:extractNativeLibs="true"
+    <application android:hasCode="true" android:enableOnBackInvokedCallback="false" android:extractNativeLibs="true"
         android:banner="@drawable/flux_tv_banner" android:icon="@mipmap/flux_launcher"
         android:label="Dock IPTV Rust" android:allowBackup="false"
         android:usesCleartextTraffic="true" android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
-        <activity android:name="android.app.NativeActivity" android:exported="true"
+        <activity android:name=".DockActivity" android:exported="true"
             android:banner="@drawable/flux_tv_banner" android:label="Dock IPTV Rust" android:icon="@mipmap/flux_launcher"
             android:configChanges="orientation|screenLayout|screenSize|smallestScreenSize|density|uiMode|keyboard|keyboardHidden|navigation">
             <meta-data android:name="android.app.lib_name" android:value="dock_android"/>

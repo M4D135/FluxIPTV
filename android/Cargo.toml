@@ -1,6 +1,6 @@
 [package]
 name = "dock-android"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 publish = false
 
@@ -23,3 +23,29 @@ opt-level = "s"
 debug = false
 strip = "symbols"
 panic = "abort"
+
+[dependencies.serde]
+version="1"
+features=["derive"]
+
+[dependencies.ring]
+version="0.17"
+
+[dependencies.flate2]
+version="1"
+
+[dependencies.zeroize]
+version="1"
+
+[dependencies.chrono]
+version="0.4"
+default-features=false
+features=["std"]
+
+[dependencies.base64]
+version="0.22"
+
+[dependencies.reqwest]
+version="0.12"
+default-features=false
+features=["blocking","rustls-tls","gzip"]

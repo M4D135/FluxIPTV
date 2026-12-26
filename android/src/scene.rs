@@ -1,0 +1,889 @@
+//! Static HTML data rendered by Android WebView with scripting and network
+//! access disabled. Rust handles focus, navigation and every action.
+//! Markup and presentation constants follow desktop.mjs and appearance.mjs.
+use super::{
+    browse::{Browser, Entry, PAGE},
+    dock::{self, Bar, Key},
+    house::Member,
+};
+use dock_core::{Item, Kind};
+use std::fmt::Write;
+use std::sync::OnceLock;
+type Map = std::collections::BTreeMap<String, String>;
+pub const ROOMS: [(&str, &str, &str, &str, &str); 6] = [
+    ("direct", "TV", "Télévision", "live", "direct"),
+    ("films", "Films", "Cinéma", "movie", "cinema"),
+    ("series", "Séries", "Vidéoclub", "series", "series"),
+    (
+        "recherche",
+        "Recherche",
+        "Recherche",
+        "search",
+        "recherche-1",
+    ),
+    ("favoris", "Favoris", "Favoris", "star", "favoris-vinyles"),
+    ("reglages", "Réglages", "Réglages", "gear", "reglages-3"),
+];
+pub const THEMES: [(&str, &str); 20] = [
+    ("glass", "Verre"),
+    ("vivid", "Couleurs"),
+    ("smoked", "Fumé"),
+    ("neon", "Néon"),
+    ("floating", "Sans fond"),
+    ("tactile", "Tactile"),
+    ("pebbles", "Galets"),
+    ("frost", "Givre"),
+    ("gel", "Gélule"),
+    ("hills", "Collines"),
+    ("bevel", "Biseaux"),
+    ("eightColor", "Huit couleurs"),
+    ("fourColor", "Quatre couleurs"),
+    ("greenDesk", "Bureau vert"),
+    ("phosphor", "Phosphore"),
+    ("neon90", "Néon 90"),
+    ("nightGlass", "Verre nocturne"),
+    ("artDeco", "Art déco"),
+    ("amber", "Ambre"),
+    ("ceramic", "Céramique"),
+];
+pub const COLORS: [&str; 8] = [
+    "red", "orange", "yellow", "green", "blue", "violet", "pink", "white",
+];
+pub const WALLS: [&str; 27] = [
+    "",
+    "direct",
+    "tv-2",
+    "tv-3",
+    "cinema",
+    "films-2",
+    "series",
+    "series-3",
+    "recherche-1",
+    "recherche-2",
+    "recherche-3",
+    "reglages-1",
+    "reglages-2",
+    "reglages-3",
+    "direct-stade",
+    "direct-regie",
+    "direct-studio",
+    "films-nocturne",
+    "series-enquete",
+    "series-cosmos",
+    "favoris-vinyles",
+    "favoris-festival",
+    "favoris-bibliotheque",
+    "reglages-patch",
+    "store-1",
+    "store-2",
+    "store-3",
+];
+fn escape(s: &str) -> String {
+    s.chars()
+        .take(4000)
+        .collect::<String>()
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;")
+}
+fn icon(name: &str) -> String {
+    static ICONS: OnceLock<Map> = OnceLock::new();
+    let icons = ICONS.get_or_init(|| {
+        serde_json::from_str(include_str!("../../web/assets/icons.json")).unwrap_or_default()
+    });
+    format!(
+        "<i class='symbol' aria-hidden='true'>{}</i>",
+        icons
+            .get(name)
+            .or_else(|| icons.get("file"))
+            .map_or("", String::as_str)
+    )
+}
+fn image(logo: &str) -> Option<&str> {
+    if logo.starts_with("assets/demo/")
+        && logo.ends_with(".png")
+        && logo[12..]
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b".-".contains(&b))
+        && !logo.contains("..")
+    {
+        Some(logo)
+    } else {
+        None
+    }
+}
+pub fn room(b: &Browser) -> usize {
+    if !b.query.is_empty() {
+        3
+    } else {
+        match b.filter {
+            1 => 0,
+            2 => 1,
+            3 => 2,
+            4 | 5 => 4,
+            _ => match b.current().map(|x| x.kind) {
+                Some(Kind::Live) => 0,
+                Some(Kind::Series | Kind::Episode) => 2,
+                _ => 1,
+            },
+        }
+    }
+}
+pub fn lanes(b: &Browser) -> usize {
+    if matches!(b.filter, 0 | 1 | 4 | 5) {
+        5
+    } else {
+        6
+    }
+}
+fn intro(yes: bool) -> String {
+    format!("<section class='welcome'>{}<h1>Bienvenue dans Dock IPTV</h1><p>Chargez votre liste pour retrouver vos chaînes, films et séries.</p><div class='welcome-types'>{}<span>Xtream Codes</span>{}<span>Lien M3U</span>{}<span>Fichier M3U</span></div><span class='captioned-key'><button class='sign-key accent welcome-load {}' aria-label='Charger une liste'>{}</button><span class='key-caption'>Charger une liste</span></span></section>",icon("flux"),icon("server"),icon("link"),icon("file"),if yes{"tv-focus"}else{""},icon("plusbox"))
+}
+pub enum Screen<'a> {
+    Welcome(Option<usize>),
+    Home(usize, &'a str, &'a str, Option<usize>),
+    Fan(usize, &'a str, &'a str, &'a [&'a str], usize),
+    Order(&'a [&'a str], usize),
+    Catalog,
+    Preferences(&'a str, &'a [&'a str], usize),
+    Settings(&'a str, &'a str, &'a [&'a str], usize, &'a str),
+    Details(&'a str, &'a str, &'a [&'a str], usize, &'a str),
+    Source(usize, usize),
+    Typing(&'a str, &'a str, &'a Entry),
+    Loading(&'a str),
+}
+pub struct UI<'a> {
+    pub member: &'a Member,
+    pub bar: &'a Bar,
+    pub browser: &'a Browser,
+    pub scope: &'a str,
+    pub note: &'a str,
+    pub art: &'a Map,
+    pub group: &'a str,
+    pub folder: Option<&'a str>,
+}
+impl UI<'_> {
+    fn title(&self, it: &Item) -> String {
+        if self.member.settings.spoilers
+            && !self.member.completed(&it.id)
+            && it.kind == Kind::Episode
+        {
+            return "Épisode".into();
+        }
+        escape(self.member.title(it))
+    }
+    fn cover(&self, it: &Item, channel: bool, extra: &str) -> String {
+        let title = self.title(it);
+        let img = self
+            .member
+            .settings
+            .visuals
+            .then(|| {
+                self.art
+                    .get(&it.id)
+                    .filter(|s| !s.is_empty())
+                    .map(String::as_str)
+                    .or_else(|| image(&it.logo))
+            })
+            .flatten();
+        let mut pic = String::new();
+        if let Some(url) = img {
+            let _ = write!(pic, "<img src='{}' alt=''>", escape_url(url));
+        }
+        let star = if self.member.library.favorites.contains(&it.id) {
+            "<span class='saved-star' style='display:block'>★</span>"
+        } else {
+            ""
+        };
+        let glyph = if channel { icon("live") } else { String::new() };
+        let seen = if self.member.completed(&it.id) {
+            "<span class='tv-seen'>✓</span>"
+        } else {
+            ""
+        };
+        format!("<span class='sleeve {} {}'>{glyph}<strong>{title}</strong>{pic}{star}{seen}{extra}</span>",if img.is_some(){"pictured"}else{""},if channel{"screen-face"}else{""})
+    }
+    fn dock(&self, focus: Option<usize>, home: bool, active: &str) -> String {
+        let m = self.member;
+        let strength = dock::strength(m);
+        let rooms = m.dock.rooms();
+        let count = if home {
+            self.bar.tiles.len()
+        } else {
+            ROOMS.len()
+        };
+        let size = dock::size(m, count);
+        let full = if m.settings.dock_recent > 3 {
+            "is-full"
+        } else {
+            ""
+        };
+        let skin = if m.settings.dock_liquid {
+            "liquid"
+        } else {
+            "original"
+        };
+        let mut value=format!("<footer id='desk-bar'><nav id='dock' data-skin='{skin}' class='{full}' style='--dock-fit:{size}' aria-label='Dock'>");
+        for i in 0..count {
+            let tile = if home { self.bar.tiles.get(i) } else { None };
+            let mut art = String::new();
+            let (room, label, glyph) =
+                if let Some(tile) = tile.filter(|d| !matches!(d.key, Key::Room(_))) {
+                    if let Some(it) = tile.art().and_then(|n| self.browser.catalog.items.get(n)) {
+                        if m.settings.visuals {
+                            let cover = self
+                                .art
+                                .get(&it.id)
+                                .map(String::as_str)
+                                .filter(|s| !s.is_empty())
+                                .or_else(|| image(&it.logo));
+                            if let Some(url) = cover {
+                                let _ = write!(art, "<img src='{}' alt=''>", escape_url(url));
+                            }
+                        }
+                        if tile.resumable {
+                            if let Some(h) = m.library.history.get(&it.id) {
+                                let progress = h.at.saturating_mul(100) / h.length.max(1);
+                                let _ = write!(
+                                    art,
+                                    "<span class='dock-progress' style='width:{}%'></span>",
+                                    progress.min(100)
+                                );
+                            }
+                        }
+                    }
+                    (String::new(), escape(&tile.label), tile.glyph)
+                } else {
+                    let (room, label, _, glyph, _) = ROOMS[rooms[i]];
+                    let current = if m.settings.dock_liquid && !home && room == active {
+                        " aria-current='page'"
+                    } else {
+                        ""
+                    };
+                    (
+                        format!("data-room='{room}'{current}"),
+                        label.to_owned(),
+                        glyph,
+                    )
+                };
+            let distance = focus.map_or(1., |pos| (pos.abs_diff(i) as f64 / 2.2).min(1.));
+            let scale = 1. + strength * (1. + (std::f64::consts::PI * distance).cos()) / 2.;
+            let sel = if focus == Some(i) { "magnified" } else { "" };
+            let shortcut = if room.is_empty() { "dock-shortcut" } else { "" };
+            let _=write!(value,"<a class='dock-item {sel} {shortcut}' {room} style='--dock-scale:{scale:.4}' aria-label='{label}'><span class='dock-tile'>{}{art}</span><span class='dock-label'>{label}</span></a>",icon(glyph));
+        }
+        value.push_str("</nav></footer>");
+        value
+    }
+    fn fan(
+        &self,
+        index: usize,
+        source: &str,
+        clock: &str,
+        rows: &[&str],
+        selected: usize,
+    ) -> String {
+        let mut out = self.home(index, source, clock, None);
+        let center = (index as f32 + 0.5) / self.bar.tiles.len().max(1) as f32;
+        let distance = (0.5 - center).abs() * 0.8;
+        let margin = 100. * (0.5 - distance);
+        let (side, align) = if center >= 0.5 {
+            ("right", "end")
+        } else {
+            ("left", "start")
+        };
+        let _ = write!(
+            out,
+            "<div class='dock-fan' data-align='{align}' style='{side}:{margin:.2}vw'>"
+        );
+        let start = selected / PAGE * PAGE;
+        for (i, row) in rows.iter().enumerate().skip(start).take(PAGE).rev() {
+            let class = if i == selected { "tv-focus" } else { "" };
+            let glyph = if *row == "Voir dans Favoris" {
+                "star"
+            } else if matches!(self.bar.tiles.get(index).map(|t| &t.key), Some(Key::More)) {
+                self.bar.extra.get(i).map_or("folder", |t| t.glyph)
+            } else {
+                "play"
+            };
+            let _ = write!(
+                out,
+                "<button class='dock-fan-item {class}'>{}<span dir='auto'>{}</span></button>",
+                icon(glyph),
+                escape(row)
+            );
+        }
+        out.push_str("</div>");
+        out
+    }
+    fn order(&self, rows: &[&str], selected: usize) -> String {
+        let sections = [
+            "Sources",
+            "Apparence",
+            "Graphismes",
+            "Dock",
+            "Télécommande",
+            "Vidéo",
+            "Réseau",
+            "Audio et sous-titres",
+            "Bibliothèque",
+            "Profils",
+            "Diagnostic",
+        ];
+        let mut out = self.preferences("", &sections, 3);
+        if let Some(n) = out.find("</header>") {
+            out.truncate(n + 9);
+        }
+        out.push_str("<section class='tv-order'><h2>Icônes et raccourcis</h2><p>↑ ↓ &nbsp; Choisir &nbsp; ← → &nbsp; Déplacer &nbsp; OK &nbsp; Terminer</p>");
+        let start = selected / PAGE * PAGE;
+        for (i, row) in rows.iter().enumerate().skip(start).take(PAGE) {
+            let class = if i == selected { "tv-focus" } else { "" };
+            let (room, glyph) = match self.bar.editable.get(i) {
+                Some(Key::Room(n)) => (ROOMS[*n].0, ROOMS[*n].3),
+                _ => ("", "star"),
+            };
+            let prev = if i == 0 || i == ROOMS.len() {
+                "disabled"
+            } else {
+                ""
+            };
+            let next = if i + 1 == ROOMS.len() || i + 1 == rows.len() {
+                "disabled"
+            } else {
+                ""
+            };
+            let _=write!(out,"<div class='setting-row {class}'><span class='order-label' data-room='{room}'>{}{}</span><div class='inline'><button {prev} aria-label='Avancer'>←</button><button {next} aria-label='Reculer'>→</button></div></div>",icon(glyph),escape(row));
+        }
+        out.push_str("</section></section></section>");
+        out
+    }
+    fn home(&self, index: usize, source: &str, clock: &str, shelf: Option<usize>) -> String {
+        let Some(tile) = self.bar.tiles.get(index) else {
+            return String::new();
+        };
+        let b = self.browser;
+        let total = tile.total;
+        let (heading, title, line) = match tile.key {
+            Key::Room(0) => (
+                "En direct",
+                "Télévision".into(),
+                format!("{total} chaînes en direct"),
+            ),
+            Key::Room(1) => ("Films", "Cinéma".into(), format!("{total} films")),
+            Key::Room(2) => (
+                "Séries",
+                "Vidéoclub".into(),
+                format!("{total} série{}", if total == 1 { "" } else { "s" }),
+            ),
+            Key::Room(3) => (
+                "",
+                "Recherche".into(),
+                "Rechercher un titre ou une catégorie".into(),
+            ),
+            Key::Room(4) => (
+                "Favoris",
+                "Favoris".into(),
+                format!("{total} titres favoris"),
+            ),
+            Key::Room(_) => (
+                "",
+                "Réglages".into(),
+                "Profils, lecture et apparence".into(),
+            ),
+            Key::Folder(_) => (
+                "Dossier",
+                escape(&tile.label),
+                "OK pour ouvrir le dossier".into(),
+            ),
+            Key::More => ("Autres", escape(&tile.label), format!("{total} raccourcis")),
+            Key::Title(ref id) => {
+                let action = if tile.resumable {
+                    "Reprendre"
+                } else if self.member.dock.pins.contains(id) {
+                    "Raccourcis"
+                } else {
+                    "Derniers titres regardés"
+                };
+                (
+                    action,
+                    escape(&tile.label),
+                    tile.art()
+                        .and_then(|n| b.catalog.items.get(n))
+                        .map(|it| escape(&it.group))
+                        .unwrap_or_default(),
+                )
+            }
+        };
+        let mut header = String::new();
+        let (start, visible) = tile.shelf(shelf);
+        let chosen: Vec<_> = visible
+            .iter()
+            .filter_map(|&i| b.catalog.items.get(i))
+            .collect();
+        let active = shelf
+            .and_then(|i| tile.items.get(i))
+            .and_then(|&i| b.catalog.items.get(i));
+        let title = active.map_or(title, |it| self.title(it));
+        let line = active.map_or(line, |it| escape(&it.group));
+        let _=write!(header,"<header id='home-bar'><span class='pill'>{}<strong>DOCK IPTV</strong><span id='home-source'>{}</span></span><time class='pill' id='clock'>{}</time></header>",icon("flux"),escape(source),escape(clock));
+        if chosen.is_empty() {
+            let _=write!(header,"<section class='home-name'><h1 id='room-title'>{title}</h1><p id='room-line'>{line}</p></section>");
+            return header;
+        }
+        let screen = tile.live;
+        let shape = if screen { "screen" } else { "cover" };
+        let _=write!(header,"<section class='home-name over-shelf' style='top:9%;height:15%'><h1 id='room-title'>{title}</h1><p id='room-line'>{line}</p><p id='room-story'></p></section><section class='home-shelf' style='top:26.3%;--cover-w:15.2vw;--cover-h:40.45vh;--screen-w:14.25vw;--screen-h:18.9vh;--plate-w:14.25vw;--plate-h:18.9vh;--u:.09412vh;--screen-text:1'><div class='home-strip'><section class='home-group {shape}'><h2>{heading}</h2><div class='home-columns'>");
+        for (i, it) in chosen.iter().take(if screen { 10 } else { 5 }).enumerate() {
+            if !screen || i % 2 == 0 {
+                header.push_str("<div class='home-column'>");
+            }
+            let selected = if shelf == Some(i + start) {
+                "selected"
+            } else {
+                ""
+            };
+            let _ = write!(
+                header,
+                "<button class='home-tile {shape} {selected}'>{}",
+                self.cover(it, screen, "")
+            );
+            if screen {
+                let _ = write!(
+                    header,
+                    "<strong>{}</strong><small>{}</small>",
+                    self.title(it),
+                    escape(&it.group)
+                );
+            }
+            header.push_str("</button>");
+            if !screen || i % 2 == 1 || i + 1 == chosen.len() {
+                header.push_str("</div>");
+            }
+        }
+        header.push_str("</div></section></div></section>");
+        header
+    }
+    fn catalog(&self) -> String {
+        let b = self.browser;
+        let p = self.member;
+        let idx = if self.folder.is_some() { 4 } else { room(b) };
+        let (_, side, title, _, _) = ROOMS[idx];
+        let title = self.folder.map(escape).unwrap_or_else(|| title.into());
+        let side = if idx == 0 { "Télévision" } else { side };
+        let channels = lanes(b) == 5;
+        let mut out=format!("<section class='workbench catalog'><aside class='sidebar glass'><div class='side-title'><div class='screen-navigation'><button class='sign-key'>{}</button><button class='sign-key'>{}</button></div><h2 class='eyebrow'>{side}</h2><button class='sign-key'>{}</button></div><div><input type='search' placeholder='Filtrer les catégories'></div>",icon("back"),icon("home"),icon("layout"));
+        let all = match b.filter {
+            1 => "Toutes les chaînes",
+            2 => "Tous les films",
+            3 => "Toutes les séries",
+            _ => "Tout",
+        };
+        let mut groups = Vec::<(&str, usize)>::new();
+        if !self.group.is_empty() {
+            groups.push((self.group, 0));
+        }
+        let mut total = 0;
+        let mut stars = 0;
+        let items: Box<dyn Iterator<Item = &Item>> = if self.folder.is_some() {
+            Box::new(b.matches.iter().filter_map(|&i| b.catalog.items.get(i)))
+        } else {
+            Box::new(
+                b.catalog
+                    .items
+                    .iter()
+                    .filter(|i| eligible(p, i, self.scope, idx)),
+            )
+        };
+        for it in items {
+            total += 1;
+            if p.library.favorites.contains(&it.id) {
+                stars += 1;
+            }
+            if it.group.is_empty() {
+                continue;
+            }
+            if let Some((_, n)) = groups.iter_mut().find(|(k, _)| *k == it.group) {
+                *n += 1;
+            } else if groups.len() < 15 {
+                groups.push((&it.group, 1));
+            }
+        }
+        let all = if b.episodes {
+            "Tous les épisodes"
+        } else {
+            all
+        };
+        let _=write!(out,"<button class='region'>{}{}</button><button class='side-row {} function'>{}{all}<small>{total}</small>{}</button><button class='side-row function starred'>{}Favoris<small>{stars}</small></button><h3 class='eyebrow'>Catégories</h3>",icon("globe"),if idx==0{"Tous les pays"}else{"Toutes les langues"},if self.group.is_empty(){"selected"}else{""},icon("grid"),icon("check"),icon("star"));
+        for (g, count) in groups {
+            let _ = write!(
+                out,
+                "<button class='side-row {}'>{}{}<small>{count}</small></button>",
+                if g == self.group { "selected" } else { "" },
+                icon("folder"),
+                escape(g)
+            );
+        }
+        let query = if b.query.is_empty() {
+            match idx {
+                0 => "Rechercher une chaîne",
+                1 => "Rechercher un film",
+                2 => "Rechercher une série",
+                _ => "Rechercher",
+            }
+        } else {
+            &b.query
+        };
+        let count = match idx {
+            0 => "chaînes",
+            1 => "films",
+            2 => "séries",
+            _ => "titres",
+        };
+        let source = if self.scope == "demo" {
+            " · Catalogue local de démonstration"
+        } else {
+            ""
+        };
+        let _=write!(out,"</aside><section class='catalog-content'><div class='catalog-top'><div class='title-block'><h1>{title}</h1><small>{} {count}{source}</small></div><label class='catalog-search'>{}<input type='search' placeholder='{}'></label><button class='sign-key'>{}</button><button class='sign-key'>{}</button><button class='sign-key'>{}</button><button class='catalog-axis'>{}<span>{}</span></button><button class='pill catalog-zones'>{}{}</button></div><div class='catalog-banner' {}>",b.matches.len(),icon("search"),escape(query),icon("search"),icon("list"),icon("refresh"),icon("grid"),if p.settings.horizontal{"Horizontal"}else{"Vertical"},icon("layout"),icon("remote"),if idx==0&&!b.matches.is_empty(){"hidden"}else{""});
+        if let Some(it) = b.current() {
+            let syn = if p.settings.spoilers && !p.completed(&it.id) {
+                String::new()
+            } else {
+                escape(&it.description)
+            };
+            let year = it
+                .id
+                .strip_prefix("demo-film-")
+                .and_then(|n| n.parse::<u8>().ok())
+                .map(|i| {
+                    format!(
+                        "{} · 1 h 48 · Aventure · Drame",
+                        if i % 4 == 1 { "1994" } else { "2011" }
+                    )
+                })
+                .unwrap_or_default();
+            let _ = write!(
+                out,
+                "<p class='eyebrow'>{}</p><h2>{}</h2><p>{year}</p><p class='synopsis'>{syn}</p>",
+                escape(&it.group),
+                self.title(it)
+            );
+        } else {
+            out.push_str(
+                "<h2>Aucun résultat</h2><p>Essayez un autre mot ou changez de catégorie.</p>",
+            );
+        }
+        let cols = lanes(b);
+        let _=write!(out,"</div><div class='grid-stage glass'><div class='media-grid {}' style='grid-template-columns:repeat({cols},minmax(0,1fr))!important'>",if channels{"channels"}else{"posters"});
+        let page = cols
+            * if channels && idx == 0 {
+                4
+            } else if channels {
+                3
+            } else {
+                2
+            };
+        let first = b.selected / page * page;
+        for (n, &i) in b.matches.iter().enumerate().skip(first).take(page) {
+            let it = &b.catalog.items[i];
+            let star = if p.library.favorites.contains(&it.id) {
+                "is-favorite"
+            } else {
+                ""
+            };
+            let num = if channels {
+                format!("<span class='channel-no'>{}</span>", n + 1)
+            } else {
+                String::new()
+            };
+            let sel = if b.selected == n { "true" } else { "false" };
+            let _ = write!(
+                out,
+                "<button class='media-item {star}' aria-selected='{sel}'>{}",
+                self.cover(it, channels, &num)
+            );
+            if channels {
+                let _ = write!(
+                    out,
+                    "<strong>{}</strong><small>{}</small>",
+                    self.title(it),
+                    escape(&it.group)
+                );
+            }
+            out.push_str("</button>");
+        }
+        out.push_str("</div></div></section></section>");
+        out
+    }
+    fn preferences(&self, source: &str, rows: &[&str], selected: usize) -> String {
+        let mut panel=format!("<section class='workbench settings'><aside class='sidebar glass'><div class='side-title'><div class='screen-navigation'><button class='sign-key'>{}</button><button class='sign-key'>{}</button></div>{}<h2 class='eyebrow'>Réglages</h2></div>",icon("back"),icon("home"),icon("gear"));
+        for (i, key) in rows.iter().enumerate() {
+            let glyph = match *key {
+                "Sources" => "server",
+                "Apparence" => "eye",
+                "Graphismes" => "grid",
+                "Dock" => "layout",
+                "Télécommande" => "keyboard",
+                "Vidéo" => "movie",
+                "Réseau" => "globe",
+                "Audio et sous-titres" => "audio",
+                "Diagnostic" => "list",
+                _ => "folder",
+            };
+            let check = if i == selected {
+                icon("check").replace("class='symbol'", "class='symbol settings-check'")
+            } else {
+                String::new()
+            };
+            let _ = write!(
+                panel,
+                "<button class='{}'>{}{}{check}</button>",
+                if selected == i { "selected" } else { "" },
+                icon(glyph),
+                escape(key)
+            );
+        }
+        let section = rows.get(selected).copied().unwrap_or_default();
+        let line = match section {
+            "Sources" => "Vos abonnements et vos playlists.",
+            "Apparence" => "Fonds, thème et sélection.",
+            "Graphismes" => "Qualité d’affichage et fluidité.",
+            "Dock" => "Emplacement, loupe et dossiers.",
+            "Télécommande" => "Touches de navigation et de lecture.",
+            "Vidéo" => "Lecteur, synchronisation et lecture continue.",
+            "Réseau" => "Mémoire tampon et actualisation des listes.",
+            "Audio et sous-titres" => "Langues, volume et décalage.",
+            "Bibliothèque" => "Collection, sauvegarde et historique.",
+            "Profils" => "Profils locaux et contrôle parental.",
+            _ => "Compteurs de lecture et état du décodeur.",
+        };
+        let _=write!(panel,"<small class='version'>Dock IPTV Rust 0.2</small></aside><section class='settings-panel glass'><header class='settings-heading'><h1>{}</h1><p>{line}</p></header>",escape(section));
+        if section == "Sources" {
+            let items = &self.browser.catalog.items;
+            if !items.is_empty() {
+                let count = |kind| items.iter().filter(|i| i.kind == kind).count();
+                let _=write!(panel,"<div class='source-row active-source'>{}<div><strong>{}</strong> <span class='badge cyan'>ACTIVE</span><small>{} chaînes · {} films · {} série(s)</small></div><span class='captioned-key'><button class='sign-key'>{}</button><span class='key-caption'>Actualiser</span></span><button class='sign-key'>{}</button></div>",icon("file"),escape(source),count(Kind::Live),count(Kind::Movie),count(Kind::Series),icon("refresh"),icon("trash"));
+            }
+            let _=write!(panel,"<button class='source-row add-source'>{}<span><strong>Ajouter une source</strong><small>Xtream Codes, lien M3U ou fichier M3U</small></span>{}</button><small class='note'>Les identifiants restent sur cet appareil, dans le stockage choisi pour chaque source.</small>",icon("plus"),icon("next"));
+        } else {
+            let _ = write!(
+                panel,
+                "<button class='source-row add-source'>{}<strong>Ouvrir {}</strong>{}</button>",
+                icon("gear"),
+                escape(section),
+                icon("next")
+            );
+        }
+        panel.push_str("</section></section>");
+        panel
+    }
+    pub fn render(&self, screen: Screen) -> String {
+        let s = &self.member.settings;
+        let (room,home,focus,content)=match screen{
+       Screen::Welcome(f)=>("accueil","room-home is-welcome",f,intro(f.is_none())),
+       Screen::Home(i,source,clock,shelf)=>("accueil","room-home",Some(i),self.home(i,source,clock,shelf)),
+       Screen::Fan(i,source,clock,rows,sel)=>("accueil","room-home",Some(i),self.fan(i,source,clock,rows,sel)),
+       Screen::Order(rows,sel)=>("reglages","",None,self.order(rows,sel)),
+       Screen::Catalog=>(if self.folder.is_some(){"favoris"}else{ROOMS[room(self.browser)].0},"",None,self.catalog()),
+       Screen::Preferences(source,rows,selected)=>("reglages","",None,self.preferences(source,rows,selected)),
+       Screen::Settings(title,subtitle,rows,selected,hint)=>("reglages","",None,settings(title,subtitle,rows,selected,hint)),
+       Screen::Details(title,subtitle,rows,selected,hint)=>{
+          let mut panel=format!("<div id='details' data-layout='film'><div class='detail-top'><button class='sign-key'>{}</button><button class='sign-key'>{}</button><span class='badge orange'>{}</span></div><section class='detail-copy'><h1>{}</h1><div class='tags'>",icon("back"),icon("ellipsis"),ROOMS[room(self.browser)].2,escape(title));
+          let sample=self.browser.current().is_some_and(|it|it.id.starts_with("demo-film-"));
+          let tags=if sample{"2011 · 1 h 48 · Aventure · Drame"}else{subtitle};
+          for tag in tags.split(['·','•']).filter(|x|!x.trim().is_empty()){let _=write!(panel,"<span class='badge'>{}</span>",escape(tag.trim()));}
+          panel.push_str("</div><div class='inline film-actions'><div class='detail-primary-actions'>");
+          for (n,row) in rows.iter().enumerate(){
+             let glyph=if row.contains("favori"){"star"}else if row.starts_with("Synopsis"){"list"}else if row.starts_with("Bande"){"playbox"}else if row.contains("vu"){"checked"}else if row.starts_with("Lire")||row.starts_with("Reprendre")||row.starts_with("Regarder"){"play"}else if row.ends_with("dock"){"layout"}else if row.starts_with("Ranger"){"folder"}else if row.starts_with("Masquer"){"eye"}else if row.starts_with("Corriger"){"pencil"}else if row.starts_with("Réglages"){"gear"}else if row.starts_with("Filtrer"){"search"}else{"ellipsis"};
+             let cls=if n==selected{"tv-focus"}else if glyph=="star"{"favorite-control"}else{""};
+             let _=write!(panel,"<button class='sign-key {cls}' aria-label='{}'>{}</button>",escape(row),icon(glyph));
+          }
+          let chosen=rows.get(selected).copied().unwrap_or_default();
+          let _=write!(panel,"</div></div><small class='tv-action-name'>{}</small><section class='film-synopsis'><h3 class='eyebrow'>Synopsis</h3><p>{}</p></section></section>",escape(chosen),escape(hint));
+          if let Some(item)=self.browser.current(){let _=write!(panel,"<div class='detail-poster'>{}</div>",self.cover(item,false,""));}
+          if sample{panel.push_str("<div class='tv-credits'><span>Réalisation    Alexandre Laurent</span>   ·   <span>Production    Marion Dumas</span>   ·   Camille Morel    ·    Gabriel Martin    ·    Louise Perrin</div>");}
+          panel.push_str("</div>");
+          (ROOMS[room(self.browser)].0,"",None,panel)
+       }
+       Screen::Source(format,sel)=>("reglages","",None,source_form(format,sel)),
+       Screen::Loading(status)=>("accueil","",None,format!("<section class='welcome'><div class='list-panel glass'><h2>{}</h2><progress></progress><p>Retour   Annuler le chargement</p></div></section>",escape(status))),
+       Screen::Typing(title,input,e)=>{
+          let mut keyboard=format!("<section class='welcome'><div class='glass tv-typing'><h2>{}</h2><p>{}</p>",escape(title),escape(input));
+          for row in 0..6{keyboard.push_str("<div>");for col in 0..if row==5{5}else{13}{
+             let _=write!(keyboard,"<button class='{}'>{}</button>",if (e.row,e.col)==(row,col){"tv-focus"}else{""},escape(&e.label(row,col)));
+          }keyboard.push_str("</div>");}
+          keyboard.push_str("<small>Lecture   Valider     Menu   Coller     Retour   Annuler</small></div></section>");
+          ("reglages","",None,keyboard)
+       }
+    };
+        let default = ROOMS
+            .iter()
+            .find(|r| r.0 == room)
+            .map_or("favoris-festival", |r| r.4);
+        let wall = WALLS
+            .get(s.art as usize)
+            .copied()
+            .filter(|s| !s.is_empty())
+            .unwrap_or(default);
+        let dir = if matches!(
+            wall,
+            "direct-stade"
+                | "direct-regie"
+                | "direct-studio"
+                | "films-nocturne"
+                | "series-enquete"
+                | "series-cosmos"
+                | "favoris-vinyles"
+                | "favoris-festival"
+                | "favoris-bibliotheque"
+                | "reglages-patch"
+        ) {
+            "walls"
+        } else {
+            "walls-tv"
+        };
+        let theme = THEMES[s.theme.min(19) as usize].0;
+        let mut style = format!("--profile-text:{}", s.size as f32 / 100.);
+        let pack = if (15..=19).contains(&s.theme) {
+            let pack = [
+                "neon-90",
+                "verre-nocturne",
+                "art-deco",
+                "ambre",
+                "ceramique",
+            ][(s.theme - 15) as usize];
+            let _ = write!(style, ";--pack-plate:url(assets/dock/plate-{pack}.png)");
+            for (i, ic) in ["live", "movie", "series", "search", "favorites", "settings"]
+                .iter()
+                .enumerate()
+            {
+                let _ = write!(
+                    style,
+                    ";--pack-{}:url(assets/dock/{pack}-{ic}.png)",
+                    ROOMS[i].0
+                );
+            }
+            "drawn-pack"
+        } else {
+            ""
+        };
+        let note = if self.note.is_empty() {
+            String::new()
+        } else {
+            format!("<div class='pill tv-note'>{}</div>", escape(self.note))
+        };
+        let dock = if home.is_empty() && !s.dock_visible {
+            String::new()
+        } else {
+            self.dock(focus, !home.is_empty(), room)
+        };
+        let quality = ["quality", "balanced", "fluid"][s.quality.min(2) as usize];
+        let glass = if s.glass { "on" } else { "off" };
+        let visible = if s.dock_visible { "on" } else { "off" };
+        let position = match s.dock_side {
+            1 => "leading",
+            2 => "trailing",
+            _ if s.dock_top => "top",
+            _ => "bottom",
+        };
+        let look = ["halo", "ring", "lift"][s.dock_look.min(2) as usize];
+        let magnify = ["off", "light", "normal", "strong", "maximum"][s.magnify.min(4) as usize];
+        let selection = COLORS[s.selection.min(7) as usize];
+        let motion = if s.no_motion { "off" } else { "on" };
+        let high = if s.contrast { "tv-high" } else { "" };
+        format!("<!doctype html><html lang='fr'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'><meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; style-src file: 'unsafe-inline'; img-src file: data:; form-action 'none'\"><link rel='stylesheet' href='style.css'><style>{}</style></head><body data-quality='{quality}' data-motion='{motion}' data-glass='{glass}' data-theme='{theme}' data-selection='{selection}' data-dock='{visible}' data-dock-position='{position}' data-magnify='{magnify}' data-focus-look='{look}' data-space='{room}' class='android-tv tv-remote {home} {pack} {high}' style='{style}'><div id='wall' aria-hidden='true'><img src='assets/{dir}/{wall}.jpg'></div><div id='shade' aria-hidden='true'></div><main id='main'>{content}</main>{dock}{note}</body></html>",include_str!("tv.css"))
+    }
+}
+fn escape_url(s: &str) -> &str {
+    if image(s).is_some()
+        || s.starts_with("data:image/")
+            && s.bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b";:/,+=-".contains(&c))
+    {
+        s
+    } else {
+        ""
+    }
+}
+fn eligible(p: &Member, it: &Item, scope: &str, index: usize) -> bool {
+    let selected = match index {
+        0 => it.kind == Kind::Live,
+        1 => it.kind == Kind::Movie,
+        2 => it.kind == Kind::Series,
+        4 => p.library.favorites.contains(&it.id),
+        _ => true,
+    };
+    selected && p.visible(it, scope)
+}
+fn buttons(rows: &[&str], selected: usize) -> String {
+    let mut out = "<div class='tv-actions'>".to_string();
+    for (i, row) in rows.iter().enumerate() {
+        let _ = write!(
+            out,
+            "<button class='{}'>{}</button>",
+            if i == selected { "tv-focus" } else { "" },
+            escape(row)
+        );
+    }
+    out.push_str("</div>");
+    out
+}
+fn source_form(mode: usize, sel: usize) -> String {
+    let mut value=format!("<section class='source-layout'><section class='source-intro'>{}<h1 id='source-heading'>Charger une liste</h1><p>Connectez votre propre abonnement ou playlist IPTV.</p><div class='eyebrow'>Type de source</div><div class='switch' aria-label='Type de source'>",icon("server"));
+    for (i, key) in ["Xtream Codes", "URL M3U", "Fichier M3U"]
+        .iter()
+        .enumerate()
+    {
+        let _ = write!(
+            value,
+            "<button type='button' aria-pressed='{}' class='{}'>{key}</button>",
+            mode == i,
+            if i == mode && sel == 0 {
+                "tv-focus"
+            } else {
+                ""
+            }
+        );
+    }
+    value.push_str("</div><small>Les identifiants restent sur cet appareil, dans le stockage choisi pour chaque source.</small></section><form id='source-form' class='glass'>");
+    value.push_str(match mode{
+    0=>"<fieldset data-panel='xtream'><label>Serveur</label><input placeholder='https://serveur.exemple:port'><small>Adresse complète, avec le port si nécessaire. Sans protocole : HTTPS.</small><label>Identifiant</label><input placeholder='Votre identifiant'><label>Mot de passe</label><input placeholder='Votre mot de passe'></fieldset>",
+    1=>"<fieldset data-panel='url'><label>Adresse de la liste</label><input placeholder='https://serveur.exemple/liste.m3u'></fieldset>",
+    _=>"<fieldset data-panel='file'><label>Fichier M3U</label><p>Choisissez une liste sur cet appareil ou sur une clé USB.</p></fieldset>",
+ });
+    value.push_str("<div class='source-actions'>");
+    let action = match mode {
+        0 => "Saisir le compte",
+        1 => "Saisir le lien",
+        _ => "Choisir un fichier",
+    };
+    for (n, title) in [action, "Coller", "Démo", "Annuler"].iter().enumerate() {
+        let _ = write!(
+            value,
+            "<button class='{}' type='button'>{}</button>",
+            if sel == n { "tv-focus" } else { "" },
+            title
+        );
+    }
+    value.push_str("</div><small>← →   Type de source     ↑ ↓   Action     OK   Valider</small></form></section>");
+    value
+}
+fn settings(title: &str, subtitle: &str, rows: &[&str], selected: usize, hint: &str) -> String {
+    let mut panel=format!("<section class='workbench settings'><aside class='sidebar glass'><div class='side-title'><div class='screen-navigation'><button class='sign-key'>{}</button><button class='sign-key'>{}</button></div>{}<h2 class='eyebrow'>Réglages</h2></div>",icon("back"),icon("home"),icon("gear"));
+    for (n, row) in rows.iter().enumerate() {
+        let _ = write!(
+            panel,
+            "<button class='{}'>{}{}</button>",
+            if selected == n { "selected" } else { "" },
+            icon(["server", "image", "audio", "person", "star", "gear"][n % PAGE]),
+            escape(row)
+        );
+    }
+    let _=write!(panel,"<small class='version'>Dock IPTV Rust 0.2</small></aside><section class='tv-choices glass'><h1>{}</h1><p class='eyebrow'>{}</p>{}<small>{}</small></section></section>",escape(title),escape(subtitle),buttons(rows,selected),escape(hint));
+    panel
+}
+#[cfg(test)]
+#[path = "../tests/unit/scene.rs"]
+mod tests;

@@ -1,0 +1,347 @@
+//! Season rail, episode details and the in-player list share the same episode order.
+use super::*;
+fn season_label(group: &str) -> &str {
+    match group.rsplit_once(" · ").map(|p| p.1) {
+        Some("Saison 0") => "Spéciaux",
+        Some(s) => s,
+        None => "Épisodes",
+    }
+}
+impl App {
+    fn seasons(&self) -> Vec<(usize, usize)> {
+        let mut groups = Vec::<(usize, usize)>::new();
+        let mut indices = HashMap::new();
+        for (i, e) in self.episodes.iter().enumerate() {
+            let n = *indices.entry(&e.group).or_insert_with(|| {
+                groups.push((i, 0));
+                groups.len() - 1
+            });
+            groups[n].1 += 1
+        }
+        groups
+    }
+    pub fn episode_name(&self, n: usize) -> String {
+        let e = &self.episodes[n];
+        if self.me().preferences.hide_spoilers {
+            let (_, num) = episode_numbers(e);
+            format!("Épisode {}", num.unwrap_or(n as u32 + 1))
+        } else {
+            e.title.clone()
+        }
+    }
+    pub fn choose_season(&mut self, n: usize) {
+        if let Some(e) = self.episodes.get(n) {
+            self.season = e.group.clone();
+            self.active_episode = n;
+            self.draw_detail();
+            let _ = element(&format!("episode-{n}")).focus();
+        }
+    }
+    fn episode_row(&self, root: &Element, n: usize, playing: Option<usize>, panel: bool) {
+        let item = &self.episodes[n];
+        let key = reference(self.alias(), item);
+        let title = self.episode_name(n);
+        let history = self.me().entry(&key);
+        let watched = history.is_some_and(|h| h.completed);
+        let id = if panel {
+            format!("pick-{n}")
+        } else {
+            format!("episode-{n}")
+        };
+        let b = button(root, &id, "");
+        if Some(n) == playing {
+            attr(&b, "aria-current", "true")
+        }
+        let label = styled(&b, "span", "episode-name", "");
+        let (_, number) = episode_numbers(item);
+        append(
+            &label,
+            "small",
+            &format!("Épisode {}", number.unwrap_or(n as u32 + 1)),
+        );
+        append(&label, "strong", &title);
+        if !panel {
+            if self.demo() {
+                styled(&b, "small", "episode-duration", "42 min");
+            } else if let Some(duration) = minutes(&item.description) {
+                styled(&b, "small", "episode-duration", &format!("{duration} min"));
+            }
+        }
+        let marker = styled(&b, "span", "watch-marker", "");
+        marker.set_hidden(true);
+        if let Some(r) = history {
+            if watched || r.resume() > 0. {
+                marker.set_text_content(Some(&if watched {
+                    "✓".into()
+                } else {
+                    elapsed(r.seconds)
+                }));
+                marker.set_hidden(false)
+            }
+        }
+        if panel {
+            let mark = sign(
+                root,
+                &format!("seen-{n}"),
+                "check",
+                if watched {
+                    "Retirer la marque Vu"
+                } else {
+                    "Marquer comme vu"
+                },
+            );
+            mark.set_class_name("episode-panel-mark");
+            toggle_class(&mark, "is-watched", watched)
+        }
+    }
+    pub fn episode_detail(&self, i: usize, panel: &HtmlElement) {
+        attr(panel, "data-layout", "episodes");
+        let rail = styled(panel, "aside", "series-rail", "");
+        sign(&rail, "dismiss", "back", "Retour");
+        sign(&rail, "more-title", "ellipsis", "Options du titre");
+        self.face(&rail, i, "series-cover", None);
+        let seasons = styled(&rail, "div", "series-seasons", "");
+        attr(&seasons, "aria-label", "Saisons");
+        let mut total = 0;
+        for (n, count) in self.seasons() {
+            let group = &self.episodes[n].group;
+            let b = button(&seasons, &format!("season-{n}"), season_label(group));
+            let number = episode_numbers(&self.episodes[n]).0.unwrap_or_default();
+            attr(&b, "data-season", &number.to_string());
+            append(&b, "small", &count.to_string());
+            pressed(&b.id(), group == &self.season);
+            if group == &self.season {
+                total = count
+            }
+        }
+        let content = styled(panel, "section", "series-episodes", "");
+        styled(&content, "span", "badge kind-series", &tr("Série"));
+        append(&content, "h1", self.title(i));
+        let trailers = styled(&content, "div", "film-action-slot series-trailer", "");
+        if let Some(url) = self
+            .details
+            .get(&i)
+            .and_then(|d| d.trailer.as_ref())
+            .filter(|u| provider::remote(u))
+        {
+            let link = styled(&trailers, "a", "sign-key trailer-key", "");
+            icon(&link, "playbox");
+            attr(&link, "href", url);
+            attr(&link, "target", "_blank");
+            attr(&link, "rel", "noopener noreferrer");
+            attr(&link, "aria-label", "Bande-annonce");
+        }
+        let line = styled(&content, "div", "series-count", "");
+        append(&line, "strong", season_label(&self.season));
+        append(
+            &line,
+            "span",
+            &format!("{total} épisode{}", if total == 1 { "" } else { "s" }),
+        );
+        let fresh = self
+            .me()
+            .followed_series
+            .iter()
+            .find(|f| f.id == self.ids[i])
+            .map_or(0, |f| f.new.len());
+        styled(
+            &content,
+            "p",
+            "series-season-note",
+            &if fresh > 0 {
+                format!("{fresh} nouveaux épisodes")
+            } else {
+                String::new()
+            },
+        );
+        let list = styled(&content, "div", "episode-list", "");
+        for (n, item) in self.episodes.iter().enumerate() {
+            if item.group == self.season {
+                self.episode_row(&list, n, Some(self.active_episode), false)
+            }
+        }
+        styled(panel, "aside", "series-preview", "").set_id("series-preview");
+        self.preview_episode(self.active_episode);
+    }
+    pub fn preview_episode(&self, n: usize) {
+        let (Some(item), Some(i), Some(aside)) = (
+            self.episodes.get(n),
+            self.selected,
+            doc().get_element_by_id("series-preview"),
+        ) else {
+            return;
+        };
+        if let Some(previous) = doc()
+            .query_selector(".episode-list [aria-current]")
+            .ok()
+            .flatten()
+        {
+            let _ = previous.remove_attribute("aria-current");
+        }
+        if let Some(current) = doc().get_element_by_id(&format!("episode-{n}")) {
+            attr(&current, "aria-current", "true")
+        }
+        aside.set_text_content(None);
+        let key = reference(self.alias(), item);
+        let p = self.me();
+        let (season, number) = episode_numbers(item);
+        let code = format!(
+            "S{} · E{}",
+            season.unwrap_or(1),
+            number.unwrap_or(n as u32 + 1)
+        );
+        let still = styled(&aside, "div", "series-still", "");
+        if !p.preferences.hide_spoilers && self.pref().logos && provider::remote(&item.logo) {
+            let img = append(&still, "img", "");
+            attr(&img, "alt", "");
+            attr(&img, "src", &item.logo);
+        }
+        styled(&still, "span", "badge", &code);
+        append(&aside, "h2", &self.episode_name(n));
+        let tags = styled(&aside, "div", "tags", "");
+        if self.demo() {
+            for tag in ["42 min", "2014", "Drame"] {
+                styled(&tags, "span", "badge", &tr(tag));
+            }
+        }
+        if p.resume(&key) > 0. {
+            styled(
+                &tags,
+                "span",
+                "badge",
+                &format!("↺ {}", elapsed(p.resume(&key))),
+            );
+        }
+        let line = styled(&aside, "div", "inline", "");
+        let primary = styled(&line, "div", "detail-primary-actions", "");
+        let keycap = styled(&primary, "span", "captioned-key", "");
+        let b = sign(
+            &keycap,
+            &format!("view-episode-{n}"),
+            "play",
+            &format!("Regarder {code}"),
+        );
+        toggle_class(&b, "accent", true);
+        styled(&keycap, "span", "key-caption", &code);
+        let star = sign(&primary, "star", "star", "Favoris");
+        toggle_class(&star, "favorite-control", true);
+        pressed("star", p.fav(&self.ids[i]));
+        let seen = p.entry(&key).is_some_and(|h| h.completed);
+        let b = sign(
+            &line,
+            &format!("watched-{n}"),
+            if seen { "checkedfull" } else { "checked" },
+            if seen {
+                "Retirer la marque Vu"
+            } else {
+                "Marquer comme vu"
+            },
+        );
+        toggle_class(&b, "episode-watch-toggle", true);
+        sign(&line, "show-episode", "list", "Description complète");
+        if !p.preferences.hide_spoilers {
+            append(&aside, "p", &item.description);
+        }
+    }
+    pub fn episode_panel(&mut self, move_by: i32) {
+        let Some(current) = self.playing_episode() else {
+            return;
+        };
+        let seasons = self.seasons();
+        if seasons.is_empty() {
+            return;
+        }
+        let root = element("episode-panel");
+        root.set_text_content(None);
+        let base = if move_by == 0 {
+            current
+        } else {
+            root.get_attribute("data-first")
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(current)
+        };
+        let index = seasons
+            .iter()
+            .position(|&(i, _)| self.episodes[i].group == self.episodes[base].group)
+            .unwrap_or_default();
+        let chosen = (index as i32 + move_by).rem_euclid(seasons.len() as i32) as usize;
+        let first = seasons[chosen].0;
+        let group = &self.episodes[first].group;
+        attr(&root, "data-first", &first.to_string());
+        let head = styled(&root, "div", "episode-panel-head", "");
+        let prev = sign(&head, "previous-season", "back", "Saison précédente");
+        prev.set_hidden(seasons.len() == 1);
+        prev.set_class_name("");
+        append(&head, "strong", season_label(group));
+        let next = sign(&head, "next-season", "next", "Saison suivante");
+        next.set_hidden(seasons.len() == 1);
+        next.set_class_name("");
+        sign(
+            &head,
+            "hide-episodes",
+            "close",
+            "Fermer la liste des épisodes",
+        );
+        let list = styled(&root, "div", "episode-panel-list", "");
+        for (n, item) in self.episodes.iter().enumerate() {
+            if item.group == *group {
+                let line = styled(&list, "div", "episode-panel-row", "");
+                self.episode_row(&line, n, Some(current), true)
+            }
+        }
+        show("episode-panel", true);
+        let start = if self.episodes[current].group == *group {
+            current
+        } else {
+            first
+        };
+        let _ = element(&format!("pick-{start}")).focus();
+    }
+    pub fn episode_click(&mut self, id: &str) -> bool {
+        if id == "show-episode" {
+            if let Some(e) = self.episodes.get(self.active_episode) {
+                let root = dialog(&self.episode_name(self.active_episode));
+                append(&root, "p", &e.description);
+            }
+            return true;
+        }
+        if id == "episode-menu" {
+            if element("episode-panel").hidden() {
+                self.episode_panel(0)
+            } else {
+                show("episode-panel", false)
+            }
+            return true;
+        }
+        if id == "hide-episodes" {
+            show("episode-panel", false);
+            let _ = element("episode-menu").focus();
+            return true;
+        }
+        if id == "previous-season" || id == "next-season" {
+            self.episode_panel(if id == "next-season" { 1 } else { -1 });
+            return true;
+        }
+        let Some((action, n)) = id.rsplit_once('-') else {
+            return false;
+        };
+        let Ok(n) = n.parse::<usize>() else {
+            return false;
+        };
+        if n >= self.episodes.len() {
+            return false;
+        }
+        match action {
+            "season" => self.choose_season(n),
+            "view-episode" | "pick" => self.episode(n, false),
+            "seen" => {
+                let key = reference(self.alias(), &self.episodes[n]);
+                self.family.me_mut().mark(&key, now());
+                self.save();
+                self.episode_panel(0)
+            }
+            _ => return false,
+        }
+        true
+    }
+}

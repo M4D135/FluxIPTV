@@ -45,7 +45,9 @@ fn main() -> io::Result<()> {
         .env("SDKROOT", sdk_path.trim())
         .env("TVOS_DEPLOYMENT_TARGET", "17.0")
         .env("CARGO_TARGET_DIR", &target)
-        .args(["rustc", "--locked", "-j", "3", "--target", arch]);
+        .args([
+            "rustc", "--bin", "dock-tv", "--locked", "-j", "3", "--target", arch,
+        ]);
     if !sim {
         cargo.arg("--release");
     }
@@ -72,6 +74,9 @@ fn main() -> io::Result<()> {
         "PrivacyInfo.xcprivacy",
     ] {
         fs::copy(f, bundle.join(f))?;
+    }
+    for folder in ["Backdrops", "DockPacks"] {
+        run(Command::new("ditto").arg(folder).arg(bundle.join(folder)))?;
     }
     let fw = bundle.join("Frameworks/VLCKit.framework");
     fs::create_dir_all(&fw)?;

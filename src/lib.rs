@@ -94,3 +94,22 @@ impl Profiles {
         Ok(p)
     }
 }
+
+impl Profiles {
+    pub fn get(&self, name: &str) -> Option<&Library> {
+        self.entries.get(name)
+    }
+    pub fn remove(&mut self, name: &str) -> bool {
+        self.active != name && self.entries.remove(name).is_some()
+    }
+    pub fn rename(&mut self, name: &str) -> Result<(), &'static str> {
+        let name = name.trim();
+        if !valid(name) || self.entries.contains_key(name) {
+            return Err("Nom de profil invalide ou déjà utilisé.");
+        }
+        let previous = self.entries.remove(&self.active).unwrap();
+        self.active = name.to_owned();
+        self.entries.insert(self.active.clone(), previous);
+        Ok(())
+    }
+}

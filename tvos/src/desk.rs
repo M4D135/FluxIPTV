@@ -1,0 +1,461 @@
+use super::*;
+
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub enum Panel {
+    #[default]
+    Home,
+    Browse,
+    Groups,
+    Facets,
+    Detail,
+    Episodes,
+    Guide,
+    Programme,
+    Settings,
+    Studio,
+    Network,
+    Playback,
+    Remote,
+    Lists,
+    ListSettings,
+    Assign,
+    Profiles,
+    Authorize,
+    Pin,
+    Delete,
+    Sources,
+    Connect,
+    Description,
+    Shortcuts,
+    ChangeParent,
+    ConfirmRestore,
+    ChildPermissions,
+    Hidden,
+    Reorder,
+    Folders,
+}
+#[derive(Default)]
+pub struct Desk {
+    pub screen: Panel,
+    pub seasons: Vec<std::ops::Range<usize>>,
+    pub clip: usize,
+    pub season_start: usize,
+    pub episode_start: usize,
+    pub stack: Vec<(Panel, isize, usize)>,
+    pub nav: Navigation,
+    pub result_counts: [usize; 3],
+    pub test_step: usize,
+    pub section: usize,
+    pub scope: usize,
+    pub current: isize,
+    pub zone: usize,
+    pub tab: usize,
+    pub page: usize,
+    pub extra_page: usize,
+    pub search: String,
+    pub group: Option<String>,
+    pub facet: Option<String>,
+    pub list: Option<usize>,
+    pub editing: usize,
+    pub folder: Option<usize>,
+    pub assign: Vec<bool>,
+    pub assign_fav: bool,
+    pub assign_dock: bool,
+    pub pin_target: Option<String>,
+    pub new_pin: bool,
+    pub attempts: u8,
+    pub locked_until: i64,
+    pub confirm: isize,
+    pub draft: Option<[String; 5]>,
+    pub playlist: bool,
+    pub custom_guide: bool,
+    pub source_edit: Option<usize>,
+    pub counts: [usize; 4],
+    pub facets: Vec<(&'static str, usize)>,
+    pub groups: Vec<(String, usize)>,
+    pub group_page: usize,
+    pub group_query: String,
+    pub hidden_groups: Vec<String>,
+    pub quick: Vec<usize>,
+    pub shortcut: Option<String>,
+    pub reorder: usize,
+    pub theme_space: usize,
+    pub last_tag: isize,
+    pub trailer: Option<Item>,
+    pub cursor: Point,
+    pub remembered_tag: isize,
+    pub group_keys: Vec<String>,
+}
+impl Tv {
+    pub fn go(&mut self, screen: Panel, focus: isize) {
+        let s = &mut self.desk;
+        if s.screen != screen {
+            s.stack.push((s.screen, self.focused_tag, s.extra_page));
+            s.extra_page = 0;
+            s.screen = screen;
+        }
+        self.draw(focus)
+    }
+    pub fn remember_place(&mut self) {
+        let d = &mut self.desk;
+        if d.current != 0 && d.screen == Panel::Browse {
+            let tag = if (100..140).contains(&self.focused_tag) {
+                self.focused_tag
+            } else {
+                d.remembered_tag.max(100)
+            };
+            d.nav.positions.insert(
+                d.current,
+                Position {
+                    query: d.search.clone(),
+                    group: d.group.clone(),
+                    filter: d.facet.clone(),
+                    list: d.list,
+                    page: d.page,
+                    tag,
+                },
+            );
+        }
+    }
+    pub fn switch(&mut self, tag: isize) {
+        self.remember_place();
+        self.episode = None;
+        self.replay = None;
+        self.desk.trailer = None;
+        self.desk.shortcut = None;
+        self.fetch_info = None;
+        self.metadata = None;
+        self.desk.stack.clear();
+        self.desk.nav.visit(tag);
+        self.desk.current = tag;
+        self.desk.extra_page = 0;
+        match tag {
+            9 => {
+                self.desk.screen = Panel::Home;
+                self.draw(11)
+            }
+            16 => {
+                self.desk.screen = Panel::Settings;
+                self.desk.section = 0;
+                self.draw(800)
+            }
+            17 => {
+                self.desk.screen = Panel::Sources;
+                self.draw(290)
+            }
+            _ => {
+                let d = &mut self.desk;
+                d.scope = 0;
+                d.section = 0;
+                d.group_page = 0;
+                d.tab = if tag >= 66 {
+                    (tag - 60) as usize
+                } else {
+                    (tag - 10) as usize
+                };
+                let pos = d.nav.positions.get(&tag).cloned().unwrap_or_default();
+                d.search = pos.query;
+                d.group = pos.group;
+                d.facet = pos.filter.or_else(|| {
+                    self.library
+                        .group_filter
+                        .get(&format!("{}-{}", self.source_id, d.tab))
+                        .cloned()
+                });
+                d.list = pos.list.filter(|i| *i < self.library.lists.len());
+                d.page = pos.page;
+                self.open_results(
+                    false,
+                    if tag == 10 && pos.tag == 0 {
+                        29
+                    } else {
+                        pos.tag.max(100)
+                    },
+                );
+            }
+        }
+    }
+    pub fn home(&mut self) {
+        self.switch(9)
+    }
+    pub fn back(&mut self) {
+        self.note.clear();
+        if self.cinema.waiting {
+            self.cinema.waiting = false;
+            self.desk.trailer = None;
+            self.draw(self.focused_tag);
+            return;
+        }
+        if self.pending.take().is_some() {
+            self.draw(self.desk.last_tag);
+            return;
+        }
+        let d = &mut self.desk;
+        if d.screen == Panel::Connect && !d.stack.is_empty() {
+            d.draft = None;
+            d.source_edit = None;
+        }
+        if d.screen == Panel::ListSettings {
+            d.editing = 0
+        }
+        if d.screen == Panel::Hidden {
+            d.stack.pop();
+            self.desk.group = None;
+            return self.open_results(true, 100);
+        }
+        if d.screen == Panel::Episodes {
+            self.episode = None;
+        }
+        if d.screen == Panel::Detail {
+            if d.trailer.take().is_some() {
+                self.draw(27);
+                return;
+            }
+            self.replay = None;
+            if self.episode.take().is_none() {
+                self.metadata = None;
+                self.fetch_info = None;
+            }
+        }
+        if d.screen == Panel::Connect && self.catalog.items.is_empty() && d.stack.is_empty() {
+            return;
+        }
+        if let Some((screen, tag, page)) = d.stack.pop() {
+            d.screen = screen;
+            d.extra_page = page;
+            if screen == Panel::Browse && (d.tab >= 4 || d.list.is_some()) {
+                self.open_results(false, tag);
+                return;
+            }
+            self.draw(tag);
+            return;
+        }
+        if self.catalog.items.is_empty() {
+            d.screen = Panel::Connect;
+            self.draw(1);
+            return;
+        }
+        if d.screen == Panel::Home {
+            return;
+        }
+        if !self.library.settings.back_direct && d.zone != 1 && !self.control(8).is_null() {
+            self.focus_tag(8);
+            return;
+        }
+        self.previous();
+    }
+    pub fn previous(&mut self) {
+        let target = self.desk.nav.back();
+        self.switch(target)
+    }
+    pub fn open_results(&mut self, reset: bool, tag: isize) {
+        let d = &mut self.desk;
+        if reset {
+            d.page = 0
+        }
+        d.extra_page = 0;
+        d.stack.clear();
+        d.screen = Panel::Browse;
+        let key = format!("{}-{}", self.source_id, d.tab);
+        if let Some(code) = &d.facet {
+            self.library.group_filter.insert(key, code.clone());
+        } else {
+            self.library.group_filter.remove(&key);
+        }
+        let q = Query {
+            scope: d.scope,
+            tab: d.tab,
+            source: self.source_id.clone(),
+            text: d.search.clone(),
+            group: d.group.clone(),
+            facet: d.facet.clone(),
+            list: d.list,
+        };
+        let profile = self.library.current.clone();
+        let catalog = self.catalog.clone();
+        let index = self.index.clone();
+        if catalog.items.len() < 3000 {
+            self.result(Reply::Found(search(&catalog, &index, &profile, &q), tag));
+        } else {
+            self.busy(
+                "Recherche…",
+                task(move || Reply::Found(search(&catalog, &index, &profile, &q), tag)),
+            );
+        }
+    }
+    pub fn busy(&mut self, note: &str, pending: Receiver<Reply>) {
+        self.note = note.into();
+        self.pending = Some(pending);
+        self.desk.last_tag = self.focused_tag;
+        self.draw(40);
+    }
+    pub fn refresh_groups(&mut self) {
+        self.desk.group_keys = self
+            .desk
+            .groups
+            .iter()
+            .filter(|(name, _)| {
+                name.to_lowercase()
+                    .contains(&self.desk.group_query.to_lowercase())
+            })
+            .map(|(s, n)| format!("{s}  ·  {n}"))
+            .collect()
+    }
+    pub fn open_title(&mut self, id: usize, immediate: bool) {
+        let Some(i) = self.catalog.items.get(id) else {
+            return;
+        };
+        if !self.library.permits(&self.source_id, i) {
+            self.note = "Titre non autorisé dans ce profil.".into();
+            self.draw(8);
+            return;
+        }
+        self.episode = None;
+        self.replay = None;
+        self.desk.trailer = None;
+        self.metadata = None;
+        self.fetch_info = None;
+        self.episodes.clear();
+        self.selection = id;
+        if i.kind == Kind::Movie {
+            if let Some(src @ Source::Xtream { .. }) = self.source.clone() {
+                let item = i.clone();
+                let (tx, rx) = channel();
+                self.fetch_info = Some(rx);
+                std::thread::spawn(move || {
+                    let _ = tx.send(dock_core::movie_info(&src, &item).ok());
+                });
+            }
+        }
+        if i.kind == Kind::Live && immediate {
+            self.start_video(false);
+        } else {
+            self.go(Panel::Detail, 50);
+        }
+    }
+    pub fn open_episodes(&mut self) {
+        let i = self.item().clone();
+        if self.source_id == "demo" {
+            self.result(Reply::Episodes(Ok((1..=12)
+                .flat_map(|season| {
+                    (1..=16).map(move |ep| Item {
+                        id: format!("demo-series-{season}-{ep}"),
+                        title: if season == 12 && ep == 15 {
+                            "Le chemin du retour".into()
+                        } else {
+                            format!("Les retrouvailles — chapitre {ep}")
+                        },
+                        kind: Kind::Episode,
+                        group: format!("Les saisons · Saison {season}"),
+                        url: "demo".into(),
+                        description: "Un épisode local de démonstration, sans adresse de flux."
+                            .into(),
+                        ..Default::default()
+                    })
+                })
+                .collect())));
+        } else if let Some(src) = self.source.clone() {
+            self.busy(
+                "Chargement des épisodes…",
+                task(move || Reply::Episodes(dock_core::episodes(&src, &i))),
+            )
+        }
+    }
+    pub fn rows(&self) -> usize {
+        match self.desk.screen {
+            Panel::Browse => self.matches.len(),
+            Panel::Groups => self.desk.group_keys.len(),
+            Panel::Facets => self.desk.facets.len(),
+            Panel::Guide => self.schedule().len(),
+            Panel::Lists | Panel::Assign | Panel::ChangeParent => self.library.lists.len(),
+            Panel::Profiles | Panel::ChildPermissions => self.library.others.len(),
+            Panel::Sources => self.sources.entries.len(),
+            Panel::Shortcuts => self.desk.quick.len(),
+            Panel::Hidden => self.desk.hidden_groups.len(),
+            Panel::Folders => self.children().len(),
+            _ => 0,
+        }
+    }
+    pub fn page(&mut self, next: bool, tag: isize) {
+        let len = self.rows();
+        let slots = self.slots();
+        let page = if self.desk.screen == Panel::Browse {
+            &mut self.desk.page
+        } else {
+            &mut self.desk.extra_page
+        };
+        let old = *page;
+        *page = if next {
+            (*page + 1).min(len.saturating_sub(1) / slots)
+        } else {
+            page.saturating_sub(1)
+        };
+        if *page != old {
+            self.draw(tag)
+        }
+    }
+    pub fn guide_request(&mut self) {
+        if !self.schedule().is_empty() {
+            self.open_guide();
+            return;
+        }
+        let url = self
+            .guide_override
+            .clone()
+            .or_else(|| self.catalog.guide_url.clone());
+        let custom = self.guide_override.is_some();
+        let source = self.source.clone();
+        let item = self.catalog.items[self.selection].clone();
+        self.busy(
+            "Chargement du guide…",
+            task(move || {
+                if !custom {
+                    if let Some(src @ Source::Xtream { .. }) = source {
+                        if let Ok(rows) = dock_core::channel_programmes(&src, &item) {
+                            if !rows.is_empty() {
+                                return Reply::Channel(rows);
+                            }
+                        }
+                    }
+                }
+                Reply::Guide(
+                    url.ok_or_else(String::new)
+                        .and_then(|u| dock_core::load_guide(&u)),
+                )
+            }),
+        );
+    }
+    pub fn seek_guide(&mut self, day: isize) {
+        let rows = self.schedule();
+        let clock = if day == 0 {
+            now()
+        } else {
+            day_offset(rows.get(self.program).map_or(now(), |p| p.start), day)
+        };
+        let idx = rows.partition_point(|p| p.start <= clock).saturating_sub(1);
+        self.program = idx;
+        self.desk.extra_page = idx / PAGE;
+        self.draw(100 + (idx % PAGE) as isize)
+    }
+    pub fn setup_guide(&mut self) {
+        let first = self
+            .matches
+            .iter()
+            .copied()
+            .chain(0..self.catalog.items.len())
+            .find(|&i| {
+                self.catalog.items[i].kind == Kind::Live
+                    && self
+                        .library
+                        .permits(&self.source_id, &self.catalog.items[i])
+            });
+        if let Some(id) = first {
+            self.selection = id;
+            self.replay = None;
+            self.episode = None;
+            self.guide_request()
+        } else {
+            self.notice("Aucune chaîne dans cette sélection.")
+        }
+    }
+}

@@ -1,0 +1,867 @@
+use super::*;
+use desktop::{tile, GOLD, TEAL};
+use presentation::destination;
+
+struct Grid {
+    columns: usize,
+    rows: usize,
+    live: bool,
+    left: f64,
+    top: f64,
+    bottom: f64,
+    right: f64,
+    x: f64,
+}
+impl Tv {
+    fn grid(&self) -> Grid {
+        let opt = &self.library.settings;
+        let edge = opt.edge % 5;
+        let left = if edge == 2 { 192. } else { 44. };
+        let right = if edge == 3 { 1728. } else { 1876. };
+        let top = match edge {
+            1 => 183.,
+            4 => 49.,
+            _ => 55.,
+        };
+        let bottom = if edge == 0 { 890. } else { 1050. };
+        let x = left + if opt.hide_sidebar { 86. } else { 345. };
+        let live = self.desk.tab == 1 || self.desk.tab == 0 && self.desk.scope == 1;
+        let columns = if live {
+            if opt.hide_sidebar {
+                6
+            } else {
+                5
+            }
+        } else if edge == 0 {
+            9
+        } else {
+            7
+        };
+        let rows = if live {
+            if edge == 0 || edge == 1 {
+                3
+            } else {
+                4
+            }
+        } else if opt.expanded {
+            1
+        } else {
+            2
+        };
+        Grid {
+            columns,
+            rows,
+            live,
+            left,
+            top,
+            bottom,
+            right,
+            x,
+        }
+    }
+    pub fn slots(&self) -> usize {
+        if self.desk.screen == Panel::Browse {
+            let g = self.grid();
+            g.columns * g.rows
+        } else {
+            PAGE
+        }
+    }
+    pub fn line_choice(
+        &mut self,
+        area: Rect,
+        title: &str,
+        tag: isize,
+        icon: &str,
+        tint: u32,
+        selected: bool,
+    ) -> Obj {
+        let b = self.hit(area, tag, title);
+        let y = area.h / 2. - 10.;
+        if selected || tint == TEAL {
+            panel(
+                b,
+                rect(0., 0., area.w, area.h),
+                tint,
+                if selected { 0.29 } else { 0.09 },
+                12.,
+            );
+        }
+        if !icon.is_empty() {
+            image(
+                b,
+                rect(14., y, 20., 20.),
+                symbol(icon, if matches!(tag, 14 | 461) { GOLD } else { tint }),
+                true,
+            );
+        }
+        lines(
+            b,
+            rect(44., 0., area.w - 75., area.h),
+            title,
+            20.,
+            if selected { 0.42 } else { 0.1 },
+            tint,
+            1,
+        );
+        if selected {
+            image(
+                b,
+                rect(area.w - 25., y, 17., 18.),
+                symbol("checkmark", tint),
+                true,
+            );
+        }
+        b
+    }
+    fn sidebar(&mut self, g: &Grid) {
+        let s = &self.library.settings;
+        let tab = self.desk.tab;
+        let left = g.left + 13.;
+        let top = g.top + 13.;
+        let small = s.hide_sidebar;
+        glass(
+            self.canvas,
+            rect(
+                g.left,
+                g.top,
+                if small { 73. } else { 329. },
+                g.bottom - g.top,
+            ),
+            0x11151e,
+            if is_hd() { 0.86 } else { 0.22 },
+            32.,
+            !is_hd(),
+        );
+        self.glyph(rect(left, top, 39., 39.), 8, "Retour", "chevron.left");
+        self.glyph(
+            rect(
+                left + if small { 0. } else { 46. },
+                top + if small { 49. } else { 0. },
+                39.,
+                39.,
+            ),
+            9,
+            "Accueil",
+            "house.fill",
+        );
+        self.glyph(
+            rect(
+                left + if small { 0. } else { 266. },
+                top + if small { 98. } else { 0. },
+                39.,
+                39.,
+            ),
+            35,
+            if small { "Ouvrir" } else { "Replier" },
+            "sidebar.left",
+        );
+        if small {
+            return;
+        }
+        lines(
+            self.canvas,
+            rect(left + 92., top, 167., 39.),
+            &TABS[tab].to_uppercase(),
+            21.,
+            0.46,
+            GOLD,
+            1,
+        );
+        let mut y = top + 49.;
+        if tab == 0 {
+            label(
+                self.canvas,
+                rect(left + 11., y, 290., 30.),
+                "CHERCHER DANS",
+                16.,
+                0.46,
+                GOLD,
+            );
+            y += 36.;
+            for (n, title) in ["Chaînes", "Films", "Séries"].iter().enumerate() {
+                let count = self.desk.result_counts[n];
+                self.line_choice(
+                    rect(left, y, 304., 50.),
+                    &format!("{title}     {count}"),
+                    460 + n as isize,
+                    destination(11 + n as isize).1,
+                    TEAL,
+                    self.desk.scope == n + 1,
+                );
+                y += 56.;
+            }
+            self.line_choice(
+                rect(left, y + 12., 304., 50.),
+                "Effacer la recherche",
+                463,
+                "xmark.circle",
+                TEAL,
+                false,
+            );
+            y += 82.;
+            for (n, title) in self
+                .library
+                .settings
+                .search_history
+                .iter()
+                .take(6)
+                .cloned()
+                .collect::<Vec<_>>()
+                .iter()
+                .enumerate()
+            {
+                self.line_choice(
+                    rect(left, y, 304., 46.),
+                    title,
+                    470 + n as isize,
+                    "clock",
+                    INK,
+                    false,
+                );
+                y += 49.;
+            }
+            return;
+        }
+        if tab == 1 {
+            let b = self.hit(rect(left, y, 304., 50.), 19, "Guide TV");
+            let card = panel(b, rect(0., 0., 304., 50.), GOLD, 1., 25.);
+            gradient(
+                card,
+                rect(0., 0., 304., 50.),
+                &[(0xffea8c, 0.65), (GOLD, 0.2)],
+                true,
+            );
+            v!(card,"setClipsToBounds:",bool=>true);
+            image(
+                b,
+                rect(91., 11., 27., 26.),
+                symbol("list.and.film", 0x211606),
+                true,
+            );
+            label(
+                b,
+                rect(127., 0., 150., 50.),
+                "Guide TV",
+                22.,
+                0.44,
+                0x211606,
+            );
+            y += 64.;
+        }
+        if tab >= 4 {
+            for (tag, title, icon) in [
+                (14, "Favoris", "star.fill"),
+                (21, "Mes listes", "list.bullet"),
+                (66, "À reprendre", "clock.arrow.circlepath"),
+                (15, "Récents", "clock"),
+                (67, "Déjà vus", "checkmark.circle"),
+                (68, "Épinglés", "pin"),
+                (378, "Dossiers", "folder.fill"),
+                (24, "Profils", "person.2.fill"),
+            ] {
+                self.line_choice(
+                    rect(left, y, 304., 49.),
+                    title,
+                    tag,
+                    icon,
+                    TEAL,
+                    self.desk.current == tag,
+                );
+                y += 55.;
+            }
+            return;
+        }
+        self.line_choice(
+            rect(left, y, 304., 48.),
+            "Filtrer les catégories",
+            31,
+            "magnifyingglass",
+            TEAL,
+            false,
+        );
+        y += 59.;
+        let code = self.desk.facet.as_deref();
+        if g.live || code.is_some() {
+            let name = code
+                .map(|v| facet_name(v, g.live))
+                .unwrap_or("Tous les pays")
+                .to_string();
+            self.line_choice(
+                rect(left, y, 304., 47.),
+                &name,
+                33,
+                "globe",
+                TEAL,
+                code.is_some(),
+            );
+            y += 59.;
+        }
+        let title = if tab == 1 {
+            "Toutes les chaînes"
+        } else if tab == 2 {
+            "Tous les films"
+        } else {
+            "Toutes les séries"
+        };
+        self.line_choice(
+            rect(left, y, 304., 49.),
+            title,
+            36,
+            "square.grid.2x2",
+            TEAL,
+            self.desk.group.is_none(),
+        );
+        y += 55.;
+        self.line_choice(
+            rect(left, y, 304., 49.),
+            "Favoris",
+            14,
+            "star.fill",
+            TEAL,
+            false,
+        );
+        y += 55.;
+        if !g.live {
+            self.line_choice(
+                rect(left, y, 304., 49.),
+                "À reprendre",
+                66,
+                "clock.arrow.circlepath",
+                TEAL,
+                false,
+            );
+            y += 55.;
+        }
+        label(
+            self.canvas,
+            rect(left + 13., y + 5., 212., 33.),
+            "CATÉGORIES",
+            16.,
+            0.58,
+            GOLD,
+        );
+        panel(
+            self.canvas,
+            rect(left + 137., y + 21., 154., 1.),
+            GOLD,
+            0.7,
+            0.,
+        );
+        y += 40.;
+        let fit = ((g.bottom - y - 8.) / 54.).floor() as usize;
+        let start = self.desk.group_page;
+        for (n, (name, count)) in self
+            .desk
+            .groups
+            .iter()
+            .skip(start)
+            .take(fit)
+            .cloned()
+            .collect::<Vec<_>>()
+            .into_iter()
+            .enumerate()
+        {
+            let chosen = self.desk.group.as_ref() == Some(&name);
+            let b = self.line_choice(
+                rect(left, y, 304., 48.),
+                &name,
+                400 + n as isize,
+                "folder",
+                if chosen { TEAL } else { INK },
+                chosen,
+            );
+            if !chosen {
+                let l = lines(
+                    b,
+                    rect(252., 0., 40., 48.),
+                    &count.to_string(),
+                    16.,
+                    0.12,
+                    0xb7bac4,
+                    1,
+                );
+                v!(l,"setTextAlignment:",isize=>2);
+            }
+            y += 54.;
+        }
+    }
+    fn top_bar(&mut self, g: &Grid) {
+        let n = self.matches.len();
+        let tab = self.desk.tab;
+        let title = if tab == 2 { "Cinéma" } else { TABS[tab] };
+        let y = g.top - 7.;
+        let prefix = match tab {
+            1 => "chaîne",
+            2 => "film",
+            3 => "série",
+            _ => "titre",
+        };
+        let line = format!(
+            "{n} {prefix}{} · {}",
+            if n > 1 { "s" } else { "" },
+            self.source_name
+        );
+        let x = g.x;
+        lines(self.canvas, rect(x, y, 338., 40.), title, 27., 0.44, INK, 1);
+        lines(
+            self.canvas,
+            rect(x, y + 38., 340., 30.),
+            &line,
+            17.,
+            0.05,
+            0xbcc0c5,
+            1,
+        );
+        let start = x + if g.live { 373. } else { 345. };
+        panel(
+            self.canvas,
+            rect(start - 8., y + 10., 597., 52.),
+            0x081321,
+            0.48,
+            24.,
+        );
+        self.input(
+            0,
+            rect(start + 40., y + 10., 486., 52.),
+            match tab {
+                1 => "Rechercher une chaîne",
+                2 => "Rechercher un film",
+                3 => "Rechercher une série",
+                _ => "Rechercher",
+            },
+            &self.desk.search.clone(),
+            false,
+            29,
+        );
+        v!(self.fields[0],"setFont:",Obj=>font(20.,0.06));
+        self.glyph(
+            rect(start - 5., y + 14., 44., 44.),
+            30,
+            "Rechercher",
+            "magnifyingglass",
+        );
+        if matches!(tab, 2 | 3) {
+            self.glyph(
+                rect(start + 540., y + 14., 44., 44.),
+                33,
+                "Langues",
+                "globe",
+            );
+        }
+        let (right, margin) = (g.right, 72.);
+        let mut x = right;
+        for (tag, title, sys) in [
+            (466, "Zones", "playpause.fill"),
+            (464, "Sens du défilement", "rectangle.split.2x1"),
+            (60, "Actualiser", "arrow.clockwise"),
+            (34, "Trier", "arrow.up.arrow.down"),
+        ] {
+            x -= margin;
+            self.glyph(rect(x, y + 14., 52., 44.), tag, title, sys);
+        }
+        if !g.live && (g.right - x + 600.) < (g.right - start - 60.) {
+            self.glyph(
+                rect(x - 72., y + 14., 52., 44.),
+                465,
+                "Lire tout le résumé",
+                "text.alignleft",
+            );
+        }
+    }
+    pub fn catalogue(&mut self) {
+        self.layout.custom = true;
+        let c = self.canvas;
+        let g = self.grid();
+        let slots = self.slots();
+        let x = g.x;
+        let width = g.right - x;
+        let spread = self.library.settings.spacing % 3;
+        let gap = [4., 8., 15.][spread];
+        let demo = self.source_id == "demo";
+        if !g.live {
+            let backdrop = panel(c, rect(0., 0., 1920., 1080.), 0x1a232e, 1., 0.);
+            let area = rect(441.6, 0., 1612.8, 907.2);
+            if demo {
+                let scene = panel(backdrop, rect(0., 0., 1920., 1080.), 0, 0., 0.);
+                demo::scenery(scene, if self.desk.tab == 0 { 0 } else { 1 });
+                scale(scene, 0.84);
+                v!(scene,"setCenter:",Point=>Point{x:area.x+area.w/2.,y:area.h/2.});
+            }
+            let art = image(backdrop, area, NIL, false);
+            self.layout.art = Some(art);
+            gradient(
+                backdrop,
+                rect(0., 0., 1590., 1080.),
+                &[
+                    (0x141b25, 1.),
+                    (0x141b25, 1.),
+                    (0x141b25, 0.8),
+                    (0x141b25, 0.36),
+                    (0x141b25, 0.05),
+                    (0x141b25, 0.),
+                ],
+                true,
+            );
+            gradient(
+                backdrop,
+                rect(0., 0., 1920., 164.),
+                &[(0x1a232f, 1.), (0x1a232f, 0.94), (0x1a232f, 0.)],
+                false,
+            );
+            gradient(
+                backdrop,
+                rect(0., 250., 1920., 660.),
+                &[
+                    (0x1a232f, 0.),
+                    (0x1a232f, 0.1),
+                    (0x1a232f, 0.72),
+                    (0x1a232f, 0.95),
+                    (0x1a232f, 1.),
+                ],
+                false,
+            );
+            if let Some(&id) = self.matches.get(self.desk.page * slots) {
+                let y = g.top + 72.;
+                for (offset, h, size, weight, lines_n) in [
+                    (0., 32., 18., 0.46, 1),
+                    (32., 52., 40., 0.45, 1),
+                    (86., 34., 22., 0.29, 1),
+                    (
+                        122.,
+                        if g.rows == 1 { 264. } else { 86. },
+                        21.,
+                        0.07,
+                        if g.rows == 1 { 9 } else { 3 },
+                    ),
+                    (if g.rows == 1 { 390. } else { 209. }, 31., 18., 0.17, 1),
+                ] {
+                    let l = lines(
+                        c,
+                        rect(x, y + offset, width.min(946.), h),
+                        "",
+                        size,
+                        weight,
+                        INK,
+                        lines_n,
+                    );
+                    shadow(l);
+                    if lines_n > 1 {
+                        v!(l,"setAdjustsFontSizeToFitWidth:",bool=>false);
+                    }
+                    self.layout.headline.push(l);
+                }
+                self.headline(id, None);
+            }
+        } else {
+            glass(
+                c,
+                rect(x - 9., g.top + 76., width + 8., g.bottom - g.top - 76.),
+                0x17131f,
+                if is_hd() { 0.78 } else { 0.16 },
+                31.,
+                !is_hd(),
+            );
+        }
+        self.sidebar(&g);
+        self.top_bar(&g);
+        let top = g.top
+            + if g.live {
+                if self.library.settings.edge % 5 == 4 {
+                    99.
+                } else {
+                    112.
+                }
+            } else if g.rows == 1 {
+                504.
+            } else if self.library.settings.edge % 5 == 4 {
+                361.
+            } else {
+                334.
+            };
+        let height = g.bottom - top - 7.;
+        let has_next = (self.desk.page + 1) * slots < self.matches.len();
+        let paging = self.desk.page > 0 || has_next;
+        let pitch = (height - if paging && !g.live { 57. } else { 0. }) / g.rows as f64;
+        let w = (width - 22. - gap * (g.columns - 1) as f64) / g.columns as f64;
+        let h = if g.live {
+            (pitch - 55.).min(w * 9. / 16.)
+        } else {
+            (w * 1.50).min(pitch - 7.)
+        };
+        let first = self.desk.page * slots;
+        let ids = self
+            .matches
+            .iter()
+            .skip(first)
+            .take(slots)
+            .copied()
+            .collect::<Vec<_>>();
+        if ids.is_empty() {
+            label(
+                c,
+                rect(x + 30., top + 40., width - 50., 64.),
+                "Aucun titre dans cette sélection",
+                29.,
+                0.25,
+                INK,
+            );
+        }
+        for (n, id) in ids.into_iter().enumerate() {
+            let (col, row) = if self.library.settings.layout.is_multiple_of(2) {
+                (n % g.columns, n / g.columns)
+            } else {
+                (n / g.rows, n % g.rows)
+            };
+            let item = self.catalog.items[id].clone();
+            let b = self.hit(
+                rect(
+                    x + 12. + col as f64 * (w + gap),
+                    top + row as f64 * pitch,
+                    w,
+                    h + if g.live { 50. } else { 0. },
+                ),
+                100 + n as isize,
+                &item.title,
+            );
+            tile(b, &item, rect(0., 0., w, h), &mut self.art);
+            if g.live {
+                let number = (first + n + 1).to_string();
+                panel(b, rect(6., 6., 32., 23.), 0, 0.6, 12.);
+                center(lines(b, rect(7., 6., 30., 23.), &number, 13., 0.3, INK, 1));
+                lines(
+                    b,
+                    rect(12., h + 3., w - 24., 23.),
+                    &item.title,
+                    17.,
+                    0.34,
+                    INK,
+                    1,
+                );
+                lines(
+                    b,
+                    rect(12., h + 26., w - 24., 20.),
+                    &item.group,
+                    14.,
+                    0.08,
+                    0xb2b1be,
+                    1,
+                );
+            }
+            let key = &self.index.keys[id];
+            if self.library.data.favorites.contains(key) {
+                image(
+                    b,
+                    rect(w - 36., 8., 26., 26.),
+                    symbol("star.fill", GOLD),
+                    true,
+                );
+            }
+            if self.library.watched.contains(key) {
+                image(
+                    b,
+                    rect(w - 36., h - 34., 26., 26.),
+                    symbol("checkmark.circle.fill", TEAL),
+                    true,
+                );
+            }
+            if let Some(a) = self.library.data.history.get(key).filter(|v| v.length > 0) {
+                panel(
+                    b,
+                    rect(0., h - 5., w * (a.at as f64 / a.length as f64).min(1.), 5.),
+                    TEAL,
+                    1.,
+                    2.,
+                );
+            }
+        }
+        if paging && g.live {
+            if self.desk.page > 0 {
+                self.glyph(
+                    rect(g.right - 449., g.top + 8., 46., 44.),
+                    41,
+                    "Page précédente",
+                    "chevron.left",
+                );
+            }
+            if has_next {
+                self.glyph(
+                    rect(g.right - 385., g.top + 8., 46., 44.),
+                    42,
+                    "Page suivante",
+                    "chevron.right",
+                );
+            }
+        } else if paging {
+            self.pagination(self.desk.page, self.matches.len(), x, g.bottom - 62., width);
+        }
+    }
+    pub fn headline(&mut self, id: usize, m: Option<&MovieInfo>) {
+        if self.layout.headline.len() != 5 {
+            return;
+        }
+        let item = &self.catalog.items[id];
+        let demo = item.url == "demo" && item.kind == Kind::Movie;
+        let mut lines = [
+            item.group.to_uppercase(),
+            item.title.clone(),
+            String::new(),
+            item.description.clone(),
+            String::new(),
+        ];
+        if demo {
+            lines[0].push_str(" · AVENTURE");
+            lines[2] = "2024  ·  1 h 58 min  ·  Aventure, Drame     Note 8,4".into();
+            lines[4]="Avec Camille Morel, Gabriel Martin, Louise Perrin     ·     Réalisation  Alexandre Laurent".into();
+        }
+        if let Some(m) = m {
+            lines[2] = [
+                m.release_date.clone(),
+                m.genre.clone(),
+                m.rating
+                    .map_or_else(String::new, |v| format!("Note {v:.1}")),
+            ]
+            .into_iter()
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join("   ·   ");
+            if !m.description.is_empty() {
+                lines[3] = m.description.clone();
+            }
+            lines[4] = [&m.cast, &m.director]
+                .into_iter()
+                .filter(|s| !s.is_empty())
+                .cloned()
+                .collect::<Vec<_>>()
+                .join("    ·    ");
+        }
+        for (&label, text) in self.layout.headline.iter().zip(lines) {
+            v!(label,"setText:",Obj=>string(&text));
+        }
+        if self.layout.focus_index != Some(id) {
+            self.layout.focus_index = Some(id);
+            if let Some(im) = self.layout.art {
+                self.layout.scene = Some((Instant::now(), id, im));
+            }
+        }
+    }
+    pub fn search_field(&mut self) {
+        let value = rust_string(o!(self.fields[0], "text")).trim().to_string();
+        self.desk.search = value.clone();
+        if !value.is_empty() && self.library.settings.history && valid_name(&value).is_some() {
+            let history = &mut self.library.settings.search_history;
+            history.retain(|v| v != &value);
+            history.insert(0, value);
+            history.truncate(6);
+            self.persist();
+        }
+        self.open_results(true, 100)
+    }
+    pub fn catalogue_action(&mut self, tag: isize) {
+        match tag {
+            400..=449 => {
+                self.desk.group = self
+                    .desk
+                    .groups
+                    .get(self.desk.group_page + (tag - 400) as usize)
+                    .map(|p| p.0.clone());
+                self.open_results(true, 100)
+            }
+            460..=462 => {
+                let n = (tag - 459) as usize;
+                self.desk.scope = if n == self.desk.scope { 0 } else { n };
+                self.open_results(true, 100)
+            }
+            463 => {
+                self.desk.search.clear();
+                self.desk.scope = 0;
+                self.open_results(true, 29)
+            }
+            464 => {
+                self.library.settings.layout ^= 1;
+                self.persist();
+                self.draw(464)
+            }
+            465 => {
+                self.library.settings.expanded = !self.library.settings.expanded;
+                self.persist();
+                self.open_results(true, 465)
+            }
+            466 => self.focus_tag(if self.desk.screen == Panel::Browse {
+                if self.desk.zone == 0 {
+                    8
+                } else {
+                    100
+                }
+            } else {
+                800
+            }),
+            467 if !self.library.child => {
+                if let Some(source) = &self.source {
+                    self.desk.source_edit = self
+                        .sources
+                        .entries
+                        .iter()
+                        .position(|v| v.source.id() == source.id());
+                    if self.desk.source_edit.is_some() {
+                        self.confirm(61)
+                    }
+                }
+            }
+            470..=475 => {
+                if let Some(q) = self
+                    .library
+                    .settings
+                    .search_history
+                    .get((tag - 470) as usize)
+                {
+                    self.desk.search = q.clone();
+                    self.open_results(true, 100)
+                }
+            }
+            _ => {}
+        }
+    }
+}
+impl Tv {
+    pub fn move_across_edge(&self, tag: isize, heading: usize) -> Option<isize> {
+        let g = self.grid();
+        if (100..140).contains(&tag) {
+            let slots = self.slots();
+            let n = self
+                .matches
+                .len()
+                .saturating_sub(self.desk.page * slots)
+                .min(slots);
+            let page = if !self.control(42).is_null() {
+                Some(42)
+            } else if !self.control(41).is_null() {
+                Some(41)
+            } else {
+                None
+            };
+            return grid_edge(
+                tag,
+                heading,
+                g.columns,
+                g.rows,
+                n,
+                self.library.settings.layout % 2 == 1,
+                page,
+            );
+        }
+        if heading == 2
+            && self.library.settings.edge.is_multiple_of(5)
+            && self.layout.dock.iter().any(|&(t, _, _, _)| t == tag)
+        {
+            return Some(29);
+        }
+        if heading == 4 && (400..450).contains(&tag) {
+            return Some(8);
+        }
+        if heading == 8 && (400..450).contains(&tag) {
+            return Some(self.desk.remembered_tag.max(100));
+        }
+        None
+    }
+}

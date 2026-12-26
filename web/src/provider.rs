@@ -1,0 +1,365 @@
+//! Browser transport for dock-core. All URLs are produced by the shared core.
+use crate::{status, window};
+use dock_core::{
+    channel_programmes_with, episodes_with, load_with, movie_info_with, parse_xmltv,
+    parse_xtream_guide, Catalog, Guide, Item, Kind, MovieInfo, Programme, Source,
+};
+use js_sys::{Reflect, Uint8Array};
+use std::collections::BTreeMap;
+use wasm_bindgen::prelude::*;
+use wasm_bindgen_futures::JsFuture;
+use web_sys::{
+    AbortController, ReadableStreamDefaultReader, RequestCache, RequestCredentials, RequestInit,
+    RequestRedirect, Response,
+};
+
+pub const MAX_LIST: usize = 48 * 1024 * 1024;
+const MAX_DETAIL: usize = 4 * 1024 * 1024;
+const LIMIT: &str = "La réponse dépasse la limite de taille.";
+const INVALID: &str = "Adresse HTTP(S) invalide.";
+const OFFLINE: &str =
+    "Source inaccessible. Vérifiez le réseau, CORS ou l’adresse finale après redirection.";
+type Reply = Result<(String, Vec<u8>), String>;
+
+pub fn remote(s: &str) -> bool {
+    if s.len() > 32768 || s.chars().any(char::is_control) {
+        return false;
+    }
+    url::Url::parse(s).is_ok_and(|u| {
+        matches!(u.scheme(), "http" | "https")
+            && u.has_host()
+            && u.username().is_empty()
+            && u.password().is_none()
+    })
+}
+pub fn source(raw: &str, user: &str, password: &str, xtream: bool) -> Result<Source, String> {
+    let parsed = Source::parse(raw)?;
+    if !xtream {
+        let url = if let Source::Playlist(url) = parsed {
+            url
+        } else {
+            raw.trim().to_owned()
+        };
+        if !remote(&url) {
+            return Err(INVALID.into());
+        }
+        return Ok(Source::Playlist(url));
+    }
+    if matches!(parsed, Source::Xtream { .. }) && user.is_empty() && password.is_empty() {
+        return Ok(parsed);
+    }
+    let Source::Playlist(server) = parsed else {
+        return Err("Utilisez un lien complet seul ou un serveur avec ses identifiants.".into());
+    };
+    if !remote(&server) || user.trim().is_empty() || password.is_empty() {
+        return Err("Indiquez le serveur, l’identifiant et le mot de passe.".into());
+    }
+    Ok(Source::Xtream {
+        server: server.trim_end_matches('/').to_owned(),
+        username: user.trim().to_owned(),
+        password: password.to_owned(),
+    })
+}
+struct Deadline {
+    id: i32,
+    _handler: Closure<dyn Fn()>,
+}
+impl Deadline {
+    fn new(timeout: i32, task: impl Fn() + 'static) -> Result<Self, String> {
+        let handler = Closure::<dyn Fn()>::new(task);
+        let id = window()
+            .set_timeout_with_callback_and_timeout_and_arguments_0(
+                handler.as_ref().unchecked_ref(),
+                timeout,
+            )
+            .map_err(|_| OFFLINE)?;
+        Ok(Self {
+            id,
+            _handler: handler,
+        })
+    }
+}
+impl Drop for Deadline {
+    fn drop(&mut self) {
+        window().clear_timeout_with_handle(self.id)
+    }
+}
+
+async fn fetch(url: &str, max: usize, outer: &AbortController) -> Reply {
+    if !remote(url) {
+        return Err(INVALID.into());
+    }
+    if outer.signal().aborted() {
+        return Err("Chargement annulé.".into());
+    }
+    let options = RequestInit::new();
+    options.set_cache(RequestCache::NoStore);
+    options.set_credentials(RequestCredentials::Omit);
+    options.set_redirect(RequestRedirect::Error);
+    let ctrl = outer.clone();
+    options.set_signal(Some(&ctrl.signal()));
+    let _deadline = Deadline::new(if max <= MAX_DETAIL { 18000 } else { 90000 }, move || {
+        ctrl.abort()
+    })?;
+    let response = JsFuture::from(window().fetch_with_str_and_init(url, &options))
+        .await
+        .map_err(|_| {
+            if outer.signal().aborted() {
+                "Délai dépassé ou requête annulée."
+            } else {
+                OFFLINE
+            }
+        })?
+        .dyn_into::<Response>()
+        .map_err(|_| OFFLINE)?;
+    if !response.ok() || response.status() == 206 {
+        return Err(format!("Le serveur a répondu HTTP {}.", response.status()));
+    }
+    if response
+        .headers()
+        .get("content-length")
+        .ok()
+        .flatten()
+        .and_then(|s| s.parse::<usize>().ok())
+        .is_some_and(|len| len > max)
+    {
+        return Err(LIMIT.into());
+    }
+    let reader = response
+        .body()
+        .ok_or(OFFLINE)?
+        .get_reader()
+        .dyn_into::<ReadableStreamDefaultReader>()
+        .map_err(|_| OFFLINE)?;
+    let mut bytes = Vec::new();
+    loop {
+        let r = JsFuture::from(reader.read()).await.map_err(|_| OFFLINE)?;
+        if Reflect::get(&r, &"done".into())
+            .ok()
+            .and_then(|v| v.as_bool())
+            .unwrap_or_default()
+        {
+            break;
+        }
+        let data = Reflect::get(&r, &"value".into())
+            .map_err(|_| OFFLINE)?
+            .dyn_into::<Uint8Array>()
+            .map_err(|_| OFFLINE)?;
+        let start = bytes.len();
+        if data.length() as usize > max - start {
+            let _ = reader.cancel();
+            return Err(LIMIT.into());
+        }
+        bytes.resize(start + data.length() as usize, 0);
+        data.copy_to(&mut bytes[start..]);
+    }
+    Ok((response.url(), bytes))
+}
+pub async fn file(file: web_sys::File, limit: usize) -> Result<Vec<u8>, String> {
+    if file.size() > limit as f64 {
+        return Err(LIMIT.into());
+    }
+    let b = JsFuture::from(file.array_buffer())
+        .await
+        .map_err(|_| "Fichier illisible.")?;
+    Ok(Uint8Array::new(&b).to_vec())
+}
+
+/// Core parsers have a synchronous transport argument. First collect their request
+/// addresses, then supply the bounded responses exactly once, without network I/O in the parser.
+fn addresses<T>(
+    run: impl FnOnce(&mut dyn FnMut(&str) -> Reply) -> Result<T, String>,
+) -> Result<Vec<String>, String> {
+    let mut urls = Vec::new();
+    let result = run(&mut |url| {
+        urls.push(url.to_owned());
+        Err("Requête à préparer.".into())
+    });
+    if urls.is_empty() {
+        return Err(result
+            .err()
+            .unwrap_or_else(|| "Aucune requête disponible.".into()));
+    }
+    Ok(urls)
+}
+pub fn parts(source: &Source, account: &[u8]) -> Result<Vec<String>, String> {
+    let mut parts = Vec::new();
+    let mut first = true;
+    let result = load_with(source, |url| {
+        if first {
+            first = false;
+            return Ok((url.into(), account.to_vec()));
+        }
+        parts.push(url.to_owned());
+        Err("Section différée.".into())
+    });
+    if parts.is_empty() {
+        return Err(result.err().unwrap_or_else(|| "Catalogue vide.".into()));
+    }
+    Ok(parts)
+}
+
+pub async fn catalogue(source: &Source, ctrl: &AbortController) -> Result<Catalog, String> {
+    let root = addresses(|get| load_with(source, get))?.remove(0);
+    let limit = if matches!(source, Source::Xtream { .. }) {
+        MAX_DETAIL
+    } else {
+        MAX_LIST
+    };
+    let answer = fetch(&root, limit, ctrl).await?;
+    let mut replies = BTreeMap::new();
+    if matches!(source, Source::Xtream { .. }) {
+        let urls = parts(source, &answer.1)?;
+        let mut total = answer.1.len();
+        for (i, url) in urls.into_iter().enumerate() {
+            if ctrl.signal().aborted() {
+                return Err("Chargement annulé.".into());
+            }
+            status(
+                [
+                    "Télévision · Catégories…",
+                    "Télévision · Chaînes…",
+                    "Films · Catégories…",
+                    "Films · Catalogue…",
+                    "Séries · Catégories…",
+                    "Séries · Catalogue…",
+                ]
+                .get(i)
+                .unwrap_or(&"Chargement…"),
+            );
+            let reply = fetch(&url, MAX_LIST, ctrl).await;
+            if let Ok((_, body)) = &reply {
+                total += body.len();
+                if total > 2 * MAX_LIST {
+                    return Err(LIMIT.into());
+                }
+            }
+            replies.insert(url, reply);
+        }
+    }
+    replies.insert(root, Ok(answer));
+    load_with(source, |url| {
+        replies.remove(url).ok_or("Réponse manquante.")?
+    })
+}
+pub async fn series(
+    source: &Source,
+    it: &Item,
+    ctrl: &AbortController,
+) -> Result<Vec<Item>, String> {
+    if !it.url.is_empty() {
+        return episodes_with(source, it, |_| Err(INVALID.into()));
+    }
+    let url = addresses(|get| episodes_with(source, it, get))?.remove(0);
+    let mut data = Some(fetch(&url, MAX_LIST, ctrl).await?);
+    episodes_with(source, it, |_| data.take().ok_or(INVALID.into()))
+}
+pub async fn movie(
+    source: &Source,
+    it: &Item,
+    ctrl: &AbortController,
+) -> Result<MovieInfo, String> {
+    let url = addresses(|get| movie_info_with(source, it, get))?.remove(0);
+    let mut data = Some(fetch(&url, MAX_DETAIL, ctrl).await?);
+    movie_info_with(source, it, |_| data.take().ok_or(INVALID.into()))
+}
+pub async fn epg(
+    source: &Source,
+    it: &Item,
+    ctrl: &AbortController,
+) -> Result<Vec<Programme>, String> {
+    if it.kind != Kind::Live {
+        return Ok(vec![]);
+    }
+    let urls = addresses(|get| channel_programmes_with(source, it, get))?;
+    for url in urls {
+        if let Ok((_, data)) = fetch(&url, MAX_DETAIL, ctrl).await {
+            if let Ok(v) = parse_xtream_guide(&data) {
+                if !v.is_empty() {
+                    return Ok(v);
+                }
+            }
+        }
+    }
+    Err("Guide de cette chaîne indisponible.".into())
+}
+pub async fn guide(url: &str, ctrl: &AbortController) -> Result<Guide, String> {
+    parse_xmltv(&fetch(url, MAX_LIST, ctrl).await?.1)
+}
+
+pub async fn tmdb(
+    id: u64,
+    series: bool,
+    key: &str,
+    lang: &str,
+    ctrl: &AbortController,
+) -> Result<MovieInfo, String> {
+    if id == 0 || key.len() != 32 || !key.bytes().all(|c| c.is_ascii_hexdigit()) {
+        return Err("Saisissez une clé TMDB v3 et un identifiant valides.".into());
+    }
+    let family = if series { "tv" } else { "movie" };
+    let url=format!("https://api.themoviedb.org/3/{family}/{id}?api_key={key}&language={lang}&append_to_response=videos,credits&include_video_language={lang},en,null");
+    let data: serde_json::Value = serde_json::from_slice(&fetch(&url, MAX_DETAIL, ctrl).await?.1)
+        .map_err(|_| "Fiche TMDB illisible.")?;
+    let field = |key: &str| data[key].as_str().unwrap_or_default().to_owned();
+    let cast = data["credits"]["cast"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v["name"].as_str())
+        .take(10)
+        .collect::<Vec<_>>()
+        .join(", ");
+    let director = data["credits"]["crew"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|r| r["job"] == "Director")
+        .and_then(|r| r["name"].as_str())
+        .unwrap_or_default()
+        .to_owned();
+    let genre = data["genres"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v["name"].as_str())
+        .collect::<Vec<_>>()
+        .join(" · ");
+    let trailer = data["videos"]["results"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|v| {
+            v["site"] == "YouTube"
+                && (v["type"] == "Trailer" || v["type"] == "Teaser")
+                && (v["iso_639_1"] == lang || v["iso_639_1"] == "en")
+        })
+        .filter_map(|v| v["key"].as_str())
+        .find(|id| {
+            id.len() == 11
+                && id
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
+        })
+        .map(|id| format!("https://www.youtube.com/watch?v={id}"));
+    Ok(MovieInfo {
+        director,
+        cast,
+        genre,
+        tmdb_id: Some(id),
+        trailer,
+        description: field("overview"),
+        original_title: field(if series {
+            "original_name"
+        } else {
+            "original_title"
+        }),
+        release_date: field(if series {
+            "first_air_date"
+        } else {
+            "release_date"
+        }),
+        rating: data["vote_average"].as_f64().map(|n| n as f32),
+        ..Default::default()
+    })
+}

@@ -1,0 +1,1818 @@
+//! Browser media clock, decoder ownership and recovery. No provider URLs in the UI or history.
+use super::*;
+use dock_playback::{Action, Sample, Watch};
+use js_sys::{Array, Function, Object, Reflect};
+use wasm_bindgen_futures::JsFuture;
+type J<T> = Result<T, JsValue>;
+fn get(obj: &JsValue, key: &str) -> JsValue {
+    Reflect::get(obj, &key.into()).unwrap_or_default()
+}
+fn put(obj: &JsValue, key: &str, val: impl Into<JsValue>) {
+    let _ = Reflect::set(obj, &key.into(), &val.into());
+}
+fn num(obj: &JsValue, key: &str) -> f64 {
+    get(obj, key).as_f64().unwrap_or_default()
+}
+fn string(obj: &JsValue, key: &str) -> String {
+    get(obj, key).as_string().unwrap_or_default()
+}
+fn call(obj: &JsValue, key: &str, args: &[&JsValue]) -> J<JsValue> {
+    let f = get(obj, key).dyn_into::<Function>()?;
+    let a = Array::new();
+    for v in args {
+        a.push(v);
+    }
+    f.apply(obj, &a)
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Engine {
+    Native,
+    Hls,
+    Ts,
+}
+impl Engine {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Native => "HTML5",
+            Self::Hls => "HLS",
+            Self::Ts => "MPEG-TS",
+        }
+    }
+}
+pub fn candidates(url: &str, live: bool, engine: &str, native_hls: bool) -> Vec<Engine> {
+    use Engine::*;
+    if url == "demo:video" {
+        return vec![Native];
+    }
+    if !provider::remote(url) {
+        return vec![];
+    }
+    let Ok(parsed) = url::Url::parse(url) else {
+        return vec![];
+    };
+    let path = parsed.path().to_ascii_lowercase();
+    let fmt = parsed
+        .query_pairs()
+        .find(|(k, _)| k == "output")
+        .map(|(_, v)| v.to_ascii_lowercase())
+        .unwrap_or_default();
+    let hls = path.ends_with(".m3u8") || matches!(fmt.as_str(), "hls" | "m3u8");
+    let ts = path.ends_with(".ts") || path.ends_with(".m2ts") || fmt == "ts";
+    match engine {
+        "native" => vec![Native],
+        "hls" => vec![Hls, Native],
+        "ts" => vec![Ts, Native],
+        _ if hls && native_hls && !live => vec![Native, Hls],
+        _ if hls => vec![Hls, Native],
+        _ if ts => vec![Ts, Native],
+        _ if live => vec![Native, Hls, Ts],
+        _ => vec![Native],
+    }
+}
+pub fn reconnect(attempt: usize, live: bool) -> Option<i64> {
+    let times = [0, 1500, 3000, 6000, 12000, 20000, 30000];
+    (live || attempt < 6).then(|| times[attempt.min(6)])
+}
+struct EngineHandle {
+    obj: JsValue,
+    _on_error: Closure<dyn Fn(JsValue, JsValue)>,
+}
+impl Drop for EngineHandle {
+    fn drop(&mut self) {
+        let _ = call(&self.obj, "destroy", &[]);
+    }
+}
+fn bind(
+    media: HtmlVideoElement,
+    engine: Engine,
+    url: &str,
+    live: bool,
+    fail: Rc<Cell<bool>>,
+    seconds: u32,
+    history: u32,
+) -> J<Option<EngineHandle>> {
+    let config = Object::new();
+    put(&config, "enableWorker", false);
+    let (obj, error_event) = match engine {
+        Engine::Native => {
+            if url == "demo:video" {
+                media.set_src(
+                    &element("sample")
+                        .get_attribute("content")
+                        .ok_or(JsValue::NULL)?,
+                )
+            } else {
+                media.set_src(url)
+            }
+            media.load();
+            return Ok(None);
+        }
+        Engine::Hls => {
+            let api = get(&window(), "Hls");
+            if call(&api, "isSupported", &[])?.as_bool() != Some(true) {
+                return Err(JsValue::NULL);
+            }
+            put(&config, "maxBufferLength", seconds);
+            if !live || history > 0 {
+                put(&config, "backBufferLength", if live { history } else { 90 });
+            }
+            put(&config, "maxMaxBufferLength", seconds.max(60));
+            put(&config, "lowLatencyMode", false);
+            let obj =
+                Reflect::construct(&api.clone().dyn_into::<Function>()?, &Array::of1(&config))?;
+            (obj, get(&get(&api, "Events"), "ERROR"))
+        }
+        Engine::Ts => {
+            let api = get(&window(), "mpegts");
+            put(&get(&api, "LoggingControl"), "enableAll", false);
+            let src = Object::new();
+            put(&src, "type", "mpegts");
+            put(&src, "url", url);
+            put(&src, "isLive", live);
+            put(&config, "autoCleanupSourceBuffer", history > 0);
+            put(&config, "autoCleanupMaxBackwardDuration", history + 20);
+            put(&config, "autoCleanupMinBackwardDuration", history);
+            let obj = call(&api, "createPlayer", &[&src, &config])?;
+            (obj, get(&get(&api, "Events"), "ERROR"))
+        }
+    };
+    let handler = Closure::<dyn Fn(JsValue, JsValue)>::new(move |_, data: JsValue| {
+        if engine == Engine::Ts || get(&data, "fatal").as_bool() == Some(true) {
+            fail.set(true)
+        }
+    });
+    let handle = EngineHandle {
+        obj,
+        _on_error: handler,
+    };
+    call(
+        &handle.obj,
+        "on",
+        &[&error_event, handle._on_error.as_ref()],
+    )?;
+    if engine == Engine::Hls {
+        call(&handle.obj, "attachMedia", &[&media])?;
+        call(&handle.obj, "loadSource", &[&url.into()])?;
+    } else {
+        call(&handle.obj, "attachMediaElement", &[&media])?;
+        call(&handle.obj, "load", &[])?;
+    }
+    Ok(Some(handle))
+}
+#[derive(Clone)]
+struct Track {
+    code: String,
+    label: String,
+    forced: bool,
+}
+fn tracks(obj: &JsValue, key: &str) -> Vec<Track> {
+    let list = get(obj, key);
+    (0..(num(&list, "length") as usize).min(128))
+        .map(|i| {
+            let track = get(&list, &i.to_string());
+            let code = ["lang", "language"]
+                .map(|k| string(&track, k))
+                .into_iter()
+                .find(|s| !s.is_empty())
+                .unwrap_or_default();
+            let label = ["name", "label", "language", "lang"]
+                .map(|k| string(&track, k))
+                .into_iter()
+                .find(|s| !s.is_empty())
+                .unwrap_or_else(|| format!("Piste {}", i + 1));
+            Track {
+                code,
+                label,
+                forced: get(&track, "forced").as_bool() == Some(true)
+                    || string(&track, "kind") == "forced",
+            }
+        })
+        .collect()
+}
+fn track_index(rows: &[Track], preferred: &str, mode: &str) -> Option<usize> {
+    let tag = preferred.split('-').next().unwrap_or_default();
+    rows.iter().position(|t| {
+        (mode != "forced" || t.forced || fold(&t.label).contains("forc"))
+            && (matches!(tag, "auto" | "original")
+                || t.code.eq_ignore_ascii_case(preferred)
+                || t.code
+                    .split('-')
+                    .next()
+                    .is_some_and(|s| s.eq_ignore_ascii_case(tag)))
+    })
+}
+#[derive(Clone)]
+struct Media {
+    index: usize,
+    item: Item,
+    key: String,
+    parent: Option<String>,
+    episode: Option<usize>,
+    replay: bool,
+    urls: Vec<String>,
+}
+impl Media {
+    fn live(&self) -> bool {
+        self.item.kind == Kind::Live && !self.replay
+    }
+}
+pub struct Playback {
+    network: Connection,
+    wait_play: bool,
+    media: Media,
+    plan: Vec<(usize, Engine)>,
+    step: usize,
+    attempt: usize,
+    at: i64,
+    failed: Rc<Cell<bool>>,
+    handle: Option<EngineHandle>,
+    ready: bool,
+    watch: Watch,
+    started: i64,
+    last_advance: i64,
+    last_save: i64,
+    position: f64,
+    requested: f64,
+    stable: i64,
+    track_counts: (usize, usize, usize),
+    manual_audio: bool,
+    manual_sub: bool,
+    blocked: Rc<Cell<bool>>,
+    stopped: bool,
+    drift: u8,
+    resynced: u8,
+    last_drift: i64,
+    last_frames: u64,
+    last_lost: u64,
+    quality_reduced: bool,
+    frame_mark: i64,
+    thumbnails: preview::Frames,
+}
+thread_local! {
+ static OBSERVED:Cell<(i64,f64)>=const{Cell::new((0,0.))};
+ static FRAME_PENDING:Cell<i64>=const{Cell::new(0)};
+ static FRAME:Closure<dyn Fn(f64,JsValue)>=Closure::new(|_,metadata:JsValue|{
+ let media_time=num(&metadata,"mediaTime");let clock=video().current_time();
+ if media_time.is_finite()&&clock.is_finite(){OBSERVED.set((now(),media_time-clock))}
+ FRAME_PENDING.set(0);
+ });
+}
+fn observe_frame() {
+    let t = now();
+    if FRAME_PENDING.get() != 0 && t - FRAME_PENDING.get() < 5000 {
+        return;
+    }
+    FRAME.with(|f| {
+        if call(&video(), "requestVideoFrameCallback", &[f.as_ref()]).is_ok() {
+            FRAME_PENDING.set(t)
+        }
+    })
+}
+fn quality() -> (u64, u64, u64) {
+    let v = video();
+    let q = call(&v, "getVideoPlaybackQuality", &[]).unwrap_or_default();
+    let total = num(&q, "totalVideoFrames").max(num(&v, "webkitDecodedFrameCount")) as u64;
+    let lost = num(&q, "droppedVideoFrames").max(num(&v, "webkitDroppedFrameCount")) as u64;
+    (
+        total.saturating_sub(lost),
+        lost,
+        num(&v, "webkitAudioDecodedByteCount") as u64,
+    )
+}
+fn choose_track(obj: &JsValue, hls: bool, audio: bool, index: i32) {
+    if hls {
+        put(
+            obj,
+            if audio { "audioTrack" } else { "subtitleTrack" },
+            index,
+        );
+        if !audio {
+            put(obj, "subtitleDisplay", index >= 0)
+        }
+        return;
+    }
+    let list = get(obj, if audio { "audioTracks" } else { "textTracks" });
+    for n in 0..(num(&list, "length") as i32).min(128) {
+        let t = get(&list, &n.to_string());
+        if audio {
+            put(&t, "enabled", n == index)
+        } else {
+            put(&t, "mode", if n == index { "showing" } else { "disabled" })
+        }
+    }
+}
+impl Playback {
+    fn make(media: Media, pref: &Appearance, seeking: f64) -> Option<Self> {
+        let native = !video()
+            .can_play_type("application/vnd.apple.mpegurl")
+            .is_empty();
+        let mut plan = Vec::new();
+        for (i, url) in media.urls.iter().enumerate() {
+            for e in candidates(url, media.live(), &pref.engine, native) {
+                plan.push((i, e))
+            }
+        }
+        if plan.is_empty() {
+            return None;
+        }
+        let mut p = Self {
+            network: pref.connection.clone(),
+            wait_play: pref.wait_play,
+            media,
+            plan,
+            step: 0,
+            attempt: 0,
+            at: 0,
+            failed: Rc::default(),
+            handle: None,
+            ready: false,
+            watch: Watch::default(),
+            started: 0,
+            last_advance: 0,
+            last_save: now(),
+            position: seeking,
+            requested: seeking,
+            stable: 0,
+            track_counts: (usize::MAX, 0, 0),
+            manual_audio: false,
+            manual_sub: false,
+            blocked: Rc::default(),
+            stopped: false,
+            drift: 0,
+            resynced: 0,
+            last_drift: 0,
+            last_frames: 0,
+            last_lost: 0,
+            quality_reduced: false,
+            frame_mark: now(),
+            thumbnails: preview::Frames::default(),
+        };
+        p.attach(pref);
+        Some(p)
+    }
+    fn engine(&self) -> Engine {
+        self.plan[self.step].1
+    }
+    fn release(&mut self) {
+        let v = video();
+        let _ = v.pause();
+        self.handle = None;
+        let _ = v.remove_attribute("src");
+        v.load();
+    }
+    fn attach(&mut self, pref: &Appearance) {
+        self.started = now();
+        self.last_advance = self.started;
+        self.stable = 0;
+        self.at = 0;
+        self.stopped = false;
+        self.ready = false;
+        self.failed = Rc::default();
+        self.blocked = Rc::default();
+        self.track_counts = (usize::MAX, 0, 0);
+        self.drift = 0;
+        self.frame_mark = now();
+        self.watch.interrupt(now() as u64);
+        self.manual_audio = false;
+        self.manual_sub = false;
+        self.last_frames = 0;
+        self.last_lost = 0;
+        let (i, e) = self.plan[self.step];
+        let buf = (pref.cache.saturating_add((self.attempt.min(4) as u32) * 5)).clamp(3, 120);
+        let history = if self.media.live() {
+            self.network.live_minutes.min(60) * 60
+        } else {
+            90
+        };
+        match bind(
+            video(),
+            e,
+            &self.media.urls[i],
+            self.media.live(),
+            self.failed.clone(),
+            buf,
+            history,
+        ) {
+            Ok(decoder) => {
+                self.handle = decoder;
+                if self.wait_play {
+                    self.blocked.set(true);
+                    self.wait_play = false
+                } else {
+                    self.play()
+                }
+                text("play-state", &format!("Ouverture · {}", e.label()))
+            }
+            Err(_) => self.failed.set(true),
+        }
+    }
+    fn play(&self) {
+        if self.stopped {
+            return;
+        }
+        let blocked = self.blocked.clone();
+        let failed = self.failed.clone();
+        blocked.set(false);
+        if let Ok(p) = video().play() {
+            spawn_local(async move {
+                if let Err(e) = JsFuture::from(p).await {
+                    match string(&e, "name").as_str() {
+                        "AbortError" => (),
+                        "NotAllowedError" => blocked.set(true),
+                        _ => failed.set(true),
+                    }
+                }
+            })
+        }
+    }
+    fn retry(&mut self, cycle: bool) {
+        if self.at > 0 || self.stopped {
+            return;
+        }
+        if self.ready && !self.media.live() && self.position > 0. {
+            self.requested = self.position
+        }
+        self.release();
+        let mut delay = 0;
+        if cycle {
+            self.step += 1;
+            if self.step >= self.plan.len() {
+                self.step = 0;
+                let Some(wait) = reconnect(self.attempt, self.media.live())
+                    .filter(|_| self.network.retry(self.media.live(), self.attempt))
+                else {
+                    self.stopped = true;
+                    text(
+                        "play-state",
+                        "Flux indisponible ou format incompatible. Relancez manuellement.",
+                    );
+                    return;
+                };
+                delay = wait;
+                self.attempt += 1;
+            }
+        }
+        self.at = now() + delay;
+        text(
+            "play-state",
+            &format!(
+                "Nouvelle tentative dans {:.1} s · {}",
+                delay as f64 / 1000.,
+                self.engine().label()
+            ),
+        )
+    }
+    fn source(&self) -> (JsValue, bool) {
+        if self.engine() == Engine::Hls {
+            if let Some(h) = &self.handle {
+                return (h.obj.clone(), true);
+            }
+        }
+        (video().into(), false)
+    }
+    fn select(&mut self, field: &str, value: i32) {
+        let (obj, hls) = self.source();
+        match field {
+            "audio" if value >= 0 => {
+                self.manual_audio = true;
+                choose_track(&obj, hls, true, value)
+            }
+            "subs" if value >= -1 => {
+                self.manual_sub = true;
+                choose_track(&obj, hls, false, value)
+            }
+            "quality" if hls => put(&obj, "currentLevel", value),
+            _ => {
+                self.manual_audio = false;
+                self.manual_sub = false;
+                self.track_counts = (usize::MAX, 0, 0);
+            }
+        }
+    }
+    fn menus(&mut self, languages: &Languages, pref: &Appearance) {
+        let (obj, hls) = self.source();
+        let key = if hls { "subtitleTracks" } else { "textTracks" };
+        let audio = tracks(&obj, "audioTracks");
+        let subtitles = tracks(&obj, key);
+        let levels = get(&obj, "levels");
+        let count = (num(&levels, "length") as usize).min(100);
+        let counts = (audio.len(), subtitles.len(), count);
+        if counts == self.track_counts {
+            return;
+        }
+        self.track_counts = counts;
+        for (id, rows, manual, lang, mode) in [
+            (
+                "audio",
+                audio,
+                self.manual_audio,
+                &languages.audio_language,
+                "auto",
+            ),
+            (
+                "subs",
+                subtitles,
+                self.manual_sub,
+                &languages.subtitle_language,
+                languages.subtitle_mode.as_str(),
+            ),
+        ] {
+            let current = val(id);
+            let sound = id == "audio";
+            element(id).set_text_content(None);
+            add_option(
+                id,
+                "-2",
+                if sound {
+                    "Audio auto"
+                } else {
+                    "Sous-titres auto"
+                },
+            );
+            if !sound {
+                add_option(id, "-1", &tr("Désactivés"))
+            }
+            for (i, r) in rows.iter().enumerate() {
+                add_option(id, &i.to_string(), &r.label)
+            }
+            if manual {
+                set(id, &current);
+                continue;
+            }
+            let pick = if mode == "off" || lang == "off" {
+                Some(-1)
+            } else if mode != "auto" || !matches!(lang.as_str(), "auto" | "original") {
+                track_index(&rows, lang, mode)
+                    .map(|i| i as i32)
+                    .or((mode == "forced").then_some(-1))
+            } else {
+                None
+            };
+            if let Some(v) = pick {
+                choose_track(&obj, hls, sound, v);
+                set(id, &v.to_string())
+            }
+        }
+        element("quality").set_text_content(None);
+        add_option("quality", "-1", "Qualité auto");
+        let cap = pref.quality.parse::<u32>().unwrap_or_default();
+        let mut chosen = None;
+        for i in 0..count {
+            let level = get(&levels, &i.to_string());
+            let h = num(&level, "height");
+            let kbps = num(&level, "bitrate") / 1000.;
+            add_option("quality", &i.to_string(), &format!("{h}p · {kbps:.0} kb/s"));
+            if self
+                .network
+                .accepts_level(h as u32, (kbps * 1000.) as u32, cap)
+            {
+                chosen = Some(i)
+            }
+        }
+        if hls && (cap > 0 || self.network.bitrate > 0) && count > 0 {
+            put(&obj, "autoLevelCapping", chosen.unwrap_or_default() as i32)
+        }
+    }
+    fn tick(&mut self, pref: &Appearance, languages: &Languages, preview: bool) -> bool {
+        if self.stopped {
+            return false;
+        }
+        let t = now();
+        if self.at > 0 {
+            if t >= self.at {
+                self.attach(pref)
+            }
+            return false;
+        }
+        let v = video();
+        if self.failed.get() || v.error().is_some() {
+            self.retry(true);
+            return false;
+        }
+        if self.blocked.get() {
+            text("play-state", "Appuyez sur Lecture pour démarrer la vidéo.");
+            if v.paused() {
+                return false;
+            }
+            self.blocked.set(false)
+        }
+        if !self.ready && v.ready_state() >= 1 {
+            self.ready = true;
+            if self.requested > 0. && !self.media.live() {
+                let pos = if v.duration().is_finite() {
+                    self.requested.min((v.duration() - 1.).max(0.))
+                } else {
+                    self.requested
+                };
+                v.set_current_time(pos)
+            }
+            self.requested = 0.;
+            self.last_advance = t;
+        }
+        if !self.ready {
+            if t - self.started > i64::from(self.network.timeout.clamp(5, 90)) * 1000 {
+                self.retry(true)
+            }
+            return false;
+        }
+        let pos = v.current_time();
+        let live = self.media.live();
+        let hidden = doc().hidden();
+        let active = !v.paused() && !v.seeking() && !v.ended() && !hidden;
+        if !active || pos != self.position {
+            self.last_advance = t
+        }
+        self.position = pos;
+        if active && t - self.last_advance > i64::from(self.network.stall.clamp(5, 90)) * 1000 {
+            self.retry(true);
+            return false;
+        }
+        if active && t - self.last_advance < 1500 {
+            if self.stable == 0 {
+                self.stable = t
+            }
+            if t - self.stable > 30000 {
+                self.attempt = 0
+            }
+        } else {
+            self.stable = 0
+        }
+        let (frames, lost, audio) = quality();
+        let seekable = v.seekable().length() > 0;
+        let action = self.watch.read(Sample {
+            clock: t as u64,
+            position: (pos * 1000.) as u64,
+            frames,
+            lost,
+            audio,
+            duration: if v.duration().is_finite() {
+                (v.duration() * 1000.) as u64
+            } else {
+                0
+            },
+            live,
+            playing: active,
+            seekable,
+        });
+        let (mark, skew) = OBSERVED.get();
+        if active {
+            observe_frame();
+            if preview && !pref.fluid && !self.quality_reduced && !live && t - self.started >= 500 {
+                self.thumbnails.capture(&v);
+            }
+        }
+        if active
+            && seekable
+            && t - mark < 1800
+            && mark > self.frame_mark
+            && t - self.started > 4500
+            && t - self.last_drift > 6000
+        {
+            self.frame_mark = mark;
+            self.drift = if skew.abs() > 1.25 {
+                self.drift.saturating_add(1)
+            } else {
+                0
+            }
+        } else if !active {
+            self.drift = 0
+        }
+        if matches!(action, Action::Stop) {
+            self.release();
+            self.stopped = true;
+            text(
+                "play-state",
+                "Lecture interrompue après plusieurs blocages.",
+            );
+            return false;
+        }
+        if action == Action::Reopen || self.drift >= 3 && self.resynced >= 2 {
+            if self.resynced >= 3 {
+                self.release();
+                self.stopped = true;
+                text(
+                    "play-state",
+                    "Image instable. Relancez avec une autre version.",
+                );
+                return false;
+            }
+            self.resynced += 1;
+            self.retry(false);
+            return false;
+        }
+        let correction = action == Action::Resync || self.drift >= 3;
+        if correction && seekable {
+            let target = if live {
+                v.seekable().end(v.seekable().length() - 1).unwrap_or(pos) - 1.5
+            } else {
+                pos + 0.04
+            };
+            v.set_current_time(target.max(0.));
+            self.watch.interrupt(t as u64);
+            self.resynced += 1;
+            self.drift = 0;
+            self.last_drift = t;
+        }
+        let output = frames.saturating_sub(self.last_frames);
+        let drops = lost.saturating_sub(self.last_lost);
+        if !self.quality_reduced
+            && active
+            && drops > 8
+            && drops > output / 4
+            && pref.effect != "normal"
+        {
+            attr(&doc().body().unwrap(), "data-effect", "normal");
+            self.quality_reduced = true;
+        }
+        self.last_frames = frames;
+        self.last_lost = lost;
+        let buffered = v.buffered();
+        let mut buffer = 0.;
+        for n in 0..buffered.length() {
+            if buffered.start(n).unwrap_or(f64::MAX) <= pos && buffered.end(n).unwrap_or(0.) >= pos
+            {
+                buffer = buffered.end(n).unwrap_or(pos) - pos;
+                break;
+            }
+        }
+        let delta = if t - mark < 2500 && mark > self.started {
+            format!(" · Δ image {:+.0} ms", skew * 1000.)
+        } else {
+            String::new()
+        };
+        let state = if correction {
+            "Synchronisation…"
+        } else if v.paused() {
+            "Pause"
+        } else if v.ready_state() < 3 {
+            "Mise en mémoire…"
+        } else if live {
+            "Direct"
+        } else {
+            "Lecture"
+        };
+        text(
+            "play-state",
+            &format!(
+                "{state} · {}{}",
+                elapsed(pos),
+                if v.duration().is_finite() {
+                    format!(" / {}", elapsed(v.duration()))
+                } else {
+                    String::new()
+                }
+            ),
+        );
+        text(
+            "stats",
+            &format!(
+                "{} · {}×{} · réserve {:.1} s · {} images perdues sur {}{} · {} recalages{}",
+                self.engine().label(),
+                v.video_width(),
+                v.video_height(),
+                buffer,
+                lost,
+                frames + lost,
+                delta,
+                self.resynced,
+                if self.quality_reduced {
+                    " · filtre suspendu"
+                } else {
+                    ""
+                }
+            ),
+        );
+        self.menus(languages, pref);
+        if active && t - self.last_save >= 5000 {
+            self.last_save = t;
+            true
+        } else {
+            false
+        }
+    }
+}
+impl App {
+    pub fn play_selected(&mut self, restart: bool) {
+        let Some(i) = self.selected.filter(|&i| self.visible(i)) else {
+            return;
+        };
+        let item = self.list.items[i].clone();
+        if item.kind == Kind::Series {
+            let recent = self.me().entry(&self.ids[i]);
+            let n = recent
+                .and_then(|h| {
+                    self.episodes
+                        .iter()
+                        .position(|it| reference(self.alias(), it) == h.id)
+                        .map(|n| {
+                            if h.completed && h.resume() == 0. && n + 1 < self.episodes.len() {
+                                n + 1
+                            } else {
+                                n
+                            }
+                        })
+                })
+                .unwrap_or_default();
+            self.episode(n, restart);
+            return;
+        }
+        let mut urls = self
+            .details
+            .get(&i)
+            .map(|d| d.playback_urls.clone())
+            .unwrap_or_default();
+        if !urls.contains(&item.url) {
+            urls.insert(0, item.url.clone())
+        }
+        if item.kind == Kind::Live
+            && self
+                .head
+                .as_ref()
+                .is_some_and(|h| matches!(h.source, Source::Xtream { .. }))
+            && item.url.contains("/live/")
+        {
+            if let Some(prefix) = item.url.strip_suffix(".m3u8") {
+                let first = self.head.as_ref().is_some_and(|h| h.ts);
+                urls.insert(if first { 0 } else { 1 }, format!("{prefix}.ts"))
+            }
+        }
+        self.launch(
+            Media {
+                index: i,
+                item,
+                key: self.ids[i].clone(),
+                parent: None,
+                episode: None,
+                replay: false,
+                urls,
+            },
+            restart,
+        )
+    }
+    pub fn episode(&mut self, n: usize, restart: bool) {
+        let Some(i) = self.selected.filter(|&i| self.visible(i)) else {
+            return;
+        };
+        let Some(item) = self.episodes.get(n).cloned() else {
+            return;
+        };
+        let key = reference(self.alias(), &item);
+        let urls = vec![item.url.clone()];
+        self.active_episode = n;
+        self.season = item.group.clone();
+        if let Some(f) = self
+            .family
+            .me_mut()
+            .followed_series
+            .iter_mut()
+            .find(|f| f.id == self.ids[i])
+        {
+            f.new.remove(&key);
+        }
+        self.launch(
+            Media {
+                index: i,
+                item,
+                key,
+                parent: Some(self.ids[i].clone()),
+                episode: Some(n),
+                replay: false,
+                urls,
+            },
+            restart,
+        );
+        self.draw_detail()
+    }
+    pub fn play_program(&mut self, n: usize) {
+        let Some(i) = self.selected else { return };
+        let Some(p) = self.programmes(i).get(n) else {
+            return;
+        };
+        let Some(url) = self.replay(i, p) else {
+            if p.start <= now() / 1000 && p.end > now() / 1000 {
+                self.play_selected(false)
+            }
+            return;
+        };
+        let item = Item {
+            title: p.title.clone(),
+            url: url.clone(),
+            kind: Kind::Movie,
+            ..Default::default()
+        };
+        self.launch(
+            Media {
+                index: i,
+                item,
+                key: format!("{}-replay-{}", self.ids[i], p.start),
+                parent: None,
+                episode: None,
+                replay: true,
+                urls: vec![url],
+            },
+            false,
+        )
+    }
+    fn launch(&mut self, media: Media, restart: bool) {
+        let keep = self.sleep_at;
+        let remaining = if self.sleep_parent == media.parent {
+            self.sleep_count
+        } else {
+            0
+        };
+        self.stop();
+        self.sleep_at = keep;
+        self.sleep_count = remaining;
+        self.sleep_parent = media.parent.clone();
+        self.cancel_next = false;
+        self.scrubbing = false;
+        self.report = Some(Report {
+            session: vault::uid(),
+            started: now(),
+            ..Default::default()
+        });
+        shut("detail-dialog");
+        popup("play-dialog");
+        show("episode-panel", false);
+        show("next-episode", false);
+        show("player-epg", media.live());
+        show("player-next", media.episode.is_some());
+        self.controls_at = now();
+        let pref = self.pref();
+        video().set_muted(pref.muted);
+        let pos = if !pref.resume || restart || media.live() {
+            0.
+        } else {
+            self.me().resume(&media.key)
+        };
+        text(
+            "playing",
+            &media
+                .episode
+                .map(|n| self.episode_name(n))
+                .unwrap_or_else(|| self.title(media.index).to_owned()),
+        );
+        if media.replay {
+            text("playing", &media.item.title)
+        }
+        set("speed", "1");
+        text("stats", "");
+        attr(&doc().body().unwrap(), "data-effect", &pref.effect);
+        self.decoder = Playback::make(media, &pref, pos);
+        self.sync_tray();
+        if self.decoder.is_none() {
+            text(
+                "play-state",
+                "Ce flux ne possède pas d’adresse HTTP(S) lisible.",
+            )
+        }
+    }
+    pub fn checkpoint(&mut self, ended: bool) {
+        let Some(p) = self
+            .decoder
+            .as_ref()
+            .filter(|p| p.ready && !p.stopped && p.at == 0)
+        else {
+            return;
+        };
+        let v = video();
+        let live = p.media.live();
+        let duration = if !live && v.duration().is_finite() {
+            v.duration().max(0.)
+        } else {
+            0.
+        };
+        let seconds = if live {
+            0.
+        } else if ended && duration > 0. {
+            duration
+        } else {
+            v.current_time().max(0.)
+        };
+        if !live && !ended && seconds < 1. {
+            return;
+        }
+        let (season, episode) = episode_numbers(&p.media.item);
+        let point = History {
+            id: p.media.key.clone(),
+            series_id: p.media.parent.clone(),
+            seconds: if duration > 0. {
+                seconds.min(duration)
+            } else {
+                seconds
+            },
+            duration,
+            completed: !live && (ended || duration > 0. && seconds / duration >= 0.95),
+            updated: stamp(now()),
+            season,
+            episode,
+            ..Default::default()
+        };
+        self.family.me_mut().record(point);
+        self.save();
+    }
+    pub fn ended(&mut self) {
+        if !video().ended() {
+            return;
+        }
+        self.checkpoint(true);
+        if self.sleep_count > 0 && self.playing_episode().is_some() {
+            self.sleep_count -= 1;
+            if self.sleep_count == 0 {
+                self.stop();
+                status("Minuterie terminée.");
+                return;
+            }
+        }
+        if let Some(p) = &mut self.decoder {
+            if p.media.live() && !self_is_demo(&p.media.item) {
+                p.retry(true);
+                return;
+            }
+            let n = p.media.episode;
+            let same = self.selected == Some(p.media.index);
+            if let Some(k) = n.filter(|n| {
+                same && !self.cancel_next && self.pref().auto_next && n + 1 < self.episodes.len()
+            }) {
+                self.episode(k + 1, false);
+                return;
+            }
+        }
+        self.stop();
+        self.draw_detail();
+        self.render()
+    }
+    pub fn pause(&mut self) {
+        if let Some(p) = &mut self.decoder {
+            if p.stopped {
+                p.attempt = 0;
+                p.attach(&self.family.options().clone());
+                return;
+            }
+            if video().paused() {
+                p.play()
+            } else {
+                let _ = video().pause();
+                self.checkpoint(false)
+            }
+        }
+    }
+    pub fn seek(&mut self, by: f64) {
+        let Some(p) = &mut self.decoder else { return };
+        let v = video();
+        let ranges = v.seekable();
+        let size = ranges.length();
+        if size == 0 {
+            return;
+        }
+        let a = ranges.start(0).unwrap_or_default();
+        let b = ranges.end(size - 1).unwrap_or(v.current_time());
+        v.set_current_time((v.current_time() + by).clamp(a, b.max(a)));
+        p.watch.interrupt(now() as u64);
+        p.frame_mark = now();
+        p.drift = 0;
+        p.last_drift = now()
+    }
+    pub fn exit_theatre(&self) {
+        toggle_class(&doc().body().unwrap(), "theatre", false)
+    }
+    pub fn stop(&mut self) {
+        self.stop_preview();
+        self.checkpoint(false);
+        self.sync_tray();
+        if let Some(mut p) = self.decoder.take() {
+            if let Some(r) = &mut self.report {
+                if r.state != "failed" {
+                    r.state = "ended".into()
+                }
+            }
+            p.release()
+        }
+        element("thumbnail").set_text_content(None);
+        show("thumbnail", false);
+        self.sleep_at = 0;
+        self.sleep_count = 0;
+        self.sleep_parent = None;
+        set("sleep", "0");
+        shut("media-dialog");
+        shut("play-dialog");
+        self.exit_theatre()
+    }
+    pub fn skip(&mut self, forward: bool) {
+        if let Some(n) = self
+            .decoder
+            .as_ref()
+            .filter(|p| Some(p.media.index) == self.selected)
+            .and_then(|p| p.media.episode)
+        {
+            let next = if forward {
+                n.checked_add(1)
+            } else {
+                n.checked_sub(1)
+            };
+            if let Some(k) = next {
+                self.episode(k, false)
+            }
+            return;
+        }
+        let live = self.decoder.as_ref().is_some_and(|p| p.media.live());
+        let rows: Vec<_> = self
+            .matches
+            .iter()
+            .copied()
+            .filter(|&i| !live || self.list.items[i].kind == Kind::Live)
+            .collect();
+        if rows.is_empty() {
+            return;
+        }
+        let pos = self
+            .selected
+            .and_then(|i| rows.iter().position(|&n| n == i))
+            .unwrap_or_default();
+        let idx = if forward {
+            (pos + 1) % rows.len()
+        } else {
+            (pos + rows.len() - 1) % rows.len()
+        };
+        self.open(rows[idx]);
+        if self.item().is_some_and(|it| it.kind == Kind::Movie) {
+            self.play_selected(false)
+        }
+    }
+    pub fn player_control(&mut self, id: &str) -> bool {
+        match id {
+            "before" => self.skip(false),
+            "after" => self.skip(true),
+            "play" => self.play_selected(false),
+            "restart" => self.play_selected(true),
+            "pause" => self.pause(),
+            "backward" => self.seek(-(self.pref().step as f64)),
+            "forward" => self.seek(self.pref().step as f64),
+            "stop" => {
+                self.stop();
+                self.render();
+                self.draw_detail();
+                self.render_dock()
+            }
+            "expand" => {
+                let _ = doc().body().unwrap().class_list().toggle("theatre");
+                window().scroll_to_with_x_and_y(0., 0.)
+            }
+            "fullscreen" => {
+                if doc().fullscreen_element().is_some() {
+                    doc().exit_fullscreen()
+                } else {
+                    let _ = element("play-dialog").request_fullscreen();
+                }
+            }
+            "retry" => {
+                if let Some(p) = &mut self.decoder {
+                    p.attempt = 0;
+                    p.stopped = false;
+                    p.retry(false)
+                } else {
+                    self.play_selected(false)
+                }
+            }
+            "pip" => {
+                if call(&video(), "requestPictureInPicture", &[]).is_err() {
+                    text("play-state", "Incrustation indisponible.")
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+    pub fn media_change(&mut self, id: &str) -> bool {
+        match id {
+            "scrub" => self.scrub(true),
+            "volume" => {
+                let volume = val(id).parse::<u8>().unwrap_or(80).min(100);
+                video().set_volume(volume as f64 / 100.);
+                self.family.options().volume = volume;
+                self.save();
+            }
+            "speed" => {
+                video().set_playback_rate(val(id).parse::<f64>().unwrap_or(1.).clamp(0.5, 2.))
+            }
+            "effects" | "fit" => {
+                let o = self.family.options();
+                if id == "fit" {
+                    o.resolution = val(id)
+                } else {
+                    o.effect = val(id);
+                    if let Some(p) = &mut self.decoder {
+                        p.quality_reduced = false
+                    }
+                }
+                self.apply_style();
+                self.save();
+            }
+            "quality" | "audio" | "subs" => {
+                if let Some(p) = &mut self.decoder {
+                    p.select(id, val(id).parse().unwrap_or(-2))
+                }
+            }
+            "sleep" => {
+                let s = val(id).parse::<i64>().unwrap_or_default();
+                self.sleep_at = if s > 0 { now() + s * 60000 } else { 0 }
+            }
+            _ => return false,
+        }
+        true
+    }
+    pub fn tick(&mut self) {
+        self.check_preview();
+        let t = now();
+        if self.clock != t / 60000 {
+            self.clock = t / 60000;
+            self.render_clock();
+            if self.decoder.is_none()
+                && !doc().hidden()
+                && self.loading.is_none()
+                && self.remote_source()
+                && self
+                    .head
+                    .as_ref()
+                    .is_some_and(|h| due(Date::now() - h.saved_at, &self.pref().frequency, false))
+                && t - self.last_refresh > 600000
+            {
+                self.refresh()
+            }
+        }
+        if self.sleep_at != 0 && t >= self.sleep_at {
+            self.stop();
+            status("Minuterie terminée.");
+            return;
+        }
+        if self.decoder.is_some() {
+            self.sync_tray();
+            toggle_class(
+                &element("play-dialog"),
+                "quiet",
+                t - self.controls_at > 4000
+                    && !video().paused()
+                    && element("episode-panel").hidden(),
+            );
+            let pref = self.pref();
+            let tracks = self.me().portable_state.audio_preferences.clone();
+            let preview = !self.me().preferences.hide_spoilers;
+            if self
+                .decoder
+                .as_mut()
+                .is_some_and(|p| p.tick(&pref, &tracks, preview))
+            {
+                self.checkpoint(false)
+            }
+        }
+    }
+}
+fn self_is_demo(item: &Item) -> bool {
+    item.url == "demo:video"
+}
+
+#[derive(Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Report {
+    session: String,
+    engine: String,
+    state: String,
+    width: u32,
+    height: u32,
+    first_frame_ms: Option<i64>,
+    buffer_seconds: u32,
+    interruptions: u32,
+    reconnections: u32,
+    dropped_frames: u64,
+    decoded_frames: u64,
+    resyncs: u8,
+    #[serde(skip)]
+    started: i64,
+    #[serde(skip)]
+    last_attempt: i64,
+}
+impl App {
+    pub fn playing_episode(&self) -> Option<usize> {
+        self.decoder.as_ref()?.media.episode
+    }
+    pub fn tray(&self) {
+        let root = element("play-actions");
+        for (id, title, art) in [
+            ("channel-menu", "Chaînes", "list"),
+            ("episode-menu", "Épisodes", "list"),
+            ("before", "Précédente", "◀"),
+            ("backward", "−15 s", "back15"),
+            ("pause", "Lecture", "▶"),
+            ("after", "Suivante", "▶"),
+            ("forward", "+15 s", "ahead15"),
+            ("live-now", "Revenir au direct", "●"),
+            ("player-fav", "Favori", "star"),
+            ("languages", "Langues", "list"),
+            ("other-version", "Autre version", "list"),
+            ("player-epg", "Guide et replay", "clock"),
+            ("timer", "Minuterie", "clock"),
+            ("player-options", "Réglages", "gear"),
+            ("mute", "Son", "audio"),
+        ] {
+            let b = if art.is_ascii() {
+                sign(&root, id, art, title)
+            } else {
+                let b = button(&root, id, "");
+                b.set_class_name("sign-key");
+                attr(&b, "aria-label", &tr(title));
+                attr(&b, "title", &tr(title));
+                append(&b, "b", art);
+                b
+            };
+            if matches!(id, "backward" | "forward") {
+                let glyph = b.first_element_child().unwrap();
+                styled(&glyph, "small", "skip-seconds", "15");
+            }
+        }
+    }
+    fn timer_dialog(&self) {
+        let root = dialog("Minuterie");
+        append(
+            &root,
+            "p",
+            "La durée continue en pause. L’arrêt par épisodes suit la série en cours.",
+        );
+        let duration = field(&root, "minutes", "Durée (minutes)", "number", "30");
+        attr(&duration, "min", "1");
+        attr(&duration, "max", "1440");
+        button(&root, "timer-minutes", "Arrêter après cette durée");
+        if self.playing_episode().is_some() {
+            let count = field(
+                &root,
+                "episode-count",
+                "Nombre d’épisodes",
+                "number",
+                &self.sleep_count.max(1).to_string(),
+            );
+            attr(&count, "min", "1");
+            attr(&count, "max", "100");
+            button(&root, "timer-count", "Arrêter après ces épisodes");
+        }
+        button(&root, "timer-off", "Annuler la minuterie");
+        with_id(&root, "p", "timer-error", "");
+    }
+    fn assign_timer(&mut self, action: &str) {
+        let (minutes, count) = match action {
+            "timer-minutes" => (
+                val("minutes")
+                    .parse::<i64>()
+                    .ok()
+                    .filter(|n| (1..=1440).contains(n)),
+                Some(0usize),
+            ),
+            "timer-count" => (
+                Some(0),
+                val("episode-count")
+                    .parse::<usize>()
+                    .ok()
+                    .filter(|n| (1..=100).contains(n)),
+            ),
+            _ => (Some(0), Some(0)),
+        };
+        let (Some(minutes), Some(count)) = (minutes, count) else {
+            text("timer-error", "Vérifiez la durée ou le nombre d’épisodes.");
+            return;
+        };
+        self.sleep_at = if minutes > 0 {
+            now() + 60000 * minutes
+        } else {
+            0
+        };
+        self.sleep_count = count;
+        self.sleep_parent = if count > 0 {
+            self.decoder.as_ref().and_then(|p| p.media.parent.clone())
+        } else {
+            None
+        };
+        close();
+        self.sync_tray()
+    }
+    fn time_range(&self) -> Option<(f64, f64)> {
+        let v = video();
+        let ranges = v.seekable();
+        if self.decoder.as_ref()?.media.live() {
+            let total = ranges.length();
+            if total == 0 {
+                return None;
+            }
+            Some((ranges.start(total - 1).ok()?, ranges.end(total - 1).ok()?))
+        } else if v.duration().is_finite() && v.duration() > 0. {
+            Some((0., v.duration()))
+        } else {
+            None
+        }
+    }
+    pub fn scrub(&mut self, finish: bool) {
+        let Some((a, b)) = self.time_range() else {
+            return;
+        };
+        self.scrubbing = !finish;
+        let pos = a
+            + (b - a)
+                * val("scrub")
+                    .parse::<f64>()
+                    .unwrap_or_default()
+                    .clamp(0., 1000.)
+                / 1000.;
+        text("position", &elapsed(pos - a));
+        if finish {
+            self.seek(pos - video().current_time());
+            self.scrubbing = false;
+            show("thumbnail", false);
+            return;
+        }
+        let t = now();
+        self.last_preview = t;
+        show("thumbnail", true);
+        if let Some(p) = &self.decoder {
+            p.thumbnails.show(pos)
+        }
+    }
+    fn sync_tray(&mut self) {
+        let Some(p) = self.decoder.as_ref() else {
+            return;
+        };
+        let v = video();
+        let live = p.media.live();
+        let episode = p.media.episode;
+        let can_seek = self.time_range();
+        show("timeline", !live || can_seek.is_some());
+        show("backward", !live || can_seek.is_some());
+        show("forward", !live || can_seek.is_some());
+        show("live-now", live && can_seek.is_some());
+        show("channel-menu", live);
+        show("before", live);
+        show("after", live);
+        show("episode-menu", episode.is_some());
+        show(
+            "other-version",
+            p.stopped && self.versions.contains_key(&p.media.index),
+        );
+        show("player-epg", live || p.media.replay);
+        self.line_up(live.then_some(p.media.index));
+        let step = self.pref().step;
+        for (k, direction) in [("backward", "−"), ("forward", "+")] {
+            attr(&element(k), "aria-label", &format!("{direction}{step} s"));
+            if let Some(label) = element(k).query_selector(".skip-seconds").ok().flatten() {
+                label.set_text_content(Some(&step.to_string()));
+            }
+        }
+        if let Some((a, b)) = can_seek.filter(|(a, b)| b > a) {
+            if !self.scrubbing {
+                set(
+                    "scrub",
+                    &format!(
+                        "{:.0}",
+                        1000. * ((v.current_time() - a) / (b - a)).clamp(0., 1.)
+                    ),
+                );
+                text("position", &elapsed((v.current_time() - a).max(0.)));
+            }
+            if live {
+                text("duration", "Direct")
+            } else {
+                text("duration", &elapsed(b - a))
+            }
+        } else {
+            text("duration", "Direct");
+            text("position", "0:00")
+        }
+        let paused = v.paused();
+        if let Some(mark) = element("pause").first_element_child() {
+            mark.set_text_content(Some(if p.stopped {
+                "↻"
+            } else if paused {
+                "▶"
+            } else {
+                "Ⅱ"
+            }))
+        }
+        attr(
+            &element("pause"),
+            "aria-label",
+            if p.stopped {
+                "Réessayer"
+            } else if paused {
+                "Lecture"
+            } else {
+                "Pause"
+            },
+        );
+        pressed("player-fav", self.me().fav(&self.ids[p.media.index]));
+        text("play-clock", &local_time(now() / 1000, false));
+        let label = if self.sleep_at > 0 {
+            format!("Minuterie · {}", local_time(self.sleep_at / 1000, false))
+        } else if self.sleep_count > 0 {
+            format!("Minuterie · {} épisodes", self.sleep_count)
+        } else {
+            "Minuterie".into()
+        };
+        attr(&element("timer"), "aria-label", &label);
+        attr(&element("timer"), "title", &label);
+        let remaining = v.duration() - v.current_time();
+        let next = episode.and_then(|k| self.episodes.get(k + 1));
+        let offer = next.is_some()
+            && remaining.is_finite()
+            && remaining > 0.
+            && remaining <= 15.
+            && self.pref().auto_next
+            && !self.cancel_next
+            && self.sleep_count != 1;
+        show("next-episode", offer);
+        if offer {
+            if let Some(n) = episode {
+                text("next-episode-title", &self.episode_name(n + 1));
+                text(
+                    "next-episode-time",
+                    &format!("Épisode suivant dans {} s", remaining.ceil() as u32),
+                )
+            }
+        }
+        if !self.scrubbing && now() - self.last_preview > 1800 {
+            show("thumbnail", false)
+        }
+        let playing = !v.paused() && v.ready_state() >= 3;
+        if let Some(report) = &mut self.report {
+            let (frames, dropped, _) = quality();
+            let state = if p.stopped {
+                "failed"
+            } else if p.at != 0 {
+                "reconnecting"
+            } else if !p.ready {
+                "opening"
+            } else if playing {
+                "playing"
+            } else if v.paused() {
+                "paused"
+            } else {
+                "buffering"
+            };
+            if state == "buffering" && report.state != "buffering" {
+                report.interruptions = report.interruptions.saturating_add(1)
+            }
+            if report.last_attempt != 0 && p.started != report.last_attempt {
+                report.reconnections = report.reconnections.saturating_add(1)
+            }
+            report.last_attempt = p.started;
+            report.state = state.into();
+            report.engine = match p.engine() {
+                Engine::Native => "native",
+                Engine::Hls => "hls",
+                Engine::Ts => "ts",
+            }
+            .into();
+            if frames > 0 && report.first_frame_ms.is_none() {
+                report.first_frame_ms = Some((now() - report.started).max(0))
+            }
+            if v.video_width() > 0 {
+                report.width = v.video_width();
+                report.height = v.video_height()
+            }
+            report.dropped_frames = report.dropped_frames.max(dropped);
+            report.decoded_frames = report.decoded_frames.max(frames);
+            report.resyncs = p.resynced;
+            let ranges = v.buffered();
+            if ranges.length() > 0 {
+                report.buffer_seconds = (ranges.end(ranges.length() - 1).unwrap_or_default()
+                    - v.current_time())
+                .max(0.)
+                .round() as u32;
+            }
+        }
+    }
+    pub fn diagnostics(&self) {
+        let root = dialog("Diagnostic de lecture");
+        let Some(report) = &self.report else {
+            append(&root, "p", "Aucune session de lecture.");
+            return;
+        };
+        for (name, val) in [
+            ("Moteur", report.engine.clone()),
+            ("État", report.state.clone()),
+            (
+                "Première image (ms)",
+                report
+                    .first_frame_ms
+                    .map_or("Indisponible".into(), |n| n.to_string()),
+            ),
+            (
+                "Résolution",
+                format!("{} × {}", report.width, report.height),
+            ),
+            ("Tampon (s)", report.buffer_seconds.to_string()),
+            ("Interruptions", report.interruptions.to_string()),
+            ("Reconnexions", report.reconnections.to_string()),
+            ("Images perdues", report.dropped_frames.to_string()),
+            ("Recalages", report.resyncs.to_string()),
+        ] {
+            append(&root, "p", &format!("{} · {val}", tr(name)));
+        }
+        button(&root, "export-report", "Exporter le diagnostic");
+    }
+    pub fn media_action(&mut self, id: &str) -> bool {
+        match id {
+            "timer" => self.timer_dialog(),
+            "timer-minutes" | "timer-count" | "timer-off" => self.assign_timer(id),
+            "diagnostic" => self.diagnostics(),
+            "export-report" => {
+                if let Some(report) = &self.report {
+                    if let Ok(raw) = serde_json::to_string(report) {
+                        let _ = library::download(&raw, "Dock-IPTV-diagnostic.json");
+                    }
+                }
+            }
+            "languages" => {
+                popup("media-dialog");
+                let _ = element("audio").focus();
+            }
+            "mute" => video().set_muted(!video().muted()),
+            "player-epg" => {
+                if self.decoder.as_ref().is_some_and(|p| p.media.replay) {
+                    self.play_selected(false)
+                } else {
+                    self.draw_detail();
+                    popup("detail-dialog")
+                }
+            }
+            "channel-menu" => {
+                let root = dialog("Chaînes");
+                let channels: Vec<_> = self
+                    .matches
+                    .iter()
+                    .copied()
+                    .filter(|&j| self.list.items[j].kind == Kind::Live)
+                    .collect();
+                let index = self
+                    .selected
+                    .and_then(|i| channels.iter().position(|k| *k == i))
+                    .unwrap_or_default();
+                for &i in channels.iter().skip(index.saturating_sub(100)).take(250) {
+                    let b = button(&root, &format!("channel-{i}"), self.title(i));
+                    pressed(&b.id(), self.selected == Some(i))
+                }
+            }
+            "live-now" => {
+                if let Some((_, end)) = self.time_range() {
+                    self.seek(end - video().current_time() - 0.35);
+                    if video().paused() {
+                        self.pause()
+                    }
+                }
+            }
+            "cancel-next" => {
+                self.cancel_next = true;
+                show("next-episode", false)
+            }
+            "next-now" => self.skip(true),
+            "other-version" => {
+                self.stop();
+                self.more_title()
+            }
+            "play" => {
+                if self.pref().resume
+                    && self.selected.is_some_and(|i| {
+                        self.me().resume(&self.ids[i]) > 0. && self.list.items[i].kind != Kind::Live
+                    })
+                {
+                    let root = dialog("Reprendre la lecture");
+                    let pos = self.me().resume(&self.ids[self.selected.unwrap()]);
+                    button(
+                        &root,
+                        "resume-play",
+                        &format!("Reprendre à {}", elapsed(pos)),
+                    )
+                    .set_class_name("primary");
+                    button(&root, "restart", "Reprendre depuis le début");
+                } else {
+                    self.play_selected(false)
+                }
+            }
+            "resume-play" => {
+                close();
+                self.play_selected(false)
+            }
+            _ => return false,
+        }
+        true
+    }
+}
+
+/// A single muted, opt-in preview. The main player never competes for a connection.
+pub struct MiniPlayer {
+    element: HtmlVideoElement,
+    engine: Option<EngineHandle>,
+    failed: Rc<Cell<bool>>,
+    started: i64,
+}
+impl Drop for MiniPlayer {
+    fn drop(&mut self) {
+        let _ = self.element.pause();
+        self.engine.take();
+        let _ = self.element.remove_attribute("src");
+        self.element.load();
+        self.element.remove();
+    }
+}
+impl App {
+    pub fn stop_preview(&self) {
+        self.preview_ticket
+            .set(self.preview_ticket.get().wrapping_add(1));
+        self.preview.borrow_mut().take();
+    }
+    pub fn schedule_preview(&self, i: usize) {
+        self.stop_preview();
+        if self.mode != "live" || self.decoder.is_some() || self.list.items[i].kind != Kind::Live {
+            return;
+        }
+        let p = self.pref();
+        if p.delay == 0 || p.fluid {
+            return;
+        }
+        let ticket = self.preview_ticket.get();
+        events::defer(
+            move || {
+                APP.with_borrow(|a| {
+                    if ticket == a.preview_ticket.get()
+                        && a.visible(i)
+                        && a.focused == Some(i)
+                        && a.decoder.is_none()
+                        && !doc().hidden()
+                        && doc()
+                            .query_selector("dialog[open]")
+                            .ok()
+                            .flatten()
+                            .is_none()
+                    {
+                        a.start_preview(i);
+                    }
+                })
+            },
+            (p.delay.min(10) * 1000) as i32,
+        )
+    }
+    fn start_preview(&self, i: usize) -> Option<()> {
+        let target = doc().query_selector(&format!("#row-{i} .sleeve")).ok()??;
+        let url = &self.list.items.get(i)?.url;
+        let media: HtmlVideoElement = doc().create_element("video").ok()?.dyn_into().ok()?;
+        media.set_muted(true);
+        media.set_class_name("mini-preview");
+        attr(&media, "playsinline", "");
+        attr(&media, "aria-hidden", "true");
+        attr(&media, "disablepictureinpicture", "");
+        let kind = candidates(
+            url,
+            true,
+            "auto",
+            !media
+                .can_play_type("application/vnd.apple.mpegurl")
+                .is_empty(),
+        )
+        .into_iter()
+        .next()?;
+        let failed = Rc::new(Cell::new(false));
+        let engine = bind(media.clone(), kind, url, true, failed.clone(), 6, 10).ok()?;
+        let mini = MiniPlayer {
+            element: media.clone(),
+            engine,
+            failed: failed.clone(),
+            started: now(),
+        };
+        target.append_child(&media).ok()?;
+        let ready = media.play().ok()?;
+        spawn_local(async move {
+            if JsFuture::from(ready).await.is_err() {
+                failed.set(true)
+            }
+        });
+        *self.preview.borrow_mut() = Some(mini);
+        Some(())
+    }
+    fn check_preview(&self) {
+        let invalid = self.preview.borrow().as_ref().is_some_and(|p| {
+            if p.failed.get()
+                || !p.element.is_connected()
+                || p.element.error().is_some()
+                || p.element.ended()
+                || doc().hidden()
+                || self.decoder.is_some()
+            {
+                return true;
+            }
+            let r = p.element.get_bounding_client_rect();
+            let viewport = element("list").get_bounding_client_rect();
+            r.right() <= viewport.left()
+                || r.bottom() <= viewport.top()
+                || r.left() >= viewport.right()
+                || r.top() >= viewport.bottom()
+                || p.element.ready_state() < 2 && now() - p.started > 12000
+        });
+        if invalid {
+            self.stop_preview()
+        }
+    }
+}

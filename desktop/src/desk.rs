@@ -1,0 +1,1190 @@
+use super::*;
+use crate::art::{paint, Art, SCENES};
+use egui::{Align2, Rect, Sense};
+use personal::{Home, Person, Shelf};
+use std::collections::{BTreeMap, HashMap};
+use std::sync::LazyLock;
+pub const NAMES: [&str; 10] = [
+    "Accueil",
+    "Télévision",
+    "Films",
+    "Séries",
+    "Recherche",
+    "Favoris",
+    "Réglages",
+    "Guide TV",
+    "À reprendre",
+    "Historique",
+];
+const ICON: [&str; 7] = [
+    "home",
+    "live",
+    "movie",
+    "series",
+    "search",
+    "favorites",
+    "settings",
+];
+const SCENE: [&str; 10] = [
+    "favoris-festival",
+    "tv-1",
+    "films-1",
+    "series-2",
+    "recherche-1",
+    "recherche-2",
+    "reglages-3",
+    "tv-1",
+    "films-1",
+    "favoris-vinyles",
+];
+pub const THEMES: [&str; 20] = [
+    "Verre",
+    "Couleurs",
+    "Fumé",
+    "Néon",
+    "Sans fond",
+    "Tactile",
+    "Galets",
+    "Givre",
+    "Gélule",
+    "Collines",
+    "Biseaux",
+    "Huit couleurs",
+    "Quatre couleurs",
+    "Bureau vert",
+    "Phosphore",
+    "Néon 90",
+    "Verre nocturne",
+    "Art déco",
+    "Ambre",
+    "Céramique",
+];
+pub const PACKS: [&str; 5] = [
+    "neon-90",
+    "verre-nocturne",
+    "art-deco",
+    "ambre",
+    "ceramique",
+];
+const PALETTE: [[u8; 3]; 20] = [
+    [99, 230, 202],
+    [120, 192, 255],
+    [195, 203, 220],
+    [130, 249, 245],
+    [227, 236, 255],
+    [251, 139, 145],
+    [247, 190, 115],
+    [166, 219, 238],
+    [98, 173, 252],
+    [140, 233, 128],
+    [244, 190, 126],
+    [245, 119, 99],
+    [196, 222, 140],
+    [133, 217, 163],
+    [102, 253, 141],
+    [255, 109, 227],
+    [156, 166, 255],
+    [255, 211, 137],
+    [255, 170, 77],
+    [196, 226, 250],
+];
+static EN: LazyLock<HashMap<String, String>> =
+    LazyLock::new(|| serde_json::from_str(include_str!("../assets/en.json")).unwrap_or_default());
+#[derive(Default, Clone)]
+pub struct Place {
+    space: usize,
+    group: String,
+    query: String,
+    locale: String,
+    cursor: usize,
+    shelf: Option<usize>,
+    tab: usize,
+}
+#[derive(Default)]
+pub struct Desk {
+    pub home: Home,
+    pub favorite_kind: usize,
+    pub make_favorite: Option<usize>,
+    pub map: bool,
+    pub diagnosis: String,
+    pub home_focus: Option<usize>,
+    pub counts: [usize; 4],
+    pub home_rows: [Vec<usize>; 4],
+    pub columns: usize,
+    pub scope: usize,
+    pub display: usize,
+    pub grouping: usize,
+    pub show_titles: bool,
+    pub search_focus: bool,
+    pub folded: bool,
+    pub zone: usize,
+    pub category: usize,
+    pub last_pointer: Option<egui::Pos2>,
+    pub frost: Option<(egui::TextureId, Rect)>,
+    pub lens_preview: Option<f32>,
+    pub lens_anchor: Option<f32>,
+    pub person: Person,
+    pub art: Art,
+    pub space: usize,
+    pub settings: usize,
+    pub shelf: Option<usize>,
+    pub locale: String,
+    pub codes: Vec<&'static str>,
+    pub search_group: String,
+    pub cursor: usize,
+    pub jump: bool,
+    pub locations: Vec<Place>,
+    pub saved: BTreeMap<usize, Place>,
+    pub focus: usize,
+    pub bar: bool,
+    pub remember: bool,
+    pub name: String,
+    pub store: Pending<()>,
+    pub secret: String,
+    pub unlock: Option<String>,
+    pub draft: String,
+    pub automatic: String,
+    pub group_name: String,
+    pub rename: String,
+    pub manage: Option<usize>,
+    pub edit_title: String,
+    pub new_list: String,
+    pub transfer: Option<serde_json::Value>,
+    pub alias: String,
+    pub backup_path: String,
+    pub pending_delete: Option<String>,
+    pub day: i32,
+    pub guide_search: String,
+    pub guide_url: String,
+    pub channel_bar: bool,
+    pub zap: String,
+    pub muted: Option<u32>,
+    pub stay: Option<Instant>,
+    pub pointer: Option<egui::Pos2>,
+    pub zap_cursor: usize,
+    pub preview_path: Option<PathBuf>,
+    pub preview_sent: bool,
+    pub preview_space: usize,
+    pub preview_detail: bool,
+    pub sleeve: case::Inspector,
+    pub wall_selection: Option<(usize, usize, Instant)>,
+    pub subset: [usize; 3],
+    pub preview_play: bool,
+    pub flyout: usize,
+    pub show_season: String,
+    pub keys: bool,
+    pub updating: Option<String>,
+    pub goto: Option<usize>,
+    pub key_since: Option<Instant>,
+    pub seasons: String,
+    pub transient: bool,
+    pub failures: u32,
+    pub blocked: Option<Instant>,
+    pub changed: bool,
+    pub rescue: bool,
+    pub filtered_groups: Vec<(String, usize)>,
+    pub totals: Vec<(&'static str, usize)>,
+    pub drag: Option<usize>,
+    pub playing_group: Vec<usize>,
+    pub recent: Vec<usize>,
+    pub by_id: HashMap<String, usize>,
+}
+impl Desk {
+    pub fn t<'a>(&self, s: &'a str) -> &'a str {
+        if !self.home.english {
+            return s;
+        }
+        EN.get(s).map_or_else(
+            || match s {
+                "Télévision" => "Live TV",
+                "À reprendre" => "Continue watching",
+                "Historique" => "History",
+                "Guide TV" => "TV guide",
+                "Accueil" => "Home",
+                "Favoris" => "Favorites",
+                "Recherche" => "Search",
+                "Séries" => "Series",
+                "Films" => "Movies",
+                "Réglages" => "Settings",
+                "Réglages de lecture" => "Playback settings",
+                "Sources" => "Sources",
+                "Nouvelle source" => "Add source",
+                "Toutes les catégories" => "All categories",
+                "Tous les pays" => "All countries",
+                "Toutes les langues" => "All languages",
+                _ => s,
+            },
+            String::as_str,
+        )
+    }
+    pub fn accent(&self) -> Color {
+        let col = self.home.accents.get(&self.space).unwrap_or(
+            &PALETTE[if self.home.theme_target == 1 {
+                0
+            } else {
+                self.theme()
+            }],
+        );
+        Color::from_rgb(col[0], col[1], col[2])
+    }
+    pub fn theme(&self) -> usize {
+        self.home
+            .themes
+            .get(&self.space)
+            .copied()
+            .unwrap_or(self.home.theme)
+            .min(THEMES.len() - 1)
+    }
+    pub fn index(&mut self, c: &Catalog) {
+        self.codes = dock_core::locale_index(c);
+        self.by_id = c
+            .items
+            .iter()
+            .enumerate()
+            .map(|(i, it)| (it.id.clone(), i))
+            .collect();
+        self.saved.clear();
+        self.locations.clear();
+        self.cursor = 0;
+        self.shelf = None;
+        self.locale.clear();
+        self.recent.clear();
+        self.home_index(c);
+        self.art = Art::default();
+    }
+    pub fn home_index(&mut self, c: &Catalog) {
+        self.counts = [0; 4];
+        self.home_rows = Default::default();
+        for (i, it) in c.items.iter().enumerate() {
+            if !self.person.permits(it) {
+                continue;
+            }
+            let n = match it.kind {
+                Kind::Live => 1,
+                Kind::Movie => 2,
+                _ => 3,
+            };
+            self.counts[n] += 1;
+            if self.home_rows[n].len() < 240 {
+                self.home_rows[n].push(i)
+            }
+        }
+        self.home_rows[1].sort_by_key(|&i| &c.items[i].group);
+    }
+    pub fn library(&mut self, l: &Library) {
+        let mut ids: Vec<_> = l
+            .history
+            .iter()
+            .filter_map(|(id, b)| self.by_id.get(id).map(|i| (b.seen, *i)))
+            .collect();
+        ids.sort_unstable_by_key(|&(t, _)| std::cmp::Reverse(t));
+        self.recent = ids.into_iter().map(|(_, i)| i).take(16).collect();
+    }
+    pub fn new_shelf(
+        &mut self,
+        title: &str,
+        dock: bool,
+        query: &str,
+        parent: String,
+    ) -> Result<usize, String> {
+        let name = title.trim();
+        if name.is_empty()
+            || name.chars().count() > 60
+            || name.contains("://")
+            || self.person.shelves.iter().any(|s| s.title == name)
+        {
+            return Err("Choisissez un nom de liste distinct de 1 à 60 caractères.".into());
+        }
+        let n = self.person.shelves.len();
+        self.person.shelves.push(Shelf {
+            title: name.into(),
+            dock,
+            parent,
+            query: query.into(),
+            ..Default::default()
+        });
+        Ok(n)
+    }
+}
+impl Dock {
+    pub fn place(&self) -> Place {
+        Place {
+            space: self.desk.space,
+            group: self.group.clone(),
+            query: self.query.clone(),
+            locale: self.desk.locale.clone(),
+            cursor: self.desk.cursor,
+            shelf: self.desk.shelf,
+            tab: self.tab,
+        }
+    }
+    pub fn enter(&mut self, loc: Place) {
+        self.dismiss_details();
+        self.resume = None;
+        self.desk.manage = None;
+        self.loading_form = false;
+        self.desk.map = false;
+        self.desk.home_focus = None;
+        self.desk.zone = 0;
+        self.desk.scope = 0;
+        self.desk.space = loc.space;
+        if loc.space == 5 && loc.shelf.is_none() && self.desk.favorite_kind == 0 {
+            self.desk.favorite_kind = 1;
+        }
+        self.desk.locale = loc.locale;
+        self.tab = loc.tab;
+        self.desk.shelf = loc.shelf;
+        self.group = loc.group;
+        self.query = loc.query;
+        self.desk.search_group.clear();
+        self.desk.bar = loc.space == 0;
+        self.filter();
+        self.desk.cursor = loc.cursor.min(self.results.len().saturating_sub(1));
+        self.desk.jump = true;
+        if !self.desk.person.child && self.source.is_none() && loc.space != 0 && loc.space != 6 {
+            self.loading_form = true;
+        }
+    }
+    pub fn go(&mut self, space: usize) {
+        let current = self.place();
+        self.desk.saved.insert(current.space, current.clone());
+        if self.desk.space != space && self.desk.space != 0 {
+            self.desk.locations.push(current);
+            if self.desk.locations.len() > 32 {
+                self.desk.locations.remove(0);
+            }
+        }
+        if space == 0 {
+            self.desk.locations.clear()
+        }
+        let tab = match space {
+            1..=3 => space,
+            5 => 4,
+            7 => 1,
+            8 => 5,
+            _ => 0,
+        };
+        let loc = self.desk.saved.get(&space).cloned().unwrap_or(Place {
+            space,
+            tab,
+            ..Default::default()
+        });
+        self.enter(loc);
+    }
+    pub fn back(&mut self) {
+        if self.desk.manage.take().is_some() {
+            return;
+        }
+        if self.selected.is_some() {
+            self.dismiss_details();
+            return;
+        }
+        if self.loading_form {
+            self.loading_form = false;
+            self.import = None;
+            self.password.clear();
+            self.address.clear();
+            self.user.clear();
+            self.desk.updating = None;
+            if self.source.is_none() {
+                self.go(0)
+            }
+            return;
+        }
+        if self.desk.space == 0 {
+            return;
+        }
+        if !self.desk.map && !self.desk.bar && !self.desk.home.hide_bar {
+            if self.desk.home.back_mode == 2 {
+                self.desk.map = true;
+                return;
+            }
+            if self.desk.home.back_mode == 0 {
+                self.desk.bar = true;
+                self.desk.zone = 1;
+                return;
+            }
+        }
+        self.desk.map = false;
+        let dest = self.desk.locations.pop().unwrap_or_default();
+        self.enter(dest);
+    }
+    pub fn open_shelf(&mut self, n: usize) {
+        self.go(5);
+        self.desk.shelf = Some(n);
+        self.desk.favorite_kind =
+            self.desk
+                .person
+                .shelves
+                .get(n)
+                .map_or(0, |s| match s.kind.as_str() {
+                    "live" => 1,
+                    "movie" => 2,
+                    "series" => 3,
+                    _ => 0,
+                });
+        self.group.clear();
+        self.query.clear();
+        self.desk.locale.clear();
+        self.filter();
+    }
+    pub fn show_title(&mut self, ctx: &Context, i: usize) {
+        if !self
+            .catalog
+            .items
+            .get(i)
+            .is_some_and(|it| self.desk.person.permits(it))
+        {
+            return;
+        }
+        if self.catalog.items[i].kind == Kind::Live {
+            self.playing_episode = None;
+            self.play(ctx, self.catalog.items[i].clone())
+        } else {
+            self.select(ctx, i)
+        }
+    }
+    pub fn wallpaper(&mut self, ctx: &Context) {
+        self.desk.art.poll(ctx);
+        self.desk.frost = None;
+        let space = self.desk.space;
+        let region = ctx.screen_rect();
+        let p = ctx.layer_painter(egui::LayerId::background());
+        p.rect_filled(region, 0, INK);
+        let pick = self
+            .desk
+            .home
+            .scenes
+            .get(&space)
+            .copied()
+            .unwrap_or(self.desk.home.scene);
+        if pick == 1 || self.desk.person.contrast {
+            return;
+        }
+        let section = if space == 0 {
+            self.desk
+                .home
+                .order
+                .get(self.desk.focus)
+                .copied()
+                .unwrap_or(1)
+        } else {
+            space
+        };
+        let selected = self
+            .results
+            .get(self.desk.cursor)
+            .copied()
+            .and_then(|i| self.catalog.items.get(i));
+        let demo = selected.and_then(|it| {
+            if it.id == "demo-series" {
+                Some(2)
+            } else {
+                it.id
+                    .strip_prefix("demo-movie-")?
+                    .parse::<usize>()
+                    .ok()
+                    .filter(|v| *v < 4)
+            }
+        });
+        let title_wall = matches!(space, 2 | 3) && pick == 0;
+        let mut key = if pick >= 2 {
+            SCENES[(pick - 2) % SCENES.len()].0.to_string()
+        } else {
+            SCENE[section.min(9)].to_string()
+        };
+        let mut has_art = false;
+        if let (true, Some(it), Some(&id)) =
+            (title_wall, selected, self.results.get(self.desk.cursor))
+        {
+            if let Some(n) = demo {
+                key = format!("demo-landscape-{}", n % 3);
+                has_art = true;
+            } else if !it.logo.is_empty() {
+                let since = match self.desk.wall_selection {
+                    Some((year, index, at)) if year == self.year as usize && index == id => at,
+                    _ => {
+                        let at = Instant::now();
+                        self.desk.wall_selection = Some((self.year as usize, id, at));
+                        at
+                    }
+                };
+                if let Some(left) = Duration::from_millis(380).checked_sub(since.elapsed()) {
+                    ctx.request_repaint_after(left);
+                } else if self.desk.art.get(ctx, &it.logo).is_some() {
+                    key = it.logo.clone();
+                    has_art = true;
+                }
+            }
+        } else {
+            self.desk.wall_selection = None;
+        }
+        if let Some(t) = self.desk.art.get(ctx, &key) {
+            let mut viewport = region;
+            let grid = has_art && self.selected.is_none();
+            if grid {
+                viewport.min.x += region.width() * 0.10;
+                viewport.max.y -= region.height() * 0.21;
+            }
+            paint(&p, viewport, t, true);
+            if self.desk.home.liquid_glass {
+                self.desk.frost = self.desk.art.frost(&key, viewport, t.1);
+            }
+            if space == 0 {
+                chrome::gradient(
+                    &p,
+                    region,
+                    Color::from_black_alpha(182),
+                    Color::from_black_alpha(62),
+                    true,
+                );
+                chrome::gradient(
+                    &p,
+                    region,
+                    Color::from_black_alpha(21),
+                    Color::from_black_alpha(112),
+                    false,
+                );
+            } else if grid {
+                let base = Color::from_rgb(22, 26, 34);
+                let mut top = region;
+                top.min.y += region.height() * 0.073;
+                top.max.y = region.top() + region.height() * 0.19;
+                let mut footer = region;
+                footer.max.y = viewport.bottom();
+                footer.min.y = region.top() + region.height() * 0.33;
+                let mut side = region;
+                side.min.x = viewport.left();
+                side.max.x = region.left() + region.width() * 0.22;
+                let mut left = region;
+                left.max.x = viewport.left();
+                let mut header = region;
+                header.max.y = top.min.y;
+                let mut strip = region;
+                strip.min.y = viewport.bottom();
+                p.rect_filled(
+                    region,
+                    0,
+                    Color::from_black_alpha(if demo.is_some() { 46 } else { 108 }),
+                );
+                p.rect_filled(left, 0, base);
+                p.rect_filled(header, 0, base);
+                p.rect_filled(strip, 0, base);
+                chrome::gradient(&p, footer, Color::TRANSPARENT, base, false);
+                chrome::gradient(&p, top, base, Color::TRANSPARENT, false);
+                chrome::gradient(&p, side, base, Color::TRANSPARENT, true);
+            } else if has_art {
+                p.rect_filled(
+                    region,
+                    0,
+                    Color::from_black_alpha(if demo.is_some() { 46 } else { 98 }),
+                );
+            } else {
+                p.rect_filled(
+                    region,
+                    0,
+                    Color::from_black_alpha(if space == 1 {
+                        58
+                    } else if space == 6 {
+                        62
+                    } else {
+                        122
+                    }),
+                );
+            }
+            let mut bottom = region;
+            bottom.min.y = region.bottom() - region.height() * 0.33;
+            chrome::gradient(
+                &p,
+                bottom,
+                Color::TRANSPARENT,
+                Color::from_black_alpha(110),
+                false,
+            );
+        }
+    }
+    pub fn shortcuts(&mut self, ctx: &Context) {
+        if ctx.input(|i| !i.keys_down.is_empty()) {
+            self.desk.keys = true
+        }
+        if ctx.input(|i| i.pointer.delta() != Vec2::ZERO) {
+            self.desk.keys = false
+        }
+        let esc = ctx.input(|i| i.key_down(Key::Escape));
+        if !esc {
+            self.desk.key_since = None;
+        }
+        if self.desk.manage.is_some() || self.resume.is_some() || self.desk.unlock.is_some() {
+            return;
+        }
+        if esc
+            && self
+                .desk
+                .key_since
+                .get_or_insert_with(Instant::now)
+                .elapsed()
+                .as_millis()
+                > 650
+        {
+            self.go(0);
+            return;
+        }
+        if esc {
+            ctx.request_repaint_after(Duration::from_millis(100));
+        }
+        if self.selected.is_some() {
+            return;
+        }
+        if ctx.input(|i| i.key_pressed(Key::Escape) && !i.key_down(Key::Enter)) {
+            self.back();
+            return;
+        }
+        if self.loading_form {
+            return;
+        }
+        if self.desk.map {
+            for (k, z) in [
+                (Key::ArrowRight, 0),
+                (Key::ArrowDown, 1),
+                (Key::ArrowLeft, 2),
+                (Key::ArrowUp, 3),
+                (Key::Enter, 0),
+            ] {
+                if ctx.input(|i| i.key_pressed(k)) {
+                    self.desk.map = false;
+                    self.set_zone(ctx, z);
+                    return;
+                }
+            }
+            return;
+        }
+        if ctx.input_mut(|i| {
+            i.consume_key(egui::Modifiers::NONE, Key::Tab)
+                || i.consume_key(egui::Modifiers::SHIFT, Key::Tab)
+        }) && matches!(self.desk.space, 1..=5 | 8 | 9)
+        {
+            let next = if ctx.input(|i| i.modifiers.shift) {
+                3
+            } else {
+                1
+            };
+            self.set_zone(ctx, (self.desk.zone + next) % 4);
+            return;
+        }
+        if ctx.input(|i| i.modifiers.command) {
+            for (k, z) in [
+                (Key::ArrowRight, 0),
+                (Key::ArrowDown, 1),
+                (Key::ArrowLeft, 2),
+                (Key::ArrowUp, 3),
+            ] {
+                if ctx.input(|i| i.key_pressed(k)) {
+                    self.set_zone(ctx, z);
+                    return;
+                }
+            }
+        }
+        if ctx.wants_keyboard_input() {
+            return;
+        }
+        if ctx.input(|i| i.key_pressed(Key::Home)) {
+            self.go(0);
+            return;
+        }
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Tab)) {
+            self.desk.bar = !self.desk.bar;
+            return;
+        }
+        let (x, y, activate) = ctx.input(|i| {
+            (
+                i.key_pressed(Key::ArrowRight) as isize - i.key_pressed(Key::ArrowLeft) as isize,
+                i.key_pressed(Key::ArrowDown) as isize - i.key_pressed(Key::ArrowUp) as isize,
+                i.key_pressed(Key::Enter),
+            )
+        });
+        if self.desk.zone == 2 && !self.desk.bar {
+            if x != 0 {
+                self.set_zone(ctx, if x < 0 { 1 } else { 0 });
+                return;
+            }
+            let len = self.desk.filtered_groups.len() + 1;
+            self.desk.category =
+                (self.desk.category as isize + y).rem_euclid(len as isize) as usize;
+            if activate {
+                self.group = self
+                    .desk
+                    .filtered_groups
+                    .get(self.desk.category.wrapping_sub(1))
+                    .map(|r| r.0.clone())
+                    .unwrap_or_default();
+                self.filter();
+                self.set_zone(ctx, 0);
+            }
+            return;
+        }
+        if self.desk.space == 0 && !self.desk.bar {
+            let dest = self
+                .desk
+                .home
+                .order
+                .get(self.desk.focus)
+                .copied()
+                .unwrap_or(1);
+            if let Some(row) = self.desk.home_rows.get(dest).filter(|a| !a.is_empty()) {
+                let n = row
+                    .iter()
+                    .position(|v| Some(*v) == self.desk.home_focus)
+                    .unwrap_or_default();
+                let index = (n as isize + x + y * 4).rem_euclid(row.len() as isize) as usize;
+                self.desk.home_focus = Some(row[index]);
+                if activate {
+                    self.show_title(ctx, row[index]);
+                }
+                return;
+            }
+        }
+        if self.desk.bar || self.desk.space == 0 {
+            let len = self.desk.home.order.len();
+            if len == 0 {
+                return;
+            }
+            if self.desk.space == 0 && y < 0 {
+                self.desk.bar = false;
+                return;
+            }
+            self.desk.focus = (self.desk.focus as isize + x + y).rem_euclid(len as isize) as usize;
+            if activate {
+                self.go(self.desk.home.order[self.desk.focus]);
+            }
+        } else if !self.results.is_empty() && !matches!(self.desk.space, 6 | 7) {
+            let cols = self.desk.columns.max(1) as isize;
+            if x != 0 || y != 0 {
+                self.desk.cursor = (self.desk.cursor as isize + x + y * cols)
+                    .rem_euclid(self.results.len() as isize)
+                    as usize;
+                self.desk.jump = true;
+            }
+            if activate {
+                if let Some(&v) = self.results.get(self.desk.cursor) {
+                    self.show_title(ctx, v)
+                }
+            }
+        }
+    }
+    pub fn set_zone(&mut self, ctx: &Context, zone: usize) {
+        ctx.memory_mut(|m| {
+            if let Some(id) = m.focused() {
+                m.surrender_focus(id)
+            }
+        });
+        self.desk.zone = zone;
+        self.desk.bar = zone == 1;
+        self.desk.search_focus = zone == 3;
+    }
+    pub fn draw_dock(&mut self, ctx: &Context) {
+        let theme = if self.desk.home.theme_target == 2 {
+            0
+        } else {
+            self.desk.theme()
+        };
+        let active = self.desk.space;
+        let edge = if active == 0 { 0 } else { self.desk.home.edge };
+        if active != 0 && self.desk.home.hide_bar {
+            return;
+        }
+        let vertical = edge >= 2;
+        let count = self.desk.home.order.len();
+        let avail = if vertical {
+            ctx.screen_rect().height()
+        } else {
+            ctx.screen_rect().width()
+        };
+        let hero = active == 0;
+        let u = chrome::unit(ctx.screen_rect().size());
+        let extra = !self.desk.person.pinned.is_empty()
+            || self.desk.person.shelves.iter().any(|s| s.dock)
+            || !self.desk.recent.is_empty();
+        let k = if hero { 1.2 * u } else { u * 1.35 };
+        let width = if hero { 148. * k } else { 78. * k }.min((avail - 94.) / count.max(1) as f32);
+        let size = if hero { 190. * k } else { 98. * k };
+        let frame = egui::Frame::NONE;
+        let mut go = None;
+        let mut pick = None;
+        let mut chosen = None;
+        let mut show = |ui: &mut Ui| {
+            let liquid = self.desk.home.liquid_glass;
+            let mut more = None;
+            if liquid {
+                (go, more) = liquid::draw(&mut self.desk, ui, edge, extra);
+            }
+            let layout = if vertical {
+                egui::Layout::top_down(egui::Align::Center)
+            } else {
+                egui::Layout::left_to_right(egui::Align::Center)
+            };
+            ui.with_layout(layout, |ui| {
+                ui.spacing_mut().item_spacing = Vec2::ZERO;
+                if !liquid {
+                    let length = width * count as f32 + if extra { 68. } else { 0. };
+                    let start = ((avail - length) * 0.5).max(0.);
+                    ui.add_space(start);
+                    let top = ui.cursor().min;
+                    let region = if vertical {
+                        Rect::from_min_size(top, egui::vec2(size, length))
+                    } else {
+                        Rect::from_min_size(top, egui::vec2(length, size))
+                    };
+                    if theme != 0 {
+                        chrome::glass(
+                            ui.painter(),
+                            region.expand2(egui::vec2(12., 0.)),
+                            if hero { 46. * k } else { 21. * k },
+                            theme,
+                        )
+                    }
+                    let moved = ui.input(|i| i.pointer.hover_pos()) != self.desk.last_pointer;
+                    self.desk.last_pointer = ui.input(|i| i.pointer.hover_pos());
+                    let mut slots = vec![];
+                    for (i, dest) in self.desk.home.order.iter().copied().enumerate() {
+                        let (r, resp) = ui.allocate_exact_size(
+                            if vertical {
+                                Vec2::new(size, width)
+                            } else {
+                                Vec2::new(width, size)
+                            },
+                            Sense::click_and_drag(),
+                        );
+                        if resp.clicked() {
+                            go = Some(dest);
+                        }
+                        if resp.hovered() && moved {
+                            self.desk.focus = i;
+                            self.desk.home_focus = None;
+                            self.desk.bar = true
+                        }
+                        if resp.drag_started() {
+                            self.desk.drag = Some(i)
+                        }
+                        if ui.input(|k| {
+                            k.pointer.any_released()
+                                && k.pointer.hover_pos().is_some_and(|pt| r.contains(pt))
+                        }) {
+                            if let Some(from) = self.desk.drag.take() {
+                                slots.push((from, i))
+                            }
+                        }
+                        let hover = resp.hovered()
+                            || (self.desk.bar && self.desk.focus == i && self.desk.keys);
+                        let color = self
+                            .desk
+                            .home
+                            .accents
+                            .get(&dest)
+                            .map(|[r, g, b]| Color::from_rgb(*r, *g, *b))
+                            .unwrap_or_else(|| chrome::color(dest));
+                        let boost = [0.0, 0.36, 0.558, 0.756, 0.9][self.desk.home.zoom.min(4)];
+                        let scale = if hover {
+                            1. + boost
+                        } else if self.desk.bar
+                            && self.desk.keys
+                            && i.abs_diff(self.desk.focus) == 1
+                        {
+                            1. + boost * 0.53
+                        } else {
+                            1.
+                        };
+                        let len = if hero { 96. * k } else { 50. * k };
+                        let offset = if hero {
+                            (23. + (scale - 1.) * 47.) * k
+                        } else {
+                            (9. + (scale - 1.) * 25.) * k
+                        };
+                        let tile = Rect::from_center_size(
+                            r.center() - egui::vec2(0., offset),
+                            Vec2::splat(len * scale),
+                        );
+                        let painter = ui.painter().with_clip_rect(ctx.screen_rect());
+                        let round = if matches!(theme, 10..=14) {
+                            3
+                        } else {
+                            (len * scale * 0.28) as u8
+                        };
+                        if hover {
+                            for n in 1..16 {
+                                painter.rect_filled(
+                                    tile.expand(n as f32 * 1.45),
+                                    round.saturating_add(n),
+                                    color.gamma_multiply(0.026),
+                                );
+                            }
+                        }
+                        if (15..=19).contains(&theme) {
+                            let key = format!("{}-{}", PACKS[theme - 15], ICON[dest]);
+                            if let Some(t) = self.desk.art.get(ctx, &key) {
+                                paint(&painter, tile, t, false)
+                            }
+                        } else {
+                            chrome::tile(
+                                &painter,
+                                tile,
+                                round,
+                                color,
+                                hover || active == dest,
+                                theme,
+                            );
+                            if let Some(t) = self.desk.art.symbol(ctx, dest) {
+                                let ratio = [1., 0.69, 0.63, 0.57, 0.55, 0.60, 0.56][dest];
+                                paint(
+                                    &painter,
+                                    Rect::from_center_size(
+                                        tile.center(),
+                                        Vec2::splat(len * scale * ratio),
+                                    ),
+                                    t,
+                                    false,
+                                )
+                            } else if let Some(t) = self
+                                .desk
+                                .art
+                                .get(ctx, &format!("verre-nocturne-{}", ICON[dest]))
+                            {
+                                paint(&painter, tile, t, false)
+                            }
+                        }
+                        let y = if hero {
+                            r.center().y + 43. * k
+                        } else {
+                            r.center().y + 29. * k
+                        };
+                        painter.text(
+                            egui::pos2(r.center().x, y),
+                            Align2::CENTER_CENTER,
+                            self.desk.t(if dest == 1 { "TV" } else { NAMES[dest] }),
+                            chrome::bold((18. * u).max(if hero { 15.5 * k } else { 10. * k })),
+                            if active == dest { color } else { Color::WHITE },
+                        );
+                        if active == dest {
+                            painter.rect_filled(
+                                Rect::from_center_size(
+                                    egui::pos2(r.center().x, y + 15. * k),
+                                    egui::vec2(12. * k, 2.4 * k),
+                                ),
+                                2,
+                                color,
+                            );
+                        }
+                    }
+                    for (a, b) in slots {
+                        if a < count && b < count {
+                            self.desk.home.order.swap(a, b);
+                            self.desk.changed = true;
+                        }
+                    }
+                    if ui.input(|i| i.pointer.any_released()) {
+                        self.desk.drag = None
+                    }
+                }
+                if extra {
+                    let mut menu = |ui: &mut Ui| {
+                        ui.strong("Mon dock");
+                        for id in &self.desk.person.pinned {
+                            if let Some(&i) = self.desk.by_id.get(id) {
+                                let it = &self.catalog.items[i];
+                                if self.desk.person.permits(it) && ui.button(&it.title).clicked() {
+                                    pick = Some(i);
+                                    ui.close_menu()
+                                }
+                            }
+                        }
+                        for (n, s) in self
+                            .desk
+                            .person
+                            .shelves
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, s)| s.dock)
+                        {
+                            if ui.button(format!("▸  {}", s.title)).clicked() {
+                                chosen = Some(n);
+                                ui.close_menu()
+                            }
+                        }
+                        if !self.desk.home.recent_off {
+                            ui.separator();
+                            ui.label("Récents");
+                            for &i in self.desk.recent.iter().take(3) {
+                                let it = &self.catalog.items[i];
+                                if self.desk.person.permits(it) && ui.button(&it.title).clicked() {
+                                    pick = Some(i);
+                                    ui.close_menu()
+                                }
+                            }
+                        }
+                    };
+                    if let Some(rect) = more {
+                        ui.scope_builder(
+                            egui::UiBuilder::new().max_rect(rect).layout(
+                                egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
+                            ),
+                            |ui| {
+                                ui.menu_button("•••", &mut menu);
+                            },
+                        );
+                    } else {
+                        ui.add_space(12.);
+                        ui.menu_button("•••", &mut menu);
+                    }
+                }
+            });
+        };
+        if vertical {
+            let panel = if edge == 2 {
+                egui::SidePanel::left("dock-left")
+            } else {
+                egui::SidePanel::right("dock-right")
+            };
+            panel
+                .show_separator_line(false)
+                .exact_width(size + 16.)
+                .frame(frame)
+                .show(ctx, &mut show);
+        } else {
+            let panel = if edge == 1 {
+                egui::TopBottomPanel::top("dock-top")
+            } else {
+                egui::TopBottomPanel::bottom("dock-bottom")
+            };
+            panel
+                .show_separator_line(false)
+                .exact_height(size + if hero { 38. * u } else { 60. * u })
+                .frame(frame)
+                .show(ctx, &mut show);
+        }
+        if let Some(space) = go {
+            self.go(space)
+        }
+        if let Some(i) = pick {
+            self.show_title(ctx, i)
+        }
+        if let Some(n) = chosen {
+            self.open_shelf(n)
+        }
+    }
+    pub fn first_run(&mut self, ui: &mut Ui) {
+        ui.add_space(20.);
+        let name = self.profiles.current();
+        ui.label(
+            RichText::new(name)
+                .color(self.desk.accent())
+                .strong()
+                .size(17.),
+        );
+        ui.heading(
+            RichText::new(if self.catalog.items.is_empty() {
+                "Votre cinéma, à la maison"
+            } else {
+                "À l’affiche"
+            })
+            .size(34.),
+        );
+        ui.add_space(9.);
+        if self.catalog.items.is_empty() {
+            ui.label("Ouvrez une liste ou parcourez la démonstration hors ligne.");
+            ui.add_space(12.);
+            ui.horizontal_wrapped(|ui| {
+                if !self.desk.person.child && pill(ui, "Ajouter une source", true) {
+                    self.loading_form = true;
+                    self.desk.bar = false
+                }
+                if !self.desk.person.child && pill(ui, "Découvrir Dock IPTV", false) {
+                    self.demo(ui.ctx())
+                }
+            });
+        }
+        let mut use_id = None;
+        if !self.desk.person.child {
+            ui.horizontal_wrapped(|ui| {
+                for src in &self.desk.home.sources {
+                    if ui
+                        .button(format!("{} · {}", src.name, src.titles))
+                        .clicked()
+                    {
+                        use_id = Some(src.id.clone());
+                    }
+                }
+            });
+        }
+        if let Some(id) = use_id {
+            self.saved_source(ui.ctx(), id)
+        }
+    }
+    pub fn demo(&mut self, ctx: &Context) {
+        let Ok(url) = fixture() else { return };
+        let mut items = Vec::new();
+        for n in 0..24 {
+            let title = [
+                "Horizon",
+                "Panorama",
+                "Grand écran",
+                "Découverte",
+                "Évasion",
+                "Scène",
+            ][n % 6];
+            let group = [
+                "Actualités",
+                "Cinéma",
+                "Culture et découverte",
+                "Jeunesse",
+                "Musique",
+                "Sports",
+            ][n % 6];
+            items.push(Item {
+                id: format!("demo-live-{n}"),
+                title: format!("{} {}", title, n + 1),
+                group: group.into(),
+                url: url.clone(),
+                logo: format!("demo-tv-{n}"),
+                kind: Kind::Live,
+                ..Default::default()
+            });
+        }
+        let movies = [
+            "La dernière séance",
+            "Au-delà des dunes",
+            "Les lumières du port",
+            "L’été suspendu",
+            "Les passagers du ciel",
+            "La ville endormie",
+            "Sur la route du nord",
+            "Le jardin des possibles",
+            "Un monde à part",
+            "Les jours bleus",
+            "La mémoire des vagues",
+            "Le grand départ",
+        ];
+        for (n, title) in movies.iter().enumerate() {
+            items.push(Item{id:format!("demo-movie-{n}"),title:title.to_string(),group:if n%2==0{"Cinéma · Aventure"}else{"Cinéma · Classiques"}.into(),kind:Kind::Movie,url:url.clone(),logo:format!("demo-film-{n}"),description:"Une équipe rejoint un observatoire isolé pour une dernière nuit sous les étoiles. Les souvenirs des voyageurs se croisent et font naître une nouvelle aventure. Le synopsis reste lisible à distance dans cette fiche plein écran.".into(),..Default::default()});
+        }
+        items.push(Item {
+            id: "demo-series".into(),
+            title: "Les saisons".into(),
+            group: "Séries · Drame".into(),
+            kind: Kind::Series,
+            url: url.clone(),
+            logo: "demo-serie".into(),
+            description: "Une description IPTV locale accompagne cette série de douze saisons."
+                .into(),
+            ..Default::default()
+        });
+        self.desk.remember = false;
+        self.import = Some(task(ctx, move || {
+            Ok((
+                Source::Playlist("demo".into()),
+                Catalog {
+                    items,
+                    guide_url: None,
+                },
+            ))
+        }));
+    }
+}

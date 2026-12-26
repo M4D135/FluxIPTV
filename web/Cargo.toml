@@ -5,16 +5,32 @@ edition = "2021"
 publish = false
 
 [lib]
-crate-type = ["cdylib"]
+crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+serde={version="1",features=["derive"]}
+serde_json="1"
+url="2"
+sha2="0.10"
+subtle="2"
+chrono={version="0.4",default-features=false,features=["std"]}
+unicode-normalization="0.1"
+futures-channel="0.3"
+
 dock-core = {path="../core",default-features=false}
+dock-playback = {path="../playback"}
 wasm-bindgen = "=0.2.130"
 wasm-bindgen-futures = "0.4"
 js-sys = "0.3"
 web-sys = {version = "0.3",features = [
-    "Document", "Window", "Event", "EventTarget", "KeyboardEvent", "Element", "Node",
-    "NodeList", "DomTokenList", "HtmlElement", "HtmlInputElement", "HtmlMediaElement", "HtmlVideoElement",
+    "Document", "Window", "Event", "EventTarget", "KeyboardEvent", "MouseEvent", "Element", "Node",
+    "NodeList","HtmlCollection","Text", "DomTokenList", "HtmlElement", "HtmlInputElement", "HtmlMediaElement", "HtmlVideoElement",
+    "AbortController", "AbortSignal", "RequestCache", "RequestRedirect", "History", "Location", "Navigator",
+    "DomRect", "HtmlSelectElement", "HtmlTextAreaElement", "HtmlAnchorElement", "HtmlImageElement",
+    "HtmlInputElement", "HtmlDialogElement", "CssStyleDeclaration", "TextTrack", "TextTrackList",
+    "TextTrackMode", "MediaError", "Url", "BlobPropertyBag", "Crypto", "SubtleCrypto", "CryptoKey",
+    "IdbFactory","IdbDatabase","IdbOpenDbRequest","IdbObjectStore","IdbRequest","IdbTransaction","IdbTransactionMode",
+    "ReadableStream","ReadableStreamDefaultReader","HtmlMediaElement","TimeRanges",
     "Storage", "File", "FileList", "Blob", "Response", "Headers", "Request", "RequestInit",
     "RequestCredentials", "ReferrerPolicy", "HtmlCanvasElement", "CanvasRenderingContext2d"
 ]}

@@ -1,0 +1,1986 @@
+//! Profile management, parental access, portable backups and user preferences.
+use super::*;
+use render::SECTIONS;
+use vault::uid;
+const LANGUAGES: [(&str, &str); 16] = [
+    ("auto", "Automatique"),
+    ("original", "Version originale"),
+    ("fr", "Français"),
+    ("en", "English"),
+    ("de", "Deutsch"),
+    ("es", "Español"),
+    ("it", "Italiano"),
+    ("pt", "Português"),
+    ("nl", "Nederlands"),
+    ("pl", "Polski"),
+    ("tr", "Türkçe"),
+    ("ar", "العربية"),
+    ("ru", "Русский"),
+    ("ja", "日本語"),
+    ("zh", "中文"),
+    ("ko", "한국어"),
+];
+fn panel(root: &Element, label: &str) -> HtmlElement {
+    let panel = append(root, "section", "");
+    panel.set_class_name("rust-panel");
+    append(&panel, "h2", &tr(label));
+    panel
+}
+fn optional(id: &str) -> Option<String> {
+    let s = val(id).trim().to_owned();
+    (!s.is_empty()).then_some(s)
+}
+fn file_button(parent: &Element, id: &str, label: &str, accept: &str) {
+    let el = field(parent, id, label, "file", "");
+    attr(&el, "accept", accept);
+}
+fn ask_name(title: &str, v: &str) -> Option<String> {
+    let s = ask(title, v)?;
+    if name(&s) {
+        Some(s)
+    } else {
+        status("Saisissez un nom simple de 1 à 60 caractères.");
+        None
+    }
+}
+fn make_pin(root: &Element, id: &str, label: &str) {
+    let el = field(root, id, label, "password", "");
+    attr(&el, "inputmode", "numeric");
+    attr(&el, "maxlength", "12");
+}
+pub fn download(raw: &str, filename: &str) -> Result<(), JsValue> {
+    let data = js_sys::Array::of1(&raw.into());
+    let options = web_sys::BlobPropertyBag::new();
+    options.set_type("application/json");
+    let blob = web_sys::Blob::new_with_str_sequence_and_options(&data, &options)?;
+    let url = web_sys::Url::create_object_url_with_blob(&blob)?;
+    let link: web_sys::HtmlAnchorElement = doc().create_element("a")?.dyn_into()?;
+    link.set_href(&url);
+    link.set_download(filename);
+    doc().body().unwrap().append_child(&link)?;
+    link.click();
+    link.remove();
+    let task = Closure::once_into_js(move || {
+        let _ = web_sys::Url::revoke_object_url(&url);
+    });
+    window().set_timeout_with_callback_and_timeout_and_arguments_0(task.unchecked_ref(), 30000)?;
+    Ok(())
+}
+impl App {
+    pub fn settings(&self) {
+        let root = element("preferences");
+        root.set_text_content(None);
+        let pref = self.pref();
+        let user = self.me();
+        let access = &user.preferences;
+        let tabs = [
+            ("Sources", "server", "Vos abonnements et vos playlists."),
+            (
+                "Apparence",
+                "eye",
+                "Studio, image du titre, thème, couleurs des écrans et fiches.",
+            ),
+            (
+                "Graphismes",
+                "grid",
+                "Qualité et réglages graphiques de l’appareil.",
+            ),
+            (
+                "Dock",
+                "layout",
+                "Emplacement, loupe, icônes, raccourcis et dossiers.",
+            ),
+            (
+                "Télécommande",
+                "keyboard",
+                "Profils, détection et affectation des touches.",
+            ),
+            (
+                "Vidéo",
+                "movie",
+                "Moteur de lecture et déplacements dans la vidéo.",
+            ),
+            ("Réseau", "globe", "Compromis entre zapping et stabilité."),
+            (
+                "Audio et sous-titres",
+                "audio",
+                "Pistes du média en cours et volume.",
+            ),
+            (
+                "Bibliothèque",
+                "folder",
+                "Historique de lecture et confidentialité.",
+            ),
+            ("Profils", "folder", ""),
+            (
+                "Diagnostic",
+                "list",
+                "État du lecteur, sans adresse ni mot de passe.",
+            ),
+        ];
+        let nav = element("settings-side");
+        nav.set_text_content(None);
+        let title = styled(&nav, "div", "side-title", "");
+        let buttons = styled(&title, "div", "screen-navigation", "");
+        sign(&buttons, "settings-back", "back", "Retour");
+        sign(&buttons, "settings-home", "home", "Accueil");
+        let wheel = icon(&title, "gear");
+        toggle_class(&wheel, "settings-symbol", true);
+        styled(&title, "h2", "eyebrow", &tr("Réglages"));
+        for (i, (name, sym, _)) in tabs.iter().enumerate() {
+            if self.me().is_child && i != 9 {
+                continue;
+            }
+            let b = button(&nav, &format!("page-{i}"), "");
+            icon(&b, sym);
+            let _ = b.append_child(&doc().create_text_node(&tr(name)));
+            if i == self.settings_tab {
+                b.set_class_name("selected");
+                attr(&b, "aria-current", "page");
+                let check = icon(&b, "check");
+                toggle_class(&check, "settings-check", true)
+            }
+        }
+        let link = styled(&nav, "a", "downloads-link", &tr("Télécharger Dock IPTV"));
+        attr(&link, "href", "https://flux.estrasse.fr/applications.html");
+        attr(&link, "target", "_blank");
+        attr(&link, "rel", "noopener noreferrer");
+        styled(&nav, "small", "version", "Dock IPTV · Rust");
+        let (name, _, subtitle) = tabs[self.settings_tab];
+        let header = styled(&root, "header", "settings-heading", "");
+        append(&header, "h1", &tr(name));
+        if !subtitle.is_empty() {
+            append(&header, "p", &tr(subtitle));
+        }
+        match self.settings_tab {
+            0 => {
+                if self.head.is_some() {
+                    let source = styled(&root, "div", "source-row active-source", "");
+                    icon(&source, "file");
+                    let name = append(&source, "div", "");
+                    append(&name, "strong", self.source_name());
+                    let _ = name.append_child(&doc().create_text_node(" "));
+                    styled(&name, "span", "badge cyan", &tr("ACTIVE"));
+                    let mut line = vec![if self.remote_source() {
+                        if self
+                            .head
+                            .as_ref()
+                            .is_some_and(|h| matches!(h.source, Source::Xtream { .. }))
+                        {
+                            "Xtream Codes".to_owned()
+                        } else {
+                            "Lien M3U".to_owned()
+                        }
+                    } else {
+                        "Fichier M3U".to_owned()
+                    }];
+                    for (k, label) in [
+                        (Kind::Live, "chaîne"),
+                        (Kind::Movie, "film"),
+                        (Kind::Series, "série"),
+                    ] {
+                        let count = self.list.items.iter().filter(|it| it.kind == k).count();
+                        if count > 0 {
+                            line.push(format!(
+                                "{count} {label}{}",
+                                if count == 1 { "" } else { "s" }
+                            ))
+                        }
+                    }
+                    append(&name, "small", &line.join(" · "));
+                    let key = styled(&source, "span", "captioned-key", "");
+                    sign(&key, "manual-refresh", "refresh", "Actualiser");
+                    styled(&key, "span", "key-caption", &tr("Actualiser"));
+                    sign(&source, "disconnect", "trash", "Déconnecter");
+                }
+                let b = button(&root, "sources", "");
+                b.set_class_name("source-row add-source");
+                icon(&b, "plus");
+                let t = append(&b, "span", "");
+                append(&t, "strong", &tr("Ajouter une source"));
+                append(&t, "small", &tr("Xtream Codes, lien M3U ou fichier M3U"));
+                icon(&b, "next");
+                styled(&root,"small","note",&tr("Les identifiants restent sur cet appareil, dans le stockage choisi pour chaque source."));
+                if self.head.is_none() {
+                    let line = styled(&root, "span", "captioned-key", "");
+                    let demo = sign(&line, "demo", "play", "Catalogue local de démonstration");
+                    toggle_class(&demo, "accent", true);
+                    styled(
+                        &line,
+                        "span",
+                        "key-caption",
+                        &tr("Catalogue local de démonstration"),
+                    );
+                }
+            }
+            1 => {
+                let appearance = panel(&root, "Fond d’écran");
+                dropdown(
+                    &appearance,
+                    "opt-wall",
+                    "Fond d’écran",
+                    &[
+                        ("default", "Par défaut"),
+                        ("none", "Sans image"),
+                        ("cinema", "Cinéma"),
+                        ("films-nocturne", "Nocturne"),
+                        ("direct", "Direct"),
+                        ("direct-regie", "Régie"),
+                        ("direct-stade", "Stade"),
+                        ("direct-studio", "Studio"),
+                        ("favoris-bibliotheque", "Bibliothèque"),
+                        ("favoris-festival", "Festival"),
+                        ("favoris-vinyles", "Vinyles"),
+                        ("films-2", "Salle de cinéma"),
+                        ("series", "Séries"),
+                        ("series-cosmos", "Cosmos"),
+                        ("series-enquete", "Enquête"),
+                        ("series-3", "Séries 3"),
+                        ("recherche-1", "Recherche 1"),
+                        ("recherche-2", "Recherche 2"),
+                        ("recherche-3", "Recherche 3"),
+                        ("reglages-1", "Réglages 1"),
+                        ("reglages-2", "Réglages 2"),
+                        ("reglages-3", "Réglages 3"),
+                        ("reglages-patch", "Patch"),
+                        ("store-1", "Boutique 1"),
+                        ("store-2", "Boutique 2"),
+                        ("store-3", "Boutique 3"),
+                        ("tv-2", "TV 2"),
+                        ("tv-3", "TV 3"),
+                    ],
+                    &pref.backdrop,
+                );
+                let screen = panel(&root, "Affichage");
+                dropdown(
+                    &screen,
+                    "opt-lang",
+                    "Langue de l’interface",
+                    &[("fr", "Français"), ("en", "English")],
+                    &pref.lang,
+                );
+                dropdown(
+                    &screen,
+                    "opt-layout",
+                    "Catalogue",
+                    &[("grid", "Grille"), ("list", "Liste")],
+                    &pref.layout,
+                );
+                dropdown(
+                    &screen,
+                    "opt-size",
+                    "Taille du texte",
+                    &[
+                        ("1", "100 %"),
+                        ("1.15", "115 %"),
+                        ("1.3", "130 %"),
+                        ("1.45", "145 %"),
+                        ("1.6", "160 %"),
+                    ],
+                    &access.text_scale.to_string(),
+                );
+                checkbox(
+                    &screen,
+                    "opt-contrast",
+                    "Contraste renforcé",
+                    access.high_contrast,
+                );
+                checkbox(
+                    &screen,
+                    "opt-motion",
+                    "Réduire les animations",
+                    access.reduce_motion,
+                );
+                checkbox(
+                    &screen,
+                    "opt-spoilers",
+                    "Masquer les résumés et les titres d’épisodes",
+                    access.hide_spoilers,
+                );
+                checkbox(
+                    &screen,
+                    "opt-remote",
+                    "Navigation à la télécommande",
+                    pref.remote,
+                );
+                let home = panel(&root, "Accueil");
+                let duration = field(
+                    &home,
+                    "opt-time",
+                    "Temps disponible en minutes, 0 sans limite",
+                    "number",
+                    &access.available_minutes.to_string(),
+                );
+                attr(&duration, "min", "0");
+                attr(&duration, "max", "1440");
+                button(&home, "home-edit", "Choisir et ordonner les rubriques");
+            }
+            2 => {
+                let display = panel(&root, "Graphismes");
+                dropdown(
+                    &display,
+                    "opt-preview",
+                    "Aperçu muet des chaînes TV",
+                    &[
+                        ("0", "Désactivé"),
+                        ("1", "Après 1 s"),
+                        ("3", "Après 3 s"),
+                        ("5", "Après 5 s"),
+                        ("10", "Après 10 s"),
+                    ],
+                    &pref.delay.to_string(),
+                );
+                append(&display,"small","Seule la chaîne sélectionnée est ouverte, puis la connexion se ferme dès que vous quittez la vignette.");
+                checkbox(&display, "opt-fluid", "Mode fluide", pref.fluid);
+                checkbox(
+                    &display,
+                    "opt-logos",
+                    "Charger les affiches et logos distants",
+                    pref.logos,
+                );
+                checkbox(
+                    &display,
+                    "opt-motion",
+                    "Réduire les animations",
+                    access.reduce_motion,
+                );
+            }
+            3 => {
+                let dock = panel(&root, "Dock");
+                dropdown(&dock, "opt-skin", "Style", &SKINS, &pref.theme);
+                dropdown(
+                    &dock,
+                    "opt-position",
+                    "Position",
+                    &[
+                        ("bottom", "En bas"),
+                        ("top", "En haut"),
+                        ("left", "À gauche"),
+                        ("right", "À droite"),
+                    ],
+                    &pref.position,
+                );
+                dropdown(
+                    &dock,
+                    "opt-zoom",
+                    "Agrandissement",
+                    &[("off", "Aucun"), ("normal", "Normal"), ("large", "Fort")],
+                    &pref.zoom,
+                );
+                dropdown(
+                    &dock,
+                    "opt-look",
+                    "Sélection",
+                    &[("ring", "Contour"), ("halo", "Halo"), ("lift", "Relief")],
+                    &pref.look,
+                );
+                field(
+                    &dock,
+                    "opt-color",
+                    "Couleur de sélection",
+                    "color",
+                    &pref.selection,
+                );
+                checkbox(
+                    &dock,
+                    "opt-recent",
+                    "Afficher le dernier titre",
+                    pref.show_recent,
+                );
+                button(&row(&dock), "dock-edit", "Ordre et libellés");
+                checkbox(
+                    &dock,
+                    "opt-dock",
+                    "Afficher le Dock dans les catalogues",
+                    pref.dock_visible,
+                );
+            }
+            4 => {
+                let remote = panel(&root, "Télécommande");
+                dropdown(
+                    &remote,
+                    "opt-back",
+                    "Retour dans un écran",
+                    &[("screen", "Quitter l’écran"), ("bar", "Revenir au dock")],
+                    if pref.back_dock { "bar" } else { "screen" },
+                );
+                dropdown(
+                    &remote,
+                    "opt-device",
+                    "Profil de touches",
+                    &[
+                        ("apple-touch", "Siri Remote tactile"),
+                        ("apple-clickpad", "Siri Remote clickpad"),
+                        ("android-basic", "Android · touches simples"),
+                        ("multimedia", "Télécommande multimédia"),
+                        ("keyboard", "Clavier"),
+                    ],
+                    &pref.device,
+                );
+                checkbox(
+                    &remote,
+                    "opt-remote",
+                    "Navigation à la télécommande",
+                    pref.remote,
+                );
+                for (action, title) in events::ACTIONS {
+                    let key = pref
+                        .bindings
+                        .iter()
+                        .find(|(k, v)| k.starts_with(&format!("{}:", pref.device)) && *v == action)
+                        .map(|(k, _)| k.split_once(':').unwrap().1)
+                        .unwrap_or("…");
+                    let line = row(&remote);
+                    append(&line, "span", &tr(title)).set_class_name("grow");
+                    button(&line, &format!("bind-{action}"), key);
+                }
+                button(&remote, "reset-bindings", "Réinitialiser les touches");
+                let help = panel(&root, "Raccourcis");
+                for s in [
+                    "⌘ / Ctrl + F · Rechercher",
+                    "Flèches · Naviguer entre les commandes",
+                    "Entrée · Choisir ou lancer",
+                    "Espace · Lecture ou pause",
+                    "← / → · Reculer ou avancer selon le saut configuré",
+                    "↑ / ↓ · Régler le volume",
+                    "Page ↑ / ↓ · Chaîne ou épisode",
+                    "F · Plein écran     M · Muet",
+                    "Échap · Retour",
+                ] {
+                    append(&help, "p", s);
+                }
+            }
+            5 => {
+                let play = panel(&root, "Lecture et qualité");
+                dropdown(
+                    &play,
+                    "opt-step",
+                    "Saut de lecture",
+                    &[
+                        ("5", "5 s"),
+                        ("10", "10 s"),
+                        ("15", "15 s"),
+                        ("30", "30 s"),
+                        ("60", "60 s"),
+                        ("120", "120 s"),
+                    ],
+                    &pref.step.to_string(),
+                );
+                dropdown(
+                    &play,
+                    "opt-engine",
+                    "Lecteur",
+                    &[
+                        ("auto", "Automatique"),
+                        ("native", "HTML5 natif"),
+                        ("hls", "HLS en priorité"),
+                        ("ts", "MPEG-TS en priorité"),
+                    ],
+                    &pref.engine,
+                );
+                dropdown(
+                    &play,
+                    "opt-cache",
+                    "Réserve HLS",
+                    &[
+                        ("6", "Rapide · 6 s"),
+                        ("18", "Équilibrée · 18 s"),
+                        ("40", "Stable · 40 s"),
+                        ("90", "Grande · 90 s"),
+                    ],
+                    &pref.cache.to_string(),
+                );
+                dropdown(
+                    &play,
+                    "opt-quality",
+                    "Résolution HLS maximale",
+                    &[
+                        ("auto", "Automatique"),
+                        ("480", "480p"),
+                        ("720", "720p"),
+                        ("1080", "1080p"),
+                        ("2160", "4K"),
+                    ],
+                    &pref.quality,
+                );
+                dropdown(&play, "opt-effect", "Filtre vidéo", &EFFECTS, &pref.effect);
+                dropdown(
+                    &play,
+                    "opt-fit",
+                    "Format de l’image",
+                    &FIT,
+                    &pref.resolution,
+                );
+                checkbox(
+                    &play,
+                    "opt-resume",
+                    "Proposer de reprendre les films et les épisodes",
+                    pref.resume,
+                );
+                checkbox(
+                    &play,
+                    "opt-wait",
+                    "Attendre la commande Lecture à l’ouverture du lecteur",
+                    pref.wait_play,
+                );
+                dropdown(
+                    &play,
+                    "opt-live-buffer",
+                    "Tampon du direct",
+                    &[
+                        ("5", "5 min"),
+                        ("15", "15 min"),
+                        ("0", "Sans limite logicielle"),
+                    ],
+                    &pref.connection.live_minutes.to_string(),
+                );
+                append(&play,"small","Le retour en arrière dépend de la mémoire, du format et de la fenêtre disponible sur le serveur.");
+                checkbox(&play, "opt-next", "Enchaîner les épisodes", pref.auto_next);
+                append(&play,"small","Le format et les pistes disponibles dépendent du flux et du navigateur. Les filtres sont suspendus si trop d’images se perdent.");
+            }
+            7 => {
+                let play = panel(&root, "Pistes et volume");
+                checkbox(&play, "opt-muted", "Muet à l’ouverture", pref.muted);
+                let level = field(
+                    &play,
+                    "opt-volume",
+                    "Volume initial (%)",
+                    "range",
+                    &pref.volume.to_string(),
+                );
+                attr(&level, "min", "0");
+                attr(&level, "max", "100");
+                let langs = &user.portable_state.audio_preferences;
+                dropdown(
+                    &play,
+                    "opt-audio",
+                    "Langue audio",
+                    &LANGUAGES,
+                    &langs.audio_language,
+                );
+                dropdown(
+                    &play,
+                    "opt-sub",
+                    "Sous-titres",
+                    &LANGUAGES,
+                    &langs.subtitle_language,
+                );
+                dropdown(
+                    &play,
+                    "opt-submode",
+                    "Affichage des sous-titres",
+                    &[
+                        ("auto", "Automatique"),
+                        ("always", "Toujours"),
+                        ("forced", "Forcés seulement"),
+                        ("off", "Jamais"),
+                    ],
+                    &langs.subtitle_mode,
+                );
+                append(&play,"small","Ces préférences sont appliquées aux pistes que le navigateur ou le décodeur expose.");
+            }
+            6 => {
+                let network = panel(&root, "Profils réseau");
+                let net = &pref.connection;
+                let line = row(&network);
+                for (id, label) in [
+                    ("fast", "Zapping rapide"),
+                    ("standard", "Équilibré"),
+                    ("stable", "Connexion instable"),
+                ] {
+                    button(&line, &format!("network-{id}"), label);
+                }
+                let times = [
+                    ("5", "5 s"),
+                    ("10", "10 s"),
+                    ("12", "12 s"),
+                    ("15", "15 s"),
+                    ("20", "20 s"),
+                    ("30", "30 s"),
+                    ("40", "40 s"),
+                    ("60", "60 s"),
+                    ("90", "90 s"),
+                ];
+                dropdown(
+                    &network,
+                    "opt-timeout",
+                    "Délai d’ouverture",
+                    &times,
+                    &net.timeout.to_string(),
+                );
+                dropdown(
+                    &network,
+                    "opt-stall",
+                    "Détection d’interruption",
+                    &times,
+                    &net.stall.to_string(),
+                );
+                checkbox(
+                    &network,
+                    "opt-live-retry",
+                    "Reconnexion du direct",
+                    net.live,
+                );
+                checkbox(
+                    &network,
+                    "opt-vod-retry",
+                    "Reconnexion des films et épisodes",
+                    net.vod,
+                );
+                dropdown(
+                    &network,
+                    "opt-attempts",
+                    "Tentatives à la demande",
+                    &[
+                        ("0", "0"),
+                        ("1", "1"),
+                        ("2", "2"),
+                        ("3", "3"),
+                        ("4", "4"),
+                        ("5", "5"),
+                        ("6", "6"),
+                    ],
+                    &net.attempts.to_string(),
+                );
+                dropdown(
+                    &network,
+                    "opt-bitrate",
+                    "Débit maximal HLS",
+                    &[
+                        ("0", "Automatique"),
+                        ("1", "1 Mbit/s"),
+                        ("2", "2 Mbit/s"),
+                        ("4", "4 Mbit/s"),
+                        ("8", "8 Mbit/s"),
+                        ("15", "15 Mbit/s"),
+                        ("25", "25 Mbit/s"),
+                        ("50", "50 Mbit/s"),
+                        ("100", "100 Mbit/s"),
+                    ],
+                    &net.bitrate.to_string(),
+                );
+                let account = panel(&root, "Liste et sources");
+                if let Some(h) = &self.head {
+                    let stamp = (h.saved_at / 1000.) as i64;
+                    append(
+                        &account,
+                        "p",
+                        &format!(
+                            "{} titres · {} à {}",
+                            self.ids.len(),
+                            local_time(stamp, true),
+                            local_time(stamp, false)
+                        ),
+                    );
+                }
+                if self.admin() {
+                    let line = row(&account);
+                    button(&line, "sources", "Gérer les sources");
+                    if self.remote_source() {
+                        button(&line, "manual-refresh", "Actualiser");
+                    }
+                    if self.head.is_some() {
+                        button(&line, "guide", "Guide XMLTV");
+                    }
+                    dropdown(
+                        &account,
+                        "opt-frequency",
+                        "Actualisation",
+                        &[
+                            ("manual", "Manuelle"),
+                            ("launch", "À l’ouverture"),
+                            ("1", "Tous les jours"),
+                            ("3", "Tous les trois jours"),
+                        ],
+                        &pref.frequency,
+                    );
+                    checkbox(
+                        &account,
+                        "opt-open",
+                        "Rouvrir la dernière source mémorisée",
+                        pref.auto_open,
+                    );
+                }
+                checkbox(
+                    &account,
+                    "opt-autoplay",
+                    "Lire la dernière chaîne à l’ouverture",
+                    pref.autoplay,
+                );
+                checkbox(
+                    &account,
+                    "opt-logos",
+                    "Charger les affiches et logos distants",
+                    pref.logos,
+                );
+            }
+            8 => {
+                let tools = panel(&root, "Historique de lecture");
+                let count = user.portable_state.history.len();
+                append(
+                    &tools,
+                    "p",
+                    &format!("{count} lectures enregistrées pour {}", user.name),
+                );
+                let line = row(&tools);
+                for (id, name) in [
+                    ("recent", "Historique"),
+                    ("continue", "À reprendre"),
+                    ("followed", "Séries suivies"),
+                    ("favorites", "Favoris"),
+                ] {
+                    button(&line, &format!("library-{id}"), name);
+                }
+                button(&tools, "lists", "Mes listes");
+                button(&tools, "clear-history", "Effacer l’historique").set_class_name("danger");
+                if self.admin() {
+                    let backup = panel(&root, "Sauvegarde personnelle");
+                    button(&backup, "backup", "Exporter les profils");
+                    file_button(
+                        &backup,
+                        "import",
+                        "Importer une sauvegarde",
+                        ".json,application/json",
+                    );
+                    button(&backup, "visibility", "Contenus masqués");
+                }
+            }
+            9 => {
+                let profiles = panel(&root, "Profil et bibliothèque");
+                append(&profiles, "p", &user.name);
+                let line = row(&profiles);
+                button(&line, "profiles", "Changer de profil");
+                button(&line, "lists", "Mes listes");
+                if self.admin() {
+                    let line = row(&profiles);
+                    button(
+                        &line,
+                        "pin",
+                        if self.pin.is_some() {
+                            "Modifier le code parental"
+                        } else {
+                            "Créer un code parental"
+                        },
+                    );
+                    button(&line, "visibility", "Contenus masqués");
+                    let line = row(&profiles);
+                    button(&line, "backup", "Exporter les profils");
+                    file_button(
+                        &profiles,
+                        "import",
+                        "Importer une sauvegarde",
+                        ".json,application/json",
+                    );
+                    append(&profiles,"small","Sauvegarde personnelle v1. Aucune source, clé ou donnée de verrouillage n’est exportée.");
+                }
+                let line = row(&profiles);
+                button(&line, "clear-history", "Effacer l’historique").set_class_name("danger");
+            }
+            _ => {
+                let diagnosis = panel(&root, "Diagnostic");
+                append(
+                    &diagnosis,
+                    "p",
+                    "WebAssembly · HTML5 · Media Source Extensions",
+                );
+                append(
+                    &diagnosis,
+                    "p",
+                    &element("stats").text_content().unwrap_or_default(),
+                );
+                button(&diagnosis, "diagnostic", "Diagnostic de lecture");
+                button(&diagnosis, "licenses", "Licences des décodeurs intégrés");
+            }
+        }
+    }
+    pub fn preference(&mut self, id: &str) {
+        let s = val(id);
+        let checked = checked(id);
+        let admin = self.admin();
+        let pref = self.family.options();
+        match id {
+            "opt-timeout" => pref.connection.timeout = s.parse().unwrap_or(20),
+            "opt-stall" => pref.connection.stall = s.parse().unwrap_or(20),
+            "opt-live-retry" => pref.connection.live = checked,
+            "opt-vod-retry" => pref.connection.vod = checked,
+            "opt-attempts" => pref.connection.attempts = s.parse().unwrap_or(6),
+            "opt-bitrate" => pref.connection.bitrate = s.parse().unwrap_or(0),
+            "opt-live-buffer" => pref.connection.live_minutes = s.parse().unwrap_or(15),
+            "opt-muted" => pref.muted = checked,
+            "opt-resume" => pref.resume = checked,
+            "opt-wait" => pref.wait_play = checked,
+            "opt-back" => pref.back_dock = s == "bar",
+            "opt-preview" => pref.delay = s.parse().unwrap_or(0),
+            "opt-volume" => pref.volume = s.parse::<u8>().unwrap_or(80).min(100),
+            "opt-wall" => pref.backdrop = s,
+            "opt-device" => pref.device = s,
+            "opt-fluid" => pref.fluid = checked,
+            "opt-dock" => pref.dock_visible = checked,
+            "opt-frequency" if admin => pref.frequency = s,
+            "opt-open" if admin => pref.auto_open = checked,
+            "opt-autoplay" => pref.autoplay = checked,
+            "opt-logos" => pref.logos = checked,
+            "opt-lang" => pref.lang = s,
+            "opt-layout" => pref.layout = s,
+            "opt-remote" => pref.remote = checked,
+            "opt-step" => pref.step = s.parse().unwrap_or(15),
+            "opt-engine" => pref.engine = s,
+            "opt-cache" => pref.cache = s.parse().unwrap_or(18),
+            "opt-quality" => pref.quality = s,
+            "opt-effect" => pref.effect = s,
+            "opt-fit" => pref.resolution = s,
+            "opt-next" => pref.auto_next = checked,
+            "opt-skin" => pref.theme = s,
+            "opt-position" => pref.position = s,
+            "opt-zoom" => pref.zoom = s,
+            "opt-look" => pref.look = s,
+            "opt-color" => pref.selection = s,
+            "opt-recent" => pref.show_recent = checked,
+            "opt-size" => {
+                self.family.me_mut().preferences.text_scale =
+                    s.parse::<f32>().unwrap_or(1.).clamp(1., 1.6)
+            }
+            "opt-contrast" => self.family.me_mut().preferences.high_contrast = checked,
+            "opt-motion" => self.family.me_mut().preferences.reduce_motion = checked,
+            "opt-spoilers" => self.family.me_mut().preferences.hide_spoilers = checked,
+            "opt-time" => {
+                self.family.me_mut().preferences.available_minutes =
+                    s.parse::<u16>().unwrap_or_default().min(1440)
+            }
+            "opt-audio" => {
+                self.family
+                    .me_mut()
+                    .portable_state
+                    .audio_preferences
+                    .audio_language = s
+            }
+            "opt-sub" => {
+                self.family
+                    .me_mut()
+                    .portable_state
+                    .audio_preferences
+                    .subtitle_language = s
+            }
+            "opt-submode" => {
+                self.family
+                    .me_mut()
+                    .portable_state
+                    .audio_preferences
+                    .subtitle_mode = s
+            }
+            _ => return,
+        }
+        self.save();
+        self.apply_style();
+        if matches!(id, "opt-lang" | "opt-device") {
+            self.settings()
+        }
+        self.draw_detail()
+    }
+    pub fn profiles(&self) {
+        let root = dialog("Profils");
+        for (i, p) in self.family.profiles.iter().enumerate() {
+            let line = row(&root);
+            let b = button(
+                &line,
+                &format!("profile-{i}"),
+                &format!("{}{}", p.name, if p.is_child { " · Enfant" } else { "" }),
+            );
+            b.set_class_name("grow");
+            pressed(&b.id(), i == self.family.active);
+            if self.admin() {
+                button(&line, &format!("rename-profile-{i}"), "Renommer");
+                if i != self.family.active {
+                    button(&line, &format!("delete-profile-{i}"), "Supprimer")
+                        .set_class_name("danger");
+                }
+            }
+        }
+        if self.admin() && self.family.profiles.len() < MAX_PROFILES {
+            let line = row(&root);
+            button(&line, "new-profile", "+ Adulte");
+            button(&line, "new-child", "+ Enfant");
+            if self.pin.is_none() {
+                button(&root, "pin", "Créer un code parental");
+            }
+        }
+    }
+    fn pin_dialog(&self, unlock: Option<usize>) {
+        let root = dialog("Code parental");
+        if self.pin.is_some() {
+            make_pin(&root, "current-code", "Code actuel")
+        }
+        if let Some(i) = unlock {
+            button(&root, &format!("unlock-{i}"), "Déverrouiller").set_class_name("primary");
+        } else {
+            make_pin(&root, "next-code", "Nouveau code de 4 à 12 chiffres");
+            make_pin(&root, "confirm-code", "Confirmer le code");
+            button(&root, "save-code", "Enregistrer").set_class_name("primary");
+            if self.pin.is_some() && !self.family.profiles.iter().any(|p| p.is_child) {
+                button(&root, "remove-code", "Retirer le code");
+            }
+        }
+        with_id(&root, "p", "auth-error", "");
+    }
+    fn validate_code(&mut self, unlock: Option<usize>, remove: bool) {
+        if self.auth_busy || unlock.is_none() && !self.admin() {
+            return;
+        }
+        let mut pin = self.pin.clone();
+        let existing = if pin.is_some() {
+            val("current-code")
+        } else {
+            String::new()
+        };
+        let next = if unlock.is_none() && !remove {
+            if val("next-code") != val("confirm-code") {
+                text("auth-error", "Les codes diffèrent.");
+                return;
+            }
+            Some(val("next-code"))
+        } else {
+            None
+        };
+        self.auth_busy = true;
+        let active = self.family.me().id.clone();
+        let lock = read(LOCK);
+        spawn_local(async move {
+            let passed = if let Some(p) = &mut pin {
+                p.check(&existing, now()).await
+            } else {
+                unlock.is_none()
+            };
+            let next_pin = if let Some(code) = next.filter(|_| passed) {
+                Pin::make(&code).await.ok()
+            } else {
+                None
+            };
+            update(|a| {
+                a.auth_busy = false;
+                if a.me().id != active || read(LOCK) != lock {
+                    return;
+                }
+                let notify = |s: &str| {
+                    if doc().get_element_by_id("auth-error").is_some() {
+                        text("auth-error", s)
+                    } else {
+                        status(s)
+                    }
+                };
+                if !passed {
+                    if let Some(p) = &pin {
+                        write(LOCK, &serde_json::to_string(p).unwrap());
+                        notify(if p.blocked_until > now() {
+                            "Trop de tentatives. Patientez 30 secondes."
+                        } else {
+                            "Code incorrect."
+                        })
+                    }
+                    a.pin = pin;
+                    return;
+                }
+                if !modal().open() || doc().get_element_by_id("auth-error").is_none() {
+                    return;
+                }
+                if let Some(i) = unlock {
+                    a.pin = pin;
+                    if let Some(p) = &a.pin {
+                        write(LOCK, &serde_json::to_string(p).unwrap());
+                    }
+                    a.activate(i);
+                    return;
+                }
+                if remove {
+                    forget(LOCK);
+                    if read(LOCK).is_some() {
+                        notify(vault::UNAVAILABLE);
+                        return;
+                    }
+                    a.pin = None
+                } else if let Some(p) = next_pin {
+                    if !write(LOCK, &serde_json::to_string(&p).unwrap()) {
+                        notify(vault::UNAVAILABLE);
+                        return;
+                    }
+                    a.pin = Some(p);
+                } else {
+                    notify("Choisissez entre 4 et 12 chiffres. Le stockage sécurisé est requis.");
+                    return;
+                }
+                close();
+                status("Verrou parental mis à jour.");
+                if a.mode == "settings" {
+                    a.settings()
+                }
+            });
+        });
+    }
+    fn activate(&mut self, i: usize) {
+        if i >= self.family.profiles.len() {
+            return;
+        }
+        self.stop();
+        self.abort_load();
+        cancel(&mut self.guide_task);
+        self.clear_selection();
+        self.pending = None;
+        close();
+        self.family.active = i;
+        self.save();
+        self.apply_style();
+        self.navigate("home");
+        if self.me().is_child {
+            status("Profil enfant · Seuls les titres autorisés sont visibles.")
+        } else {
+            status("")
+        }
+    }
+    fn profile_action(&mut self, action: &str, n: usize) {
+        let Some(p) = self.family.profiles.get(n) else {
+            return;
+        };
+        match action {
+            "profile" => {
+                if n == self.family.active {
+                    close();
+                    return;
+                }
+                if p.is_child && self.pin.is_none() {
+                    status("Créez un code parental avant d’ouvrir le profil enfant.");
+                    if self.admin() {
+                        self.pin_dialog(None)
+                    }
+                    return;
+                }
+                if self.me().is_child && !p.is_child {
+                    self.pin_dialog(Some(n))
+                } else {
+                    self.activate(n)
+                }
+            }
+            "unlock" => self.validate_code(Some(n), false),
+            "rename-profile" if self.admin() => {
+                if let Some(name) = ask_name("Nom du profil", &p.name) {
+                    self.family.profiles[n].name = name;
+                    self.save();
+                    self.profiles();
+                    self.apply_style()
+                }
+            }
+            "delete-profile"
+                if self.admin()
+                    && n != self.family.active
+                    && confirm("Effacer ce profil et son historique ?") =>
+            {
+                let p = self.family.profiles.remove(n);
+                self.family.options.remove(&p.id);
+                if self.family.active > n {
+                    self.family.active -= 1
+                }
+                self.save();
+                self.profiles();
+            }
+            "allow" if self.admin() && p.is_child => {
+                if let Some(i) = self.selected {
+                    toggle(&mut self.family.profiles[n].allowed, &self.ids[i]);
+                    self.save();
+                    self.organize()
+                }
+            }
+            _ => (),
+        }
+    }
+    pub fn import_file(&mut self) {
+        if !self.admin() {
+            return;
+        }
+        let Some(f) = selected_file("import") else {
+            return;
+        };
+        set("import", "");
+        let user = self.me().id.clone();
+        spawn_local(async move {
+            let result = provider::file(f, MAX_BACKUP)
+                .await
+                .and_then(|data| {
+                    String::from_utf8(data)
+                        .map_err(|_| "Le fichier n’est pas un JSON en UTF-8.".to_owned())
+                })
+                .and_then(|s| Family::restore(&s).map_err(String::from));
+            update(|a| {
+                if a.admin() && a.me().id == user {
+                    match result {
+                        Ok(group) => a.preview(group),
+                        Err(e) => status(&e),
+                    }
+                }
+            });
+        })
+    }
+    pub fn preview(&mut self, group: Family) {
+        let root = dialog("Aperçu de la sauvegarde");
+        let children = group.profiles.iter().filter(|p| p.is_child).count();
+        let total = group
+            .profiles
+            .iter()
+            .map(|p| p.portable_state.history.len())
+            .sum::<usize>();
+        append(
+            &root,
+            "p",
+            &format!(
+                "{} profils · {children} enfants · {total} lectures",
+                group.profiles.len()
+            ),
+        );
+        append(
+            &root,
+            "p",
+            "Le remplacement efface les profils actuels. Le code parental local reste inchangé.",
+        );
+        dropdown(
+            &root,
+            "associate",
+            "Rattacher au catalogue ouvert",
+            &[("", "Ne rien rattacher")],
+            "",
+        );
+        if self.head.is_some() {
+            for a in group.aliases() {
+                add_option("associate", &a, &a)
+            }
+        }
+        with_id(
+            &root,
+            "p",
+            "association-info",
+            "Sans choix explicite, les titres de la source active restent détachés.",
+        );
+        button(&root, "replace", "Remplacer les profils").set_class_name("danger");
+        self.pending = Some(group)
+    }
+    fn import_profiles(&mut self) {
+        if !self.admin()
+            || !confirm("Remplacer tous les profils et leurs préférences par cette sauvegarde ?")
+        {
+            return;
+        }
+        let Some(group) = self.pending.clone() else {
+            return;
+        };
+        match group.paired(self.alias(), &val("associate")) {
+            Ok(next) => {
+                self.stop();
+                self.clear_selection();
+                let old = std::mem::replace(&mut self.family, next);
+                if self.save() {
+                    self.pending = None;
+                    close();
+                    self.apply_style();
+                    self.navigate("home");
+                    status("Profils restaurés.")
+                } else {
+                    self.family = old;
+                    close()
+                }
+            }
+            Err(e) => text("association-info", e),
+        }
+    }
+    pub fn guide_dialog(&self) {
+        if !self.admin() {
+            return;
+        }
+        let root = dialog("Guide TV");
+        file_button(
+            &root,
+            "guide-file",
+            "Fichier XMLTV ou XMLTV.gz",
+            ".xml,.xmltv,.gz",
+        );
+        field(&root, "guide-url", "Adresse XMLTV", "password", "");
+        button(&root, "guide-load", "Charger le guide").set_class_name("primary");
+        if self.head.as_ref().is_some_and(|h| h.guide.is_some()) {
+            button(&root, "guide-refresh", "Actualiser le guide associé");
+        }
+    }
+    fn edit(&self) {
+        let Some(i) = self.selected.filter(|_| self.admin()) else {
+            return;
+        };
+        let c = self.correction(i);
+        let root = dialog("Corriger la fiche");
+        field(
+            &root,
+            "rename",
+            "Titre",
+            "text",
+            c.and_then(|o| o.title.as_deref()).unwrap_or(""),
+        );
+        field(
+            &root,
+            "synopsis",
+            "Résumé",
+            "textarea",
+            c.and_then(|o| o.synopsis.as_deref()).unwrap_or(""),
+        );
+        field(
+            &root,
+            "artwork",
+            "Adresse publique de l’affiche",
+            "url",
+            c.and_then(|o| o.artwork.as_deref()).unwrap_or(""),
+        );
+        if self.list.items[i].kind != Kind::Live {
+            let id = c
+                .and_then(|o| o.tmdb.clone())
+                .or_else(|| {
+                    self.details
+                        .get(&i)
+                        .and_then(|d| d.tmdb_id)
+                        .map(|id| id.to_string())
+                })
+                .unwrap_or_default();
+            field(&root, "tmdb-id", "Identifiant TMDB", "number", &id);
+            let detail = append(&root, "details", "");
+            append(&detail, "summary", "Compléter avec TMDB");
+            field(
+                &detail,
+                "api-key",
+                "Clé TMDB v3 pour cette requête",
+                "password",
+                "",
+            );
+            button(detail.as_ref(), "tmdb", "Chercher la fiche");
+        }
+        let line = row(&root);
+        button(&line, "save-details", "Enregistrer").set_class_name("primary");
+        button(&line, "reset-details", "Effacer la correction");
+        with_id(&root, "p", "invalid-entry", "");
+    }
+    fn save_details(&mut self, reset: bool) {
+        let Some(i) = self.selected.filter(|_| self.admin()) else {
+            return;
+        };
+        let id = self.ids[i].clone();
+        let c = Correction {
+            id: id.clone(),
+            title: optional("rename"),
+            synopsis: optional("synopsis"),
+            artwork: optional("artwork"),
+            tmdb: if self.list.items[i].kind == Kind::Live {
+                None
+            } else {
+                optional("tmdb-id")
+            },
+        };
+        let mut p = self.me().clone();
+        p.overrides.retain(|r| r.id != id);
+        if !reset {
+            p.overrides.push(c)
+        }
+        if !p.validate() {
+            text(
+                "invalid-entry",
+                "Vérifiez le texte, l’identifiant et l’image publique sans paramètres.",
+            );
+            return;
+        }
+        *self.family.me_mut() = p;
+        self.save();
+        close();
+        self.filter();
+        self.draw_detail()
+    }
+    fn tmdb(&mut self) {
+        let Some(i) = self.selected.filter(|_| self.admin()) else {
+            return;
+        };
+        let Some(id) = val("tmdb-id").parse::<u64>().ok().filter(|n| *n > 0) else {
+            text("invalid-entry", "Identifiant TMDB invalide.");
+            return;
+        };
+        let key = val("api-key");
+        set("api-key", "");
+        let lang = if self.pref().lang == "en" { "en" } else { "fr" };
+        let is_series = self.list.items[i].kind == Kind::Series;
+        cancel(&mut self.detail_task);
+        let c = ctrl();
+        self.detail_task = Some(c.clone());
+        text("invalid-entry", "Recherche…");
+        spawn_local(async move {
+            let result = provider::tmdb(id, is_series, &key, lang, &c).await;
+            update(|a| {
+                if a.detail_task.as_ref() != Some(&c) || a.selected != Some(i) {
+                    return;
+                }
+                let editing = doc().get_element_by_id("invalid-entry").is_some();
+                match result {
+                    Ok(info) => {
+                        if editing {
+                            if val("synopsis").is_empty() {
+                                set("synopsis", &info.description)
+                            }
+                            text(
+                                "invalid-entry",
+                                "Fiche disponible. Enregistrez pour conserver le résumé.",
+                            )
+                        }
+                        a.set_details(i, info);
+                        a.draw_detail()
+                    }
+                    Err(e) => {
+                        if editing {
+                            text("invalid-entry", &e)
+                        } else {
+                            status(&e)
+                        }
+                    }
+                }
+            });
+        });
+    }
+    fn visibility(&self) {
+        if !self.admin() {
+            return;
+        }
+        let root = dialog("Contenus masqués");
+        let p = self.me();
+        for (n, g) in p.hidden_groups.iter().enumerate() {
+            button(
+                &root,
+                &format!("show-group-{n}"),
+                &format!("Afficher · {}", g.name),
+            );
+        }
+        for (i, _) in self
+            .list
+            .items
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| p.hidden.contains(&self.ids[*i]))
+            .take(500)
+        {
+            button(
+                &root,
+                &format!("unhide-{i}"),
+                &format!("Afficher · {}", self.title(i)),
+            );
+        }
+        if p.hidden.is_empty() && p.hidden_groups.is_empty() {
+            append(&root, "p", "Aucun titre masqué.");
+        } else {
+            button(&root, "show-all", "Tout afficher");
+        }
+    }
+    fn organize(&self) {
+        let Some(i) = self.selected else { return };
+        let root = dialog("Ranger ce titre");
+        let p = self.me();
+        let id = &self.ids[i];
+        append(&root, "p", self.title(i));
+        for (k, lists) in [
+            ("c", &p.collections),
+            ("d", &p.portable_state.dock_sections),
+            ("f", &p.portable_state.favorite_lists),
+        ] {
+            for (n, l) in lists.iter().enumerate().filter(|(_, l)| {
+                l.is_default != Some(true)
+                    && l.kind
+                        .as_deref()
+                        .is_none_or(|v| v == kind(self.list.items[i].kind))
+            }) {
+                let b = button(
+                    &root,
+                    &format!("add-{k}-{n}"),
+                    &format!(
+                        "{} {}",
+                        match k {
+                            "c" => "＋",
+                            "d" => "▱",
+                            _ => "★",
+                        },
+                        l.name
+                    ),
+                );
+                pressed(&b.id(), l.ids.contains(id));
+            }
+        }
+        let line = row(&root);
+        button(&line, "new-collection", "+ Collection");
+        button(&line, "new-folder", "+ Dock");
+        button(&line, "new-favorites", "+ Favoris");
+        if self.admin() {
+            for (n, child) in self
+                .family
+                .profiles
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| p.is_child)
+            {
+                let b = button(
+                    &root,
+                    &format!("allow-{n}"),
+                    &format!("Autoriser pour {}", child.name),
+                );
+                pressed(&b.id(), child.allowed.contains(id))
+            }
+            let line = row(&root);
+            button(&line, "hide", "Masquer le titre");
+            button(&line, "hide-group", "Masquer la catégorie");
+        }
+    }
+    fn manage(&self) {
+        let root = dialog("Mes listes");
+        let p = self.me();
+        let line = row(&root);
+        button(&line, "new-collection", "+ Collection");
+        button(&line, "new-folder", "+ Dock");
+        for (k, lists) in [
+            ("c", &p.collections),
+            ("d", &p.portable_state.dock_sections),
+            ("f", &p.portable_state.favorite_lists),
+        ] {
+            for (n, l) in lists
+                .iter()
+                .enumerate()
+                .filter(|(_, l)| l.is_default != Some(true))
+            {
+                let line = row(&root);
+                let prefix = match k {
+                    "c" => "+",
+                    "d" => "▱",
+                    _ => "★",
+                };
+                button(
+                    &line,
+                    &format!("view-{k}-{n}"),
+                    &format!("{prefix} {} ({})", l.name, l.ids.len()),
+                )
+                .set_class_name("grow");
+                button(&line, &format!("rename-{k}-{n}"), "Renommer");
+                if k == "d" {
+                    button(&line, &format!("parent-d-{n}"), "Dossier parent");
+                    if n > 0 {
+                        button(&line, &format!("raise-d-{n}"), "↑");
+                    }
+                }
+                button(&line, &format!("remove-{k}-{n}"), "×");
+            }
+        }
+        for (n, s) in p.smart_shelves.iter().enumerate() {
+            let line = row(&root);
+            button(&line, &format!("view-s-{n}"), &format!("⌕ {}", s.name)).set_class_name("grow");
+            button(
+                &line,
+                &format!("toggle-s-{n}"),
+                if s.enabled == Some(false) {
+                    "Activer"
+                } else {
+                    "Suspendre"
+                },
+            );
+            button(&line, &format!("remove-s-{n}"), "×");
+        }
+    }
+    fn new_list(&mut self, k: &str) {
+        let Some(name) = ask_name("Nom de la liste", "") else {
+            return;
+        };
+        let organize = doc().get_element_by_id("new-favorites").is_some();
+        let item = self.selected.filter(|_| organize);
+        let id = uid();
+        let mut list = List {
+            id,
+            name,
+            ..Default::default()
+        };
+        if let Some(i) = item {
+            list.ids.insert(self.ids[i].clone());
+        }
+        let mut p = self.me().clone();
+        match k {
+            "new-folder" => {
+                list.symbol = Some("folder".into());
+                p.portable_state.dock_sections.push(list)
+            }
+            "new-favorites" => {
+                list.kind = Some(
+                    item.map(|i| kind(self.list.items[i].kind))
+                        .unwrap_or_else(|| match self.active_kind() {
+                            "live" => "live",
+                            "series" => "series",
+                            _ => "movie",
+                        })
+                        .into(),
+                );
+                list.is_default = Some(false);
+                p.portable_state.favorite_lists.push(list)
+            }
+            _ => p.collections.push(list),
+        }
+        if !p.validate() {
+            status("Limite de listes atteinte.");
+            return;
+        }
+        *self.family.me_mut() = p;
+        self.save();
+        self.filters();
+        self.render_dock();
+        if organize {
+            self.organize()
+        } else if shown("modal") {
+            self.manage()
+        }
+    }
+    fn list_action(&mut self, op: &str, n: usize) {
+        let Some((action, k)) = op.rsplit_once('-') else {
+            return;
+        };
+        if action == "view" {
+            close();
+            self.category.clear();
+            self.navigate("all");
+            set("shelf", &format!("{k}{n}"));
+            self.filter();
+            return;
+        }
+        let mut p = self.me().clone();
+        let mut organize = false;
+        if k == "s" {
+            if n >= p.smart_shelves.len() {
+                return;
+            }
+            if action == "toggle" {
+                let s = &mut p.smart_shelves[n];
+                s.enabled = Some(s.enabled == Some(false))
+            } else if action == "remove" && confirm("Supprimer cette recherche ?") {
+                p.smart_shelves.remove(n);
+            }
+        } else {
+            let lists = match k {
+                "c" => &mut p.collections,
+                "d" => &mut p.portable_state.dock_sections,
+                "f" => &mut p.portable_state.favorite_lists,
+                _ => return,
+            };
+            if n >= lists.len() {
+                return;
+            }
+            match action {
+                "add" => {
+                    if let Some(i) = self.selected {
+                        toggle(&mut lists[n].ids, &self.ids[i]);
+                        organize = true
+                    }
+                }
+                "parent" => {
+                    let root = dialog("Choisir un dossier parent");
+                    button(
+                        &root,
+                        &format!("nest-{n}-{}", lists.len()),
+                        "Racine du Dock",
+                    );
+                    for (j, l) in lists.iter().enumerate().filter(|(j, _)| *j != n) {
+                        button(&root, &format!("nest-{n}-{j}"), &l.name);
+                    }
+                    return;
+                }
+                "rename" => {
+                    if let Some(v) = ask_name("Nom de la liste", &lists[n].name) {
+                        lists[n].name = v
+                    }
+                }
+                "raise" if n > 0 => lists.swap(n - 1, n),
+                "remove" if confirm("Supprimer cette liste sans effacer les titres ?") => {
+                    let removed = lists.remove(n);
+                    for l in lists
+                        .iter_mut()
+                        .filter(|l| l.parent.as_ref() == Some(&removed.id))
+                    {
+                        l.parent = removed.parent.clone()
+                    }
+                }
+                _ => return,
+            }
+        }
+        if !p.validate() {
+            status("Modification de liste invalide.");
+            return;
+        }
+        *self.family.me_mut() = p;
+        self.save();
+        self.filters();
+        self.render_dock();
+        if organize {
+            self.organize()
+        } else if shown("modal") {
+            self.manage()
+        }
+    }
+    fn nest(&mut self, n: usize, parent: usize) {
+        let mut p = self.me().clone();
+        let lists = &mut p.portable_state.dock_sections;
+        if n >= lists.len() {
+            return;
+        }
+        lists[n].parent = lists.get(parent).map(|d| d.id.clone());
+        if p.validate() {
+            *self.family.me_mut() = p;
+            self.save();
+            self.render_dock()
+        } else {
+            status("Ce dossier créerait une boucle ou dépasserait quatre niveaux.")
+        }
+        self.manage()
+    }
+    pub fn open_folder(&mut self, n: usize) {
+        let Some(f) = self.me().portable_state.dock_sections.get(n) else {
+            return;
+        };
+        let children: Vec<_> = self
+            .me()
+            .portable_state
+            .dock_sections
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| l.parent.as_ref() == Some(&f.id))
+            .collect();
+        if children.is_empty() {
+            self.list_action("view-d", n)
+        } else {
+            let root = dialog(&f.name);
+            button(&root, &format!("view-d-{n}"), "Titres du dossier");
+            for (j, c) in children {
+                button(&root, &format!("subfolder-{j}"), &c.name);
+            }
+        }
+    }
+    fn smart(&mut self) {
+        let Some(name) = ask_name("Nom de la recherche", "") else {
+            return;
+        };
+        let locale = val("locale");
+        let filter = Shelf {
+            id: uid(),
+            name,
+            kind: match self.mode.as_str() {
+                "live" => "live",
+                "series" => "series",
+                _ => "movie",
+            }
+            .into(),
+            query: self.query(),
+            order: val("sort"),
+            source: Some(self.alias().into()),
+            language_codes: (!locale.is_empty()).then(|| vec![locale]),
+            enabled: Some(true),
+        };
+        let mut p = self.me().clone();
+        p.smart_shelves.push(filter);
+        if !p.validate() {
+            status("Vérifiez les critères et les bornes.");
+            return;
+        }
+        *self.family.me_mut() = p;
+        self.save();
+        self.filters();
+        status("Recherche enregistrée dans Mes listes.")
+    }
+    fn order(&self, home: bool) {
+        let root = dialog(if home {
+            "Rubriques de l’accueil"
+        } else {
+            "Ordre du Dock"
+        });
+        let pref = self.pref();
+        let keys = if home {
+            &self.me().preferences.home_sections
+        } else {
+            &pref.order
+        };
+        for (i, k) in keys.iter().enumerate() {
+            let line = row(&root);
+            let title = if home {
+                SECTIONS
+                    .iter()
+                    .find(|r| r.0 == k)
+                    .map(|r| r.1)
+                    .unwrap_or("")
+            } else {
+                pref.labels.get(k).map(String::as_str).unwrap_or(label(k))
+            };
+            append(&line, "b", &tr(title)).set_class_name("grow");
+            let prefix = if home { "home" } else { "dock" };
+            if i > 0 {
+                button(&line, &format!("{prefix}-up-{i}"), "↑");
+            }
+            if i + 1 < keys.len() {
+                button(&line, &format!("{prefix}-down-{i}"), "↓");
+            }
+            if home {
+                button(&line, &format!("home-remove-{i}"), "×");
+            } else {
+                button(&line, &format!("dock-label-{i}"), "Renommer");
+            }
+        }
+        if home {
+            for (i, (k, title)) in SECTIONS.iter().enumerate() {
+                if !keys.iter().any(|v| v == k) {
+                    button(&root, &format!("home-add-{i}"), &format!("+ {title}"));
+                }
+            }
+        }
+    }
+    fn reorder(&mut self, op: &str, n: usize) {
+        let home = op.starts_with("home-");
+        let keys = if home {
+            &mut self.family.me_mut().preferences.home_sections
+        } else {
+            &mut self.family.options().order
+        };
+        match op {
+            "home-add" => {
+                if let Some((k, _)) = SECTIONS.get(n) {
+                    keys.push((*k).into())
+                }
+            }
+            _ if n >= keys.len() => return,
+            "home-remove" => {
+                keys.remove(n);
+            }
+            "dock-up" | "home-up" if n > 0 => keys.swap(n, n - 1),
+            "dock-down" | "home-down" if n + 1 < keys.len() => keys.swap(n, n + 1),
+            "dock-label" => {
+                let k = keys[n].clone();
+                if let Some(s) = ask_name("Libellé", label(&k)) {
+                    self.family.options().labels.insert(k, s);
+                }
+            }
+            _ => return,
+        }
+        self.save();
+        self.render_dock();
+        self.order(home)
+    }
+    fn follow(&mut self) {
+        let Some(i) = self.selected else { return };
+        let id = self.ids[i].clone();
+        let mut p = self.me().clone();
+        if let Some(n) = p.followed_series.iter().position(|f| f.id == id) {
+            p.followed_series.remove(n);
+        } else {
+            let title = self.title(i);
+            let name = if readable(title, 256) {
+                title.to_owned()
+            } else {
+                "Série".into()
+            };
+            let episodes = self
+                .episodes
+                .iter()
+                .map(|e| reference(self.alias(), e))
+                .collect();
+            p.followed_series.push(Follow {
+                id,
+                source: self.alias().to_owned(),
+                name,
+                episodes,
+                initialized: !self.episodes.is_empty(),
+                observed: Some(stamp(now())),
+                ..Default::default()
+            })
+        }
+        if p.validate() {
+            *self.family.me_mut() = p;
+            self.save();
+            self.draw_detail();
+            self.filter()
+        }
+    }
+    pub fn library_action(&mut self, id: &str) {
+        match id {
+            "network-fast" | "network-standard" | "network-stable" => {
+                let (timeout, stall, cache) = match id {
+                    "network-fast" => (5, 10, 6),
+                    "network-stable" => (40, 30, 40),
+                    _ => (20, 20, 18),
+                };
+                let p = self.family.options();
+                p.connection.timeout = timeout;
+                p.connection.stall = stall;
+                p.cache = cache;
+                self.save();
+                self.settings()
+            }
+            _ if id.starts_with("library-") => {
+                if self.head.is_none() {
+                    self.source_dialog("all");
+                    return;
+                }
+                self.category.clear();
+                self.navigate("all");
+                set("shelf", &id[8..]);
+                self.filter()
+            }
+            "profile" | "profiles" => self.profiles(),
+            "pin" if self.admin() => self.pin_dialog(None),
+            "save-code" | "remove-code" => self.validate_code(None, id == "remove-code"),
+            "new-profile" | "new-child"
+                if self.admin() && self.family.profiles.len() < MAX_PROFILES =>
+            {
+                if let Some(name) = ask_name("Nom du profil", "") {
+                    self.family.profiles.push(Profile {
+                        id: uid(),
+                        name,
+                        is_child: id == "new-child",
+                        ..Default::default()
+                    });
+                    self.save();
+                    self.profiles()
+                }
+            }
+            "backup" if self.admin() => match self.family.backup(now()) {
+                Ok(data) => {
+                    if download(&data, "Dock-IPTV-bibliotheque.json").is_err() {
+                        status("Export impossible.")
+                    }
+                }
+                Err(e) => status(e),
+            },
+            "replace" => self.import_profiles(),
+            "guide" => self.guide_dialog(),
+            "guide-load" | "guide-refresh" if self.admin() => {
+                let url = if id == "guide-refresh" {
+                    self.head.as_ref().and_then(|h| h.guide.clone())
+                } else {
+                    optional("guide-url")
+                };
+                let file = selected_file("guide-file");
+                close();
+                self.load_guide(url, file)
+            }
+            "edit" => self.edit(),
+            "save-details" | "reset-details" => self.save_details(id == "reset-details"),
+            "tmdb" => self.tmdb(),
+            "visibility" => self.visibility(),
+            "show-all" if self.admin() => {
+                let p = self.family.me_mut();
+                p.hidden.clear();
+                p.hidden_groups.clear();
+                self.save();
+                self.visibility();
+                self.filters()
+            }
+            "organize" => self.organize(),
+            "manage" | "lists" => self.manage(),
+            "new-collection" | "new-folder" | "new-favorites" => self.new_list(id),
+            "smart" => self.smart(),
+            "home-edit" | "dock-edit" => self.order(id == "home-edit"),
+            "clear-history" if confirm("Effacer l’historique et les reprises de ce profil ?") => {
+                self.stop();
+                self.family.me_mut().portable_state.history.clear();
+                self.save();
+                self.render_dock();
+                self.draw_detail()
+            }
+            "hide" | "hide-group" if self.admin() => {
+                if let Some(i) = self.selected {
+                    let group = &self.list.items[i].group;
+                    if id == "hide-group" && !readable(group, 256) {
+                        return;
+                    }
+                    let scope = self.alias().to_owned();
+                    let p = self.family.me_mut();
+                    if id == "hide" {
+                        p.hidden.insert(self.ids[i].clone());
+                    } else {
+                        p.hidden_groups.push(Group {
+                            source: scope,
+                            name: group.clone(),
+                        })
+                    }
+                    close();
+                    self.stop();
+                    self.clear_selection();
+                    self.save();
+                    self.filters();
+                    self.render_dock()
+                }
+            }
+            "star" | "mark" => {
+                if let Some(i) = self.selected {
+                    let key = &self.ids[i];
+                    let p = self.family.me_mut();
+                    if id == "star" {
+                        p.favorite(kind(self.list.items[i].kind), key)
+                    } else {
+                        p.mark(key, now())
+                    }
+                    self.save();
+                    self.filter();
+                    self.draw_detail()
+                }
+            }
+            "follow" => self.follow(),
+            "read-episodes" => {
+                if let Some(i) = self.selected {
+                    if let Some(f) = self
+                        .family
+                        .me_mut()
+                        .followed_series
+                        .iter_mut()
+                        .find(|f| f.id == self.ids[i])
+                    {
+                        f.new.clear();
+                        self.save();
+                        self.render();
+                        self.draw_detail()
+                    }
+                }
+            }
+            _ => {
+                let Some((name, n)) = id.rsplit_once('-') else {
+                    return;
+                };
+                let Ok(n) = n.parse::<usize>() else { return };
+                match name {
+                    "profile" | "rename-profile" | "delete-profile" | "unlock" | "allow" => {
+                        self.profile_action(name, n)
+                    }
+                    "unhide" if self.admin() && n < self.ids.len() => {
+                        self.family.me_mut().hidden.remove(&self.ids[n]);
+                        self.save();
+                        self.visibility();
+                        self.filters()
+                    }
+                    "show-group" if self.admin() && n < self.me().hidden_groups.len() => {
+                        self.family.me_mut().hidden_groups.remove(n);
+                        self.save();
+                        self.visibility();
+                        self.filters()
+                    }
+                    "dock" | "subfolder" => self.open_folder(n),
+                    "watched" => {
+                        if let Some(e) = self.episodes.get(n) {
+                            let key = reference(self.alias(), e);
+                            self.family.me_mut().mark(&key, now());
+                            self.save();
+                            self.draw_detail();
+                            self.render()
+                        }
+                    }
+                    _ if name.starts_with("nest-") => {
+                        if let Ok(k) = name[5..].parse() {
+                            self.nest(k, n)
+                        }
+                    }
+                    _ if name.starts_with("home-") || name.starts_with("dock-") => {
+                        self.reorder(name, n)
+                    }
+                    _ => self.list_action(name, n),
+                }
+            }
+        }
+    }
+}

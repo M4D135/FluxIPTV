@@ -1,0 +1,493 @@
+use super::*;
+#[derive(Clone, Copy)]
+pub(in crate::platform) enum Preference {
+    Decoder,
+    Cache,
+    Autoplay,
+    Sync,
+    Boost,
+    Skip,
+    Diagnose,
+    Sleep,
+    Volume(i32),
+    Speed,
+    AudioDelay(i32),
+    SubtitleDelay(i32),
+    Quality,
+    Glass,
+    Horizontal,
+    Red,
+    Visuals,
+    DockVisible,
+    DockLiquid,
+    DockTop,
+    DockLook,
+    DockResume,
+    DockRecent,
+    DockReset,
+    Theme,
+    Color,
+    Wall,
+    Magnify,
+    Size,
+    Contrast,
+    Motion,
+    Private,
+    Spoilers,
+    Time,
+    Audio,
+    Subtitle,
+    SubtitleMode,
+    Spdif,
+    Zoom,
+    Reset,
+}
+fn on(b: bool) -> &'static str {
+    if b {
+        "Activé"
+    } else {
+        "Désactivé"
+    }
+}
+fn next<T: Copy + PartialEq>(s: T, choices: &[T]) -> T {
+    choices
+        .iter()
+        .position(|v| *v == s)
+        .and_then(|i| choices.get(i + 1))
+        .copied()
+        .unwrap_or(choices[0])
+}
+fn language(s: &str) -> &str {
+    match s {
+        "auto" => "Automatique",
+        "off" => "Désactivé",
+        "original" => "Version originale",
+        v => dock_core::language_name(v),
+    }
+}
+impl App {
+    pub(super) fn settings_menu(&self, m: &mut Menu) {
+        use Preference::*;
+        let p = &self.house.current;
+        let s = &p.settings;
+        let row = |m: &mut Menu, k, label: &str, v: String| {
+            m.row(format!("{label}    •    {v}"), Command::Pref(k))
+        };
+        match m.page {
+            Page::Settings => {
+                m.head("Réglages", "OK   Ouvrir     Retour   Fermer");
+                if !p.child {
+                    m.open("Sources", Page::Sources);
+                }
+                m.open("Apparence", Page::Appearance);
+                m.open("Graphismes", Page::Graphics);
+                m.open("Dock", Page::DockPreferences);
+                m.open("Télécommande", Page::Remote);
+                m.open("Vidéo", Page::Image);
+                m.open("Réseau", Page::Network);
+                m.open("Audio et sous-titres", Page::Sound);
+                m.open("Bibliothèque", Page::Privacy);
+                m.open("Profils", Page::Profiles);
+                m.open("Diagnostic", Page::Diagnostic);
+            }
+            Page::Graphics => {
+                m.head(
+                    "Graphismes",
+                    "Le mode fluide allège le rendu pour les anciens boîtiers.",
+                );
+                row(
+                    m,
+                    Quality,
+                    "Qualité",
+                    ["Qualité", "Équilibré", "Fluide"][s.quality.min(2) as usize].into(),
+                );
+                row(m, Glass, "Verre", on(s.glass).into());
+                row(m, Motion, "Réduire les animations", on(s.no_motion).into());
+                row(
+                    m,
+                    Visuals,
+                    "Affiches et logos du fournisseur",
+                    on(s.visuals).into(),
+                );
+            }
+            Page::DockPreferences => {
+                m.head(
+                    "Dock",
+                    "Maintenir OK sur une icône du dock pour la déplacer.",
+                );
+                row(
+                    m,
+                    DockLiquid,
+                    "Style du dock",
+                    if s.dock_liquid {
+                        "Liquid Glass"
+                    } else {
+                        "Original"
+                    }
+                    .into(),
+                );
+                m.open("Icônes et raccourcis", Page::Order);
+                row(
+                    m,
+                    DockVisible,
+                    "Toujours afficher le dock",
+                    on(s.dock_visible).into(),
+                );
+                row(
+                    m,
+                    DockTop,
+                    "Position",
+                    match s.dock_side {
+                        1 => "À gauche",
+                        2 => "À droite",
+                        _ if s.dock_top => "En haut",
+                        _ => "En bas",
+                    }
+                    .into(),
+                );
+                row(
+                    m,
+                    Magnify,
+                    "Loupe",
+                    ["Désactivée", "Légère", "Normale", "Forte", "Maximale"]
+                        [s.magnify.min(4) as usize]
+                        .into(),
+                );
+                row(
+                    m,
+                    DockLook,
+                    "Icône sélectionnée",
+                    ["Halo", "Contour", "Soulevé"][s.dock_look.min(2) as usize].into(),
+                );
+                row(
+                    m,
+                    DockResume,
+                    "Afficher la vidéo en cours",
+                    on(s.dock_resume).into(),
+                );
+                row(
+                    m,
+                    DockRecent,
+                    "Derniers titres regardés",
+                    if s.dock_recent == 0 {
+                        "Aucun".into()
+                    } else {
+                        s.dock_recent.to_string()
+                    },
+                );
+                m.open("Dossiers du Dock", Page::Folders(None));
+                m.row("Dock par défaut", Command::Pref(DockReset));
+            }
+            Page::Remote => {
+                m.head("Télécommande", "Maintenir OK ouvre les actions du titre.");
+                row(
+                    m,
+                    Red,
+                    "Touche rouge",
+                    ["Favoris", "Recherche", "Guide TV", "Accueil"][s.red.min(3) as usize].into(),
+                );
+                row(
+                    m,
+                    Horizontal,
+                    "Défilement du catalogue",
+                    if s.horizontal {
+                        "Horizontal".into()
+                    } else {
+                        "Vertical".into()
+                    },
+                );
+                row(m, Skip, "Saut de lecture", format!("{} s", s.skip));
+                m.open("Toutes les touches", Page::About);
+            }
+            Page::Network => {
+                m.head(
+                    "Réseau",
+                    "La liste précédente reste accessible lorsque le fournisseur ne répond pas.",
+                );
+                row(m, Cache, "Mémoire tampon VLC", format!("{} ms", s.cache));
+                row(
+                    m,
+                    Visuals,
+                    "Affiches et logos du fournisseur",
+                    on(s.visuals).into(),
+                );
+                if !p.child {
+                    if let Some(slot) = self.house.slot {
+                        m.row("Actualiser la source", Command::Source(slot, true));
+                    }
+                }
+            }
+            Page::Diagnostic => {
+                m.head(
+                    "Diagnostic",
+                    "Aucun identifiant ni aucune adresse n’est inscrit dans les diagnostics.",
+                );
+                row(
+                    m,
+                    Diagnose,
+                    "Afficher les compteurs en lecture",
+                    on(s.diagnose).into(),
+                );
+                m.row("Réactiver VLC après un échec", Command::Pref(Reset));
+                m.open("Aide et crédits", Page::About);
+            }
+            Page::Image => {
+                m.head("Vidéo","Les réglages VLC nécessitent un appareil ARM. Le filtre utilise le décodage logiciel.");
+                row(m, Decoder, "Lecteur", s.engine.name().into());
+                row(m, Cache, "Mémoire tampon VLC", format!("{} ms", s.cache));
+                row(m, Sync, "Recalage automatique", on(s.auto_sync).into());
+                row(m, Boost, "Netteté VLC", on(p.library.enhance).into());
+                row(
+                    m,
+                    Zoom,
+                    "Cadrage VLC",
+                    ["Automatique", "Zoom", "16:9", "4:3"][s.zoom.min(3) as usize].into(),
+                );
+                row(
+                    m,
+                    Sleep,
+                    "Minuterie de lecture",
+                    if s.sleep == 0 {
+                        "Désactivée".into()
+                    } else {
+                        format!("{} min", s.sleep)
+                    },
+                );
+                row(m, Speed, "Vitesse VLC", format!("{} %", s.speed));
+                row(m, Autoplay, "Épisode suivant", on(s.autoplay).into());
+                row(m, Skip, "Saut de lecture", format!("{} s", s.skip));
+                row(m, Diagnose, "Statistiques", on(s.diagnose).into());
+                m.row("Réactiver VLC après un échec", Command::Pref(Reset));
+            }
+            Page::Sound => {
+                m.head("Audio et sous-titres","Les réglages s’appliquent à VLC. La sortie numérique requiert un équipement HDMI compatible.");
+                row(m, Audio, "Langue audio", language(&s.audio).into());
+                row(
+                    m,
+                    Subtitle,
+                    "Langue des sous-titres",
+                    language(&s.sub).into(),
+                );
+                row(
+                    m,
+                    SubtitleMode,
+                    "Sous-titres",
+                    match s.sub_mode.as_str() {
+                        "off" => "Masqués",
+                        "always" => "Toujours",
+                        "forced" => "Forcés",
+                        _ => "Automatiques",
+                    }
+                    .into(),
+                );
+                row(m, Spdif, "Dolby et DTS via HDMI", on(s.spdif).into());
+                for d in [1, -1] {
+                    let sign = if d > 0 { "+" } else { "−" };
+                    row(
+                        m,
+                        Volume(d),
+                        &format!("Volume {sign} 5 %"),
+                        format!("{} %", p.library.volume),
+                    );
+                    row(
+                        m,
+                        AudioDelay(d),
+                        &format!("Son {sign} 50 ms"),
+                        format!("{} ms", p.library.delay_ms),
+                    );
+                    row(
+                        m,
+                        SubtitleDelay(d),
+                        &format!("Sous-titres {sign} 100 ms"),
+                        format!("{} ms", s.subtitle_delay),
+                    );
+                }
+            }
+            Page::Appearance => {
+                m.head("Apparence", "");
+                row(
+                    m,
+                    Theme,
+                    "Thème",
+                    crate::scene::THEMES[s.theme.min(19) as usize].1.into(),
+                );
+                row(
+                    m,
+                    Wall,
+                    "Fond",
+                    if s.art == 0 {
+                        "Par défaut".into()
+                    } else {
+                        crate::scene::WALLS[s.art.min(26) as usize].to_string()
+                    },
+                );
+                row(
+                    m,
+                    Color,
+                    "Sélection",
+                    [
+                        "Rouge", "Orange", "Jaune", "Vert", "Bleu", "Violet", "Rose", "Blanc",
+                    ][s.selection.min(7) as usize]
+                        .into(),
+                );
+                row(
+                    m,
+                    Magnify,
+                    "Loupe",
+                    ["Désactivée", "Légère", "Normale", "Forte", "Maximale"]
+                        [s.magnify.min(4) as usize]
+                        .into(),
+                );
+                row(m, Size, "Taille du texte", format!("{} %", s.size));
+                row(m, Contrast, "Contraste renforcé", on(s.contrast).into());
+                row(m, Motion, "Réduire les animations", on(s.no_motion).into());
+                row(
+                    m,
+                    Spoilers,
+                    "Masquer les révélations",
+                    on(s.spoilers).into(),
+                );
+            }
+            Page::Privacy => {
+                m.head(
+                    "Bibliothèque",
+                    "La lecture privée désactive la reprise et l’enregistrement de la progression.",
+                );
+                m.open("Mes dossiers", Page::Folders(None));
+                if !p.child && self.source.is_some() {
+                    m.open("Sauvegarde personnelle", Page::Backup);
+                }
+                row(
+                    m,
+                    Time,
+                    "Durée disponible",
+                    if s.minutes == 0 {
+                        "Illimitée".into()
+                    } else {
+                        format!("{} min", s.minutes)
+                    },
+                );
+                row(m, Private, "Lecture privée", on(s.private).into());
+                if !p.child {
+                    m.row(
+                        "Titres et catégories masqués",
+                        Command::Select(0, Deck::Hidden),
+                    );
+                }
+                m.open("Effacer mon historique", Page::Confirm(Confirm::Purge));
+            }
+            Page::Player => {
+                m.head("Lecture","Un changement de décodeur, de filtre, de langue ou de tampon nécessite une réouverture.");
+                m.row("Recaler l’image et le son", Command::Resync);
+                if self
+                    .play
+                    .as_ref()
+                    .is_some_and(|p| p.item.kind == Kind::Live)
+                {
+                    m.open("Changer de chaîne", Page::Channels);
+                }
+                if self.player.is_some() {
+                    m.open("Piste audio", Page::Tracks(false));
+                    m.open("Sous-titres", Page::Tracks(true));
+                }
+                m.open("Son et décalage", Page::Sound);
+                m.open("Lecture et image", Page::Image);
+                m.row("Rouvrir avec ces réglages", Command::Restart);
+                row(
+                    m,
+                    Sleep,
+                    "Minuterie",
+                    if s.sleep == 0 {
+                        "Désactivée".into()
+                    } else {
+                        format!("{} min", s.sleep)
+                    },
+                );
+            }
+            _ => {}
+        }
+    }
+    pub(super) fn preference(&mut self, env: &mut JNIEnv, k: Preference) -> Result<()> {
+        use Preference::*;
+        let p = &mut self.house.current;
+        let s = &mut p.settings;
+        let languages = ["auto", "fr", "en", "de", "es", "it", "pt", "ar", "nl", "tr"];
+        match k {
+            Decoder => s.engine = s.engine.next(),
+            Cache => s.cache = next(s.cache, &[500, 1000, 1500, 2500, 4000, 8000]),
+            Autoplay => s.autoplay = !s.autoplay,
+            Sync => s.auto_sync = !s.auto_sync,
+            Boost => p.library.enhance = !p.library.enhance,
+            Skip => s.skip = next(s.skip, &[10, 15, 30, 60]),
+            Diagnose => s.diagnose = !s.diagnose,
+            Sleep => {
+                s.sleep = next(s.sleep, &[0, 15, 30, 45, 60, 90, 120]);
+                self.update_sleep();
+            }
+            Volume(d) => p.library.volume = p.library.volume.saturating_add_signed(d * 5).min(200),
+            Speed => s.speed = next(s.speed, &[50, 75, 90, 100, 110, 125, 150, 175, 200]),
+            AudioDelay(d) => {
+                p.library.delay_ms = (p.library.delay_ms + d * 50).clamp(-10000, 10000)
+            }
+            SubtitleDelay(d) => {
+                s.subtitle_delay = (s.subtitle_delay + d * 100).clamp(-60000, 60000)
+            }
+            Quality => s.quality = (s.quality + 1) % 3,
+            Glass => s.glass = !s.glass,
+            Horizontal => s.horizontal = !s.horizontal,
+            Red => s.red = (s.red + 1) % 4,
+            Visuals => s.visuals = !s.visuals,
+            DockVisible => s.dock_visible = !s.dock_visible,
+            DockLiquid => s.dock_liquid = !s.dock_liquid,
+            DockTop => match s.dock_side {
+                1 => s.dock_side = 2,
+                2 => s.dock_side = 0,
+                _ if s.dock_top => {
+                    s.dock_top = false;
+                    s.dock_side = 1
+                }
+                _ => s.dock_top = true,
+            },
+            DockLook => s.dock_look = next(s.dock_look, &[0, 1, 2]),
+            DockResume => s.dock_resume = !s.dock_resume,
+            DockRecent => s.dock_recent = next(s.dock_recent, &[0, 3, 5, 8, 12]),
+            DockReset => {
+                s.dock_visible = false;
+                s.dock_liquid = false;
+                s.dock_top = false;
+                s.dock_side = 0;
+                s.magnify = 2;
+                s.dock_look = 0;
+                p.dock.order.clear();
+                p.dock.focus = None;
+            }
+            Theme => s.theme = (s.theme + 1) % 20,
+            Color => s.selection = (s.selection + 1) % 8,
+            Wall => s.art = (s.art + 1) % 27,
+            Magnify => s.magnify = (s.magnify + 1) % 5,
+            Size => s.size = next(s.size, &[100, 110, 120, 130, 140, 150, 160]),
+            Contrast => s.contrast = !s.contrast,
+            Motion => s.no_motion = !s.no_motion,
+            Private => s.private = !s.private,
+            Spoilers => s.spoilers = !s.spoilers,
+            Time => s.minutes = next(s.minutes, &[0, 15, 30, 45, 60, 90, 120, 180]),
+            Audio => s.audio = next(s.audio.as_str(), &languages).into(),
+            Subtitle => s.sub = next(s.sub.as_str(), &languages).into(),
+            SubtitleMode => {
+                s.sub_mode = next(s.sub_mode.as_str(), &["auto", "off", "forced", "always"]).into()
+            }
+            Spdif => s.spdif = !s.spdif,
+            Zoom => s.zoom = (s.zoom + 1) % 4,
+            Reset => {
+                vlc::safe(&self.dir);
+                s.engine = Engine::Auto;
+            }
+        }
+        if let Some(v) = self.player.as_mut() {
+            v.settings(env, &self.house.current)?;
+        }
+        self.save();
+        self.rebuild();
+        Ok(())
+    }
+}

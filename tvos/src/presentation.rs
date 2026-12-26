@@ -1,0 +1,369 @@
+use super::*;
+pub const SCENES: [&[&str]; 7] = [
+    &["recherche-1", "recherche-2", "recherche-3"],
+    &[
+        "tv-1",
+        "tv-2",
+        "tv-3",
+        "direct-regie",
+        "direct-stade",
+        "direct-studio",
+    ],
+    &["films-1", "films-2", "films-nocturne"],
+    &["series-2", "series-3", "series-cosmos", "series-enquete"],
+    &[
+        "recherche-2",
+        "favoris-bibliotheque",
+        "favoris-festival",
+        "favoris-vinyles",
+    ],
+    &["reglages-3", "reglages-1", "reglages-2", "reglages-patch"],
+    &["favoris-festival", "store-1", "store-2", "store-3"],
+];
+pub const SPACE_NAMES: [&str; 7] = [
+    "Recherche",
+    "Télévision",
+    "Films",
+    "Séries",
+    "Favoris",
+    "Réglages",
+    "Accueil",
+];
+pub const FOLDER_ICONS: [&str; 26] = [
+    "folder.fill",
+    "star.fill",
+    "heart.fill",
+    "play.fill",
+    "tv",
+    "film",
+    "theatermasks.fill",
+    "sportscourt.fill",
+    "music.note",
+    "gamecontroller.fill",
+    "bolt.fill",
+    "car.fill",
+    "globe",
+    "airplane",
+    "moon.fill",
+    "sun.max.fill",
+    "book.fill",
+    "camera.fill",
+    "leaf.fill",
+    "person.2.fill",
+    "figure.walk",
+    "sparkles",
+    "cloud.fill",
+    "house.fill",
+    "paintpalette.fill",
+    "guitars.fill",
+];
+pub fn destination(tag: isize) -> (&'static str, &'static str, &'static str) {
+    match tag {
+        11 => ("TV", "tv", "live"),
+        12 => ("Films", "film", "movie"),
+        13 => ("Séries", "rectangle.stack", "series"),
+        10 => ("Recherche", "magnifyingglass", "search"),
+        14 => ("Favoris", "star.fill", "favorites"),
+        16 => ("Réglages", "gearshape.fill", "settings"),
+        9 => ("Accueil", "house.fill", ""),
+        8 => ("Retour", "chevron.backward", ""),
+        19 => ("Guide", "calendar", ""),
+        15 => ("Récents", "clock", ""),
+        66 => ("À reprendre", "play.circle.fill", ""),
+        17 => ("Sources", "antenna.radiowaves.left.and.right", ""),
+        24 => ("Profils", "person.2.fill", ""),
+        _ => ("Autres", "ellipsis.circle", ""),
+    }
+}
+pub fn space(tag: isize) -> usize {
+    match tag {
+        10..=14 => (tag - 10) as usize,
+        15 | 66..=68 => 4,
+        16 | 17 => 5,
+        _ => 6,
+    }
+}
+impl Tv {
+    pub fn scene(&self) -> usize {
+        match self.desk.screen {
+            Panel::Home => 6,
+            Panel::Studio => self.desk.theme_space % 7,
+            Panel::Settings
+            | Panel::Network
+            | Panel::Playback
+            | Panel::Remote
+            | Panel::Profiles
+            | Panel::Sources
+            | Panel::Connect => 5,
+            _ => space(self.desk.current),
+        }
+    }
+    pub fn theme(&self) -> (&'static str, u32, u32, &'static str) {
+        let s = &self.library.settings;
+        let n = s
+            .custom_themes
+            .get(&self.scene())
+            .copied()
+            .unwrap_or(s.theme);
+        THEMES[n % THEMES.len()]
+    }
+    pub fn background(&self, which: usize) -> Obj {
+        let scenes = SCENES[which % 7];
+        let s = &self.library.settings;
+        let n = s
+            .custom_backdrops
+            .get(&which)
+            .copied()
+            .unwrap_or(s.backdrop)
+            % (scenes.len() + 1);
+        if n == scenes.len() {
+            return NIL;
+        }
+        asset(&format!("Backdrops/{}.jpg", scenes[n]))
+    }
+    pub fn draw(&mut self, tag: isize) {
+        let host = o!(self.root, "view");
+        let bounds = send!(host,"bounds";Rect);
+        self.layout = Default::default();
+        self.focus = NIL;
+        self.fields = [NIL; 5];
+        self.focused_tag = tag;
+        self.buttons.clear();
+        self.banner = NIL;
+        self.subhead = NIL;
+        self.art.reset();
+        self.preview = None;
+        self.preview_target = None;
+        self.cursor_view = NIL;
+        FOCUS.with(|f| f.set(NIL));
+        v!(self.canvas, "removeFromSuperview");
+        self.canvas = view(host, "UIView", bounds);
+        let c = self.canvas;
+        let scene = self.scene();
+        let themed = self.theme();
+        v!(c,"setBackgroundColor:",Obj=>color(themed.1));
+        self.wall = image(c, bounds, self.background(scene), false);
+        let home = self.desk.screen == Panel::Home;
+        let form = matches!(
+            self.desk.screen,
+            Panel::Connect | Panel::Authorize | Panel::Pin
+        );
+        if home {
+            gradient(c, bounds, &[(0, 0.65), (0, 0.14), (0, 0.59)], false);
+        } else if self.desk.screen == Panel::Browse {
+            panel(c, bounds, 0, 0.30, 0.);
+        } else if !matches!(self.desk.screen, Panel::Detail | Panel::Episodes) {
+            panel(
+                c,
+                bounds,
+                0x061021,
+                if self.desk.screen == Panel::Studio {
+                    0.51
+                } else {
+                    0.68
+                },
+                0.,
+            );
+        }
+        let inset = (self.library.settings.overscan % 4) as f64;
+        if inset > 0. {
+            scale(c, 1. - 0.025 * inset)
+        }
+        let will_back = self.pending.is_some()
+            || !home && (!form || !self.catalog.items.is_empty() || !self.desk.stack.is_empty());
+        v!(self.menu,"setEnabled:",bool=>will_back);
+        self.status = lines(
+            c,
+            rect(87., 1015., 1730., 46.),
+            &self.note,
+            24.,
+            0.22,
+            themed.2,
+            1,
+        );
+        self.zone_label = NIL;
+        if self.pending.is_some() {
+            label(c, rect(110., 85., 430., 65.), "Dock IPTV", 46., 0.6, INK);
+            lines(
+                c,
+                rect(385., 373., 1310., 108.),
+                &self.note,
+                51.,
+                0.45,
+                INK,
+                2,
+            );
+            self.card(rect(385., 552., 425., 84.), "Annuler", 40, false);
+        } else if form {
+            self.connection()
+        } else if home {
+            self.dashboard()
+        } else {
+            if !matches!(
+                self.desk.screen,
+                Panel::Browse | Panel::Detail | Panel::Episodes | Panel::Settings
+            ) {
+                self.header();
+            }
+            match self.desk.screen {
+                Panel::Browse => self.catalogue(),
+                Panel::Episodes => self.episode_panel(),
+                Panel::Detail => self.detail(),
+                Panel::Description => self.synopsis(),
+                Panel::Programme => self.programme_detail(),
+                Panel::Settings
+                | Panel::Network
+                | Panel::Playback
+                | Panel::Studio
+                | Panel::Remote
+                | Panel::Reorder => self.settings(),
+                _ => self.collection_page(),
+            }
+            if matches!(self.desk.screen, Panel::Browse | Panel::Settings)
+                && self.library.settings.edge % 5 != 4
+            {
+                self.dock(false)
+            }
+        }
+        if self.library.settings.pointer && !form && self.pending.is_none() {
+            let size = [34., 48., 66.][self.library.settings.pointer_size % 3];
+            self.cursor_view = image(
+                c,
+                rect(self.desk.cursor.x, self.desk.cursor.y, size, size),
+                symbol(
+                    if self.library.settings.pointer_circle {
+                        "circle.fill"
+                    } else {
+                        "cursorarrow"
+                    },
+                    0xfcffed,
+                ),
+                true,
+            );
+            v!(self.cursor_view,"setUserInteractionEnabled:",bool=>false);
+        }
+        remote::pointer(!self.cursor_view.is_null());
+        if !self.focus.is_null() {
+            self.focused_tag = send!(self.focus,"tag";isize);
+            self.on_focus(self.focused_tag);
+        }
+        FOCUS.with(|f| f.set(self.focus));
+        v!(self.root, "setNeedsFocusUpdate");
+        v!(self.root, "updateFocusIfNeeded");
+    }
+    pub fn add_control(&mut self, button: Obj, tag: isize) {
+        v!(button,"setTag:",isize=>tag);
+        if self.focus.is_null() || self.focused_tag == tag {
+            self.focus = button;
+        }
+        self.buttons.push((tag, button));
+    }
+    pub fn input(
+        &mut self,
+        idx: usize,
+        area: Rect,
+        hint: &str,
+        value: &str,
+        secret: bool,
+        tag: isize,
+    ) {
+        let f = field(self.canvas, area, hint, value, secret);
+        if matches!(self.desk.screen, Panel::Browse | Panel::Groups) {
+            v!(f,"addTarget:action:forControlEvents:",Obj=>self.root,Obj=>sel("searchReturn:\0"),usize=>1<<19);
+        }
+        self.fields[idx] = f;
+        self.add_control(f, tag);
+    }
+    pub fn card(&mut self, area: Rect, text: &str, tag: isize, active: bool) -> Obj {
+        let b = button(self.canvas, self.root, area, text, tag, active);
+        let (_, tint, accent, _) = if self.library.settings.skin_scope % 3 == 1 {
+            THEMES[0]
+        } else {
+            self.theme()
+        };
+        let shade = if active { accent } else { tint };
+        paint(
+            b,
+            shade,
+            if active { 1. } else { 0.88 },
+            (area.h / 2.).min(27.),
+        );
+        let title = o!(b, "titleLabel");
+        v!(title,"setAdjustsFontSizeToFitWidth:",bool=>true);
+        v!(title,"setMinimumScaleFactor:",f64=>0.7);
+        v!(title,"setFont:",Obj=>font(if area.h<65.{24.}else{28.},0.22));
+        self.add_control(b, tag);
+        b
+    }
+    fn header(&mut self) {
+        let c = self.canvas;
+        let accent = self.theme().2;
+        self.card(rect(86., 64., 135., 60.), "‹ Retour", 8, false);
+        self.card(rect(244., 64., 144., 60.), "Accueil", 9, false);
+        let title = match self.desk.screen {
+            Panel::Browse => TABS[self.desk.tab],
+            Panel::Detail => match self.item().kind {
+                Kind::Live => "Chaîne",
+                Kind::Movie => "Film",
+                Kind::Episode => "Épisode",
+                _ => "Série",
+            },
+            Panel::Groups => "Catégories",
+            Panel::Facets => {
+                if self.desk.tab == 1 {
+                    "Pays"
+                } else {
+                    "Langues"
+                }
+            }
+            Panel::Guide => "Guide TV",
+            Panel::Programme => "Programme",
+            Panel::Episodes => "Saisons et épisodes",
+            Panel::Profiles => "Profils",
+            Panel::Network => "Réseau",
+            Panel::Studio => "Studio d’apparence",
+            Panel::Playback => "Lecture",
+            Panel::Settings => "Réglages",
+            Panel::Sources => "Sources",
+            Panel::Remote => "Télécommande",
+            Panel::Description => "Description",
+            Panel::Assign => "Favoris, listes et dock",
+            Panel::ListSettings => "Modifier la liste",
+            Panel::Lists => "Mes listes",
+            Panel::Shortcuts => "Autres",
+            Panel::Hidden => "Catégories masquées",
+            Panel::Reorder => "Ordre du dock",
+            Panel::ChildPermissions => "Accès aux profils",
+            Panel::Folders => "Dossiers du dock",
+            Panel::ChangeParent => "Ranger dans",
+            _ => "Dock IPTV",
+        };
+        label(c, rect(455., 44., 905., 92.), title, 49., 0.58, INK);
+        self.zone_label = lines(c, rect(1352., 66., 459., 48.), "", 25., 0.32, accent, 1);
+        v!(self.zone_label,"setTextAlignment:",isize=>2);
+        panel(c, rect(86., 149., 1736., 2.), 0xe8f5ff, 0.22, 0.);
+    }
+    pub fn pagination(&mut self, page: usize, len: usize, x: f64, y: f64, w: f64) {
+        if page > 0 {
+            self.card(rect(x, y, 245., 62.), "‹ Précédent", 41, false);
+        }
+        if (page + 1) * PAGE < len {
+            self.card(rect(x + w - 245., y, 245., 62.), "Suivant ›", 42, false);
+        }
+        let text = format!(
+            "{len} éléments    ·    Page {} / {}",
+            page + 1,
+            len.div_ceil(PAGE).max(1)
+        );
+        let l = lines(
+            self.canvas,
+            rect(x + 252., y, w - 504., 62.),
+            &text,
+            24.,
+            0.08,
+            MUTE,
+            1,
+        );
+        v!(l,"setTextAlignment:",isize=>1);
+    }
+}

@@ -1,0 +1,526 @@
+use super::provider::remote;
+use super::*;
+impl App {
+    pub(super) fn start(&mut self, env: &mut JNIEnv, mut item: Item, resume: bool) -> Result<()> {
+        if !local(&item.url) && !remote(&item.url) {
+            self.note = if item.url.is_empty() {
+                "Ce programme n’a pas encore commencé.".into()
+            } else {
+                "Adresse vidéo non prise en charge.".into()
+            };
+            return Ok(());
+        }
+        self.images.cancel();
+        let continuation = self.play.is_some();
+        if continuation {
+            self.save();
+            self.release(env)?;
+        }
+        self.menu.clear();
+        self.recent_zap = None;
+        self.alternatives.clear();
+        self.note.clear();
+        if let Some((id, m)) = &self.movie {
+            if item.id == *id && item.kind == Kind::Movie {
+                let mut urls = m.playback_urls.iter().filter(|s| remote(s)).cloned();
+                if let Some(first) = urls.next() {
+                    item.url = first;
+                    self.alternatives = urls.collect();
+                }
+            }
+        }
+        let member = &mut self.house.current;
+        let at = if resume && item.kind != Kind::Live {
+            member.resume(&item.id).min(i32::MAX as u64) as i32
+        } else {
+            0
+        };
+        if item.kind == Kind::Episode {
+            if let Some(series) = self.parent.as_ref().and_then(Browser::current) {
+                if let Some(f) = member.follows.get_mut(&series.id) {
+                    f.new.remove(&item.id);
+                }
+            }
+        }
+        if !continuation {
+            self.update_sleep();
+        }
+        self.engine = self.house.current.settings.engine;
+        self.watch = Watch::default();
+        self.clock = Instant::now();
+        self.sample = None;
+        self.play = Some(Play::new(item, at, self.clock));
+        self.suspended = false;
+        self.open(env)?;
+        self.timer_mode();
+        self.draw(env)
+    }
+    pub(super) fn update_sleep(&mut self) {
+        let m = self.house.current.settings.sleep;
+        self.sleep = (m > 0).then(|| Instant::now() + Duration::from_secs(u64::from(m) * 60));
+    }
+    fn open(&mut self, env: &mut JNIEnv) -> Result<()> {
+        let Some(p) = self.play.as_mut() else {
+            return Ok(());
+        };
+        self.opening = true;
+        if self.closing.is_some() {
+            return Ok(());
+        }
+        self.opening = false;
+        p.paused = false;
+        p.ready = false;
+        p.changed = Instant::now();
+        p.show_until = p.changed + Duration::from_secs(5);
+        self.landing.expect(p.position, p.changed);
+        self.watch
+            .interrupt(self.clock.elapsed().as_millis() as u64);
+        let ctx = &self.view.activity;
+        let can_vlc = !local(&p.item.url)
+            && self.engine != Engine::Android
+            && vlc::distrust(&self.dir) < 2
+            && vlc::available(env, ctx)?;
+        env.call_method(
+            &self.view.surfaces.root,
+            "setKeepScreenOn",
+            "(Z)V",
+            &[true.into()],
+        )?;
+        if can_vlc {
+            vlc::risk(&self.dir);
+            let surfaces = &self.view.surfaces;
+            int(env, &surfaces.video, "setVisibility", 0)?;
+            int(env, &surfaces.sub, "setVisibility", 0)?;
+            let spdif = self.house.current.settings.spdif;
+            let start = || -> Result<vlc::Player> {
+                if self.core.as_ref().is_some_and(|c| c.1 != spdif) {
+                    if let Some(old) = self.core.take() {
+                        old.close(env);
+                    }
+                }
+                if self.core.is_none() {
+                    self.core = Some(vlc::Core::create(env, ctx, spdif)?);
+                }
+                let core = self
+                    .core
+                    .as_ref()
+                    .ok_or(jni::errors::Error::NullPtr("VLC"))?;
+                vlc::Player::open(
+                    env,
+                    core,
+                    ctx,
+                    surfaces,
+                    p,
+                    &self.house.current,
+                    self.engine,
+                )
+            };
+            let mut start = start;
+            match start() {
+                Ok(player) => {
+                    self.player = Some(player);
+                    return Ok(());
+                }
+                Err(_) => {
+                    env.exception_clear()?;
+                    int(env, &surfaces.video, "setVisibility", 8)?;
+                    int(env, &surfaces.sub, "setVisibility", 8)?;
+                    self.note = "VLC indisponible. Lecture Android.".into();
+                }
+            }
+        }
+        self.engine = Engine::Android;
+        self.view.show_video(env, p)
+    }
+    pub(super) fn release(&mut self, env: &mut JNIEnv) -> Result<()> {
+        self.opening = false;
+        self.sample = None;
+        self.recent_zap = None;
+        if let Some(player) = self.player.take() {
+            self.closing = player.close(env);
+            vlc::safe(&self.dir);
+        } else if !self.suspended {
+            env.call_method(&self.view.video, "stopPlayback", "()V", &[])?;
+        }
+        for view in [
+            &self.view.video,
+            &self.view.surfaces.video,
+            &self.view.surfaces.sub,
+        ] {
+            int(env, view, "setVisibility", 8)?;
+        }
+        env.call_method(
+            &self.view.surfaces.root,
+            "setKeepScreenOn",
+            "(Z)V",
+            &[false.into()],
+        )?;
+        Ok(())
+    }
+    pub(super) fn restart(&mut self, env: &mut JNIEnv) -> Result<()> {
+        self.release(env)?;
+        self.suspended = false;
+        self.engine = self.house.current.settings.engine;
+        self.menu.clear();
+        self.open(env)
+    }
+    pub(super) fn stop(&mut self, env: &mut JNIEnv) -> Result<()> {
+        self.save();
+        self.menu.clear();
+        self.release(env)?;
+        self.suspended = false;
+        self.play = None;
+        self.sleep = None;
+        self.timer_mode();
+        if !self.browser.episodes {
+            self.refresh();
+        }
+        self.draw(env)
+    }
+    pub(super) fn hud(&self, env: &mut JNIEnv) -> Result<()> {
+        let Some(p) = self.play.as_ref() else {
+            return Ok(());
+        };
+        let now = Instant::now();
+        let m = &self.house.current;
+        let next = if m.settings.autoplay
+            && p.item.kind == Kind::Episode
+            && p.duration > 0
+            && p.duration.saturating_sub(p.position) < 15000
+        {
+            adjacent(&self.browser, &p.item, true, Kind::Episode, false)
+        } else {
+            None
+        };
+        let visible = !p.ready
+            || p.paused
+            || now < p.show_until
+            || next.is_some()
+            || self.recent_zap.is_some()
+            || m.settings.diagnose;
+        int(
+            env,
+            &self.view.hud,
+            "setVisibility",
+            if visible { 0 } else { 8 },
+        )?;
+        if !visible {
+            return Ok(());
+        }
+        let live = p.item.kind == Kind::Live;
+        let status = if p.paused {
+            "En pause"
+        } else if !p.ready {
+            if p.retries > 0 {
+                "Reconnexion…"
+            } else {
+                "Ouverture…"
+            }
+        } else if live {
+            "Direct"
+        } else {
+            "Lecture"
+        };
+        let title =
+            if m.settings.spoilers && p.item.kind == Kind::Episode && !m.completed(&p.item.id) {
+                "Épisode"
+            } else {
+                m.title(&p.item)
+            };
+        let title = if let Some((i, _)) = self.recent_zap {
+            format!(
+                "{}   ▶   {}",
+                i + 1,
+                m.title(&self.browser.catalog.items[self.browser.matches[i]])
+            )
+        } else {
+            title.to_string()
+        };
+        let detail = if live {
+            if let Some(g) = self.guide.as_ref() {
+                let ts = epoch() as i64;
+                let now = g.current(&p.item, ts).map_or("", |x| x.title.as_str());
+                let next = g
+                    .schedule(&p.item)
+                    .iter()
+                    .find(|r| r.start > ts)
+                    .map_or("", |x| x.title.as_str());
+                format!("{now}     →     {next}    •    ↑ ↓   Chaînes")
+            } else {
+                "↑ ↓   Chaînes   •   Info   Programme".into()
+            }
+        } else if next.is_some() {
+            format!(
+                "Épisode suivant dans {} s    •    Retour pour arrêter",
+                p.duration.saturating_sub(p.position) / 1000
+            )
+        } else {
+            format!(
+                "{}   /   {}    •    ← →   {} s",
+                clock(p.position),
+                clock(p.duration),
+                m.settings.skip
+            )
+        };
+        let diagnostics = if m.settings.diagnose {
+            match self.sample{
+       Some(s)=>format!("\nVLC   •   {} images   ·   {} perdues   ·   {} blocs audio   ·   {} recalages",s.frames,s.lost,s.audio,self.watch.resyncs),
+       None=>"\nLecteur Android   •   Compteurs vidéo indisponibles".into()
+    }
+        } else {
+            String::new()
+        };
+        let note = if now < p.show_until && !self.note.is_empty() {
+            format!("\n{}", self.note)
+        } else {
+            String::new()
+        };
+        text(env,&self.view.hud,&format!("{title}   •   {status}   •   {detail}\nOK   Lecture / Pause     Menu   Réglages     Rouge   Recaler     Retour   Quitter{diagnostics}{note}"))
+    }
+    fn seek(&mut self, env: &mut JNIEnv, delta: i32) -> Result<()> {
+        if self.suspended || self.opening {
+            return Ok(());
+        }
+        let now = Instant::now();
+        if let Some(at) = self.play.as_mut().and_then(|p| p.seek(delta, now)) {
+            self.watch
+                .interrupt(self.clock.elapsed().as_millis() as u64);
+            self.landing.expect(at, now);
+            self.seek_to(env, at)?;
+        }
+        Ok(())
+    }
+    fn seek_to(&mut self, env: &mut JNIEnv, at: i32) -> Result<()> {
+        if let Some(player) = self.player.as_ref() {
+            player.seek(env, at)
+        } else {
+            int(env, &self.view.video, "seekTo", at)
+        }
+    }
+    pub(super) fn resync(&mut self, env: &mut JNIEnv) -> Result<()> {
+        self.menu.clear();
+        if self
+            .play
+            .as_ref()
+            .is_some_and(|p| p.item.kind == Kind::Live || p.duration <= 0)
+        {
+            self.restart(env)?;
+        } else {
+            self.seek(env, 0)?;
+        }
+        self.note = "Recalage demandé.".into();
+        Ok(())
+    }
+    pub(super) fn play_key(&mut self, env: &mut JNIEnv, key: i32) -> Result<()> {
+        let Some(p) = self.play.as_mut() else {
+            return Ok(());
+        };
+        let now = Instant::now();
+        p.show_until = now + Duration::from_secs(5);
+        let kind = p.item.kind;
+        match key {
+            4 | 86 => return self.stop(env),
+            23 | 66 | 85 | 126 | 127 => {
+                if self.opening {
+                    return Ok(());
+                }
+                let paused = key == 127 || (key != 126 && !p.paused);
+                if self.suspended {
+                    if !paused {
+                        self.suspended = false;
+                        self.open(env)?;
+                    }
+                } else if paused != p.paused {
+                    p.paused = paused;
+                    p.changed = now;
+                    self.watch
+                        .interrupt(self.clock.elapsed().as_millis() as u64);
+                    if let Some(v) = self.player.as_ref() {
+                        v.pause(env, paused)?;
+                    } else {
+                        env.call_method(
+                            &self.view.video,
+                            if paused { "pause" } else { "start" },
+                            "()V",
+                            &[],
+                        )?;
+                    }
+                    env.call_method(
+                        &self.view.surfaces.root,
+                        "setKeepScreenOn",
+                        "(Z)V",
+                        &[(!paused).into()],
+                    )?;
+                    if paused {
+                        self.save();
+                    }
+                }
+            }
+            19 | 20 | 87 | 88 | 166 | 167 if matches!(kind, Kind::Episode | Kind::Live) => {
+                let next = matches!(key, 19 | 87 | 166);
+                let from = self
+                    .recent_zap
+                    .map(|(i, _)| &self.browser.catalog.items[self.browser.matches[i]])
+                    .unwrap_or(&p.item);
+                if let Some(i) = adjacent(&self.browser, from, next, kind, kind == Kind::Live) {
+                    self.recent_zap = Some((i, now + Duration::from_millis(220)));
+                }
+            }
+            21 | 22 | 89 | 90 => {
+                let step = if matches!(key, 89 | 90) {
+                    60000
+                } else {
+                    self.house.current.settings.skip as i32 * 1000
+                };
+                self.seek(env, if matches!(key, 21 | 89) { -step } else { step })?;
+            }
+            82 | 186 | 20 | 19 => self.push(Page::Player),
+            165 | 172 if kind == Kind::Live => {
+                self.stop(env)?;
+                self.guide();
+            }
+            165 => self.push(Page::Player),
+            183 => self.resync(env)?,
+            184 | 185 => self.tracks(env, key == 185)?,
+            _ => {}
+        }
+        self.draw(env)
+    }
+    pub(super) fn switch_item(&mut self, env: &mut JNIEnv, i: usize) -> Result<()> {
+        if let Some(&j) = self.browser.matches.get(i) {
+            self.browser.selected = i;
+            self.start(env, self.browser.catalog.items[j].clone(), true)?;
+        }
+        Ok(())
+    }
+    fn retry(&mut self, env: &mut JNIEnv) -> Result<()> {
+        let attempt = self.play.as_ref().map_or(0, |p| p.retries);
+        self.release(env)?;
+        if let Some(p) = &mut self.play {
+            if !self.alternatives.is_empty() {
+                p.item.url = self.alternatives.remove(0);
+            } else if self.house.current.settings.engine == Engine::Auto {
+                self.engine = if attempt == 1 {
+                    Engine::Software
+                } else {
+                    Engine::Android
+                };
+            }
+            self.note = format!("Reprise {attempt} sur 2   •   {}", self.engine.name());
+        }
+        self.menu.clear();
+        self.open(env)
+    }
+    pub(super) fn play_tick(&mut self, env: &mut JNIEnv) -> Result<()> {
+        let now = Instant::now();
+        if self.sleep.is_some_and(|until| now >= until) {
+            self.note = "Minuterie terminée.".into();
+            return self.stop(env);
+        }
+        if let Some((i, until)) = self.recent_zap {
+            if now >= until {
+                return self.switch_item(env, i);
+            }
+            return self.hud(env);
+        }
+        if self.suspended || self.closing.is_some() {
+            return Ok(());
+        }
+        if self.opening {
+            self.open(env)?;
+            return self.draw(env);
+        }
+        let Some(p) = self.play.as_mut() else {
+            return Ok(());
+        };
+        let mut action = Action::Hold;
+        let mut ended = false;
+        let mut error = false;
+        let live = p.item.kind == Kind::Live;
+        let (playing, pos, duration) = if let Some(player) = self.player.as_mut() {
+            player.resize(env, &self.view.surfaces)?;
+            let (sample, state) =
+                player.sample(env, self.clock.elapsed().as_millis() as u64, live)?;
+            if sample.playing && !player.active {
+                player.settings(env, &self.house.current)?;
+                vlc::safe(&self.dir);
+            }
+            self.sample = Some(sample);
+            if !p.paused && self.house.current.settings.auto_sync {
+                action = self.watch.read(sample);
+            }
+            ended = state == 6
+                && p.ready
+                && !live
+                && (p.duration <= 0 || p.duration.saturating_sub(p.position) < 2500);
+            error = state == 7 || (state == 6 && !ended);
+            (
+                sample.playing,
+                sample.position.min(i32::MAX as u64) as i32,
+                sample.duration.min(i32::MAX as u64) as i32,
+            )
+        } else {
+            let v = &self.view.video;
+            (
+                env.call_method(v, "isPlaying", "()Z", &[])?.z()?,
+                env.call_method(v, "getCurrentPosition", "()I", &[])?.i()?,
+                env.call_method(v, "getDuration", "()I", &[])?.i()?,
+            )
+        };
+        if playing && !live && !p.paused {
+            match self.landing.observe(pos, now) {
+                LandingState::Wait => return Ok(()),
+                LandingState::Seek(at) => return self.seek_to(env, at),
+                LandingState::Failed => error = true,
+                LandingState::Ready => {}
+            }
+        }
+        let pulse = if error || action == Action::Reopen {
+            if p.retries >= 2 {
+                Pulse::Abort
+            } else {
+                p.retries += 1;
+                Pulse::Retry
+            }
+        } else if action == Action::Stop {
+            Pulse::Abort
+        } else if ended {
+            Pulse::End
+        } else {
+            p.pulse(playing, pos, duration, now)
+        };
+        match pulse {
+            Pulse::Retry => {
+                self.retry(env)?;
+                return self.draw(env);
+            }
+            Pulse::Abort => {
+                self.note = "Lecture interrompue après deux essais de reprise.".into();
+                return self.stop(env);
+            }
+            Pulse::End => {
+                p.position = p.duration;
+                if p.item.kind == Kind::Episode && self.house.current.settings.autoplay {
+                    if let Some(i) = adjacent(&self.browser, &p.item, true, Kind::Episode, false) {
+                        return self.switch_item(env, i);
+                    }
+                }
+                return self.stop(env);
+            }
+            Pulse::Continue => {}
+        }
+        if action == Action::Resync {
+            self.note = "Image figée. Recalage sur le temps du film.".into();
+            let at = p.position;
+            p.show_until = now + Duration::from_secs(4);
+            self.seek_to(env, at)?;
+        } else if playing && now.duration_since(p.last_save) >= Duration::from_secs(15) {
+            p.last_save = now;
+            self.save();
+        }
+        if self.menu.is_empty() {
+            self.hud(env)?;
+        }
+        Ok(())
+    }
+}

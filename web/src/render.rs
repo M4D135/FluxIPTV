@@ -1,0 +1,832 @@
+use super::*;
+pub const SECTIONS: [(&str, &str); 7] = [
+    ("continue", "À reprendre"),
+    ("followed", "Séries suivies"),
+    ("favorites", "Favoris"),
+    ("recent", "Historique"),
+    ("live", "Direct"),
+    ("collections", "Collections"),
+    ("smart", "Dossiers automatiques"),
+];
+fn options(id: &str, title: &str) {
+    element(id).set_text_content(None);
+    add_option(id, "", &tr(title))
+}
+pub fn test_mode(mode: &str, item: &Item) -> bool {
+    match mode {
+        "live" => item.kind == Kind::Live,
+        "films" => item.kind == Kind::Movie,
+        "series" => matches!(item.kind, Kind::Episode | Kind::Series),
+        _ => true,
+    }
+}
+pub fn code_name(s: &str) -> &str {
+    if s == "unclassified" {
+        "Non classé"
+    } else if s.as_bytes().first().is_some_and(u8::is_ascii_uppercase) {
+        dock_core::country_name(s)
+    } else {
+        dock_core::language_name(s)
+    }
+}
+impl App {
+    pub fn capture_labels(&mut self) {
+        fn capture(a: &mut App, node: &web_sys::Node) {
+            if matches!(
+                node.node_name().as_str(),
+                "STYLE" | "SCRIPT" | "NOSCRIPT" | "SVG" | "PRE"
+            ) {
+                return;
+            }
+            if node.node_type() == web_sys::Node::TEXT_NODE {
+                if let Some(s) = node.node_value().filter(|s| !s.trim().is_empty()) {
+                    a.original_text.push((node.clone(), s))
+                }
+                return;
+            }
+            if let Some(el) = node.dyn_ref::<Element>() {
+                if let Some(s) = el.get_attribute("placeholder") {
+                    a.original_placeholders.push((el.clone(), s))
+                }
+            }
+            let nodes = node.child_nodes();
+            for i in 0..nodes.length() {
+                if let Some(child) = nodes.item(i) {
+                    capture(a, &child)
+                }
+            }
+        }
+        capture(self, &doc().body().unwrap())
+    }
+    pub fn apply_style(&self) {
+        let pref = self.pref();
+        let user = &self.me().preferences;
+        let body = doc().body().unwrap();
+        ENGLISH.set(pref.lang == "en");
+        if let Some(root) = doc().document_element() {
+            attr(&root, "lang", &pref.lang)
+        }
+        for (n, s) in &self.original_text {
+            if n.is_connected() {
+                n.set_node_value(Some(&tr(s.trim())))
+            }
+        }
+        for (n, s) in &self.original_placeholders {
+            attr(n, "placeholder", &tr(s))
+        }
+        for (k, v) in [
+            ("skin", &pref.theme),
+            ("position", &pref.position),
+            ("look", &pref.look),
+            ("fit", &pref.resolution),
+            ("effect", &pref.effect),
+        ] {
+            attr(&body, &format!("data-{k}"), v)
+        }
+        toggle_class(&body, "contrast", user.high_contrast);
+        toggle_class(&body, "calm", user.reduce_motion);
+        toggle_class(&body, "remote", pref.remote);
+        let style = body.style();
+        let _ = style.set_property("--profile-text", &user.text_scale.to_string());
+        if pref.selection.len() == 7
+            && pref.selection.starts_with('#')
+            && pref.selection[1..].bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            let _ = style.set_property("--selection", &pref.selection);
+        }
+        for (k, v) in [
+            ("quality", if pref.fluid { "fluid" } else { "quality" }),
+            ("motion", if user.reduce_motion { "off" } else { "on" }),
+            ("glass", "on"),
+            ("dock", if pref.dock_visible { "on" } else { "off" }),
+            (
+                "dock-position",
+                match pref.position.as_str() {
+                    "left" => "leading",
+                    "right" => "trailing",
+                    s => s,
+                },
+            ),
+            ("magnify", &pref.zoom),
+            ("focus-look", &pref.look),
+            ("selection", "red"),
+            ("theme", &pref.theme),
+        ] {
+            attr(&body, &format!("data-{k}"), v)
+        }
+        toggle_class(
+            &body,
+            "drawn-pack",
+            matches!(
+                pref.theme.as_str(),
+                "neon90" | "nightGlass" | "artDeco" | "amber" | "ceramic"
+            ),
+        );
+        toggle_class(&body, "tv-remote", pref.remote);
+        self.wall();
+        choices("effects", &EFFECTS, &pref.effect);
+        choices("fit", &FIT, &pref.resolution);
+        set("volume", &pref.volume.to_string());
+        video().set_volume((pref.volume.min(100) as f64) / 100.);
+        self.render_dock();
+    }
+    pub fn clear_selection(&mut self) {
+        self.stop_preview();
+        cancel(&mut self.detail_task);
+        self.selected = None;
+        self.season.clear();
+        self.guide_day.clear();
+        self.detail_note.clear();
+        self.episodes.clear();
+        shut("detail-dialog");
+        element("details").set_text_content(None)
+    }
+    pub fn reset_filters(&mut self) {
+        for id in [
+            "search", "genre", "person", "minY", "maxY", "minM", "maxM", "group", "locale", "shelf",
+        ] {
+            set(id, "")
+        }
+        set("sort", "provider");
+        set("watched", "any");
+        self.page = 0;
+    }
+    pub fn filters(&mut self) {
+        let codes = val("locale");
+        let shelf = val("shelf");
+        let group = val("group");
+        let p = self.me();
+        let mut regions = BTreeSet::new();
+        let mut names = BTreeSet::new();
+        for (i, it) in self.list.items.iter().enumerate() {
+            if !test_mode(self.active_kind(), it)
+                || !self.visible(i)
+                || self.mode == "stars" && !p.fav(&self.ids[i]) && !shelf.starts_with('f')
+            {
+                continue;
+            }
+            names.insert(it.group.clone());
+            regions.insert(self.locales[i]);
+        }
+        options("group", "Toutes les catégories");
+        options("locale", "Tous les pays et langues");
+        options("shelf", "Toute la sélection");
+        for (k, v) in SECTIONS {
+            if !matches!(k, "collections" | "smart") {
+                add_option("shelf", k, &tr(v))
+            }
+        }
+        for (i, v) in p.collections.iter().enumerate() {
+            add_option("shelf", &format!("c{i}"), &format!("+ {}", v.name))
+        }
+        for (i, v) in p
+            .portable_state
+            .favorite_lists
+            .iter()
+            .enumerate()
+            .filter(|(_, v)| v.is_default != Some(true))
+        {
+            add_option("shelf", &format!("f{i}"), &format!("★ {}", v.name))
+        }
+        for (i, v) in p.portable_state.dock_sections.iter().enumerate() {
+            add_option("shelf", &format!("d{i}"), &format!("▱ {}", v.name))
+        }
+        for (i, v) in p.smart_shelves.iter().enumerate().filter(|(_, s)| {
+            s.enabled != Some(false) && s.source.as_deref().is_none_or(|s| s == self.alias())
+        }) {
+            add_option("shelf", &format!("s{i}"), &format!("⌕ {}", v.name))
+        }
+        for code in regions {
+            add_option("locale", code, &tr(code_name(code)))
+        }
+        self.groups = names.into_iter().collect();
+        self.groups.sort_by_cached_key(|v| natural_key(v));
+        for g in &self.groups {
+            add_option("group", g, g)
+        }
+        for (id, s) in [("locale", codes), ("shelf", shelf), ("group", group)] {
+            set(id, &s);
+            if select(id).selected_index() < 0 {
+                set(id, "")
+            }
+        }
+        self.filter();
+    }
+    pub fn query(&self) -> Query {
+        Query {
+            text: val("search"),
+            person: val("person"),
+            genre: val("genre"),
+            watched: val("watched"),
+            min_year: val("minY").parse().ok(),
+            max_year: val("maxY").parse().ok(),
+            min_minutes: val("minM").parse().ok(),
+            max_minutes: val("maxM").parse().ok(),
+        }
+    }
+    pub fn filter(&mut self) {
+        self.filter_ticket = self.filter_ticket.wrapping_add(1);
+        let shelf = val("shelf");
+        let group = val("group");
+        let locale = val("locale");
+        let mut order = val("sort");
+        let p = self.me();
+        let mut query = self.query().normalized();
+        let idx = shelf
+            .get(1..)
+            .and_then(|v| v.parse::<usize>().ok())
+            .unwrap_or(usize::MAX);
+        let smart = if shelf.starts_with('s') {
+            p.smart_shelves.get(idx)
+        } else {
+            None
+        };
+        let list = match shelf.chars().next() {
+            Some('c') => p.collections.get(idx),
+            Some('d') => p.portable_state.dock_sections.get(idx),
+            Some('f') => p.portable_state.favorite_lists.get(idx),
+            _ => None,
+        };
+        if let Some(s) = smart {
+            query = s.query.clone().normalized();
+            order = s.order.clone()
+        }
+        let mut history = HashMap::new();
+        for (i, r) in p.portable_state.history.iter().enumerate() {
+            history.insert(r.id.as_str(), (i, r));
+            if let Some(s) = &r.series_id {
+                history.insert(s.as_str(), (i, r));
+            }
+        }
+        let mut matches = Vec::new();
+        let follow: HashSet<_> = p.followed_series.iter().map(|r| &r.id).collect();
+        let mut favorites = HashSet::new();
+        for l in p
+            .portable_state
+            .favorite_lists
+            .iter()
+            .filter(|l| l.is_default == Some(true))
+        {
+            favorites.extend(&l.ids)
+        }
+        let override_text: HashMap<_, _> = p
+            .overrides
+            .iter()
+            .map(|o| {
+                (
+                    &o.id,
+                    fold(&format!(
+                        "{} {}",
+                        o.title.as_deref().unwrap_or(""),
+                        o.synopsis.as_deref().unwrap_or("")
+                    )),
+                )
+            })
+            .collect();
+        for (i, it) in self.list.items.iter().enumerate() {
+            let id = &self.ids[i];
+            if !test_mode(self.active_kind(), it)
+                || !self.visible(i)
+                || !group.is_empty() && it.group != group
+                || !locale.is_empty() && self.locales[i] != locale
+            {
+                continue;
+            }
+            if (self.mode == "stars" && !shelf.starts_with('f') || shelf == "favorites")
+                && !favorites.contains(id)
+                || list.is_some_and(|l| !l.ids.contains(id))
+            {
+                continue;
+            }
+            let row = history.get(id.as_str()).map(|r| r.1);
+            if match shelf.as_str() {
+                "live" => it.kind != Kind::Live,
+                "continue" => !row.is_some_and(|r| r.resume() > 0.),
+                "recent" => row.is_none(),
+                "followed" => !follow.contains(id),
+                _ => false,
+            } {
+                continue;
+            }
+            if let Some(s) = smart {
+                if s.kind != kind(it.kind)
+                    || s.language_codes
+                        .as_ref()
+                        .is_some_and(|v| !v.is_empty() && !v.iter().any(|c| c == self.locales[i]))
+                {
+                    continue;
+                }
+            }
+            let extra = override_text.get(id);
+            let visible = if let Some(v) = extra {
+                query.accepts(&format!("{} {v}", self.terms[i]), row)
+            } else {
+                query.accepts(&self.terms[i], row)
+            };
+            if !visible {
+                continue;
+            }
+            if self.mode == "home"
+                && p.preferences.available_minutes > 0
+                && it.kind != Kind::Live
+                && minutes(&self.terms[i]).is_some_and(|n| n > p.preferences.available_minutes)
+            {
+                continue;
+            }
+            matches.push(i);
+        }
+        if matches!(shelf.as_str(), "recent" | "continue") {
+            matches
+                .sort_by_key(|i| std::cmp::Reverse(history.get(self.ids[*i].as_str()).map(|r| r.0)))
+        } else if order == "name" {
+            matches.sort_by_cached_key(|&i| natural_key(self.title(i)))
+        } else if order == "recent" {
+            matches.reverse()
+        }
+        let pref = self.pref();
+        let eligible: HashSet<_> = matches.iter().copied().collect();
+        let mut seen = HashSet::new();
+        matches = matches
+            .into_iter()
+            .filter_map(|i| {
+                let Some(choices) = self.versions.get(&i) else {
+                    return Some(i);
+                };
+                let row = choices[0];
+                if !seen.insert(row) {
+                    return None;
+                }
+                let selected = pref.versions.get(&self.ids[row]);
+                let cap = pref.quality.parse::<u32>().unwrap_or(u32::MAX);
+                choices
+                    .iter()
+                    .copied()
+                    .filter(|j| eligible.contains(j))
+                    .max_by_key(|&j| {
+                        let resolution = level(&self.list.items[j].title);
+                        (
+                            selected == Some(&self.ids[j]),
+                            history.get(self.ids[j].as_str()).map(|r| r.0),
+                            resolution <= cap,
+                            resolution,
+                        )
+                    })
+            })
+            .collect();
+        self.matches = matches;
+        self.page = 0;
+        self.focused = None;
+        self.render()
+    }
+    pub fn open(&mut self, i: usize) {
+        if !self.visible(i) {
+            return;
+        }
+        self.clear_selection();
+        self.selected = Some(i);
+        let it = self.list.items[i].clone();
+        let h = self.head.as_ref().unwrap().clone();
+        let it_kind = it.kind;
+        let xtream = matches!(h.source, Source::Xtream { .. });
+        let c = ctrl();
+        self.detail_task = Some(c.clone());
+        match it.kind {
+            Kind::Live => {
+                self.play_selected(false);
+                if self.guide.schedule(&it).is_empty() && !self.channel_guide.contains_key(&i) {
+                    if xtream {
+                        self.detail_note = "Guide en cours…".into();
+                        spawn_local(async move {
+                            let data = provider::epg(&h.source, &it, &c).await;
+                            update(|a| {
+                                if a.selected != Some(i) || a.detail_task.as_ref() != Some(&c) {
+                                    return;
+                                }
+                                match data {
+                                    Ok(v) => {
+                                        a.channel_guide.insert(i, v);
+                                        a.detail_note.clear()
+                                    }
+                                    Err(e) => a.detail_note = e,
+                                }
+                                a.draw_detail()
+                            });
+                        });
+                    } else if !self.epg_loaded {
+                        if let Some(url) = h.guide {
+                            self.load_guide(Some(url), None)
+                        }
+                    }
+                }
+            }
+            Kind::Series => {
+                if self.demo() {
+                    let rows = (0..192)
+                        .map(|k| Item {
+                            id: format!("demo-ep-{k}"),
+                            title: format!("Épisode {}", k % 16 + 1),
+                            group: format!("{} · Saison {}", it.title, k / 16 + 1),
+                            kind: Kind::Episode,
+                            url: "demo:video".into(),
+                            description: "Épisode de démonstration locale.".into(),
+                            ..Default::default()
+                        })
+                        .collect();
+                    self.set_episodes(i, rows);
+                } else {
+                    self.detail_note = "Chargement des épisodes…".into();
+                    spawn_local(async move {
+                        let result = provider::series(&h.source, &it, &c).await;
+                        update(|a| {
+                            if a.selected != Some(i) || a.detail_task.as_ref() != Some(&c) {
+                                return;
+                            }
+                            match result {
+                                Ok(rows) => a.set_episodes(i, rows),
+                                Err(e) => a.detail_note = e,
+                            }
+                            a.draw_detail();
+                            if shown("detail-dialog") {
+                                if let Some(row) = doc()
+                                    .get_element_by_id(&format!("episode-{}", a.active_episode))
+                                {
+                                    let _ = row.unchecked_into::<HtmlElement>().focus();
+                                }
+                            }
+                        })
+                    });
+                }
+            }
+            Kind::Movie if xtream && !self.details.contains_key(&i) => {
+                self.detail_note = "Fiche du film…".into();
+                spawn_local(async move {
+                    let result = provider::movie(&h.source, &it, &c).await;
+                    update(|a| {
+                        if a.selected != Some(i) || a.detail_task.as_ref() != Some(&c) {
+                            return;
+                        }
+                        let focus = doc().active_element().map(|el| el.id());
+                        match result {
+                            Ok(info) => a.set_details(i, info),
+                            Err(_) => {
+                                a.detail_note =
+                                    "Fiche indisponible. Lecture directe disponible.".into()
+                            }
+                        }
+                        a.draw_detail();
+                        if shown("detail-dialog") {
+                            if let Some(el) = focus.and_then(|id| doc().get_element_by_id(&id)) {
+                                let _ = el.unchecked_into::<HtmlElement>().focus();
+                            }
+                        }
+                    });
+                });
+            }
+            _ => (),
+        }
+        self.draw_detail();
+        self.render();
+        if it_kind != Kind::Live {
+            popup("detail-dialog");
+            if it_kind == Kind::Series {
+                if let Some(row) =
+                    doc().get_element_by_id(&format!("episode-{}", self.active_episode))
+                {
+                    let _ = row.unchecked_into::<HtmlElement>().focus();
+                }
+            } else if doc().get_element_by_id("play").is_some() {
+                let _ = element("play").focus();
+            }
+        }
+    }
+    pub fn set_details(&mut self, i: usize, mut info: MovieInfo) {
+        if let Some(old) = self.details.get(&i) {
+            if info.playback_urls.is_empty() {
+                info.playback_urls.clone_from(&old.playback_urls)
+            }
+            if info.trailer.is_none() {
+                info.trailer.clone_from(&old.trailer)
+            }
+        }
+        let it = &self.list.items[i];
+        self.terms[i] = fold(&format!(
+            "{} {} {} {} {} {} {} {} {}",
+            it.title,
+            it.group,
+            it.description,
+            info.original_title,
+            info.genre,
+            info.cast,
+            info.director,
+            info.release_date,
+            info.description
+        ));
+        self.details.insert(i, info);
+        self.detail_note.clear();
+    }
+    fn set_episodes(&mut self, i: usize, rows: Vec<Item>) {
+        self.detail_note.clear();
+        self.episodes = rows;
+        let recent = self.me().entry(&self.ids[i]).map(|h| &h.id);
+        self.active_episode = self
+            .episodes
+            .iter()
+            .position(|e| Some(&reference(self.alias(), e)) == recent)
+            .unwrap_or_default();
+        self.season = self
+            .episodes
+            .get(self.active_episode)
+            .map(|it| it.group.clone())
+            .unwrap_or_default();
+        let ids = self
+            .episodes
+            .iter()
+            .map(|it| reference(self.alias(), it))
+            .collect::<BTreeSet<_>>();
+        if let Some(f) = self
+            .family
+            .me_mut()
+            .followed_series
+            .iter_mut()
+            .find(|f| f.id == self.ids[i])
+        {
+            f.new.retain(|v| ids.contains(v));
+            if f.initialized {
+                f.new.extend(ids.difference(&f.episodes).cloned())
+            }
+            f.episodes = ids;
+            f.initialized = true;
+            f.observed = Some(stamp(now()));
+            self.save();
+        }
+    }
+    pub fn load_guide(&mut self, url: Option<String>, file: Option<web_sys::File>) {
+        cancel(&mut self.guide_task);
+        let c = ctrl();
+        self.guide_task = Some(c.clone());
+        self.detail_note = "Chargement du guide…".into();
+        spawn_local(async move {
+            let result = if let Some(f) = file {
+                provider::file(f, provider::MAX_LIST)
+                    .await
+                    .and_then(|data| dock_core::parse_xmltv(&data))
+            } else if let Some(s) = &url {
+                provider::guide(s, &c).await
+            } else {
+                Err("Aucun guide associé.".into())
+            };
+            update(|a| {
+                if a.guide_task.as_ref() != Some(&c) {
+                    return;
+                }
+                a.guide_task = None;
+                match result {
+                    Ok(g) => {
+                        a.epg_loaded = true;
+                        a.guide = g;
+                        a.guide_day.clear();
+                        a.detail_note.clear();
+                        a.channel_guide.clear();
+                        if let Some(url) = url {
+                            if let Some(h) = &mut a.head {
+                                if h.guide.as_ref() != Some(&url) {
+                                    h.guide = Some(url);
+                                    a.persist_source();
+                                }
+                            }
+                        }
+                        status(&format!(
+                            "Guide chargé · {} chaînes",
+                            a.guide.schedules.len()
+                        ));
+                        a.render()
+                    }
+                    Err(e) => {
+                        status(&e);
+                        a.detail_note = e
+                    }
+                }
+                a.draw_detail()
+            });
+        });
+    }
+    pub fn programmes(&self, i: usize) -> &[Programme] {
+        self.channel_guide
+            .get(&i)
+            .map(Vec::as_slice)
+            .unwrap_or_else(|| self.guide.schedule(&self.list.items[i]))
+    }
+    pub fn replay(&self, i: usize, p: &Programme) -> Option<String> {
+        if self.demo() {
+            return (p.start < now() / 1000).then(|| "demo:video".into());
+        }
+        dock_core::replay_url(
+            &self.head.as_ref()?.source,
+            &self.list.items[i],
+            p,
+            now() / 1000,
+        )
+    }
+    pub fn draw_detail(&self) {
+        let Some(i) = self.selected else { return };
+        if !self.visible(i) {
+            return;
+        }
+        let it = &self.list.items[i];
+        let id = &self.ids[i];
+        let p = self.me();
+        let outer = element("details");
+        outer.set_text_content(None);
+        if it.kind == Kind::Movie {
+            self.movie_detail(i, &outer);
+            return;
+        }
+        if it.kind == Kind::Series && !self.episodes.is_empty() {
+            self.episode_detail(i, &outer);
+            return;
+        }
+        attr(
+            &outer,
+            "data-layout",
+            if it.kind == Kind::Live {
+                "channel"
+            } else {
+                "show"
+            },
+        );
+        let panel = styled(&outer, "section", "detail-copy", "");
+        let header = row(&panel);
+        append(&header, "small", &it.group).set_class_name("grow");
+        button(&header, "dismiss", "×");
+        append(&panel, "h2", self.title(i));
+        let info = self.details.get(&i);
+        if let Some(d) = info {
+            let mut facts = [d.release_date.as_str(), &d.genre, &d.director]
+                .into_iter()
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .collect::<Vec<_>>();
+            if let Some(r) = d.rating {
+                facts.push(format!("★ {r:.1}"))
+            }
+            append(&panel, "p", &facts.join(" · "));
+        }
+        let actions = row(&panel);
+        let pos = p.resume(id);
+        if it.kind != Kind::Series || !self.episodes.is_empty() {
+            button(
+                &actions,
+                "play",
+                if pos > 0. {
+                    "▶ Reprendre"
+                } else if it.kind == Kind::Live {
+                    "▶ Direct"
+                } else {
+                    "▶ Lire"
+                },
+            )
+            .set_class_name("primary");
+            if pos > 0. {
+                button(&actions, "restart", &format!("↺ Début · {}", elapsed(pos)));
+            }
+        }
+        button(
+            &actions,
+            "star",
+            if p.fav(id) {
+                "★ Favori"
+            } else {
+                "☆ Favori"
+            },
+        );
+        pressed("star", p.fav(id));
+        if it.kind == Kind::Movie || it.kind == Kind::Episode {
+            button(
+                &actions,
+                "mark",
+                if p.entry(id).is_some_and(|r| r.completed) {
+                    "✓ Vu"
+                } else {
+                    "Marquer vu"
+                },
+            );
+        }
+        if it.kind == Kind::Series {
+            let followed = p.followed_series.iter().find(|f| f.id == *id);
+            button(
+                &actions,
+                "follow",
+                if followed.is_some() {
+                    "✓ Suivie"
+                } else {
+                    "+ Suivre"
+                },
+            );
+            if followed.is_some_and(|f| !f.new.is_empty()) {
+                button(&actions, "read-episodes", "Nouveautés vues");
+            }
+        }
+        button(&actions, "organize", "＋ Ranger");
+        if self.admin() {
+            button(&actions, "edit", "Modifier");
+        }
+        if let Some(v) = self.versions.get(&i) {
+            let rows: Vec<_> = v.iter().copied().filter(|&j| self.visible(j)).collect();
+            if rows.len() > 1 {
+                dropdown(&panel, "version", "Version", &[], "");
+                for j in rows {
+                    add_option("version", &j.to_string(), self.title(j))
+                }
+                set("version", &i.to_string())
+            }
+        }
+        if !self.detail_note.is_empty() {
+            append(&panel, "p", &self.detail_note);
+        }
+        if !p.preferences.hide_spoilers {
+            let desc = self
+                .correction(i)
+                .and_then(|o| o.synopsis.as_deref())
+                .or_else(|| {
+                    info.map(|d| d.description.as_str())
+                        .filter(|s| !s.is_empty())
+                })
+                .unwrap_or(&it.description);
+            if !desc.is_empty() {
+                append(&panel, "p", desc);
+            }
+        }
+        if let Some(info) = info {
+            if !info.cast.is_empty() {
+                append(&panel, "small", &info.cast);
+            }
+            if let Some(url) = info.trailer.as_ref().filter(|v| provider::remote(v)) {
+                let link = append(&row(&panel), "a", &tr("Bande-annonce ↗"));
+                attr(&link, "href", url);
+                attr(&link, "target", "_blank");
+                attr(&link, "rel", "noopener noreferrer");
+            }
+        }
+        if it.kind == Kind::Live {
+            let times = self.programmes(i);
+            let t = now() / 1000;
+            let guide = row(&panel);
+            append(&guide, "h3", &tr("Guide TV")).set_class_name("grow");
+            if self.admin() {
+                button(&guide, "guide", "XMLTV");
+            }
+            if times.is_empty() {
+                append(&panel, "small", &tr("Aucun programme disponible."));
+            } else {
+                dropdown(&panel, "day", "Jour", &[], "");
+                let mut days = Vec::new();
+                for p in times {
+                    let d = local_time(p.start, true);
+                    if days.last() != Some(&d) {
+                        add_option("day", &d, &d);
+                        days.push(d)
+                    }
+                }
+                let current = local_time(t, true);
+                let day = if days.contains(&self.guide_day) {
+                    &self.guide_day
+                } else if days.contains(&current) {
+                    &current
+                } else {
+                    &days[0]
+                };
+                set("day", day);
+                let events = with_id(&panel, "div", "programmes", "");
+                events.set_class_name("stack");
+                for (n, p) in times
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, p)| local_time(p.start, true) == *day)
+                {
+                    let replay = self.replay(i, p).is_some();
+                    let current = p.start <= t && t < p.end;
+                    let action = if replay {
+                        " ↺"
+                    } else if current {
+                        " ●"
+                    } else {
+                        ""
+                    };
+                    let id = format!("program-{n}");
+                    let b = button(
+                        &events,
+                        &id,
+                        &format!("{} · {}{action}", local_time(p.start, false), p.title),
+                    );
+                    pressed(&id, current);
+                    if !replay && !current {
+                        attr(&b, "disabled", "")
+                    }
+                    if !self.me().preferences.hide_spoilers && !p.description.is_empty() {
+                        append(&b, "small", &p.description);
+                    }
+                }
+            }
+        }
+    }
+}

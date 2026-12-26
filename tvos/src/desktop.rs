@@ -1,0 +1,674 @@
+use super::*;
+use presentation::{destination, space};
+
+#[derive(Default)]
+pub struct Layout {
+    pub custom: bool,
+    pub list: Vec<usize>,
+    pub dock: Vec<(isize, Obj, Obj, Obj)>,
+    pub plate: Option<Rect>,
+    pub liquid: Option<liquid::Dock>,
+    pub clock: Option<Obj>,
+    pub clock_min: i64,
+    pub headline: Vec<Obj>,
+    pub summary: Option<Obj>,
+    pub scene: Option<(Instant, usize, Obj)>,
+    pub art: Option<Obj>,
+    pub focus_index: Option<usize>,
+    pub pending_meta: Option<Receiver<(usize, Option<MovieInfo>)>>,
+}
+pub const TEAL: u32 = 0x65e5e3;
+pub const GOLD: u32 = 0xffbc53;
+pub fn palette(tag: isize) -> u32 {
+    match tag {
+        11 => 0x33b6db,
+        12 => 0xe88831,
+        13 => 0xc23abf,
+        10 => 0x44c4ac,
+        16 => 0x929ab2,
+        14 => 0xe8c31a,
+        _ => 0x5987c7,
+    }
+}
+pub fn tile(host: Obj, item: &Item, area: Rect, art: &mut artwork::Artwork) {
+    let live = item.kind == Kind::Live;
+    let card = panel(host, area, 0x0d111b, 1., if live { 12. } else { 5. });
+    v!(card,"setClipsToBounds:",bool=>true);
+    gradient(
+        card,
+        rect(0., 0., area.w, area.h),
+        &[(0x242938, 0.82), (0x090b0f, 0.96)],
+        false,
+    );
+    stroke(card, 0xffffff, 0.11, 1.);
+    if item.url == "demo" || item.id == "demo_series" {
+        let r = if live {
+            rect(area.w * 0.23, area.h * 0.23, area.w * 0.54, area.h * 0.54)
+        } else {
+            rect(0., 0., area.w, area.h)
+        };
+        demo::poster(card, item, r);
+    } else if !item.logo.is_empty() {
+        let r = if live {
+            rect(area.w * 0.15, area.h * 0.13, area.w * 0.7, area.h * 0.74)
+        } else {
+            rect(0., 0., area.w, area.h)
+        };
+        let im = image(card, r, NIL, live);
+        art.show(im, &item.logo);
+    } else {
+        let text = lines(
+            card,
+            rect(8., area.h * 0.22, area.w - 16., area.h * 0.56),
+            &item.title,
+            if live { 23. } else { 18. },
+            0.42,
+            INK,
+            4,
+        );
+        center(text)
+    }
+}
+impl Tv {
+    pub fn hit(&mut self, frame: Rect, tag: isize, title: &str) -> Obj {
+        let b = o!(class("UIButton"),"buttonWithType:",isize=>0);
+        v!(b,"setFrame:",Rect=>frame);
+        v!(b,"setAccessibilityLabel:",Obj=>string(title));
+        v!(b,"setIsAccessibilityElement:",bool=>true);
+        v!(b,"addTarget:action:forControlEvents:",Obj=>self.root,Obj=>sel("selectItem:\0"),usize=>1<<13);
+        v!(self.canvas,"addSubview:",Obj=>b);
+        self.add_control(b, tag);
+        b
+    }
+    pub fn glyph(&mut self, r: Rect, tag: isize, text: &str, sys: &str) -> Obj {
+        let b = self.hit(r, tag, text);
+        let plate = panel(b, rect(0., 0., r.w, r.h), 0xffffff, 0.10, r.h * 0.46);
+        stroke(plate, 0xffffff, 0.16, 1.3);
+        let side = r.h * 0.51;
+        image(
+            b,
+            rect((r.w - side) / 2., (r.h - side) / 2., side, side),
+            symbol(sys, INK),
+            true,
+        );
+        b
+    }
+    pub fn dashboard(&mut self) {
+        self.layout.custom = true;
+        let c = self.canvas;
+        let title = label(c, rect(79., 62., 173., 42.), "DOCK IPTV", 24., 0.62, INK);
+        shadow(title);
+        panel(c, rect(240., 73., 1., 20.), 0xffffff, 0.4, 0.);
+        let source = self.hit(rect(253., 58., 694., 50.), 17, "Sources");
+        lines(
+            source,
+            rect(6., 0., 680., 50.),
+            &self.source_name,
+            22.,
+            0.23,
+            0xe6e5e8,
+            1,
+        );
+        let right = self.hit(rect(1260., 58., 590., 50.), 24, "Profils");
+        let clock = lines(right, rect(0., 0., 582., 50.), "", 22., 0.24, INK, 1);
+        v!(clock,"setTextAlignment:",isize=>2);
+        self.layout.clock = Some(clock);
+        self.tick_clock();
+        self.banner = lines(c, rect(78., 173., 1760., 88.), "", 56., 0.46, INK, 1);
+        self.subhead = lines(c, rect(79., 256., 1670., 42.), "", 23., 0.12, 0xe8e8ec, 1);
+        shadow(self.banner);
+        shadow(self.subhead);
+        self.dock(true);
+        self.layout.summary = Some(lines(c, rect(78., 345., 1700., 44.), "", 22., 0.34, INK, 1));
+    }
+    fn tick_clock(&mut self) {
+        if let Some(clock) = self.layout.clock {
+            let time = now();
+            if time / 60 != self.layout.clock_min {
+                self.layout.clock_min = time / 60;
+                let date = format!("{}   {}", local_day(time), time_clock());
+                v!(clock,"setText:",Obj=>string(&date));
+            }
+        }
+    }
+    pub fn tick_desktop(&mut self) {
+        if self
+            .layout
+            .liquid
+            .as_ref()
+            .is_some_and(liquid::Dock::needs_refresh)
+        {
+            self.draw(self.focused_tag);
+            return;
+        }
+        self.tick_clock();
+        if let Some((at, id, image)) = self.layout.scene {
+            if at.elapsed().as_millis() >= if is_hd() { 650 } else { 360 } {
+                self.layout.scene = None;
+                let item = &self.catalog.items[id];
+                self.art.replace(image, &item.logo);
+                if item.kind == Kind::Movie && self.layout.pending_meta.is_none() {
+                    if let Some(src @ Source::Xtream { .. }) = self.source.clone() {
+                        let item = item.clone();
+                        let (tx, rx) = channel();
+                        self.layout.pending_meta = Some(rx);
+                        std::thread::spawn(move || {
+                            let _ = tx.send((id, dock_core::movie_info(&src, &item).ok()));
+                        });
+                    }
+                }
+            }
+        }
+        if let Some(rx) = &self.layout.pending_meta {
+            match rx.try_recv() {
+                Ok((id, m)) => {
+                    self.layout.pending_meta = None;
+                    if self.layout.focus_index == Some(id) {
+                        if let Some(m) = m {
+                            self.headline(id, Some(&m));
+                        }
+                    } else if let (Some(next), Some(image)) =
+                        (self.layout.focus_index, self.layout.art)
+                    {
+                        self.layout.scene = Some((Instant::now(), next, image));
+                    }
+                }
+                Err(TryRecvError::Disconnected) => self.layout.pending_meta = None,
+                _ => {}
+            }
+        }
+    }
+    pub fn update_home(&mut self, tag: isize) {
+        if self.banner.is_null() {
+            return;
+        }
+        if (700..710).contains(&tag) {
+            if let Some(&id) = self.layout.list.get((tag - 700) as usize) {
+                let item = &self.catalog.items[id];
+                v!(self.banner,"setText:",Obj=>string(&item.title));
+                v!(self.subhead,"setText:",Obj=>string(&item.group));
+            }
+            return;
+        }
+        let (heading, subtitle, caption) = if tag >= 500 {
+            if let Some(item) = self
+                .desk
+                .quick
+                .get((tag - 500) as usize)
+                .and_then(|i| self.catalog.items.get(*i))
+            {
+                (item.title.clone(), item.group.clone(), "")
+            } else {
+                return;
+            }
+        } else {
+            let d = destination(tag);
+            let count = |n: usize, one: &str, many: &str| {
+                format!("{n} {}", if n == 1 { one } else { many })
+            };
+            let (subtitle, row) = match tag {
+                11 => (
+                    count(self.desk.counts[1], "chaîne en direct", "chaînes en direct"),
+                    "En direct",
+                ),
+                12 => (count(self.desk.counts[2], "film", "films"), "Films"),
+                13 => (count(self.desk.counts[3], "série", "séries"), "Séries"),
+                14 => (
+                    count(
+                        self.library.data.favorites.len(),
+                        "titre favori",
+                        "titres favoris",
+                    ),
+                    "Favoris",
+                ),
+                16 => ("Sources, apparence, lecture et télécommande".into(), ""),
+                10 => (
+                    count(self.desk.counts[0], "titre à explorer", "titres à explorer"),
+                    "",
+                ),
+                17 => (
+                    count(
+                        self.sources.entries.len(),
+                        "source enregistrée sur cette Apple TV",
+                        "sources enregistrées sur cette Apple TV",
+                    ),
+                    "",
+                ),
+                24 => (format!("Profil actif   ·   {}", self.library.name), ""),
+                _ => ("Raccourcis et dossiers du dock".into(), ""),
+            };
+            (
+                match tag {
+                    11 => "Télévision",
+                    _ => d.0,
+                }
+                .to_string(),
+                subtitle,
+                row,
+            )
+        };
+        v!(self.banner,"setText:",Obj=>string(&heading));
+        v!(self.subhead,"setText:",Obj=>string(&subtitle));
+        v!(self.wall,"setImage:",Obj=>self.background(space(tag)));
+        if let Some(label) = self.layout.summary {
+            v!(label,"setText:",Obj=>string(caption));
+        }
+        self.preview_target = None;
+        self.preview = None;
+        self.buttons.retain(|&(t, b)| {
+            if t >= 700 {
+                v!(b, "removeFromSuperview");
+                false
+            } else {
+                true
+            }
+        });
+        let kind = match tag {
+            11 => Some(Kind::Live),
+            12 => Some(Kind::Movie),
+            13 => Some(Kind::Series),
+            _ => None,
+        };
+        let personal = &self.library.current;
+        let mut rows: Vec<_> = if tag == 14 || kind.is_some() {
+            self.catalog
+                .items
+                .iter()
+                .enumerate()
+                .filter(|(i, item)| {
+                    (if tag == 14 {
+                        personal.data.favorites.contains(&self.index.keys[*i])
+                    } else {
+                        kind == Some(item.kind)
+                    }) && (!personal.child && personal.hidden.is_empty()
+                        || personal.permits(&self.source_id, item))
+                })
+                .take(48)
+                .map(|(i, _)| i)
+                .collect()
+        } else {
+            vec![]
+        };
+        if tag == 11 {
+            rows.sort_by_key(|&id| &self.catalog.items[id].group)
+        }
+        rows.truncate(if tag == 11 { 5 } else { 9 });
+        self.layout.list = rows.clone();
+        for (n, &id) in rows.iter().enumerate() {
+            let item = self.catalog.items[id].clone();
+            let live = tag == 11;
+            let (w, h, gap) = if live {
+                (396., 223., 27.)
+            } else {
+                (192., 281., 24.)
+            };
+            let b = self.hit(
+                rect(
+                    78. + n as f64 * (w + gap),
+                    405.,
+                    w,
+                    h + if live { 64. } else { 0. },
+                ),
+                700 + n as isize,
+                &item.title,
+            );
+            tile(b, &item, rect(0., 0., w, h), &mut self.art);
+            if live {
+                lines(
+                    b,
+                    rect(3., h + 4., w - 6., 32.),
+                    &item.title,
+                    22.,
+                    0.32,
+                    INK,
+                    1,
+                );
+                lines(
+                    b,
+                    rect(3., h + 35., w - 6., 25.),
+                    &item.group,
+                    18.,
+                    0.12,
+                    0xceced2,
+                    1,
+                );
+            }
+        }
+    }
+    pub fn dock(&mut self, home: bool) {
+        let s = &self.library.settings;
+        let c = self.canvas;
+        let edge = if home { 0 } else { s.edge % 5 };
+        let vertical = edge == 2 || edge == 3;
+        let mut order = normalized_order(&s.order);
+        let mut quick = vec![];
+        for id in
+            self.library
+                .pinned
+                .iter()
+                .chain(
+                    self.library
+                        .recent
+                        .iter()
+                        .take(if s.show_recent { 3 } else { 0 }),
+                )
+        {
+            if let Some(&idx) = self.index.lookup.get(id) {
+                if self
+                    .library
+                    .permits(&self.source_id, &self.catalog.items[idx])
+                    && !quick.contains(&idx)
+                {
+                    quick.push(idx)
+                }
+            }
+        }
+        self.desk.quick = quick;
+        let count = self.desk.quick.len();
+        let folders = self.library.lists.iter().any(|e| e.pinned);
+        let max = if vertical {
+            7
+        } else if home {
+            9
+        } else {
+            12
+        };
+        let limit = if folders || count > max - 6 {
+            max - 7
+        } else {
+            max - 6
+        };
+        for i in 0..count.min(limit) {
+            order.push(500 + i as isize)
+        }
+        if count > limit || folders {
+            order.push(69);
+        }
+        if s.liquid_glass {
+            self.liquid_dock(edge, &order);
+            return;
+        }
+        let skin = if s.skin_scope % 3 == 2 {
+            THEMES[0]
+        } else {
+            self.theme()
+        };
+        let n = order.len() as f64;
+        let plate = if home {
+            let width = (1248. + (n - 6.) * 154.).min(1760.);
+            rect(988. - width / 2., 815., width, 226.)
+        } else if vertical {
+            rect(
+                if edge == 2 { 44. } else { 1750. },
+                540. - (n * 106. + 20.) / 2.,
+                126.,
+                n * 106. + 20.,
+            )
+        } else {
+            let width = n * 105. + 18.;
+            rect(
+                960. - width / 2.,
+                if edge == 1 { 39. } else { 914. },
+                width,
+                126.,
+            )
+        };
+        self.layout.plate = Some(plate);
+        if skin.0 != "Sans fond" {
+            let bar = glass(
+                c,
+                plate,
+                if home { 0x150f12 } else { 0x142130 },
+                if home { 0.42 } else { 0.39 },
+                if home { 59. } else { 33. },
+                !is_hd(),
+            );
+            if !skin.3.is_empty() && !vertical {
+                let b = image(
+                    bar,
+                    rect(0., 0., plate.w, plate.h),
+                    asset(&format!("DockPacks/plate-{}.heic", skin.3)),
+                    false,
+                );
+                v!(b,"setAlpha:",f64=>0.60);
+                v!(o!(b,"layer"),"setCornerRadius:",f64=>if home{59.}else{33.});
+            }
+        }
+        for (i, &tag) in order.iter().enumerate() {
+            let (title, sys, native) = destination(tag);
+            let item = if tag >= 500 {
+                self.desk
+                    .quick
+                    .get((tag - 500) as usize)
+                    .map(|&id| self.catalog.items[id].clone())
+            } else {
+                None
+            };
+            let title = item.as_ref().map_or(title, |v| &v.title);
+            let side = if home { 117. } else { 68. };
+            let w = if home { 166. } else { 100. };
+            let h = if home { 180. } else { 110. };
+            let x = if vertical {
+                plate.x + (plate.w - w) / 2.
+            } else {
+                plate.x + plate.w * (i as f64 + 0.5) / n - w / 2.
+            };
+            let y = if vertical {
+                plate.y + plate.h * (i as f64 + 0.5) / n - h / 2.
+            } else {
+                plate.y + (plate.h - h) / 2.
+            };
+            let b = self.hit(rect(x, y, w, h), tag, title);
+            let surface = panel(
+                b,
+                rect((w - side) / 2., if home { 12. } else { 6. }, side, side),
+                palette(tag),
+                0.4,
+                side * 0.285,
+            );
+            let icon = if !skin.3.is_empty() && !native.is_empty() {
+                asset(&format!("DockPacks/{}-{native}.heic", skin.3))
+            } else {
+                NIL
+            };
+            if !icon.is_null() {
+                image(surface, rect(0., 0., side, side), icon, true);
+            } else {
+                gradient(
+                    surface,
+                    rect(0., 0., side, side),
+                    &[(palette(tag), 0.53), (0x0f1221, 0.48)],
+                    false,
+                );
+                v!(surface,"setClipsToBounds:",bool=>true);
+                stroke(surface, 0xffffff, 0.31, 1.5);
+                let name = match tag {
+                    11 => "tv.fill",
+                    12 => "film.fill",
+                    13 => "square.3.layers.3d",
+                    _ => sys,
+                };
+                let im = image(
+                    surface,
+                    rect(side * 0.17, side * 0.17, side * 0.66, side * 0.66),
+                    symbol(name, 0xffffff),
+                    true,
+                );
+                if let Some(it) = &item {
+                    self.art.show(im, &it.logo);
+                }
+            }
+            let active = self.desk.current == tag;
+            let l = lines(
+                b,
+                rect(-3., h - 37., w + 6., 32.),
+                title,
+                if home { 19.5 } else { 18. },
+                0.32,
+                if active { palette(tag) } else { INK },
+                1,
+            );
+            center(l);
+            if active {
+                panel(b, rect(w / 2. - 8., h - 1., 16., 3.), palette(tag), 1., 1.5);
+            }
+            self.layout.dock.push((tag, b, surface, l))
+        }
+    }
+    pub fn highlight(&mut self) {
+        let button = self.focus;
+        let tag = self.focused_tag;
+        let home = self.desk.screen == Panel::Home;
+        let s = &self.library.settings;
+        let selected = self.layout.dock.iter().position(|v| v.1 == button);
+        if let Some(glass) = &mut self.layout.liquid {
+            glass.focus(
+                &self.layout.dock,
+                selected,
+                self.desk.current,
+                home,
+                s.loupe,
+            );
+        }
+        if let Some(r) = self.layout.plate {
+            let mut weights = Vec::new();
+            for i in 0..self.layout.dock.len() {
+                let delta = selected.map_or(3, |at| at.abs_diff(i));
+                let zoom = [0., 0.56, 1., 1.2, 1.35][s.loupe % 5];
+                weights.push(
+                    1. + zoom
+                        * if delta == 0 {
+                            if home {
+                                0.52
+                            } else {
+                                0.40
+                            }
+                        } else if delta == 1 {
+                            if home {
+                                0.30
+                            } else {
+                                0.21
+                            }
+                        } else {
+                            0.
+                        },
+                );
+            }
+            let unit = (r.w - if home { 56. } else { 18. }) / weights.iter().sum::<f64>();
+            let mut x = r.x + if home { 25. } else { 9. };
+            for (i, &(t, b, surface, l)) in self.layout.dock.iter().enumerate() {
+                let z = weights[i];
+                let side = if home { 117. } else { 68. };
+                if home || r.w > r.h {
+                    v!(b,"setCenter:",Point=>Point{x:x+unit*z*0.5,y:r.y+r.h/2.});
+                }
+                x += unit * z;
+                let layer = o!(b, "layer");
+                v!(layer,"setShadowColor:",Obj=>o!(color(palette(t)),"CGColor"));
+                v!(layer,"setShadowRadius:",f64=>if home{32.}else{16.});
+                v!(layer,"setShadowOpacity:",f32=>if b==button{1.}else{0.});
+                let surface_center = Point {
+                    x: if home { 83. } else { 50. },
+                    y: if home {
+                        70. - side * 1.04 * (z - 1.)
+                    } else {
+                        40. - side * 0.53 * (z - 1.)
+                    },
+                };
+                v!(surface,"setCenter:",Point=>surface_center);
+                scale(surface, z);
+                let selected = b == button;
+                v!(l,"setCenter:",Point=>Point{x:surface_center.x,y:if home{159.-27.*(z-1.)}else{89.}});
+                let font_size = if home { 19.5 + (z - 1.) * 13. } else { 18. };
+                v!(l,"setFont:",Obj=>font(font_size,if selected{0.54}else{0.25}));
+                if selected {
+                    v!(surface,"setBackgroundColor:",Obj=>color(palette(t)))
+                } else {
+                    v!(surface,"setBackgroundColor:",Obj=>opacity(palette(t),0.52))
+                }
+            }
+        }
+        for &(t, b) in &self.buttons {
+            if self.layout.dock.iter().any(|v| v.1 == b) {
+                continue;
+            }
+            let focused = button == b;
+            let is_card = (100..140).contains(&t) || (700..710).contains(&t);
+            let live = self.desk.tab == 1 || home;
+            let l = o!(b, "layer");
+            v!(l,"setZPosition:",f64=>if focused{7.}else{0.});
+            v!(l,"setCornerRadius:",f64=>if is_card{if live{18.}else{13.}}else{14.});
+            stroke(
+                b,
+                settings::COLORS[s.color % 8].1,
+                1.,
+                if focused {
+                    if is_card {
+                        5.
+                    } else {
+                        4.
+                    }
+                } else {
+                    0.
+                },
+            );
+            if matches!(self.desk.screen, Panel::Detail | Panel::Episodes) {
+                paint(
+                    b,
+                    if focused { 0xd60918 } else { 0x151724 },
+                    if focused { 0.91 } else { 0.28 },
+                    12.,
+                );
+            }
+            if is_card {
+                scale(
+                    b,
+                    if focused {
+                        if live {
+                            1.08
+                        } else {
+                            1.12
+                        }
+                    } else {
+                        1.
+                    },
+                )
+            }
+        }
+        self.preview = None;
+        self.preview_target = None;
+        let id = if (100..140).contains(&tag) && self.desk.screen == Panel::Browse {
+            self.matches
+                .get(self.desk.page * self.slots() + (tag - 100) as usize)
+                .copied()
+        } else if (700..710).contains(&tag) && home {
+            self.layout.list.get((tag - 700) as usize).copied()
+        } else {
+            None
+        };
+        if let Some(id) = id {
+            if self.catalog.items[id].kind == Kind::Live {
+                if s.preview_on(is_hd()) {
+                    self.preview_target = Some((Instant::now(), id, button))
+                }
+            } else if !home {
+                self.headline(id, None)
+            }
+        }
+        if matches!(self.desk.screen, Panel::Detail | Panel::Episodes) {
+            let hint=match tag{57=>format!("Enchaîner les épisodes   ·   {}",if self.library.settings.autoplay{"Activé"}else{"Désactivé"}),53=>format!("Lecteur   ·   {}",ENGINES[self.library.engine%3]),51=>"Ajouter aux favoris ou retirer le titre".into(),26=>"Lire la description complète".into(),23=>"Favoris, listes et dock".into(),52=>"Recommencer au début".into(),59=>"Marquer comme vu ou non vu".into(),280=>"Accès enfants".into(),_=>"Directions · choisir     ›     Valider · ouvrir     ›     Lecture · regarder     ›     Retour · fermer".into()};
+            if let Some(note) = self.layout.summary {
+                v!(note,"setText:",Obj=>string(&hint));
+            }
+        }
+        if self.desk.screen == Panel::Episodes {
+            self.clip_focus(tag);
+        }
+        if self.desk.screen == Panel::Settings
+            && (800..810).contains(&tag)
+            && self.desk.section != (tag - 800) as usize
+        {
+            self.settings_section((tag - 800) as usize);
+        }
+    }
+}

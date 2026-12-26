@@ -1,6 +1,7 @@
 use dock_core::{Catalog, Item, Kind};
 use dock_playback::Library;
 
+#[cfg(test)]
 use std::path::Path;
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::time::{Duration, Instant};
@@ -33,6 +34,7 @@ pub const DEMO: &str = "android.resource://fr.estrasse.flux.rust/raw/mire";
 pub const PAGE: usize = 6;
 pub const FILTERS: [&str; 6] = ["Tout", "Direct", "Films", "Séries", "Favoris", "Reprendre"];
 
+#[cfg(test)]
 pub fn demo() -> Catalog {
     let items = [
         (
@@ -68,6 +70,7 @@ pub fn demo() -> Catalog {
     }
 }
 
+#[cfg(test)]
 pub fn demo_episodes() -> Vec<Item> {
     (1..=2)
         .map(|i| Item {
@@ -82,6 +85,7 @@ pub fn demo_episodes() -> Vec<Item> {
 }
 
 // dock-core supplies opaque, provider-scoped IDs. Never save a playback URL.
+#[cfg(test)]
 pub fn read_library(file: &Path) -> Library {
     std::fs::read(file)
         .ok()
@@ -89,6 +93,7 @@ pub fn read_library(file: &Path) -> Library {
         .unwrap_or_default()
 }
 
+#[cfg(test)]
 pub fn write_library(library: &Library, file: &Path) -> std::io::Result<()> {
     let temp = file.with_extension("tmp");
     std::fs::write(&temp, serde_json::to_vec(library)?)?;
@@ -263,8 +268,8 @@ pub const KEYS: [&str; 6] = [
 
 #[derive(Default)]
 pub struct Entry {
-    pub value: String,
     pub search: bool,
+    pub value: String,
     pub upper: bool,
     pub row: usize,
     pub col: usize,
@@ -362,3 +367,218 @@ pub fn programmes(
 #[cfg(test)]
 #[path = "../tests/unit/browse.rs"]
 mod tests;
+pub fn adjacent(
+    browser: &Browser,
+    item: &Item,
+    next: bool,
+    kind: Kind,
+    wrap: bool,
+) -> Option<usize> {
+    let matching = |i: &usize| browser.catalog.items[browser.matches[*i]].kind == kind;
+    let order = 0..browser.matches.len();
+    let selected = order
+        .clone()
+        .find(|i| browser.catalog.items[browser.matches[*i]].id == item.id)?;
+    let other = |i: &usize| *i != selected && matching(i);
+    if next {
+        order.clone().skip(selected + 1).find(other).or_else(|| {
+            if wrap {
+                order.take(selected).find(other)
+            } else {
+                None
+            }
+        })
+    } else {
+        order.clone().take(selected).rev().find(other).or_else(|| {
+            if wrap {
+                order.skip(selected + 1).rev().find(other)
+            } else {
+                None
+            }
+        })
+    }
+}
+/// Wait for a seek to settle before persisting a playback clock. Some providers
+/// reply from zero or deliver a clock from the previous decoder during a seek.
+#[derive(Default)]
+pub struct Landing {
+    target: i32,
+    since: Option<Instant>,
+    retried: bool,
+}
+impl Landing {
+    pub fn expect(&mut self, at: i32, now: Instant) {
+        self.target = at;
+        self.since = (at >= 5000).then_some(now);
+        self.retried = false;
+    }
+    pub fn observe(&mut self, pos: i32, now: Instant) -> LandingState {
+        let Some(start) = self.since else {
+            return LandingState::Ready;
+        };
+        let age = now.saturating_duration_since(start);
+        if self.target.abs_diff(pos) <= 4000 + age.as_millis().min(10000) as u32 {
+            self.since = None;
+            return LandingState::Ready;
+        }
+        if age >= Duration::from_secs(10) {
+            self.since = None;
+            return LandingState::Failed;
+        }
+        if age >= Duration::from_secs(2) && !self.retried {
+            self.retried = true;
+            return LandingState::Seek(self.target);
+        }
+        LandingState::Wait
+    }
+}
+#[derive(Debug, PartialEq, Eq)]
+pub enum LandingState {
+    Ready,
+    Wait,
+    Seek(i32),
+    Failed,
+}
+const DEMO_MOVIE: &str = "android.resource://fr.estrasse.flux.rust/raw/cinema";
+const DEMO_SERIES: &str = "android.resource://fr.estrasse.flux.rust/raw/series";
+pub fn local(url: &str) -> bool {
+    matches!(url, DEMO | DEMO_MOVIE | DEMO_SERIES)
+}
+/// The offline catalogue from desktop.mjs, with Android resource playback.
+pub fn showroom() -> Catalog {
+    let groups = [
+        "Actualités",
+        "Cinéma",
+        "Culture et découverte",
+        "Jeunesse",
+        "Musique",
+        "Sports",
+    ];
+    let names = [
+        "Horizon",
+        "Panorama",
+        "Grand écran",
+        "Découverte",
+        "Évasion",
+        "Scène",
+    ];
+    let films = [
+        "La dernière séance",
+        "Au-delà des dunes",
+        "Les lumières du port",
+        "L’été suspendu",
+        "Les passagers du ciel",
+        "La ville endormie",
+        "Sur la route du nord",
+        "Le jardin des possibles",
+        "Un monde à part",
+        "Les jours bleus",
+        "La mémoire des vagues",
+        "Le grand départ",
+    ];
+    let mut items: Vec<_> = (0..24)
+        .map(|i| Item {
+            id: format!("demo-tv-{i}"),
+            title: format!("{} {}", names[i % 6], i + 1),
+            group: groups[i % 6].into(),
+            kind: Kind::Live,
+            logo: format!("assets/demo/tv-{i}.png"),
+            url: DEMO.into(),
+            ..Default::default()
+        })
+        .collect();
+    items.extend(films.iter().enumerate().map(|(i,title)|Item{id:format!("demo-film-{i}"),kind:Kind::Movie,title:title.to_string(),group:if i%2==1{"Cinéma · Classiques"}else{"Cinéma · Aventure"}.into(),logo:format!("assets/demo/film-{i}.png"),url:DEMO_MOVIE.into(),description:"Une équipe rejoint un observatoire isolé pour une dernière nuit sous les étoiles. Les souvenirs des voyageurs se croisent et font naître une nouvelle aventure.".into(),..Default::default()}));
+    items.push(Item {
+        id: "demo-serie".into(),
+        kind: Kind::Series,
+        title: "Les saisons".into(),
+        group: "Séries · Drame".into(),
+        logo: "assets/demo/series.png".into(),
+        ..Default::default()
+    });
+    Catalog {
+        items,
+        guide_url: None,
+    }
+}
+pub fn showroom_episodes() -> Vec<Item> {
+    (0..192)
+        .map(|i| Item {
+            id: format!("demo-ep-{i}"),
+            kind: Kind::Episode,
+            title: format!("S{:02}   ·   Épisode {}", i / 16 + 1, i % 16 + 1),
+            group: format!("Saison {}", i / 16 + 1),
+            description: "Épisode de démonstration locale.".into(),
+            url: DEMO_SERIES.into(),
+            ..Default::default()
+        })
+        .collect()
+}
+
+/// Resolve Enter / D-pad center on release. Long press opens exactly one
+/// context menu, without activating the row focused in that new menu.
+pub fn center_key(
+    held: &mut bool,
+    code: i32,
+    down: bool,
+    repeat: i32,
+    cancelled: bool,
+) -> Option<i32> {
+    if down {
+        if repeat == 0 {
+            *held = false;
+            return None;
+        }
+        if !*held {
+            *held = true;
+            return Some(186);
+        }
+    } else if !*held && !cancelled {
+        return Some(code);
+    }
+    None
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EditAction {
+    Continue,
+    Submit,
+    Cancel,
+    Paste,
+}
+impl Entry {
+    pub fn remote(&mut self, code: i32) -> EditAction {
+        match code {
+            4 => return EditAction::Cancel,
+            19 => self.vertical(-1),
+            20 => self.vertical(1),
+            21 => self.horizontal(-1),
+            22 => self.horizontal(1),
+            23 | 66 => {
+                if self.apply() {
+                    return EditAction::Submit;
+                }
+            }
+            7..=16 => self.value.push((b'0' + (code - 7) as u8) as char),
+            67 => {
+                self.value.pop();
+            }
+            82 => return EditAction::Paste,
+            85 | 126 => return EditAction::Submit,
+            _ => {}
+        }
+        EditAction::Continue
+    }
+}
+/// Read just the selected M3U. Never interpret a document as a path or a
+/// provider endpoint. Reopening an imported file uses its encrypted snapshot.
+pub fn document(data: &[u8]) -> Result<String, String> {
+    if data.len() > 16 * 1024 * 1024 {
+        return Err("Fichier supérieur à 16 Mio.".into());
+    }
+    let text = String::from_utf8_lossy(data);
+    let raw = text.trim_start_matches('\u{feff}').trim();
+    if !raw.starts_with("#EXTM3U") {
+        return Err("Choisissez une liste au format M3U.".into());
+    }
+    Ok(raw.into())
+}

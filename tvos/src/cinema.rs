@@ -1,0 +1,476 @@
+use super::*;
+use settings::CODES;
+
+#[derive(Default)]
+pub struct Cinema {
+    pub controls: controls::Controls,
+    pub routes: Routes,
+    pub resume: f64,
+    pub waiting: bool,
+    cuts: Vec<i64>,
+    pub(super) channels: Channels,
+    pub logos: artwork::Artwork,
+    switching: bool,
+    pub(super) list: bool,
+    pub(super) visible_until: i64,
+    next: Option<usize>,
+    test_step: u8,
+}
+impl Tv {
+    pub fn begin_test_video(&mut self) {
+        self.library.engine = if self.smoke_vlc { 2 } else { 1 };
+        self.start_video(true);
+    }
+    pub fn start_video(&mut self, from_start: bool) {
+        self.preview_target = None;
+        self.preview = None;
+        let item = self.item().clone();
+        let live = item.kind == Kind::Live;
+        let key = item_key(&self.source_id, &item);
+        let mut resume = 0.;
+        if !live && !from_start {
+            resume = self.library.data.resume(&key) as f64 / 1000.;
+        }
+        let settings = &self.library.settings;
+        let meta = self.metadata.as_ref().filter(|_| {
+            item.kind == Kind::Movie && self.desk.trailer.is_none() && self.replay.is_none()
+        });
+        let urls = variants(
+            &item,
+            meta.map_or(&[][..], |v| v.playback_urls.as_slice()),
+            settings.live_format,
+        );
+        let retries = if self.smoke { 0 } else { settings.retries };
+        let vlc = player::prefer_vlc(&item, self.library.engine);
+        self.cinema.routes = Routes::new(&urls, vlc, retries);
+        self.cinema.resume = resume;
+        self.cinema.next = None;
+        if live && !self.cinema.switching {
+            let allowed = if !self.matches.contains(&self.selection) {
+                (0..self.catalog.items.len())
+                    .filter(|&id| {
+                        self.catalog.items[id].kind == Kind::Live
+                            && self
+                                .library
+                                .permits(&self.source_id, &self.catalog.items[id])
+                    })
+                    .collect()
+            } else {
+                self.matches
+                    .iter()
+                    .copied()
+                    .filter(|&id| {
+                        self.catalog.items[id].kind == Kind::Live
+                            && self
+                                .library
+                                .permits(&self.source_id, &self.catalog.items[id])
+                    })
+                    .collect()
+            };
+            self.cinema.channels = Channels::from(&self.catalog.items, allowed, self.selection);
+        }
+        if !self.cinema.switching {
+            self.cinema.list = false;
+            self.cinema.visible_until = 0;
+        }
+        self.cinema.switching = false;
+        self.open_route()
+    }
+    pub fn open_route(&mut self) {
+        if !o!(self.root, "presentedViewController").is_null() {
+            self.cinema.waiting = true;
+            return;
+        }
+        self.cinema.waiting = false;
+        let mut item = self.item().clone();
+        let live = item.kind == Kind::Live;
+        let key = item_key(&self.source_id, &item);
+        let prefs = self
+            .library
+            .tracks_key(&self.source_id, &self.catalog.items[self.selection]);
+        let mut settings = self.library.settings.clone();
+        settings.cache = settings.effective_cache(&self.cinema.cuts, now(), live);
+        let mut tracks = [
+            CODES[settings.audio % CODES.len()].to_owned(),
+            if settings.captions {
+                CODES[settings.subtitles % CODES.len()].to_owned()
+            } else {
+                "off".into()
+            },
+        ];
+        if settings.remember {
+            if let Some(saved) = self.library.tracks.get(&prefs) {
+                for n in 0..2 {
+                    if tracks[n].is_empty() {
+                        tracks[n] = saved[n].clone()
+                    }
+                }
+            }
+        }
+        let profile = quality::Profile::new(
+            is_hd(),
+            self.library.data.enhance || self.smoke && arg("--test-controls"),
+            self.library.data.delay_ms,
+        );
+        while let Some((url, vlc)) = self.cinema.routes.pop() {
+            item.url = url;
+            self.player = Player::start(
+                self.root,
+                &item,
+                player::Start {
+                    id: key.clone(),
+                    vlc,
+                    settings: &settings,
+                    requested: tracks.clone(),
+                    resume: self.cinema.resume,
+                    profile,
+                },
+            );
+            if self.player.is_some() {
+                self.cinema.controls = Default::default();
+                if live {
+                    self.banner(self.cinema.list);
+                }
+                return;
+            }
+        }
+        self.desk.trailer = None;
+        self.note = "Vidéo indisponible sur cet appareil.".into();
+        self.draw(53)
+    }
+    fn zap(&mut self, n: usize) {
+        if let Some(&next) = self.cinema.channels.ids().get(n) {
+            if next == self.selection {
+                self.banner(false);
+                return;
+            }
+            self.cinema.next = Some(next);
+            if let Some(p) = &self.player {
+                p.dismiss()
+            }
+        }
+    }
+    pub fn video_key(&mut self, key: isize) {
+        if self.cinema.controls.mode != 0 {
+            self.control_key(key);
+            return;
+        }
+        if key == 4 && !self.cinema.list {
+            self.controls_open();
+            return;
+        }
+        if self.item().kind != Kind::Live {
+            if let Some(p) = self.player.as_mut() {
+                p.command(key)
+            }
+            return;
+        }
+        let count = self.cinema.channels.ids().len();
+        if self.cinema.list {
+            match key {
+                0 | 1 if count > 0 => {
+                    let step = [-1, 1][key as usize];
+                    self.cinema.channels.row = (self.cinema.channels.row as isize + step)
+                        .rem_euclid(count as isize)
+                        as usize;
+                    self.banner(true)
+                }
+                2 | 3 => {
+                    self.cinema
+                        .channels
+                        .category(if key == 2 { -1 } else { 1 }, self.selection);
+                    self.banner(true)
+                }
+                4 | 6 => self.zap(self.cinema.channels.row),
+                5 => self.banner(false),
+                _ => {}
+            }
+            return;
+        }
+        match key {
+            0 | 1 if count > 0 => {
+                let at = self
+                    .cinema
+                    .channels
+                    .ids()
+                    .iter()
+                    .position(|&id| id == self.selection)
+                    .unwrap_or(0);
+                self.zap((at + if key == 0 { count - 1 } else { 1 }) % count)
+            }
+            2 => {
+                self.cinema.channels.row = self
+                    .cinema
+                    .channels
+                    .ids()
+                    .iter()
+                    .position(|&id| id == self.selection)
+                    .unwrap_or(0);
+                self.banner(true)
+            }
+            3 | 4 | 6 => {
+                if let Some(p) = self.player.as_mut() {
+                    p.command(if key == 6 { 6 } else { key - 3 })
+                }
+                self.banner(false)
+            }
+            5 => {
+                if let Some(p) = &self.player {
+                    p.dismiss()
+                }
+            }
+            _ => {}
+        }
+    }
+    pub fn save_video(&mut self) {
+        let Some(p) = self.player.as_mut() else {
+            return;
+        };
+        if self.desk.trailer.is_some() || !p.ready {
+            return;
+        }
+        p.refresh_tracks();
+        p.last_save = Instant::now();
+        let parent = &self.catalog.items[self.selection];
+        if self.library.settings.remember && p.tracks.iter().any(|v| !v.is_empty()) {
+            let key = self.library.tracks_key(&self.source_id, parent);
+            self.library.tracks.insert(key, p.tracks.clone());
+        }
+        if self.library.settings.history {
+            let id = self.index.keys[self.selection].clone();
+            let live = parent.kind == Kind::Live && self.replay.is_none();
+            self.library.record(
+                &p.id,
+                if live { 0. } else { p.position },
+                if live { 0. } else { p.length },
+                now() as u64,
+            );
+            if self.replay.is_some() || self.episode.is_some() {
+                self.library
+                    .recent
+                    .retain(|entry| *entry != id && *entry != p.id);
+                self.library.recent.insert(0, id.clone());
+            }
+            if let Some(current) = self.episode.filter(|_| p.position > 0.) {
+                let end = p.length > 0. && p.position + 5. >= p.length;
+                if end {
+                    if let Some(next) = self.episodes.get(current + 1) {
+                        self.library
+                            .last_episode
+                            .insert(id, item_key(&self.source_id, next));
+                    } else {
+                        self.library.last_episode.remove(&id);
+                        self.library.watched.insert(id);
+                    }
+                } else {
+                    self.library.last_episode.insert(id, p.id.clone());
+                }
+            }
+        }
+        self.persist()
+    }
+    pub fn playback_tick(&mut self) {
+        let Some(p) = self.player.as_mut() else {
+            return;
+        };
+        let state = p.tick(self.root);
+        if self.cinema.list && matches!(state, Status::Active) {
+            self.cinema.logos.tick();
+        }
+        if self.smoke
+            && p.vlc
+            && p.ready
+            && arg("--test-controls")
+            && p.position >= 2.
+            && p.corrections == 0
+        {
+            p.command(4);
+            p.command(0);
+            p.command(1)
+        }
+        if p.ready && arg("--test-engine") {
+            let stage = self.cinema.test_step;
+            if stage == 0 && p.position > 2. {
+                self.cinema.test_step = 1;
+                self.controls_open();
+                return;
+            }
+            if stage == 1 && p.position >= 5. {
+                eprintln!("TRANSITION Apple vers VLC à {:.3} s", p.position);
+                self.cinema.test_step = 2;
+                self.switch_engine();
+                return;
+            }
+            if stage == 2 && p.vlc && p.position >= self.cinema.resume && p.ready {
+                eprintln!(
+                    "PASS VLC reprend à {:.3} s, cible {:.3} s",
+                    p.position, self.cinema.resume
+                );
+                self.cinema.test_step = 3;
+            }
+            if stage == 3 && p.position >= 8. {
+                eprintln!("TRANSITION VLC vers Apple à {:.3} s", p.position);
+                self.cinema.test_step = 4;
+                self.switch_engine();
+                return;
+            }
+            if stage == 4 && !p.vlc && p.position >= self.cinema.resume && p.ready {
+                eprintln!(
+                    "PASS Apple reprend à {:.3} s, cible {:.3} s",
+                    p.position, self.cinema.resume
+                );
+                self.cinema.test_step = 5;
+            }
+        }
+        let length = if self.smoke && arg("--test-engine") {
+            11.
+        } else if self.smoke && arg("--test-controls") {
+            12.
+        } else {
+            5.
+        };
+        if self.smoke
+            && p.ready
+            && p.position >= length
+            && !self.recorded
+            && (!arg("--test-engine") || self.cinema.test_step == 5)
+        {
+            self.recorded = true;
+            eprintln!("PASS lecture {} temps {:.2} s, images VLC {}, pertes VLC {}, recalages {}, filtre suspendu {}",if p.vlc{"VLC"}else{"AVPlayer"},p.position,p.shown,p.lost,p.corrections,p.filter_suspended);
+            p.dismiss()
+        }
+        if self.cinema.visible_until > 0 && now() >= self.cinema.visible_until {
+            self.cinema.visible_until = 0;
+            self.cinema.list = false;
+            self.cinema.channels.locate(self.selection);
+            self.cinema.logos.reset();
+            v!(p.live_panel,"setHidden:",bool=>true);
+        }
+        if p.ready && p.position >= 1. && arg("--test-zapping-list") && self.cinema.test_step == 0 {
+            self.cinema.test_step = 1;
+            self.video_key(2);
+            return;
+        }
+        if p.ready && p.position >= 1. && arg("--test-zap") && self.cinema.test_step < 2 {
+            if self.cinema.test_step == 0 {
+                self.cinema.test_step = 1;
+                self.video_key(2);
+                self.video_key(3);
+                assert_eq!(self.cinema.channels.ids().len(), 3);
+                self.video_key(2);
+                assert_eq!(self.cinema.channels.ids().len(), 18);
+                self.video_key(1);
+                self.video_key(4);
+                return;
+            }
+            if self.cinema.next.is_none() {
+                self.cinema.test_step = 2;
+                assert_eq!(self.cinema.channels.row, 1);
+                assert!(self.cinema.list);
+                self.video_key(5);
+                assert!(!self.cinema.list);
+                eprintln!("PASS zapping sur la chaîne suivante, catégories et retour");
+                self.video_key(5);
+                return;
+            }
+        }
+        if p.ready && (p.last_save.elapsed().as_secs() >= 15 || !matches!(state, Status::Active)) {
+            self.save_video()
+        }
+        if matches!(state, Status::Active) {
+            self.controls_tick();
+            return;
+        }
+        self.cinema.logos.reset();
+        let p = self.player.take().unwrap();
+        let failed = matches!(state, Status::Failed);
+        let ended = matches!(state, Status::Ended);
+        if failed || ended {
+            p.dismiss()
+        }
+        if let Some(next) = self.cinema.next.take() {
+            drop(p);
+            self.selection = next;
+            self.cinema.channels.locate(next);
+            if self.desk.screen == Panel::Browse {
+                if let Some(idx) = self.matches.iter().position(|&id| id == next) {
+                    self.desk.page = idx / self.slots();
+                    self.focused_tag = 100 + (idx % self.slots()) as isize;
+                }
+            } else if matches!(self.desk.screen, Panel::Programme | Panel::Guide) {
+                self.switch(11);
+                if self.pending.is_some() {
+                    return;
+                }
+            }
+            self.cinema.switching = true;
+            self.start_video(true);
+            return;
+        }
+        if failed && !self.smoke && self.cinema.routes.more() {
+            let live = self.item().kind == Kind::Live;
+            let reconnect = if live {
+                self.library.settings.reconnect_live
+            } else {
+                self.library.settings.reconnect_vod
+            };
+            if !p.ready || reconnect {
+                if p.ready && !live && p.position > 0. {
+                    self.cinema.resume = p.position
+                }
+                let at = now();
+                self.cinema.cuts.retain(|t| *t >= at - 600);
+                self.cinema.cuts.push(at);
+                drop(p);
+                self.cinema.waiting = true;
+                return;
+            }
+        }
+        if ended && self.library.settings.autoplay && self.desk.trailer.is_none() {
+            if let Some(next) = self
+                .episode
+                .map(|i| i + 1)
+                .filter(|i| *i < self.episodes.len())
+            {
+                drop(p);
+                self.select_clip(next);
+                if let Some((Panel::Episodes, tag, page)) = self.desk.stack.last_mut() {
+                    *page = 0;
+                    *tag = 50;
+                }
+                self.start_video(true);
+                return;
+            }
+        }
+        self.desk.trailer = None;
+        self.note = if failed {
+            "Lecture interrompue. Vérifiez la source ou changez de lecteur.".into()
+        } else if p.vlc {
+            format!(
+                "VLC   ·   Images perdues {}   ·   Recalages {}{}",
+                p.lost,
+                p.corrections,
+                if p.filter_suspended {
+                    "   ·   Filtre suspendu pour préserver la fluidité"
+                } else {
+                    ""
+                }
+            )
+        } else {
+            format!("Apple AVPlayer   ·   Recalages {}", p.corrections)
+        };
+        drop(p);
+        if self.smoke {
+            eprintln!("Fin du contrôle de lecture. Échec {failed}")
+        }
+        if self.desk.screen == Panel::Browse && self.desk.tab >= 4 {
+            self.open_results(false, self.focused_tag)
+        } else {
+            self.draw(if self.desk.screen == Panel::Detail {
+                50
+            } else {
+                self.focused_tag
+            })
+        }
+    }
+}

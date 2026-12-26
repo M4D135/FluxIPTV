@@ -18,7 +18,14 @@ edition = "2021"
 publish = false
 
 [dependencies]
-dock-core = {path="core"}
+dock-core = {path="core",default-features=false}
 dock-playback = {path="playback"}
 serde = {version="1", features=["derive"]}
 serde_json = "1"
+
+[features]
+default=["network"]
+network=["dock-core/network"]
+
+[dev-dependencies]
+sha2="0.10"

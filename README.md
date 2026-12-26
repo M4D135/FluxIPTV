@@ -1,46 +1,69 @@
-# Dock IPTV · port Rust
+# Dock IPTV · Port Rust
 
-Ce candidat expérimental peut cohabiter avec les applications historiques. La branche locale `fix/android-catalogue-tvos-hd` conserve le code, les tests, les outils de distribution et les avis de licences de la référence `b6b76be`. Les comptes et les données de cette version restent séparés. Aucune migration automatique.
+La branche locale `port/dock-iptv-parite` reprend le port initial `7c922f0` et les tests de comportement acceptés par Nanolize. La référence historique `b6b76be` reste disponible sur `fix/android-catalogue-tvos-hd`. Les paquets Rust ont leurs propres identifiants. Les profils et comptes de la version historique restent séparés.
 
-## Ouvrir la version ordinateur
+## Essayer sur ordinateur
 
-La démo « Tester le lecteur avec une mire » fonctionne sans compte. Pour ouvrir une liste, déposer le fichier M3U sur la fenêtre ou entrer un lien. Pour Xtream, utiliser le lien de liste complet ou entrer le serveur et les identifiants. Préférer HTTPS. L’adresse de la source reste en mémoire pendant la session. Le catalogue précédent reste utilisable quand une actualisation échoue.
+Ouvrir « Découvrir Dock IPTV » pour naviguer dans le catalogue local du banc de tests Swift. Il contient 24 chaînes, 12 films et une série. Toutes les lectures de démonstration utilisent la même mire silencieuse de deux minutes. L’option `--demo` isole les profils pendant l’essai. L’option `--verify-playback` contrôle la sortie du décodeur et le déplacement vers la 64e seconde.
 
-Cliquer sur un titre pour consulter sa fiche, ses épisodes ou sa grille. Le guide dépend du fournisseur. Les programmes disponibles en rattrapage proposent « Revoir ». Les liens directs de bandes-annonces utilisent le lecteur. Les liens YouTube s’ouvrent dans le navigateur sur demande. Le menu du profil sépare favoris, positions et réglages. Les données persistent dans `Dock IPTV Rust/profiles.json` sous le répertoire des données utilisateur. Un fichier invalide suspend la sauvegarde pour le préserver.
+- Déposer une liste M3U sur la fenêtre ou ouvrir Réglages › Sources. Xtream accepte une URL de liste ou un serveur avec ses identifiants. Préférer HTTPS. Une actualisation manquée conserve le dernier catalogue valide.
+- La mémorisation est facultative. Le trousseau macOS, Credential Manager sous Windows ou le service de secrets Linux via `/usr/bin/secret-tool` conservent la source et la clé du catalogue local. Le catalogue est compressé puis chiffré avec AES-GCM. Un coffre indisponible empêche la mémorisation.
+- Le clic droit sur une vignette donne accès aux listes, aux favoris et à la fiche. Les informations, le guide et le rattrapage dépendent de la source. Une bande-annonce YouTube s’ouvre sur demande dans le navigateur.
+- Le menu du profil se trouve dans Réglages. Réglages › Bibliothèque donne accès aux profils enfants, aux listes, à l’historique et à la sauvegarde v1. Créer le code parental avant l’import d’un enfant. Associer explicitement l’alias de source. L’import crée de nouveaux profils. Les références absentes ou ambiguës sont ignorées.
+- Les profils et la progression sont enregistrés dans `Dock IPTV Rust/household.json` sous le dossier des données utilisateur. Ils ne sont pas chiffrés. Une erreur de lecture suspend les écritures. Les anciens profils du premier port Rust sont lus à la première ouverture.
+- Tab et Maj+Tab parcourent les zones du catalogue. Les flèches déplacent la sélection, Entrée ouvre et Échap revient en arrière. Maintenir Échap ramène à l’accueil. Les icônes du dock peuvent être déplacées.
+- Espace suspend le lecteur. F bascule le plein écran, M coupe le son, R recale une vidéo navigable. Les flèches gauche et droite déplacent la lecture de quinze secondes. En direct, haut et bas changent de chaîne, gauche ouvre la liste.
 
-Espace met la lecture en pause. Les flèches déplacent de quinze secondes. R recale une vidéo navigable sur le temps du lecteur. F bascule en plein écran et Échap revient au catalogue. « Pistes et réglages » donne accès au son, aux sous-titres, au décalage audio, à la vitesse, au contraste des vidéos de basse définition et à la minuterie. « Diagnostic » affiche les compteurs du décodeur.
+## Dock d’origine et Liquid Glass
 
-## Construction et vérification
+Dans **Réglages → Dock → Style du dock**, sélectionner **Liquid Glass**. Revenir à **Thème d’origine** restaure le choix précédent. Sur le bureau, la taille et la loupe Liquid Glass se règlent séparément du thème. La sélection suit le pointeur, les icônes voisines s’écartent et la pastille noire indique la rubrique ouverte. Le dock peut se placer sur les quatre bords dans les rubriques. L’accueil garde le dock en bas. Le réglage de réduction des animations coupe la loupe. Le rendu de bureau est calculé dans Rust avec les pictogrammes AppKit sur Mac et un reflet du fond. Les réglages du dock système restent inchangés.
 
-Utiliser Rust stable et Cargo. L’espace de travail regroupe le SDK `dock-iptv-sdk`, `core` pour les sources et programmes, `playback` pour l’historique et les décisions de récupération, et le client `desktop`. Les cibles des téléviseurs et du navigateur ont leurs propres manifestes et verrous Cargo pour isoler les SDK et les options de compilation.
+En direct, l’aperçu apparaît dans la vignette après une seconde sur un profil neuf. Réglages → Vidéo permet de l’arrêter ou de choisir un autre délai. L’ouverture du même flux reprend la session VLC de la vignette. Le test `--verify-playback` vérifie le changement de position et le passage de la vignette au lecteur sur une mire locale.
+
+Sur la fiche d’un film, cliquer sur le boîtier ou appuyer sur R le retourne. Le glisser horizontalement le fait pivoter et le glisser verticalement l’incline. Les titres antérieurs à 2000 utilisent un boîtier VHS quand une année est connue. Le verso reprend le titre et le résumé. La vidéo incrustée au dos et les étuis de collection du moteur 3D d’origine restent à porter.
+
+## Compiler et contrôler
+
+Utiliser la version stable de Rust, Cargo et un dossier commun pour les compilations. Les tests ne demandent aucun abonnement.
 
 ```sh
 export CARGO_TARGET_DIR="$PWD/build/cargo"
-cargo test --locked --workspace
-cargo test --locked -p dock-core --no-default-features
-cargo run --locked -p dock-playback --example recovery
-cargo run --locked --release -p dock-iptv -- --verify-playback
-cargo run --locked --release -p dock-iptv
+cargo test --locked --release --workspace
+cargo test --locked --release -p dock-core --no-default-features
+cargo clippy --locked --release --workspace --all-targets -- -D warnings
+cargo build --locked --release -p dock-iptv
 ```
 
-Le test de lecture décode la mire H.264 du projet puis se repositionne à 64 secondes. La mire est silencieuse. Les scénarios de blocage audio/vidéo utilisent des compteurs simulés. Ils vérifient les limites de récupération et les délais de stabilisation. Seule une lecture avec du son sur le matériel concerné permet de vérifier un décalage réel.
+Le workspace comprend le moteur, le SDK, le moniteur de lecture et le client de bureau. Les 18 fichiers de contrôle Nanolize sont sous `tests/nanolize_contracts`. Les empreintes de 28 sorties de scénarios proviennent de la référence Rust `c4f134a`. Le pilote `tests/contract.rs` les compare sans imprimer d’URL. Les clients pour téléviseurs et navigateur possèdent leurs propres manifestes et instructions.
 
-Le lecteur ordinateur charge dynamiquement libVLC 3. Sur macOS, l’outil d’assemblage utilise `VLCKIT_FRAMEWORK`, ou à défaut le framework local de FluxIPTV. Le ZIP contient le framework et sa licence LGPL. La signature ad hoc convient aux essais locaux. Le binaire n’est pas notarié.
+- [Android TV](android/README.md)
+- [Apple TV](tvos/README.md)
+- [Navigateur WebAssembly](web/README.md)
+
+Sur macOS Apple Silicon, fournir VLCKit 3 via `VLCKIT_FRAMEWORK` ou l’application FluxIPTV déjà installée. Le ZIP contient le framework et sa licence LGPL. Sa signature ad hoc est destinée aux essais locaux. Il n’est pas notarié.
 
 ```sh
-cargo build --locked --release -p dock-iptv
 rustc --edition 2021 desktop/package.rs -o build/package-mac
 build/package-mac build/Dock-IPTV-Rust.zip
 ```
 
-Les chemins de chargement Windows et Linux prévoient VLC 3 dans Program Files ou libvlc.so.5 sur le système. Ces deux configurations restent à valider.
+Windows x64 cherche libVLC 3 dans le répertoire de l’application ou dans Program Files/VideoLAN/VLC. Linux x64 cherche libvlc.so.5 sur le système ou dans ../lib. Installer les modules VLC correspondants. Les exécutables compilés sur un autre système nécessitent des essais sur le système cible.
 
-- [Android TV](android/README.md) utilise NativeActivity et VideoView. Son test hôte se lance avec `cargo test --locked --manifest-path android/Cargo.toml --lib`.
-- [Apple TV](tvos/README.md) utilise AVPlayer et VLCKit 4. La politique de filtre peut se tester sans appareil avec `rustc --edition 2021 --test tvos/src/quality.rs -o build/quality && build/quality`.
-- [Navigateur](web/README.md) utilise Rust compilé en WebAssembly et le lecteur du navigateur. Les règles d’accès aux sources et les codecs du navigateur s’appliquent.
+## Comparer les interfaces
 
-## Périmètre
+Les captures Mac sont rendues par l’application Rust sur les données du banc de test historique. Les identifiants des écrans vont de 0 à 6 dans l’ordre du dock. Ajouter `detail`, `back`, `live` ou `play` pour ouvrir la fiche, le dos du boîtier, l’aperçu direct ou la mire. `glass-1` place la loupe du dock Liquid Glass sur la deuxième icône. La commande de comparaison exige les mêmes dimensions et conserve tous les pixels, y compris les horloges. Elle calcule l’écart moyen absolu et quadratique RVB.
 
-Les sources applicatives et les outils d’assemblage développés dans cette branche sont en Rust. Les manifestes, les ressources, le balisage web, les liaisons WebAssembly générées, le système et les décodeurs externes gardent leur format ou leur langage. La mire et les éléments graphiques proviennent du projet d’origine. Les licences VLCKit sont fournies dans les dossiers des clients concernés.
+```sh
+build/cargo/release/dock-iptv --preview build/accueil.png 0
+build/cargo/release/dock-iptv --preview build/film.png 2 detail
+build/cargo/release/dock-iptv --preview build/dock.png 0 glass-1
+cargo run --release --locked -p dock-iptv --example compare -- original.png build/accueil.png
+```
 
-Le port ne reproduit pas encore tous les comportements historiques. Entre autres, la personnalisation du dock et les thèmes, les contrôles parentaux, les sauvegardes interplateformes, les intégrations de métadonnées et d’illustrations, les mises à jour et les outils de distribution restent incomplets ou absents. Les fonctions diffèrent selon les clients. Ce candidat doit rester séparé de la version utilisée au quotidien.
+Le rendu change selon les polices système, la définition, les couleurs, la mise à l’échelle et le survol. Seul macOS emploie les symboles système AppKit. Les éléments de démonstration de `desktop/assets/demo` proviennent des fonctions de dessin de `Tests/Native/CatalogUISmoke.swift` dans le dépôt d’origine. Ce sont des logos et affiches individuels. Chaque écran est dessiné par le programme.
+
+## Limites du candidat
+
+La migration reste partielle. Les écarts incluent les jaquettes et boîtiers 3D, des animations, la navigation et la saisie sur téléviseur, la localisation, le mode souris, des sources de métadonnées et de bandes-annonces, certains paramètres des moteurs de lecture, la compatibilité des sauvegardes avancées et les mises à jour intégrées. Les parcours de publication et tous les anciens tests n’ont pas été portés. Une mire silencieuse ne permet pas de mesurer la synchro image-son du film de l’utilisateur.
+
+Le code applicatif du candidat est en Rust. Les frameworks et décodeurs externes, les ressources, les gabarits HTML et CSS, le démarrage et les liaisons WebAssembly, les dépendances vidéo du navigateur et les ponts Android ont leurs propres formats ou langages. La présence de dépendances non Rust est nécessaire à ces paquets.

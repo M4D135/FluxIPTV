@@ -1,17 +1,54 @@
-use dock_core::{parse_m3u, Catalog, Kind, Source};
-use std::cell::RefCell;
-use std::collections::BTreeSet;
+//! Dock IPTV browser client. Business logic, DOM, WebCrypto and playback policy run in Rust.
+mod events;
+mod home;
+mod liquid;
+mod model;
+mod navigation;
+mod provider;
+mod render;
+mod screen;
+mod vault;
+use screen::{icon, popup, shown, shut, sign, styled};
+mod episodes;
+mod library;
+mod player;
+mod preview;
+#[cfg(feature = "smoke")]
+mod smoke;
+#[cfg(test)]
+mod tests;
+
+use dock_core::{Catalog, Guide, Item, Kind, MovieInfo, Programme, Source};
+use js_sys::Date;
+use model::*;
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::rc::Rc;
+use vault::{Header, Pin};
 use wasm_bindgen::prelude::*;
-use wasm_bindgen_futures::{spawn_local, JsFuture};
+use wasm_bindgen_futures::spawn_local;
 use web_sys::{
-    Document, Element, Event, HtmlElement, HtmlInputElement, HtmlVideoElement, KeyboardEvent,
-    RequestCredentials, RequestInit, Response, Window,
+    AbortController, Document, Element, Event, HtmlElement, HtmlInputElement, HtmlSelectElement,
+    HtmlVideoElement, KeyboardEvent, Window,
 };
 
-const PAGE: usize = 35;
-const LIMIT: usize = 48 * 1024 * 1024;
-const FAVOURITES: &str = "dock.web.favorites.v1";
-const MODES: [&str; 5] = ["all", "live", "films", "series", "stars"];
+const KEY: &str = "dock.rust.web.v2";
+const LOCK: &str = "dock.rust.web.lock.v2";
+const LAST: &str = "dock.rust.web.source.v2";
+const DEMO: &str = "00000000-0000-4000-8000-000000000001";
+const EFFECTS: [(&str, &str); 6] = [
+    ("normal", "Image originale"),
+    ("cinema", "Cinéma"),
+    ("vivid", "Couleurs vives"),
+    ("sharp", "Netteté"),
+    ("soft", "Lumières douces"),
+    ("mono", "Noir et blanc"),
+];
+const FIT: [(&str, &str); 3] = [
+    ("fit", "Ajuster"),
+    ("fill", "Remplir"),
+    ("stretch", "Étirer"),
+];
 
 fn window() -> Window {
     web_sys::window().unwrap()
@@ -20,493 +57,897 @@ fn doc() -> Document {
     window().document().unwrap()
 }
 fn element(id: &str) -> HtmlElement {
-    doc().get_element_by_id(id).unwrap().unchecked_into()
+    doc()
+        .get_element_by_id(id)
+        .unwrap_or_else(|| panic!("missing element {id}"))
+        .unchecked_into()
 }
 fn input(id: &str) -> HtmlInputElement {
     element(id).unchecked_into()
 }
+fn select(id: &str) -> HtmlSelectElement {
+    element(id).unchecked_into()
+}
+fn val(id: &str) -> String {
+    input(id).value()
+}
+fn set(id: &str, v: &str) {
+    input(id).set_value(v)
+}
+fn checked(id: &str) -> bool {
+    input(id).checked()
+}
+fn attr(node: &Element, key: &str, value: &str) {
+    let _ = node.set_attribute(key, value);
+}
+fn pressed(id: &str, on: bool) {
+    attr(
+        &element(id),
+        "aria-pressed",
+        if on { "true" } else { "false" },
+    )
+}
+fn show(id: &str, on: bool) {
+    element(id).set_hidden(!on)
+}
+fn toggle_class(id: &Element, name: &str, on: bool) {
+    let _ = id.class_list().toggle_with_force(name, on);
+}
 fn video() -> HtmlVideoElement {
-    element("video").unchecked_into()
+    element("player").unchecked_into()
 }
-fn text(id: &str, value: &str) {
-    element(id).set_text_content(Some(value))
+fn now() -> i64 {
+    Date::now() as i64
 }
-fn play(player: HtmlVideoElement) {
-    let source = player.src();
-    let Ok(started) = player.play() else {
-        text("status", "Lecture refusée par le navigateur.");
-        return;
-    };
-    spawn_local(async move {
-        if JsFuture::from(started).await.is_err() && player.src() == source && !player.hidden() {
-            text("status","Lecture interrompue. Vérifiez le format du flux et les autorisations du navigateur.");
-        }
-    });
+fn local_time(s: i64, day: bool) -> String {
+    let d = Date::new(&JsValue::from_f64(s as f64 * 1000.));
+    if day {
+        format!("{:02}/{:02}", d.get_date(), d.get_month() + 1)
+    } else {
+        format!("{:02}:{:02}", d.get_hours(), d.get_minutes())
+    }
 }
-
+fn elapsed(t: f64) -> String {
+    let s = t.max(0.) as u32;
+    if s < 3600 {
+        format!("{:02}:{:02}", s / 60, s % 60)
+    } else {
+        format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
+    }
+}
 fn listen(target: &web_sys::EventTarget, name: &str, callback: impl Fn(Event) + 'static) {
-    let callback = Closure::<dyn Fn(Event)>::new(callback);
+    let f = Closure::<dyn Fn(Event)>::new(callback);
     target
-        .add_event_listener_with_callback(name, callback.as_ref().unchecked_ref())
+        .add_event_listener_with_callback(name, f.as_ref().unchecked_ref())
         .unwrap();
-    callback.forget();
+    f.forget();
 }
 fn storage() -> Option<web_sys::Storage> {
     window().local_storage().ok().flatten()
 }
-
-#[derive(Default)]
-struct App {
-    list: Catalog,
-    matches: Vec<usize>,
-    mode: usize,
-    page: usize,
-    playing: Option<usize>,
-    favourites: BTreeSet<String>,
-    generation: u32,
+fn read(key: &str) -> Option<String> {
+    storage()?.get_item(key).ok().flatten()
 }
-
-thread_local! { static APP:RefCell<App>=RefCell::new(App::default()); }
+fn write(key: &str, v: &str) -> bool {
+    storage().is_some_and(|s| s.set_item(key, v).is_ok())
+}
+fn forget(key: &str) {
+    if let Some(s) = storage() {
+        let _ = s.remove_item(key);
+    }
+}
+fn confirm(s: &str) -> bool {
+    window().confirm_with_message(&tr(s)).unwrap_or(false)
+}
+fn ask(s: &str, v: &str) -> Option<String> {
+    window()
+        .prompt_with_message_and_default(&tr(s), v)
+        .ok()
+        .flatten()
+        .map(|s| s.trim().into())
+}
+fn modal() -> web_sys::HtmlDialogElement {
+    element("modal").unchecked_into()
+}
+fn dialog(title: &str) -> HtmlElement {
+    let root = element("modal-content");
+    root.set_text_content(None);
+    append(&root, "h2", &tr(title));
+    if !modal().open() {
+        let _ = modal().show_modal();
+    }
+    root
+}
+fn close() {
+    modal().close();
+    element("modal-content").set_text_content(None)
+}
+fn append(parent: &Element, tag: &str, value: &str) -> HtmlElement {
+    let child: HtmlElement = doc().create_element(tag).unwrap().unchecked_into();
+    if !value.is_empty() {
+        child.set_text_content(Some(value))
+    }
+    parent.append_child(&child).unwrap();
+    child
+}
+fn with_id(parent: &Element, tag: &str, id: &str, label: &str) -> HtmlElement {
+    let el = append(parent, tag, label);
+    el.set_id(id);
+    el
+}
+fn button(parent: &Element, id: &str, label: &str) -> HtmlElement {
+    with_id(parent, "button", id, &tr(label))
+}
+fn row(parent: &Element) -> HtmlElement {
+    let el = append(parent, "div", "");
+    el.set_class_name("row");
+    el
+}
+fn add_option(id: &str, value: &str, label: &str) {
+    let el = append(&element(id), "option", label);
+    attr(&el, "value", value)
+}
+fn choices(id: &str, options: &[(&str, &str)], value: &str) {
+    element(id).set_text_content(None);
+    for (k, v) in options {
+        add_option(id, k, &tr(v))
+    }
+    set(id, value)
+}
+fn dropdown(
+    parent: &Element,
+    id: &str,
+    label: &str,
+    opts: &[(&str, &str)],
+    v: &str,
+) -> HtmlElement {
+    let root = append(parent, "label", &tr(label));
+    let el = with_id(&root, "select", id, "");
+    choices(id, opts, v);
+    el
+}
+fn field(parent: &Element, id: &str, label: &str, ty: &str, v: &str) -> HtmlElement {
+    let root = append(parent, "label", &tr(label));
+    let el = with_id(
+        &root,
+        if ty == "textarea" {
+            "textarea"
+        } else {
+            "input"
+        },
+        id,
+        "",
+    );
+    if ty != "textarea" {
+        attr(&el, "type", ty)
+    }
+    attr(&el, "autocomplete", "off");
+    set(id, v);
+    el
+}
+fn checkbox(parent: &Element, id: &str, label: &str, on: bool) {
+    let root = append(parent, "label", "");
+    root.set_class_name("check");
+    let el = with_id(&root, "input", id, "");
+    attr(&el, "type", "checkbox");
+    input(id).set_checked(on);
+    append(&root, "span", &tr(label));
+}
+fn text(id: &str, s: &str) {
+    element(id).set_text_content(Some(&tr(s)))
+}
+fn status(s: &str) {
+    if shown("source-dialog") {
+        text("source-result", s);
+        return;
+    }
+    text("status", s);
+    if !s.is_empty() && !s.ends_with('…') {
+        let message = tr(s);
+        events::defer(
+            move || {
+                if element("status").text_content().as_ref() == Some(&message) {
+                    text("status", "")
+                }
+            },
+            6000,
+        )
+    }
+}
+fn ctrl() -> AbortController {
+    AbortController::new().unwrap()
+}
+fn cancel(task: &mut Option<AbortController>) {
+    if let Some(c) = task.take() {
+        c.abort()
+    }
+}
+fn selected_file(id: &str) -> Option<web_sys::File> {
+    input(id).files()?.get(0)
+}
+fn label(mode: &str) -> &str {
+    match mode {
+        "home" => "Accueil",
+        "all" => "Recherche",
+        "live" => "Direct",
+        "films" => "Films",
+        "series" => "Séries",
+        "stars" => "Favoris",
+        "settings" => "Réglages",
+        _ => "Sources",
+    }
+}
+thread_local! {
+ static APP:RefCell<App>=RefCell::new(App::default());
+ static ENGLISH:Cell<bool>=const{Cell::new(false)};
+ static TRANSLATIONS:HashMap<String,String>=serde_json::from_str(include_str!("../assets/en.json")).unwrap_or_default();
+}
+fn tr(s: &str) -> String {
+    if !ENGLISH.get() {
+        return s.into();
+    }
+    TRANSLATIONS.with(|m|m.get(s).cloned()).unwrap_or_else(||match s{
+ "Votre cinéma à la maison"=>"Your home cinema","Ouvrez votre liste ou essayez la démo hors ligne."=>"Open your playlist or try the offline demo.",
+ "Direct · Films · Séries"=>"Live · Movies · Series","Charger la liste →"=>"Load playlist →","Fichier ou texte"=>"File or text","Lien M3U"=>"M3U link","Adresse de la liste"=>"Playlist URL","Serveur Xtream"=>"Xtream server","Identifiant"=>"Username","Fichier M3U ou M3U8"=>"M3U or M3U8 file","Ou collez le contenu de la liste"=>"Or paste the playlist here","Guide TV et sauvegarde sur cet appareil"=>"TV guide and on-device storage","Adresse XMLTV facultative"=>"Optional XMLTV URL","Mémoriser la source et le catalogue dans ce navigateur"=>"Save source and catalog in this browser","Les identifiants sont chiffrés localement. Toute personne ayant accès à ce profil du navigateur peut ouvrir les sources enregistrées."=>"Credentials are encrypted locally. Anyone with access to this browser profile can open saved sources.",
+ "▶   Démo"=>"▶   Demo","Rouvrir"=>"Reopen","← Précédent"=>"← Previous","Suivant →"=>"Next →","Titre, catégorie, acteur…"=>"Title, category, actor…","Image, pistes et diagnostic"=>"Picture, tracks and diagnostics","Licences des décodeurs intégrés"=>"Bundled decoder licenses","Sans minuterie"=>"No timer","Réglages"=>"Settings","Télévision"=>"TV","Toutes les catégories"=>"All categories","Tous les pays et langues"=>"All regions and languages","Profil et bibliothèque"=>"Profile and library","Lecture et qualité"=>"Playback and quality","Liste et sources"=>"Playlist and sources","Aucun titre ne correspond à ces filtres."=>"No items match these filters.",
+ _=>s}.to_owned())
+}
 fn update(f: impl FnOnce(&mut App)) {
     APP.with_borrow_mut(f)
 }
 
-fn append(parent: &Element, tag: &str, value: &str) -> Element {
-    let child = doc().create_element(tag).unwrap();
-    child.set_text_content(Some(value));
-    parent.append_child(&child).unwrap();
-    child
+#[derive(Default)]
+struct App {
+    family: Family,
+    persisted: Option<String>,
+    protected: bool,
+    pin: Option<Pin>,
+    auth_busy: bool,
+    pending: Option<Family>,
+    mode: String,
+    source_tab: String,
+    settings_tab: usize,
+    back_stack: Vec<String>,
+    destination: String,
+    home_room: String,
+    category: String,
+    dragging: String,
+    capturing: String,
+    controls_at: i64,
+    active_episode: usize,
+    sleep_count: usize,
+    sleep_parent: Option<String>,
+    cancel_next: bool,
+    report: Option<player::Report>,
+    scrubbing: bool,
+    last_preview: i64,
+    head: Option<Header>,
+    slot: Option<String>,
+    list: Rc<Catalog>,
+    ids: Vec<String>,
+    locales: Vec<&'static str>,
+    terms: Vec<String>,
+    versions: HashMap<usize, Vec<usize>>,
+    groups: Vec<String>,
+    matches: Vec<usize>,
+    page: usize,
+    selected: Option<usize>,
+    focused: Option<usize>,
+    saved_mode: String,
+    generation: u32,
+    loading: Option<AbortController>,
+    detail_task: Option<AbortController>,
+    guide_task: Option<AbortController>,
+    guide: Guide,
+    channel_guide: HashMap<usize, Vec<Programme>>,
+    epg_loaded: bool,
+    details: HashMap<usize, MovieInfo>,
+    episodes: Vec<Item>,
+    season: String,
+    guide_day: String,
+    detail_note: String,
+    preview: RefCell<Option<player::MiniPlayer>>,
+    preview_ticket: Cell<u32>,
+    decoder: Option<player::Playback>,
+    sleep_at: i64,
+    clock: i64,
+    last_refresh: i64,
+    save_generation: u32,
+    filter_ticket: u32,
+    original_text: Vec<(web_sys::Node, String)>,
+    original_placeholders: Vec<(Element, String)>,
 }
-
 impl App {
-    fn filter(&mut self) {
-        let kind = match self.mode {
-            1 => Some(Kind::Live),
-            2 => Some(Kind::Movie),
-            3 => Some(Kind::Series),
-            _ => None,
-        };
-        self.matches = self.list.search(&input("search").value(), kind, None);
-        if self.mode == 4 {
-            self.matches
-                .retain(|i| self.favourites.contains(&self.list.items[*i].id));
-        }
-        self.page = 0;
-        self.render();
+    fn me(&self) -> &Profile {
+        self.family.me()
     }
-
-    fn render(&self) {
-        for (i, key) in MODES.iter().enumerate() {
-            element(key).set_class_name(if i == self.mode { "active" } else { "" });
-            let _ = element(key).set_attribute(
-                "aria-pressed",
-                if i == self.mode { "true" } else { "false" },
-            );
+    fn pref(&self) -> Appearance {
+        self.family
+            .options
+            .get(&self.me().id)
+            .cloned()
+            .unwrap_or_default()
+    }
+    fn alias(&self) -> &str {
+        self.head.as_ref().map_or("", |h| &h.alias)
+    }
+    fn demo(&self) -> bool {
+        self.alias() == DEMO
+    }
+    fn admin(&self) -> bool {
+        !self.me().is_child && !self.protected
+    }
+    fn item(&self) -> Option<&Item> {
+        self.list.items.get(self.selected?)
+    }
+    fn visible(&self, i: usize) -> bool {
+        self.list
+            .items
+            .get(i)
+            .is_some_and(|it| self.me().allows(&self.ids[i], self.alias(), &it.group))
+    }
+    fn title(&self, i: usize) -> &str {
+        self.correction(i)
+            .and_then(|c| c.title.as_deref())
+            .unwrap_or(&self.list.items[i].title)
+    }
+    fn correction(&self, i: usize) -> Option<&Correction> {
+        self.me().overrides.iter().find(|c| c.id == self.ids[i])
+    }
+    fn save(&mut self) -> bool {
+        if self.protected || self.persisted != read(KEY) {
+            status("La bibliothèque a changé ailleurs. Rechargez la page pour éviter de remplacer ces données.");
+            return false;
         }
-        let list = element("list");
-        list.set_text_content(None);
-        let count = self.matches.len();
-        if count == 0 {
-            let message = if self.list.items.is_empty() {
-                "Ouvrez une liste M3U pour voir son contenu."
-            } else if self.mode == 4 {
-                "Aucun favori dans cette sélection."
+        if !self.family.valid() {
+            status("Bibliothèque invalide. Modifications non enregistrées.");
+            return false;
+        }
+        if let Ok(raw) = serde_json::to_string(&self.family) {
+            if write(KEY, &raw) {
+                self.persisted = Some(raw);
+                return true;
+            }
+        }
+        status("Stockage indisponible ou saturé. Les changements restent dans cette session.");
+        false
+    }
+    fn initialize(&mut self) {
+        self.persisted = read(KEY);
+        if let Some(raw) = &self.persisted {
+            if let Ok(f) = serde_json::from_str::<Family>(raw) {
+                if f.valid() {
+                    self.family = f
+                } else {
+                    self.protected = true
+                }
             } else {
-                "Aucun résultat."
-            };
-            append(&list, "p", message);
+                self.protected = true
+            }
         }
-        for (n, &i) in self
-            .matches
+        if let Some(raw) = read(LOCK) {
+            self.pin = serde_json::from_str(&raw).ok();
+            self.protected |= self.pin.is_none()
+        }
+        self.install_icons();
+        self.tray();
+        self.capture_labels();
+        self.apply_style();
+        self.tab("xtream");
+        self.navigate("source");
+        if self.protected {
+            status("Données locales illisibles. Aucune modification ne sera enregistrée.");
+            return;
+        }
+        status("");
+        if let Some(slot) = read(LAST).filter(|s| ["1", "2", "3", "4"].contains(&s.as_str())) {
+            set("slot", &slot);
+            if self.pref().auto_open || self.me().is_child {
+                self.restore_source(true)
+            }
+        }
+    }
+    fn tab(&mut self, tab: &str) {
+        self.source_tab = tab.to_owned();
+        for id in ["m3u", "xtream", "local"] {
+            pressed(id, id == tab)
+        }
+        let panels = doc().query_selector_all("[data-panel]").unwrap();
+        for i in 0..panels.length() {
+            let el: HtmlElement = panels.item(i).unwrap().unchecked_into();
+            let hidden = el.get_attribute("data-panel").as_deref()
+                != Some(match tab {
+                    "m3u" => "url",
+                    "local" => "file",
+                    _ => "xtream",
+                });
+            el.set_hidden(hidden);
+            let _ = el.toggle_attribute_with_force("disabled", hidden);
+        }
+    }
+    fn busy(&mut self, on: bool) {
+        let _ = element("connect").toggle_attribute_with_force("disabled", on);
+        attr(
+            &element("source-form"),
+            "aria-busy",
+            if on { "true" } else { "false" },
+        )
+    }
+    fn abort_load(&mut self) {
+        self.generation = self.generation.wrapping_add(1);
+        cancel(&mut self.loading);
+        self.busy(false);
+    }
+    fn begin(&mut self) -> (u32, AbortController) {
+        self.abort_load();
+        let c = ctrl();
+        self.loading = Some(c.clone());
+        self.busy(true);
+        (self.generation, c)
+    }
+    fn request(&mut self) {
+        if !self.admin() || self.loading.is_some() {
+            return;
+        }
+        let remembered = checked("remember-source").then(|| val("slot"));
+        if remembered.is_some()&&!confirm("Enregistrer ce catalogue sur cet appareil en remplaçant le contenu de cet emplacement ?"){return}
+        let custom = val("xml-url");
+        let guide = (!custom.trim().is_empty()).then(|| custom.trim().to_owned());
+        if guide.as_ref().is_some_and(|s| !provider::remote(s)) {
+            status("Adresse XMLTV invalide.");
+            return;
+        }
+        if self.source_tab == "local" {
+            let selected = selected_file("playlist");
+            let raw = val("source-text");
+            if selected.is_none() && raw.trim().is_empty() {
+                status("Choisissez un fichier ou collez son contenu.");
+                return;
+            }
+            let (ticket, _) = self.begin();
+            status("Lecture du fichier…");
+            spawn_local(async move {
+                let data = match selected {
+                    Some(file) => provider::file(file, provider::MAX_LIST).await,
+                    None => Ok(raw.into_bytes()),
+                };
+                let result = data.and_then(|data| local_data(data, guide));
+                update(|a| a.received(ticket, result, remembered, false));
+            });
+        } else {
+            let source = match provider::source(
+                &val(if self.source_tab == "xtream" {
+                    "server"
+                } else {
+                    "address"
+                }),
+                &val("username"),
+                &val("password"),
+                self.source_tab == "xtream",
+            ) {
+                Ok(s) => s,
+                Err(e) => {
+                    status(&e);
+                    return;
+                }
+            };
+            self.fetch(source, guide, remembered, false)
+        }
+    }
+    fn fetch(
+        &mut self,
+        source: Source,
+        guide: Option<String>,
+        slot: Option<String>,
+        refresh: bool,
+    ) {
+        let (ticket, c) = self.begin();
+        status("Chargement de la source…");
+        self.last_refresh = now();
+        spawn_local(async move {
+            let answer = provider::catalogue(&source, &c).await.map(|catalog| {
+                let h = Header::new(source, guide.or_else(|| catalog.guide_url.clone()));
+                (h, catalog)
+            });
+            update(|a| a.received(ticket, answer, slot, refresh));
+        });
+    }
+    fn received(
+        &mut self,
+        ticket: u32,
+        result: Result<(Header, Catalog), String>,
+        slot: Option<String>,
+        refresh: bool,
+    ) {
+        if ticket != self.generation {
+            return;
+        }
+        self.loading = None;
+        self.busy(false);
+        match result {
+            Err(e) => status(&e),
+            Ok((h, list)) => {
+                if refresh && self.decoder.is_some() {
+                    status("Actualisation reportée après la lecture.");
+                    return;
+                }
+                if list.items.is_empty() {
+                    status("Aucun contenu lisible dans cette liste.");
+                    return;
+                }
+                let mut delta = String::new();
+                let mut h = h;
+                if refresh {
+                    if let Some(old) = &self.head {
+                        h.label = old.label.clone();
+                        h.ts = old.ts;
+                    }
+                } else {
+                    let name = val("source-name");
+                    if readable(&name, 85) {
+                        h.label = name
+                    }
+                    h.ts = val("format-tv") == "ts";
+                }
+
+                if refresh {
+                    let prev: HashSet<_> = self.ids.iter().map(String::as_str).collect();
+                    let fresh: HashSet<_> = list
+                        .items
+                        .iter()
+                        .map(|it| reference(&h.alias, it))
+                        .collect();
+                    let added = fresh.iter().filter(|s| !prev.contains(s.as_str())).count();
+                    let removed = prev.iter().filter(|s| !fresh.contains(**s)).count();
+                    if removed>prev.len()/2&&!confirm("Plus de la moitié de la liste a disparu. Remplacer le catalogue précédent ?"){status("Catalogue précédent conservé.");return}
+                    delta = format!(" · +{added} / −{removed}");
+                }
+                shut("source-dialog");
+                for field in [
+                    "address",
+                    "server",
+                    "source-name",
+                    "password",
+                    "username",
+                    "xml-url",
+                    "source-text",
+                    "playlist",
+                ] {
+                    set(field, "")
+                }
+                self.install(h, list, slot, refresh);
+                status(&format!("{} titres chargés{delta}", self.ids.len()));
+                self.persist_source();
+            }
+        }
+    }
+    fn persist_source(&mut self) {
+        let (Some(slot), Some(head)) = (self.slot.clone(), self.head.clone()) else {
+            return;
+        };
+        if self.demo() {
+            return;
+        }
+        self.save_generation = self.save_generation.wrapping_add(1);
+        let ticket = self.save_generation;
+        let catalog = self.list.clone();
+        spawn_local(async move {
+            let current = || APP.with_borrow(|a| a.save_generation == ticket);
+            let result = vault::save(&slot, &head, &catalog, current).await;
+            if current() {
+                if result.is_err() {
+                    status("Catalogue ouvert, mais sauvegarde locale impossible.")
+                } else {
+                    write(LAST, &slot);
+                }
+            }
+        });
+    }
+    fn restore_source(&mut self, startup: bool) {
+        if !startup && !self.admin() {
+            return;
+        }
+        let slot = val("slot");
+        let (ticket, _) = self.begin();
+        status("Réouverture du catalogue…");
+        spawn_local(async move {
+            let result = vault::restore(&slot).await;
+            update(|a| {
+                if ticket != a.generation {
+                    return;
+                }
+                a.loading = None;
+                a.busy(false);
+                match result {
+                    Ok(Some((head, list))) => {
+                        let due = due(Date::now() - head.saved_at, &a.pref().frequency, startup);
+                        shut("source-dialog");
+                        a.install(head, list, Some(slot.clone()), false);
+                        write(LAST, &slot);
+                        status("Catalogue local ouvert.");
+                        if due && a.remote_source() {
+                            a.refresh()
+                        }
+                    }
+                    Ok(None) => status("Aucune source enregistrée dans cet emplacement."),
+                    Err(_) => status(vault::UNAVAILABLE),
+                }
+            });
+        })
+    }
+    fn forget_source(&mut self) {
+        if !self.admin() || !confirm("Effacer la source mémorisée dans cet emplacement ?") {
+            return;
+        }
+        let slot = val("slot");
+        self.abort_load();
+        self.save_generation = self.save_generation.wrapping_add(1);
+        if self.slot.as_ref() == Some(&slot) {
+            self.slot = None
+        }
+        spawn_local(async move {
+            if vault::forget(&slot).await.is_ok() {
+                if read(LAST).as_ref() == Some(&slot) {
+                    forget(LAST)
+                }
+                status("Source oubliée.")
+            } else {
+                status(vault::UNAVAILABLE)
+            }
+        });
+    }
+    fn remote_source(&self) -> bool {
+        self.head.as_ref().is_some_and(|h| match &h.source {
+            Source::Playlist(s) => provider::remote(s),
+            _ => true,
+        })
+    }
+    fn refresh(&mut self) {
+        if self.decoder.is_some() {
+            status("Arrêtez la lecture avant d’actualiser.");
+            return;
+        }
+        if self.loading.is_some() || !self.remote_source() {
+            return;
+        }
+        if let Some(head) = self.head.clone() {
+            self.fetch(head.source, head.guide, self.slot.clone(), true)
+        }
+    }
+    fn install(&mut self, h: Header, catalog: Catalog, slot: Option<String>, refresh: bool) {
+        self.stop();
+        self.clear_selection();
+        cancel(&mut self.guide_task);
+        self.epg_loaded = false;
+        self.guide = Guide::default();
+        self.channel_guide.clear();
+        self.details.clear();
+        self.save_generation = self.save_generation.wrapping_add(1);
+        self.slot = slot;
+        self.head = Some(h);
+        self.list = Rc::new(catalog);
+        self.ids = self
+            .list
+            .items
+            .iter()
+            .map(|it| reference(self.alias(), it))
+            .collect();
+        self.terms = self
+            .list
+            .items
+            .iter()
+            .map(|it| fold(&format!("{} {} {}", it.title, it.group, it.description)))
+            .collect();
+        self.locales = dock_core::locale_index(&self.list);
+        let mut buckets: HashMap<String, Vec<usize>> = HashMap::new();
+        for (i, it) in self.list.items.iter().enumerate() {
+            if let Some(k) = work_key(it) {
+                buckets.entry(k).or_default().push(i)
+            }
+        }
+        self.versions.clear();
+        for rows in buckets.into_values().filter(|v| v.len() > 1) {
+            if rows.len() <= 64 {
+                for &i in &rows {
+                    self.versions.insert(i, rows.clone());
+                }
+            }
+        }
+        if self.demo() {
+            for i in 24..self.terms.len() {
+                let facts = fold(&self.facts(i));
+                self.terms[i].push_str(&format!(" {facts}"));
+            }
+        }
+        self.migrate_favorites();
+        let mode = if refresh && !matches!(self.mode.as_str(), "settings" | "source") {
+            self.mode.clone()
+        } else {
+            self.pref().last_room
+        };
+        let mode = if matches!(
+            mode.as_str(),
+            "live" | "films" | "series" | "all" | "stars" | "home"
+        ) {
+            &mode
+        } else {
+            "home"
+        };
+        let destination = std::mem::take(&mut self.destination);
+        self.navigate(if destination.is_empty() {
+            mode
+        } else {
+            &destination
+        });
+        if !refresh && self.pref().autoplay {
+            let recent = self.me().portable_state.history.iter().rev().find_map(|h| {
+                self.ids
+                    .iter()
+                    .position(|v| v == &h.id)
+                    .filter(|&i| self.visible(i) && self.list.items[i].kind == Kind::Live)
+            });
+            if let Some(i) = recent {
+                self.open(i)
+            }
+        }
+    }
+    fn migrate_favorites(&mut self) {
+        if self.me().id != "principal" || self.demo() {
+            return;
+        }
+        let Some(raw) = read("dock.web.favorites.v1") else {
+            return;
+        };
+        let marker = format!("dock.rust.migrated.{}", self.alias());
+        if read(&marker).is_some() {
+            return;
+        }
+        let keys: HashSet<_> = raw.split(',').collect();
+        let mut changed = false;
+        for (i, it) in self.list.items.iter().enumerate() {
+            if keys.contains(it.id.as_str()) && !self.me().fav(&self.ids[i]) {
+                self.family.me_mut().favorite(kind(it.kind), &self.ids[i]);
+                changed = true
+            }
+        }
+        if !changed || self.save() {
+            write(&marker, "1");
+        }
+    }
+    fn demo_list(&mut self) {
+        if !self.admin() {
+            return;
+        }
+        self.abort_load();
+        let (head, catalog) = demo_catalog();
+        self.install(head, catalog, None, false);
+        self.demo_guide();
+        self.navigate("home");
+        status("");
+    }
+    fn demo_guide(&mut self) {
+        let anchor = (now() / 1000 / 1800) * 1800;
+        for (i, it) in self
+            .list
+            .items
             .iter()
             .enumerate()
-            .skip(self.page * PAGE)
-            .take(PAGE)
+            .filter(|(_, it)| it.kind == Kind::Live)
         {
-            let item = &self.list.items[i];
-            let row = append(&list, "button", "");
-            row.set_id(&format!("row-{i}"));
-            if self.playing == Some(i) {
-                row.set_class_name("chosen");
-            }
-            append(
-                &row,
-                "b",
-                &if self.favourites.contains(&item.id) {
-                    "★".to_owned()
-                } else {
-                    (n + 1).to_string()
-                },
-            );
-            let body = append(&row, "span", "");
-            append(&body, "strong", &item.title);
-            append(&body, "small", &item.group);
+            let rows = (-6..12)
+                .map(|k| Programme {
+                    start: anchor + 1800 * k,
+                    end: anchor + 1800 * (k + 1),
+                    title: [
+                        "En studio",
+                        "La météo",
+                        "Le grand voyage",
+                        "Les coulisses",
+                        "Magazine",
+                        "À la une",
+                    ][((k + 6) as usize + i) % 6]
+                        .into(),
+                    description: "Émission fictive pour tester le guide et la lecture en différé."
+                        .into(),
+                    category: it.group.clone(),
+                })
+                .collect();
+            self.guide.schedules.insert(it.guide_id.clone(), rows);
         }
-        let pages = count.div_ceil(PAGE);
-        text(
-            "count",
-            &if pages == 0 {
-                "0 titre".into()
-            } else {
-                format!("{count} titres · Page {} / {pages}", self.page + 1)
-            },
-        );
-        element("previous").set_hidden(self.page == 0);
-        element("next").set_hidden(self.page + 1 >= pages);
-        let selected = self.playing.is_some();
-        for id in ["video", "star", "pause", "fullscreen", "stop"] {
-            element(id).set_hidden(!selected);
-        }
-        element("bars").set_hidden(selected);
-        if let Some(i) = self.playing {
-            let item = &self.list.items[i];
-            text(
-                "star",
-                if self.favourites.contains(&item.id) {
-                    "★ Retirer"
-                } else {
-                    "☆ Favori"
-                },
-            );
-            text("title", &item.title);
-            text(
-                "detail",
-                if item.description.is_empty() {
-                    &item.group
-                } else {
-                    &item.description
-                },
-            );
-        } else {
-            text("title", "Mire de contrôle");
-            text("detail", "Sélectionnez un titre pour démarrer la lecture.");
-        }
-    }
-
-    fn stop(&mut self) {
-        let player = video();
-        let _ = player.pause();
-        let _ = player.remove_attribute("src");
-        player.load();
-        self.playing = None;
-    }
-    fn focus_row(&self) {
-        if let Some(i) = self.matches.get(self.page * PAGE) {
-            let _ = element(&format!("row-{i}")).focus();
-        }
-    }
-    fn turn(&mut self, next: bool) {
-        if next && self.page + 1 < self.matches.len().div_ceil(PAGE) {
-            self.page += 1;
-        } else if !next && self.page > 0 {
-            self.page -= 1;
-        }
-        self.render();
-        self.focus_row();
-    }
-    fn click(&mut self, id: &str) {
-        if let Some(mode) = MODES.iter().position(|k| *k == id) {
-            self.mode = mode;
-            self.filter();
-            return;
-        }
-        match id {
-            "previous" => self.turn(false),
-            "next" => self.turn(true),
-            "clear" => {
-                input("search").set_value("");
-                self.filter();
-                let _ = element("search").focus();
-            }
-            "stop" => {
-                self.stop();
-                self.render();
-                self.focus_row();
-                text("status", "Lecture arrêtée.");
-            }
-            "fullscreen" => {
-                let _ = video().request_fullscreen();
-            }
-            "pause" => {
-                let player = video();
-                if player.paused() {
-                    play(player);
-                } else {
-                    let _ = player.pause();
-                }
-            }
-            "star" => {
-                if let Some(i) = self.playing {
-                    let key = &self.list.items[i].id;
-                    if !self.favourites.remove(key) {
-                        self.favourites.insert(key.clone());
-                    }
-                    let saved = self
-                        .favourites
-                        .iter()
-                        .cloned()
-                        .collect::<Vec<_>>()
-                        .join(",");
-                    if !storage().is_some_and(|s| s.set_item(FAVOURITES, &saved).is_ok()) {
-                        text(
-                            "status",
-                            "Favoris disponibles pour cette session seulement.",
-                        );
-                    }
-                    if self.mode == 4 {
-                        self.filter();
-                    } else {
-                        self.render();
-                    }
-                }
-            }
-            _ => {
-                if let Some(i) = id
-                    .strip_prefix("row-")
-                    .and_then(|v| v.parse::<usize>().ok())
-                    .filter(|i| *i < self.list.items.len())
-                {
-                    self.playing = Some(i);
-                    self.render();
-                    let _ = element(id).focus();
-                    text("status", "Ouverture du flux…");
-                    let player = video();
-                    player.set_src(&self.list.items[i].url);
-                    play(player);
-                }
-            }
-        }
+        self.epg_loaded = true
     }
 }
-
-async fn read(file: Option<web_sys::File>) -> Result<Catalog, String> {
-    let failure = "Liste inaccessible. Vérifiez l’adresse, la connexion et les autorisations CORS.";
-    let (body, base) = if let Some(file) = file {
-        if file.size() > LIMIT as f64 {
-            return Err("Fichier supérieur à 48 Mio.".into());
-        }
-        (file.text(), String::new())
-    } else {
-        let raw = input("address").value();
-        // Keep get.php links intact, as browser clients can consume the original playlist.
-        let address = if raw.trim().to_ascii_lowercase().starts_with("http://")
-            || raw.trim().to_ascii_lowercase().starts_with("https://")
-        {
-            Source::parse(&raw)?;
-            raw.trim().to_owned()
-        } else if let Source::Playlist(url) = Source::parse(&raw)? {
-            url
-        } else {
-            return Err("Entrez une URL M3U complète.".into());
-        };
-        if !address.to_ascii_lowercase().starts_with("https://")
-            && !address.to_ascii_lowercase().starts_with("http://")
-        {
-            return Err("Pour un fichier local, utilisez le bouton Ouvrir un fichier.".into());
-        }
-        let options = RequestInit::new();
-        options.set_credentials(RequestCredentials::Omit);
-        let response = JsFuture::from(window().fetch_with_str_and_init(&address, &options))
-            .await
-            .map_err(|_| failure)?
-            .unchecked_into::<Response>();
-        if !response.ok() || response.status() == 206 {
-            return Err(format!(
-                "Chargement impossible (HTTP {}).",
-                response.status()
-            ));
-        }
-        if response
-            .headers()
-            .get("content-length")
-            .ok()
-            .flatten()
-            .and_then(|n| n.parse::<usize>().ok())
-            .is_some_and(|n| n > LIMIT)
-        {
-            return Err("Liste supérieure à 48 Mio.".into());
-        }
-        (response.text().map_err(|_| failure)?, response.url())
+fn local_data(data: Vec<u8>, guide: Option<String>) -> Result<(Header, Catalog), String> {
+    if data.len() > provider::MAX_LIST {
+        return Err("Liste trop volumineuse.".into());
+    }
+    let body = String::from_utf8_lossy(&data);
+    let raw = body.trim_start_matches('\u{feff}');
+    let list = dock_core::parse_m3u(raw, "")?;
+    let mut head = Header::new(
+        Source::Playlist(raw.into()),
+        guide.or_else(|| list.guide_url.clone()),
+    );
+    head.source = Source::Playlist(String::new());
+    Ok((head, list))
+}
+const SYNOPSIS:&str="Une équipe rejoint un observatoire isolé pour une dernière nuit sous les étoiles. Les souvenirs des voyageurs se croisent et font naître une nouvelle aventure.";
+fn demo_catalog() -> (Header, Catalog) {
+    let head = Header {
+        alias: DEMO.into(),
+        source: Source::Playlist(String::new()),
+        saved_at: Date::now(),
+        guide: None,
+        label: "Catalogue local de démonstration".into(),
+        ts: false,
     };
-    let value = JsFuture::from(body).await.map_err(|_| failure)?;
-    let raw = value.as_string().ok_or("Format illisible.")?;
-    if raw.len() > LIMIT {
-        return Err("Liste supérieure à 48 Mio.".into());
+    let mut list = Catalog::default();
+    let groups = [
+        "Actualités",
+        "Cinéma",
+        "Culture et découverte",
+        "Jeunesse",
+        "Musique",
+        "Sports",
+    ];
+    let names = [
+        "Horizon",
+        "Panorama",
+        "Grand écran",
+        "Découverte",
+        "Évasion",
+        "Scène",
+    ];
+    for i in 0..24 {
+        list.items.push(Item {
+            id: format!("demo-tv-{i}"),
+            title: format!("{} {}", names[i % 6], i + 1),
+            group: groups[i % 6].into(),
+            url: "demo:video".into(),
+            kind: Kind::Live,
+            guide_id: format!("demo-tv-{i}"),
+            ..Default::default()
+        });
     }
-    parse_m3u(&raw, &base)
-}
-
-fn load(file: Option<web_sys::File>) {
-    let generation = APP.with_borrow_mut(|s| {
-        s.generation = s.generation.wrapping_add(1);
-        s.generation
-    });
-    text("status", "Chargement de la liste…");
-    spawn_local(async move {
-        let result = read(file).await;
-        update(|app| {
-            if app.generation != generation {
-                return;
+    for (i, title) in [
+        "La dernière séance",
+        "Au-delà des dunes",
+        "Les lumières du port",
+        "L’été suspendu",
+        "Les passagers du ciel",
+        "La ville endormie",
+        "Sur la route du nord",
+        "Le jardin des possibles",
+        "Un monde à part",
+        "Les jours bleus",
+        "La mémoire des vagues",
+        "Le grand départ",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        list.items.push(Item {
+            id: format!("demo-film-{i}"),
+            title: title.into(),
+            group: if i % 2 == 1 {
+                "Cinéma · Classiques"
+            } else {
+                "Cinéma · Aventure"
             }
-            match result {
-                Err(message) => text("status", &message),
-                Ok(catalog) => {
-                    app.stop();
-                    app.list = catalog;
-                    app.mode = 0;
-                    input("address").set_value("");
-                    input("search").set_value("");
-                    app.filter();
-                    app.focus_row();
-                    text(
-                        "status",
-                        &format!("{} titres disponibles.", app.list.items.len()),
-                    );
-                }
-            }
+            .into(),
+            url: "demo:video".into(),
+            kind: Kind::Movie,
+            description: SYNOPSIS.into(),
+            ..Default::default()
         })
-    });
-}
-
-fn keyboard(event: Event) {
-    let key = event.unchecked_into::<KeyboardEvent>();
-    if key.ctrl_key() || key.alt_key() || key.meta_key() {
-        return;
     }
-    let current = doc().active_element().map(|e| e.id()).unwrap_or_default();
-    let editing = matches!(current.as_str(), "address" | "search");
-    match key.key().as_str() {
-        "Escape" => {
-            if editing {
-                update(|s| s.focus_row())
-            } else {
-                update(|s| s.click("stop"))
-            }
-        }
-        "Enter" if current == "address" => load(None),
-        "Enter" if current == "search" => update(|s| s.focus_row()),
-        "ArrowLeft" | "ArrowRight" if editing => return,
-        _ if editing && !matches!(key.key().as_str(), "ArrowDown" | "ArrowUp") => return,
-        "/" => {
-            let _ = element("search").focus();
-        }
-        "f" | "F" => update(|s| s.click("star")),
-        "PageDown" | "PageUp" => update(|s| s.turn(key.key() == "PageDown")),
-        "ArrowUp" | "ArrowLeft" | "ArrowDown" | "ArrowRight" if current != "video" => {
-            let nodes = doc()
-                .query_selector_all("button:not([hidden]),input:not([hidden])")
-                .unwrap();
-            let ids: Vec<String> = (0..nodes.length())
-                .filter_map(|i| nodes.item(i))
-                .map(|n| n.unchecked_into::<Element>().id())
-                .collect();
-            let index = ids.iter().position(|s| *s == current).unwrap_or(0);
-            let backward = matches!(key.key().as_str(), "ArrowUp" | "ArrowLeft");
-            let next = if current.starts_with("row-")
-                && key.key() == "ArrowRight"
-                && !element("star").hidden()
-            {
-                "star"
-            } else if current == "star" && key.key() == "ArrowLeft" {
-                update(|s| s.focus_row());
-                key.prevent_default();
-                return;
-            } else {
-                &ids[if backward {
-                    index.saturating_sub(1)
-                } else {
-                    (index + 1).min(ids.len() - 1)
-                }]
-            };
-            let _ = element(next).focus();
-        }
-        _ => return,
-    }
-    key.prevent_default();
-}
-
-#[wasm_bindgen(start)]
-pub fn start() {
-    listen(&doc(), "click", |event| {
-        let Some(target) = event
-            .target()
-            .and_then(|t| t.dyn_into::<Element>().ok())
-            .and_then(|e| e.closest("button").ok().flatten())
-        else {
-            return;
-        };
-        match target.id().as_str() {
-            "local" => element("file").click(),
-            "open" => load(None),
-            id => update(|s| s.click(id)),
-        }
+    list.items.push(Item {
+        id: "demo-serie".into(),
+        title: "Les saisons".into(),
+        group: "Séries · Drame".into(),
+        url: "demo:video".into(),
+        kind: Kind::Series,
+        ..Default::default()
     });
-    listen(&doc(), "keydown", keyboard);
-    listen(&element("file"), "change", |_| {
-        if let Some(file) = input("file").files().and_then(|files| files.get(0)) {
-            load(Some(file));
-            input("file").set_value("");
-        }
-    });
-    listen(&element("search"), "input", |_| update(App::filter));
-    listen(&video(), "error", |_| {
-        text(
-            "status",
-            "Flux inaccessible ou format incompatible avec ce navigateur.",
-        )
-    });
-    listen(&video(), "playing", |_| text("status", "Lecture en cours."));
-    listen(&video(), "waiting", |_| {
-        text("status", "Mise en mémoire tampon…")
-    });
-    update(|s| {
-        if let Some(ids) = storage().and_then(|store| store.get_item(FAVOURITES).ok().flatten()) {
-            s.favourites = ids
-                .split(',')
-                .filter(|id| id.len() == 32 && id.bytes().all(|c| c.is_ascii_hexdigit()))
-                .map(str::to_owned)
-                .collect();
-        }
-        s.render();
-    });
-    text("status", "Lecteur prêt. Ouvrez votre liste pour commencer.");
-    let _ = element("local").focus();
-    #[cfg(feature = "smoke")]
-    spawn_local(smoke_test());
-}
-
-#[cfg(feature = "smoke")]
-async fn smoke_test() {
-    // In-memory file. Test the actual browser File API without requesting any stream.
-    let content = js_sys::Array::new();
-    content.push(&JsValue::from_str("#EXTM3U\n#EXTINF:-1 group-title='Films',Été\nhttps://media.invalid/movie/u/p/1.mp4\n#EXTINF:-1,<tag>\nhttps://media.invalid/live/u/p/2.ts"));
-    let file = web_sys::File::new_with_str_sequence(&content, "catalog.m3u").unwrap();
-    let catalog = read(Some(file)).await.unwrap();
-    assert_eq!(catalog.items.len(), 2);
-    update(|app| {
-        app.list = catalog;
-        app.favourites.clear();
-        app.filter();
-    });
-    assert!(doc().query_selector("#list tag").unwrap().is_none());
-    element("films").click();
-    assert_eq!(element("list").child_element_count(), 1);
-    element("all").click();
-    assert_eq!(element("list").child_element_count(), 2);
-    input("search").set_value("ete");
-    element("search")
-        .dispatch_event(&Event::new("input").unwrap())
-        .unwrap();
-    update(|app| {
-        assert_eq!(app.matches, [0]);
-        app.playing = Some(0);
-        app.render();
-    });
-    element("star").click();
-    element("clear").click();
-    element("stars").click();
-    assert_eq!(element("list").child_element_count(), 1);
-    element("stop").click();
-    assert!(!element("bars").hidden());
-    text("status", "Autotest Web réussi.");
+    (head, list)
 }

@@ -1,0 +1,823 @@
+use super::*;
+pub const ACTIONS: [(&str, &str); 16] = [
+    ("up", "Haut"),
+    ("down", "Bas"),
+    ("left", "Gauche"),
+    ("right", "Droite"),
+    ("select", "Valider"),
+    ("back", "Retour"),
+    ("zones", "Changer de zone"),
+    ("playPause", "Lecture / pause"),
+    ("home", "Accueil"),
+    ("live", "TV"),
+    ("films", "Films"),
+    ("series", "Séries"),
+    ("stars", "Favoris"),
+    ("all", "Recherche"),
+    ("settings", "Réglages"),
+    ("dock", "Dock"),
+];
+fn index(id: &str, prefix: &str) -> Option<usize> {
+    id.strip_prefix(prefix)?.parse().ok()
+}
+fn target(event: &Event) -> Option<Element> {
+    event.target()?.dyn_into().ok()
+}
+fn target_button(e: &Event) -> Option<Element> {
+    target(e)?
+        .closest("button[id],a.dock-item[id],#home-bar .pill:first-child")
+        .ok()
+        .flatten()
+}
+pub fn defer(f: impl FnOnce() + 'static, ms: i32) {
+    let action = Closure::once_into_js(f);
+    let _ =
+        window().set_timeout_with_callback_and_timeout_and_arguments_0(action.unchecked_ref(), ms);
+}
+fn focus(selector: &str) {
+    if let Ok(Some(v)) = doc().query_selector(selector) {
+        if let Ok(el) = v.dyn_into::<HtmlElement>() {
+            let _ = el.focus();
+        }
+    }
+}
+fn move_focus(key: &str) {
+    let Some(start) = doc().active_element() else {
+        return;
+    };
+    let rect = start.get_bounding_client_rect();
+    let x = rect.x() + rect.width() / 2.;
+    let y = rect.y() + rect.height() / 2.;
+    let scope = start
+        .closest("dialog[open]")
+        .ok()
+        .flatten()
+        .or_else(|| doc().query_selector("dialog[open]").ok().flatten())
+        .unwrap_or_else(|| doc().body().unwrap().into());
+    let nodes = scope
+        .query_selector_all(
+            "button:not(:disabled),input:not(:disabled),textarea,select,summary,a[href]",
+        )
+        .unwrap();
+    let mut score = f64::INFINITY;
+    let mut pick = None;
+    for n in 0..nodes.length() {
+        let el: HtmlElement = nodes.get(n).unwrap().unchecked_into();
+        if start.is_same_node(Some(&el)) {
+            continue;
+        }
+        let r = el.get_bounding_client_rect();
+        if r.width() <= 0. || r.height() <= 0. {
+            continue;
+        }
+        let dx = r.x() + r.width() / 2. - x;
+        let dy = r.y() + r.height() / 2. - y;
+        let (distance, cross) = match key {
+            "ArrowLeft" => (-dx, dy.abs()),
+            "ArrowRight" => (dx, dy.abs()),
+            "ArrowUp" => (-dy, dx.abs()),
+            _ => (dy, dx.abs()),
+        };
+        if distance <= 1. {
+            continue;
+        }
+        let rank = distance + cross * 2. + cross * cross / distance.max(8.);
+        if rank < score {
+            score = rank;
+            pick = Some(el)
+        }
+    }
+    if let Some(el) = pick {
+        let _ = el.focus();
+    }
+}
+fn key_token(e: &KeyboardEvent) -> String {
+    let key = e.key();
+    match key.as_str() {
+        "Spacebar" | " " => "Space".into(),
+        "Enter" | "Select" | "NumpadEnter" | "Accept" => "Enter".into(),
+        "Esc" | "GoBack" | "Back" | "BrowserBack" => "Escape".into(),
+        "Unidentified" | "" => match e.key_code() {
+            13 => "Enter",
+            19 | 179 => "MediaPlayPause",
+            27 | 461 => "Escape",
+            32 => "Space",
+            37 => "ArrowLeft",
+            38 => "ArrowUp",
+            39 => "ArrowRight",
+            40 => "ArrowDown",
+            412 => "MediaRewind",
+            413 => "MediaStop",
+            415 => "MediaPlay",
+            417 => "MediaFastForward",
+            n => return format!("Code{n}"),
+        }
+        .into(),
+        _ => key,
+    }
+}
+impl App {
+    pub fn click(&mut self, id: &str) {
+        self.stop_preview();
+        self.controls_at = now();
+        if MODES.contains(&id) {
+            if self.head.is_none() && id != "settings" {
+                self.source_dialog(id)
+            } else {
+                self.change_room(id)
+            }
+            return;
+        }
+        if id == "restart" && shown("modal") {
+            close()
+        }
+        if self.media_action(id) || self.episode_click(id) || self.player_control(id) {
+            return;
+        }
+        match id {
+            "source" | "sources" => self.source_dialog("home"),
+            "show-password" => {
+                let p = input("password");
+                p.set_type(if p.type_() == "password" {
+                    "text"
+                } else {
+                    "password"
+                })
+            }
+            "connect" => self.request(),
+            "restore" => self.restore_source(false),
+            "forget" => self.forget_source(),
+            "back" | "settings-back" | "source-cancel" | "dismiss" => self.back(),
+            "home" | "settings-home" | "back-home" => self.change_room("home"),
+            "close" => {
+                self.pending = None;
+                self.capturing.clear();
+                close()
+            }
+            "demo" => self.demo_list(),
+            "m3u" | "xtream" | "local" => self.tab(id),
+            "manual-refresh" | "refresh" => {
+                if self.demo() {
+                    self.demo_guide();
+                    status("Catalogue de démonstration actualisé.")
+                } else if self.remote_source() {
+                    self.refresh()
+                } else {
+                    self.source_dialog("")
+                }
+            }
+            "disconnect"
+                if self.admin() && confirm("Fermer ce catalogue ? Les profils sont conservés.") =>
+            {
+                self.stop();
+                self.abort_load();
+                self.clear_selection();
+                self.slot = None;
+                forget(LAST);
+                self.head = None;
+                self.list = Rc::default();
+                self.ids.clear();
+                self.locales.clear();
+                self.terms.clear();
+                self.matches.clear();
+                self.details.clear();
+                self.guide = Guide::default();
+                self.navigate("source")
+            }
+            "player-options" => popup("media-dialog"),
+            "media-close" => shut("media-dialog"),
+            "player-epg" => {
+                self.draw_detail();
+                popup("detail-dialog")
+            }
+            "player-next" => self.skip(true),
+            "player-fav" => self.library_action("star"),
+            "advanced" | "layout" | "regions" => {
+                popup("filters");
+                if id == "regions" {
+                    focus("#locale")
+                } else if id == "layout" {
+                    focus("#sort")
+                }
+            }
+            "apply" => {
+                shut("filters");
+                self.filter()
+            }
+            "clear" | "clear-search" => {
+                self.reset_filters();
+                self.filter()
+            }
+            "only-stars" | "resume" | "everything" => {
+                set("group", "");
+                set(
+                    "shelf",
+                    match id {
+                        "only-stars" => "favorites",
+                        "resume" => "continue",
+                        _ => "",
+                    },
+                );
+                self.filter()
+            }
+            "collapse" | "reveal" => {
+                let folded = id == "collapse";
+                toggle_class(&element("workspace"), "folded", folded);
+                show("reveal", folded);
+                self.render()
+            }
+            "axis" => {
+                let p = self.family.options();
+                p.horizontal = !p.horizontal;
+                self.save();
+                self.render()
+            }
+            "zones" | "switch-zone" => self.switch_zone(),
+            "more-title" => self.more_title(),
+            "description" => self.description(),
+            "follow" | "read-episodes" if shown("modal") => {
+                close();
+                self.library_action(id)
+            }
+            "accept-version" => {
+                let choice = val("choose-version").parse();
+                close();
+                if let Ok(n) = choice {
+                    self.version(n)
+                }
+            }
+            "licenses" => popup("notices"),
+            "legal-close" => shut("notices"),
+            "reset-bindings" => {
+                let prefs = self.family.options();
+                let prefix = format!("{}:", prefs.device);
+                prefs.bindings.retain(|k, _| !k.starts_with(&prefix));
+                self.save();
+                self.settings()
+            }
+            "mark" if shown("modal") => {
+                close();
+                self.library_action(id)
+            }
+            _ => {
+                if let Some(i) = index(id, "channel-") {
+                    close();
+                    self.open(i)
+                } else if id.starts_with("open-c-") || id.starts_with("open-s-") {
+                    self.library_action(&id.replacen("open-", "view-", 1));
+                } else if let Some(n) =
+                    index(id, "home-page-").filter(|n| *n < 11 && (!self.me().is_child || *n == 9))
+                {
+                    self.navigate("settings");
+                    self.settings_tab = n;
+                    self.settings()
+                } else if let Some(i) = index(id, "row-")
+                    .or_else(|| id.strip_prefix("tile-")?.rsplit('-').next()?.parse().ok())
+                    .or_else(|| index(id, "recent-"))
+                {
+                    self.open(i)
+                } else if let Some(n) = index(id, "episode-") {
+                    self.episode(n, false)
+                } else if let Some(n) = index(id, "program-") {
+                    shut("detail-dialog");
+                    self.play_program(n)
+                } else if let Some(n) =
+                    index(id, "page-").filter(|n| *n < 11 && (!self.me().is_child || *n == 9))
+                {
+                    self.settings_tab = n;
+                    self.settings()
+                } else if let Some(n) = index(id, "group-") {
+                    if let Some(g) = self.groups.get(n) {
+                        set("group", g);
+                        set("shelf", "");
+                        self.filter()
+                    }
+                } else if let Some(k) = id.strip_prefix("kind-") {
+                    self.category = k.into();
+                    self.reset_filters();
+                    self.filters()
+                } else if let Some(k) = id.strip_prefix("new-list-") {
+                    self.category = k.into();
+                    self.library_action("new-favorites");
+                    self.filters()
+                } else if let Some(n) = index(id, "favorites-") {
+                    self.category = match self
+                        .me()
+                        .portable_state
+                        .favorite_lists
+                        .get(n)
+                        .and_then(|l| l.kind.as_deref())
+                    {
+                        Some("live") => "live",
+                        Some("series") => "series",
+                        _ => "films",
+                    }
+                    .into();
+                    set("shelf", &format!("f{n}"));
+                    self.filter()
+                } else if let Some(action) = id.strip_prefix("bind-") {
+                    self.capturing = action.into();
+                    let root = dialog("Appuyez sur une touche");
+                    append(
+                        &root,
+                        "p",
+                        "Échap annule. Les touches système restent réservées.",
+                    );
+                } else {
+                    self.library_action(id)
+                }
+            }
+        }
+    }
+    fn switch_zone(&self) {
+        let active = doc().active_element();
+        let inside = |s: &str| {
+            active
+                .as_ref()
+                .is_some_and(|e| e.closest(s).ok().flatten().is_some())
+        };
+        if inside(".sidebar") {
+            focus("#search")
+        } else if inside(".catalog-top") {
+            focus(".media-item")
+        } else if inside(".media-grid") && self.pref().dock_visible {
+            focus(".dock-item")
+        } else if self.mode == "home" {
+            if inside(".home-shelf") {
+                focus(".dock-item")
+            } else {
+                focus(".home-tile")
+            }
+        } else {
+            focus(".sidebar button")
+        }
+    }
+    fn change(&mut self, id: &str) {
+        if self.media_change(id) {
+            return;
+        }
+        match id {
+            "group" | "shelf" | "locale" | "sort" | "watched" => self.filter(),
+            "version" => {
+                if let Ok(i) = val(id).parse() {
+                    self.version(i)
+                }
+            }
+            "season" => {
+                self.season = val(id);
+                self.draw_detail()
+            }
+            "day" => {
+                self.guide_day = val(id);
+                self.draw_detail()
+            }
+            "import" => self.import_file(),
+            "associate" => {
+                let alias = val(id);
+                text(
+                    "association-info",
+                    if alias.is_empty() {
+                        "Sans choix explicite, les titres de la source active restent détachés."
+                    } else {
+                        "Seules les références de la source choisie seront rattachées."
+                    },
+                )
+            }
+            _ if id.starts_with("opt-") => self.preference(id),
+            _ => (),
+        }
+    }
+    fn keyboard(&mut self, event: &KeyboardEvent) -> bool {
+        if event.is_composing() || event.alt_key() {
+            return false;
+        }
+        let raw = key_token(event);
+        self.controls_at = now();
+        if event.ctrl_key() || event.meta_key() {
+            if raw.eq_ignore_ascii_case("f") && self.head.is_some() && !shown("play-dialog") {
+                self.change_room("all");
+                return true;
+            }
+            return false;
+        }
+        if !self.capturing.is_empty() {
+            if matches!(raw.as_str(), "Escape" | "Tab") {
+                self.capturing.clear();
+                close();
+                return true;
+            }
+            if [
+                "Control",
+                "Meta",
+                "Shift",
+                "Alt",
+                "F5",
+                "F11",
+                "F12",
+                "Power",
+                "AudioVolumeUp",
+                "AudioVolumeDown",
+                "AudioVolumeMute",
+            ]
+            .contains(&raw.as_str())
+                || raw.len() > 48
+            {
+                return false;
+            }
+            let p = self.family.options();
+            let key = format!("{}:{}", p.device, raw);
+            let action = std::mem::take(&mut self.capturing);
+            let prefix = format!("{}:", p.device);
+            p.bindings
+                .retain(|k, v| !k.starts_with(&prefix) || *v != action);
+            p.bindings.insert(key, action);
+            self.save();
+            close();
+            self.settings();
+            return true;
+        }
+        if raw == "Escape" {
+            if !event.repeat() {
+                self.back()
+            }
+            return true;
+        }
+        let active = doc().active_element();
+        let typing = active
+            .as_ref()
+            .is_some_and(|el| matches!(el.node_name().as_str(), "INPUT" | "TEXTAREA" | "SELECT"));
+        if typing {
+            if raw == "Enter"
+                && shown("source-dialog")
+                && active.is_some_and(|e| e.node_name() == "INPUT")
+            {
+                self.request();
+                return true;
+            }
+            return false;
+        }
+        if let Some(node) = active.as_ref() {
+            if matches!(raw.as_str(), "Enter" | "Space")
+                && node
+                    .closest("#home-bar [role=button]")
+                    .ok()
+                    .flatten()
+                    .is_some()
+            {
+                self.profiles();
+                return true;
+            }
+            if self.grid_key(&raw, node) {
+                return true;
+            }
+        }
+        let pref = self.pref();
+        if !element("episode-panel").hidden() && matches!(raw.as_str(), "ArrowUp" | "ArrowDown") {
+            if let Some(active) = active.as_ref() {
+                if let Some(group) = active.closest(".episode-panel-row").ok().flatten() {
+                    let adjacent = if raw == "ArrowUp" {
+                        group.previous_element_sibling()
+                    } else {
+                        group.next_element_sibling()
+                    };
+                    if let Some(adj) = adjacent {
+                        let target = if active.class_list().contains("episode-panel-mark") {
+                            adj.last_element_child()
+                        } else {
+                            adj.first_element_child()
+                        };
+                        if let Some(node) = target {
+                            let _ = node.unchecked_into::<HtmlElement>().focus();
+                        }
+                    }
+                    return true;
+                }
+            }
+        }
+        let binding = pref.bindings.get(&format!("{}:{raw}", pref.device));
+        let key = match binding.map(String::as_str) {
+            Some("up") => "ArrowUp",
+            Some("down") => "ArrowDown",
+            Some("left") => "ArrowLeft",
+            Some("right") => "ArrowRight",
+            Some("select") => "Enter",
+            Some("playPause") => "MediaPlayPause",
+            Some("back") => {
+                self.back();
+                return true;
+            }
+            Some("zones") => {
+                self.switch_zone();
+                return true;
+            }
+            Some("dock") => {
+                focus(".dock-item");
+                return true;
+            }
+            Some(room) if MODES.contains(&room) || room == "home" => {
+                self.click(room);
+                return true;
+            }
+            _ => &raw,
+        };
+        let playing = shown("play-dialog")
+            && !shown("media-dialog")
+            && !shown("modal")
+            && !shown("detail-dialog");
+        if pref.device == "keyboard"
+            && binding.is_none()
+            && !playing
+            && !shown("source-dialog")
+            && !shown("detail-dialog")
+            && !shown("modal")
+            && !shown("filters")
+            && !shown("media-dialog")
+        {
+            let action = match key {
+                "h" => "home",
+                "t" => "live",
+                "f" => "films",
+                "s" => "series",
+                "v" => "stars",
+                "/" => "all",
+                "r" => "settings",
+                "d" => {
+                    focus(".dock-item");
+                    return true;
+                }
+                "z" => {
+                    self.switch_zone();
+                    return true;
+                }
+                _ => "",
+            };
+            if !action.is_empty() {
+                self.click(action);
+                return true;
+            }
+        }
+        match key {
+            "Enter" if raw != "Enter" => {
+                if let Some(el) = active {
+                    defer(move || el.unchecked_into::<HtmlElement>().click(), 0)
+                }
+            }
+            "Enter"
+                if !event.repeat() && active.as_ref().is_some_and(|v| v.node_name() == "BODY") =>
+            {
+                if self.mode == "source" {
+                    self.source_dialog("home")
+                } else if let Some(&i) = self.matches.first() {
+                    self.open(i)
+                }
+            }
+            "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown" if !playing || pref.remote => {
+                move_focus(key)
+            }
+            "ArrowLeft" | "MediaRewind" if playing => self.seek(-(pref.step as f64)),
+            "ArrowRight" | "MediaFastForward" if playing => self.seek(pref.step as f64),
+            "ArrowUp" | "ArrowDown" if playing => {
+                let v = video();
+                let vol = (v.volume() + if key == "ArrowUp" { 0.05 } else { -0.05 }).clamp(0., 1.);
+                v.set_volume(vol);
+                set("volume", &(vol * 100.).round().to_string())
+            }
+            "MediaPlayPause" | "MediaPause" | "MediaPlay" | "Space" if playing => self.pause(),
+            "MediaStop" if playing => self.back(),
+            "MediaTrackNext" | "PageDown" | "ChannelUp" if playing => self.skip(true),
+            "MediaTrackPrevious" | "PageUp" | "ChannelDown" if playing => self.skip(false),
+            "m" | "M" if playing => video().set_muted(!video().muted()),
+            "f" | "F" if playing => {
+                self.player_control("fullscreen");
+            }
+            "Home" if !playing => self.navigate("home"),
+            "F6" => self.switch_zone(),
+            _ => return false,
+        }
+        true
+    }
+}
+/// Synchronously dispatched focus and media events may occur while DOM nodes are changing.
+fn if_idle(f: impl FnOnce(&mut App)) {
+    APP.with(|app| {
+        if let Ok(mut a) = app.try_borrow_mut() {
+            f(&mut a)
+        }
+    })
+}
+#[wasm_bindgen(start)]
+pub fn start() {
+    std::panic::set_hook(Box::new(|info| {
+        if let Some(root) = doc().body() {
+            root.set_attribute(
+                "data-error",
+                &info
+                    .location()
+                    .map(|p| format!("{}-{}", p.file(), p.line()))
+                    .unwrap_or_default(),
+            )
+            .ok();
+        }
+        if let Some(message) = doc().get_element_by_id("status") {
+            message.set_text_content(Some(
+                "L’interface a rencontré une erreur. Rechargez la page.",
+            ))
+        }
+    }));
+    update(|a| {
+        a.initialize();
+        a.tick();
+        a.navigate_link(true)
+    });
+    listen(&window(), "hashchange", |_| {
+        if_idle(|a| a.navigate_link(false))
+    });
+    listen(&doc(), "flux-remote-back", |e| {
+        if !e.default_prevented() {
+            if_idle(|a| {
+                if a.mode != "home"
+                    || doc()
+                        .query_selector("dialog[open]")
+                        .ok()
+                        .flatten()
+                        .is_some()
+                {
+                    e.prevent_default();
+                    a.back()
+                }
+            })
+        }
+    });
+    listen(&doc(), "click", |e| {
+        if let Some(el) = target_button(&e) {
+            let id = el.id();
+            e.prevent_default();
+            update(|a| a.click(if id.is_empty() { "profiles" } else { &id }));
+        }
+    });
+    listen(&element("source-form"), "submit", |e| {
+        e.prevent_default();
+        update(App::request)
+    });
+    listen(&doc(), "change", |e| {
+        if let Some(el) = target(&e) {
+            let id = el.id();
+            if_idle(|a| a.change(&id))
+        }
+    });
+    listen(&doc(), "input", |e| {
+        let Some(node) = target(&e) else { return };
+        let id = node.id();
+        if id == "scrub" {
+            if_idle(|a| a.scrub(false));
+            return;
+        }
+        if id == "volume" {
+            if_idle(|a| {
+                a.media_change("volume");
+            });
+            return;
+        }
+        if id == "category-search" {
+            let q = fold(&val(&id));
+            let nodes = element("category-rows").children();
+            for i in 0..nodes.length() {
+                let el = nodes.item(i).unwrap();
+                let hidden = !fold(&el.text_content().unwrap_or_default()).contains(&q);
+                let _ = el.toggle_attribute_with_force("hidden", hidden);
+            }
+            return;
+        }
+        if ["search", "genre", "person", "minY", "maxY", "minM", "maxM"].contains(&id.as_str()) {
+            update(|a| {
+                if a.ids.len() < 8000 {
+                    a.filter()
+                } else {
+                    a.filter_ticket = a.filter_ticket.wrapping_add(1);
+                    let ticket = a.filter_ticket;
+                    defer(
+                        move || {
+                            update(|a| {
+                                if a.filter_ticket == ticket {
+                                    a.filter()
+                                }
+                            })
+                        },
+                        150,
+                    )
+                }
+            });
+        }
+    });
+    listen(&doc(), "keydown", |e| {
+        let key = e.unchecked_into::<KeyboardEvent>();
+        if_idle(|a| {
+            if a.keyboard(&key) {
+                key.prevent_default()
+            }
+        })
+    });
+    listen(&doc(), "focusin", |e| navigation::hint(target_button(&e)));
+    listen(&doc(), "focusout", |_| navigation::hint(None));
+    for event in ["focusin", "pointermove"] {
+        listen(&doc(), event, move |e| {
+            let Some(el) = target_button(&e) else { return };
+            let id = el.id();
+            if_idle(|a| {
+                if let Some(i) = index(&id, "row-") {
+                    if a.focused != Some(i) {
+                        a.focus_item(i)
+                    }
+                } else if let Some(i) = index(&id, "episode-")
+                    .filter(|&i| i != a.active_episode && shown("detail-dialog"))
+                {
+                    a.active_episode = i;
+                    a.preview_episode(i)
+                } else if el.class_list().contains("dock-item") {
+                    if event == "pointermove" && a.glass_dock() {
+                        a.glass_lens(&id, Some(&e))
+                    } else {
+                        a.highlight(&id)
+                    }
+                    if a.mode == "home" && MODES.contains(&id.as_str()) && a.home_room != id {
+                        a.home_room = id.clone();
+                        a.render_home(&id)
+                    }
+                }
+            });
+        });
+    }
+    listen(&element("dock"), "pointerleave", |_| {
+        if_idle(|a| {
+            a.highlight(if a.mode == "home" && !a.glass_dock() {
+                &a.home_room
+            } else {
+                ""
+            })
+        })
+    });
+    listen(&element("dock"), "dragstart", |e| {
+        if let Some(node) = target_button(&e) {
+            update(|a| a.dragging = node.id())
+        }
+    });
+    listen(&element("dock"), "dragover", |e| e.prevent_default());
+    listen(&element("dock"), "drop", |e| {
+        e.prevent_default();
+        if let Some(node) = target_button(&e) {
+            update(|a| {
+                let items = &mut a.family.options().order;
+                if let (Some(i), Some(j)) = (
+                    items.iter().position(|k| k == &a.dragging),
+                    items.iter().position(|k| *k == node.id()),
+                ) {
+                    let name = items.remove(i);
+                    items.insert(j, name);
+                    a.save();
+                    a.render_dock()
+                }
+                a.dragging.clear()
+            })
+        }
+    });
+    listen(&element("list"), "pointerleave", |_| {
+        if_idle(|a| {
+            a.stop_preview();
+            a.focused = None;
+        })
+    });
+    listen(&element("list"), "scroll", |_| if_idle(|a| a.grid_window()));
+    listen(&window(), "resize", |_| {
+        if_idle(|a| {
+            a.render_dock();
+            a.render()
+        })
+    });
+    listen(&window(), "pagehide", |_| if_idle(|a| a.checkpoint(false)));
+    listen(&doc(), "visibilitychange", |_| {
+        if_idle(|a| {
+            if doc().hidden() {
+                a.stop_preview();
+                a.checkpoint(false)
+            }
+        })
+    });
+    listen(&element("play-dialog"), "pointermove", |_| {
+        if_idle(|a| {
+            a.controls_at = now();
+            toggle_class(&element("play-dialog"), "quiet", false)
+        })
+    });
+    listen(&element("player"), "loadedmetadata", |_| if_idle(App::tick));
+    listen(&element("player"), "ended", |_| if_idle(App::ended));
+    listen(&element("player"), "pause", |_| {
+        if_idle(|a| a.checkpoint(false))
+    });
+    let tick = Closure::<dyn Fn()>::new(|| if_idle(App::tick));
+    window()
+        .set_interval_with_callback_and_timeout_and_arguments_0(tick.as_ref().unchecked_ref(), 750)
+        .unwrap();
+    tick.forget();
+    #[cfg(feature = "smoke")]
+    spawn_local(super::smoke::run());
+}

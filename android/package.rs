@@ -1,4 +1,8 @@
 //! Run from rust/android. Builds an unsigned APK using the installed SDK and NDK.
+#[path = "packaging/decoder.rs"]
+mod decoder;
+#[path = "packaging/ui.rs"]
+mod ui;
 use std::{env, fs, io, path::PathBuf, process::Command};
 
 fn path(name: &str) -> io::Result<PathBuf> {
@@ -26,7 +30,7 @@ fn main() -> io::Result<()> {
     let target = env::var_os("CARGO_TARGET_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| "../build/cargo".into());
-    let package = PathBuf::from("../build/android/pkg");
+    let package = target.join("dock-android/pkg");
     let dest = PathBuf::from(
         env::args_os()
             .nth(1)
@@ -35,10 +39,27 @@ fn main() -> io::Result<()> {
     fs::create_dir_all(&package)?;
     let package = package.canonicalize()?;
     let raw = package.join("raw.apk");
+    let assets = decoder::install(
+        &package,
+        &tools,
+        &sdk.join("platforms/android-35/android.jar"),
+    )?;
+    if env::args().nth(1).as_deref() == Some("--verify-decoder") {
+        return Ok(());
+    }
+    let ui = ui::stage(&package)?;
     let aapt = tools.join("aapt");
     let mut cargo = Command::new("cargo");
     cargo
-        .args(["build", "--lib", "--locked", "--release", "-j", "3"])
+        .args([
+            "build",
+            "--lib",
+            "--locked",
+            "--offline",
+            "--release",
+            "-j",
+            "2",
+        ])
         .env("CARGO_TARGET_DIR", &target);
     let arch = [
         (
@@ -76,13 +97,15 @@ fn main() -> io::Result<()> {
             "AndroidManifest.xml",
             "-S",
             "res",
-            "-I",
+            "-A",
         ])
+        .arg(ui)
+        .arg("-I")
         .arg(sdk.join("platforms/android-35/android.jar"))
         .args(["-0", "mp4", "-F"])
         .arg(&raw))?;
     let mut add = Command::new(&aapt);
-    add.current_dir(&package).arg("add").arg(&raw);
+    add.current_dir(&package).arg("add").arg(&raw).args(assets);
     for (abi, triple, _) in arch {
         let lib = format!("lib/{abi}/libdock_android.so");
         fs::create_dir_all(package.join("lib").join(abi))?;

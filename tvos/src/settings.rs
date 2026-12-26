@@ -1,0 +1,932 @@
+use super::*;
+use presentation::{SCENES, SPACE_NAMES};
+pub const LANGS: [&str; 10] = [
+    "Automatique",
+    "Français",
+    "Anglais",
+    "Allemand",
+    "Espagnol",
+    "Italien",
+    "Portugais",
+    "Néerlandais",
+    "Arabe",
+    "Japonais",
+];
+pub const CODES: [&str; 10] = ["", "fr", "en", "de", "es", "it", "pt", "nl", "ar", "ja"];
+fn state(on: bool) -> &'static str {
+    if on {
+        "Oui"
+    } else {
+        "Non"
+    }
+}
+impl Tv {
+    pub fn settings(&mut self) {
+        if self.desk.screen == Panel::Settings {
+            return self.section_header();
+        }
+        let s = &self.library.settings;
+        let space = self.desk.theme_space % 7;
+        let title = self.theme().0;
+        let date = SCENES[space];
+        let index = s
+            .custom_backdrops
+            .get(&space)
+            .copied()
+            .unwrap_or(s.backdrop)
+            % (date.len() + 1);
+        let desc = if index == date.len() {
+            "Uni".to_string()
+        } else {
+            format!("{} / {}", index + 1, date.len())
+        };
+        let items: Vec<(isize, String)> = match self.desk.screen {
+            Panel::Playback => vec![
+                (
+                    53,
+                    format!("Lecteur   ·   {}", ENGINES[self.library.engine % 3]),
+                ),
+                (
+                    57,
+                    format!("Enchaîner les épisodes   ·   {}", state(s.autoplay)),
+                ),
+                (
+                    62,
+                    format!("Image vive VLC   ·   {}", state(self.library.data.enhance)),
+                ),
+                (210, format!("Saut de lecture   ·   {} s", s.skip)),
+                (
+                    63,
+                    format!(
+                        "− 50 ms    ·    Son VLC {:+} ms",
+                        self.library.data.delay_ms
+                    ),
+                ),
+                (64, "+ 50 ms".into()),
+                (65, "Réinitialiser le son et l’image".into()),
+                (
+                    211,
+                    format!("Décodage matériel VLC   ·   {}", state(s.hardware)),
+                ),
+                (
+                    212,
+                    format!("Attente adaptative Apple   ·   {}", state(s.native_wait)),
+                ),
+                (
+                    213,
+                    format!("Adapter au contenu   ·   {}", state(s.display_match)),
+                ),
+                (214, format!("Audio   ·   {}", LANGS[s.audio % LANGS.len()])),
+                (
+                    215,
+                    format!(
+                        "Sous-titres   ·   {}",
+                        if s.captions {
+                            LANGS[s.subtitles % LANGS.len()]
+                        } else {
+                            "Désactivés"
+                        }
+                    ),
+                ),
+                (
+                    216,
+                    format!("Mémoriser les pistes   ·   {}", state(s.remember)),
+                ),
+                (217, "Oublier les choix de pistes".into()),
+            ],
+            Panel::Network => vec![
+                (
+                    220,
+                    format!(
+                        "Réseau   ·   {}",
+                        ["Zapping rapide", "Équilibré", "Connexion instable"][s.profile % 3]
+                    ),
+                ),
+                (221, format!("Cache   ·   {} ms", s.cache)),
+                (222, format!("Délai de connexion   ·   {} s", s.timeout)),
+                (223, format!("Détection de blocage   ·   {} s", s.stall)),
+                (224, format!("Tentatives   ·   {}", s.retries)),
+                (
+                    225,
+                    format!(
+                        "Débit Apple   ·   {}",
+                        if s.bitrate == 0 {
+                            "Automatique".into()
+                        } else {
+                            format!("{} Mb/s", s.bitrate)
+                        }
+                    ),
+                ),
+                (
+                    226,
+                    format!("Reconnecter le direct   ·   {}", state(s.reconnect_live)),
+                ),
+                (
+                    227,
+                    format!("Reconnecter la vidéo   ·   {}", state(s.reconnect_vod)),
+                ),
+                (
+                    228,
+                    format!(
+                        "Direct Xtream   ·   {}",
+                        ["Source", "HLS", "MPEG-TS"][s.live_format % 3]
+                    ),
+                ),
+            ],
+            Panel::Studio => vec![
+                (230, format!("Écran   ·   {}", SPACE_NAMES[space])),
+                (231, format!("Thème   ·   {title}")),
+                (232, format!("Fond   ·   {desc}")),
+                (233, "Appliquer le thème partout".into()),
+                (
+                    234,
+                    format!(
+                        "Dock   ·   {}",
+                        ["En bas", "En haut", "À gauche", "À droite", "Masqué"][s.edge % 5]
+                    ),
+                ),
+                (
+                    235,
+                    format!(
+                        "Loupe   ·   {}",
+                        ["Aucune", "Légère", "Normale", "Forte", "Maximale"][s.loupe % 5]
+                    ),
+                ),
+                (
+                    236,
+                    format!(
+                        "Sélection   ·   {}",
+                        ["Contour", "Halo", "Soulevé"][s.focus % 3]
+                    ),
+                ),
+                (
+                    237,
+                    format!(
+                        "Habillage   ·   {}",
+                        ["Dock et fenêtres", "Dock seulement", "Fenêtres"][s.skin_scope % 3]
+                    ),
+                ),
+                (
+                    238,
+                    format!(
+                        "Défilement   ·   {}",
+                        ["Vertical", "Horizontal"][s.layout % 2]
+                    ),
+                ),
+                (
+                    239,
+                    format!(
+                        "Espacement   ·   {}",
+                        ["Compact", "Normal", "Large"][s.spacing % 3]
+                    ),
+                ),
+                (
+                    240,
+                    format!("Marges de l’écran   ·   {} %", s.overscan % 4 * 2),
+                ),
+                (241, "Ordre des destinations".into()),
+                (242, "Réinitialiser cet écran".into()),
+                (
+                    243,
+                    format!("Volet gauche   ·   {}", state(!s.hide_sidebar)),
+                ),
+            ],
+            Panel::Remote => vec![
+                (
+                    250,
+                    format!(
+                        "Mode   ·   {}",
+                        if s.pointer { "Souris" } else { "Classique" }
+                    ),
+                ),
+                (
+                    251,
+                    format!(
+                        "Vitesse   ·   {}",
+                        ["Lente", "Normale", "Rapide"][s.pointer_speed % 3]
+                    ),
+                ),
+                (
+                    252,
+                    format!(
+                        "Taille   ·   {}",
+                        ["Petite", "Moyenne", "Grande"][s.pointer_size % 3]
+                    ),
+                ),
+                (
+                    253,
+                    format!(
+                        "Pointeur   ·   {}",
+                        if s.pointer_circle { "Rond" } else { "Flèche" }
+                    ),
+                ),
+                (
+                    254,
+                    format!("Maintenir Lecture/Pause   ·   {}", state(s.toggle_mouse)),
+                ),
+                (
+                    255,
+                    format!(
+                        "Lecture/Pause   ·   {}",
+                        [
+                            "Changer de zone",
+                            "Accueil",
+                            "Recherche",
+                            "Favoris",
+                            "Guide TV",
+                            "Réglages"
+                        ][s.play_key % 6]
+                    ),
+                ),
+                (209, format!("Retour direct   ·   {}", state(s.back_direct))),
+            ],
+            Panel::Reorder => {
+                let mut v = vec![];
+                for (i, tag) in s.order.iter().enumerate() {
+                    v.push((
+                        260 + i as isize,
+                        format!("{}    ·    {}", i + 1, presentation::destination(*tag).0),
+                    ))
+                }
+                v.extend([
+                    (266, "‹ Déplacer avant".into()),
+                    (267, "Déplacer après ›".into()),
+                    (268, "Ordre initial".into()),
+                ]);
+                v
+            }
+            _ => return,
+        };
+        for (n, (tag, title)) in items.into_iter().enumerate() {
+            let active = self.desk.screen == Panel::Reorder && n == self.desk.reorder;
+            self.card(
+                rect(
+                    91. + (n % 2) as f64 * 873.,
+                    193. + (n / 2) as f64 * 99.,
+                    839.,
+                    74.,
+                ),
+                &title,
+                tag,
+                active,
+            );
+        }
+        let foot=match self.desk.screen{
+            Panel::Network=>"Le cache est augmenté après des coupures répétées et revient à sa valeur au bout de dix minutes.",
+            Panel::Remote=>"Maintenez OK sur une vignette pour la ranger. Sur une icône du dock, maintenez OK pour la déplacer.",
+            Panel::Studio=>"Chaque écran conserve son décor. Les changements de thème sont appliqués immédiatement.",
+            Panel::Playback=>"Les réglages du décodeur s’appliquent à l’ouverture suivante. L’Apple TV HD surveille la vidéo à la demande.",
+            Panel::Reorder=>"Choisissez une destination puis déplacez-la. Les six destinations restent toujours accessibles.",
+            _=>"Dock IPTV pour Apple TV    ·    VLC par VideoLAN    ·    LGPL 2.1    ·    videolan.org",
+        };
+        lines(
+            self.canvas,
+            rect(97., 932., 1703., 56.),
+            foot,
+            25.,
+            0.06,
+            MUTE,
+            2,
+        );
+    }
+    pub fn setting(&mut self, tag: isize) {
+        let current_theme = self.theme().0;
+        let s = &mut self.library.current.settings;
+        let rotate = |value: &mut u32, values: &[u32]| {
+            *value = values[values
+                .iter()
+                .position(|v| v == value)
+                .map_or(0, |i| (i + 1) % values.len())]
+        };
+        let space = self.desk.theme_space % 7;
+        match tag {
+            200 => return self.go(Panel::Playback, 53),
+            201 => return self.go(Panel::Network, 220),
+            202 => return self.go(Panel::Studio, 230),
+            203 => return self.go(Panel::Remote, 250),
+            204 => s.history = !s.history,
+            205 => return self.confirm(205),
+            206 => s.preview = (s.preview + 1) % 3,
+            207 => s.preview_delay = (s.preview_delay + 1) % 4,
+            208 => s.show_recent = !s.show_recent,
+            209 => s.back_direct = !s.back_direct,
+            210 => rotate(&mut s.skip, &[5, 10, 15, 30, 60, 120]),
+            211 => s.hardware = !s.hardware,
+            212 => s.native_wait = !s.native_wait,
+            213 => s.display_match = !s.display_match,
+            214 => s.audio = (s.audio + 1) % LANGS.len(),
+            215 => {
+                if !s.captions {
+                    s.captions = true;
+                    s.subtitles = 0;
+                } else {
+                    s.subtitles = (s.subtitles + 1) % LANGS.len();
+                    s.captions = s.subtitles > 0
+                }
+            }
+            216 => s.remember = !s.remember,
+            217 => self.library.tracks.clear(),
+            220 => s.preset((s.profile + 1) % 3),
+            221 => rotate(
+                &mut s.cache,
+                &[250, 500, 700, 1500, 3000, 5000, 8000, 12000, 15000],
+            ),
+            222 => rotate(&mut s.timeout, &[5, 10, 12, 20, 30, 40, 60, 90]),
+            223 => rotate(&mut s.stall, &[5, 10, 12, 20, 30, 40, 60, 90]),
+            224 => s.retries = (s.retries + 1) % 6,
+            225 => rotate(&mut s.bitrate, &[0, 2, 5, 10, 15, 25, 40, 60, 100]),
+            226 => s.reconnect_live = !s.reconnect_live,
+            227 => s.reconnect_vod = !s.reconnect_vod,
+            228 => s.live_format = (s.live_format + 1) % 3,
+            230 => self.desk.theme_space = (space + 1) % 7,
+            231 => {
+                let old = s.custom_themes.get(&space).copied().unwrap_or(s.theme);
+                s.custom_themes.insert(space, (old + 1) % THEMES.len());
+            }
+            232 => {
+                let old = s
+                    .custom_backdrops
+                    .get(&space)
+                    .copied()
+                    .unwrap_or(s.backdrop);
+                s.custom_backdrops
+                    .insert(space, (old + 1) % (SCENES[space].len() + 1));
+            }
+            233 => {
+                s.theme = THEMES
+                    .iter()
+                    .position(|v| v.0 == current_theme)
+                    .unwrap_or(0);
+                s.custom_themes.clear();
+            }
+            234 => s.edge = (s.edge + 1) % 5,
+            235 => s.loupe = (s.loupe + 1) % 5,
+            236 => s.focus = (s.focus + 1) % 3,
+            237 => s.skin_scope = (s.skin_scope + 1) % 3,
+            238 => s.layout = (s.layout + 1) % 2,
+            239 => s.spacing = (s.spacing + 1) % 3,
+            240 => s.overscan = (s.overscan + 1) % 4,
+            241 => return self.go(Panel::Reorder, 260),
+            242 => {
+                s.custom_themes.remove(&space);
+                s.custom_backdrops.remove(&space);
+            }
+            243 => s.hide_sidebar = !s.hide_sidebar,
+            244 => s.liquid_glass = !s.liquid_glass,
+            250 => s.pointer = !s.pointer,
+            251 => s.pointer_speed = (s.pointer_speed + 1) % 3,
+            252 => s.pointer_size = (s.pointer_size + 1) % 3,
+            253 => s.pointer_circle = !s.pointer_circle,
+            254 => s.toggle_mouse = !s.toggle_mouse,
+            255 => s.play_key = (s.play_key + 1) % 6,
+            260..=265 => self.desk.reorder = (tag - 260) as usize,
+            266 | 267 => {
+                let from = self.desk.reorder;
+                let dest = if tag == 266 {
+                    from.saturating_sub(1)
+                } else {
+                    (from + 1).min(5)
+                };
+                s.order.swap(from, dest);
+                self.desk.reorder = dest;
+            }
+            268 => s.order = DESTINATIONS.to_vec(),
+            _ => return,
+        }
+        self.persist();
+        self.draw(tag);
+    }
+}
+
+pub const SECTIONS: [(&str, &str, &str); 10] = [
+    (
+        "Sources",
+        "rectangle.stack",
+        "Vos abonnements et vos playlists.",
+    ),
+    (
+        "Apparence",
+        "paintpalette",
+        "Sélection, thème, fonds, couleurs et fiches.",
+    ),
+    (
+        "Graphismes",
+        "speedometer",
+        "Affichage, aperçus et performances.",
+    ),
+    ("Dock", "dock.rectangle", "Position, loupe et raccourcis."),
+    (
+        "Télécommande",
+        "appletvremote.gen3",
+        "Sélection, pointeur et touches de la télécommande.",
+    ),
+    (
+        "Vidéo",
+        "play.rectangle",
+        "Lecteur, décodage et restitution de l’image.",
+    ),
+    ("Réseau", "wifi", "Cache et reprise après interruption."),
+    (
+        "Audio et sous-titres",
+        "speaker.wave.2",
+        "Langue préférée et synchronisation.",
+    ),
+    (
+        "Bibliothèque",
+        "books.vertical",
+        "Profils, listes, favoris et historique.",
+    ),
+    (
+        "Diagnostic",
+        "waveform.path.ecg",
+        "Informations sur le lecteur et ce catalogue.",
+    ),
+];
+pub const COLORS: [(&str, u32); 8] = [
+    ("Rouge", 0xff222a),
+    ("Orange", 0xff9619),
+    ("Jaune", 0xffde00),
+    ("Vert", 0x34ee60),
+    ("Bleu", 0x58abff),
+    ("Violet", 0xbd7dff),
+    ("Rose", 0xff6bac),
+    ("Blanc", 0xffffff),
+];
+impl Tv {
+    pub fn settings_section(&mut self, n: usize) {
+        if n != self.desk.section {
+            self.desk.section = n;
+            self.draw(800 + n as isize);
+            return;
+        }
+        let tag = [60, 820, 206, 244, 203, 53, 201, 214, 24, 60][n];
+        self.focus_tag(tag);
+    }
+    fn section_header(&mut self) {
+        self.layout.custom = true;
+        let c = self.canvas;
+        let section = self.desk.section.min(9);
+        let edge = self.library.settings.edge % 5;
+        let left = if edge == 2 { 192. } else { 69. };
+        let right = if edge == 3 { 1728. } else { 1851. };
+        let top = if edge == 1 { 180. } else { 55. };
+        let height = if edge == 0 || edge == 1 { 834. } else { 960. };
+        let x = left + 355.;
+        let w = right - x;
+        glass(
+            c,
+            rect(left, top, 327., height),
+            0x111319,
+            0.44,
+            31.,
+            !is_hd(),
+        );
+        self.glyph(
+            rect(left + 12., top + 13., 38., 38.),
+            8,
+            "Retour",
+            "chevron.left",
+        );
+        self.glyph(
+            rect(left + 58., top + 13., 38., 38.),
+            9,
+            "Accueil",
+            "house.fill",
+        );
+        label(
+            c,
+            rect(left + 103., top + 12., 223., 40.),
+            "RÉGLAGES",
+            21.,
+            0.53,
+            desktop::GOLD,
+        );
+        let tint = [
+            0x00e1d3, 0xbfaff9, 0xc0adff, 0xd3c0fe, 0xd3c0fe, 0x77ddff, 0x89ccff, 0x77dfff,
+            0xc6deff, 0xcde3ff,
+        ];
+        for (i, (name, icon, _)) in SECTIONS.iter().enumerate() {
+            let y =
+                top + 74. + i as f64 * 56. + (i > 0) as u8 as f64 * 2. + (i > 4) as u8 as f64 * 5.;
+            let b = self.hit(rect(left + 21., y, 286., 45.), 800 + i as isize, name);
+            let col = tint[i];
+            if i == section {
+                panel(b, rect(0., 0., 286., 45.), col, 0.15, 10.);
+                image(
+                    b,
+                    rect(261., 13., 15., 20.),
+                    symbol("chevron.right", col),
+                    true,
+                );
+            }
+            panel(b, rect(6., 7., 31., 31.), col, 0.16, 8.);
+            image(b, rect(11., 12., 21., 21.), symbol(icon, col), true);
+            lines(
+                b,
+                rect(47., 0., 211., 45.),
+                name,
+                19.,
+                if i == section { 0.52 } else { 0.09 },
+                INK,
+                1,
+            );
+        }
+        let info = format!("Dock IPTV Rust  {}", env!("CARGO_PKG_VERSION"));
+        label(
+            c,
+            rect(left + 26., top + height - 44., 282., 32.),
+            &info,
+            17.,
+            0.07,
+            MUTE,
+        );
+        let panel_title = glass(c, rect(x, top, w, height), 0x13131d, 0.34, 32., !is_hd());
+        gradient(
+            panel_title,
+            rect(0., 0., w, 120.),
+            &[(tint[section], 0.11), (tint[section], 0.)],
+            true,
+        );
+        panel(c, rect(x, top + 120., w, 1.), 0xffffff, 0.20, 0.);
+        panel(
+            c,
+            rect(x + 35., top + 33., 66., 66.),
+            tint[section],
+            0.13,
+            15.,
+        );
+        image(
+            c,
+            rect(x + 48., top + 46., 40., 40.),
+            symbol(SECTIONS[section].1, tint[section]),
+            true,
+        );
+        lines(
+            c,
+            rect(x + 122., top + 17., w - 324., 65.),
+            SECTIONS[section].0,
+            42.,
+            0.44,
+            INK,
+            1,
+        );
+        lines(
+            c,
+            rect(x + 122., top + 77., w - 200., 35.),
+            SECTIONS[section].2,
+            22.,
+            0.04,
+            0xd3d3de,
+            1,
+        );
+        self.glyph(
+            rect(x + w - 95., top + 48., 48., 40.),
+            466,
+            "Changer de zone",
+            "playpause.fill",
+        );
+        let body = x + 35.;
+        let width = w - 133.;
+        let y = top + 137.;
+        if section == 0 {
+            let surface = panel(c, rect(body, y, width, 140.), 0, 0.51, 25.);
+            stroke(surface, 0x51e9ff, 0.42, 1.);
+            let b = self.hit(rect(body, y, width - 177., 140.), 17, "Gérer les sources");
+            panel(b, rect(21., 31., 78., 78.), 0x53cff6, 0.19, 20.);
+            image(
+                b,
+                rect(35., 47., 48., 45.),
+                symbol("doc.text", 0x31eaff),
+                true,
+            );
+            let name = if self.source_name.is_empty() {
+                "Aucune source sélectionnée"
+            } else {
+                &self.source_name
+            };
+            let count = self.desk.counts;
+            let info = format!(
+                "{}   ·   {} chaînes   ·   {} films   ·   {} séries",
+                if matches!(self.source, Some(Source::Xtream { .. })) {
+                    "Xtream Codes"
+                } else {
+                    "Fichier M3U"
+                },
+                count[1],
+                count[2],
+                count[3]
+            );
+            lines(
+                b,
+                rect(120., 17., width - 325., 39.),
+                name,
+                26.,
+                0.54,
+                INK,
+                1,
+            );
+            lines(
+                b,
+                rect(120., 57., width - 325., 31.),
+                &info,
+                21.,
+                0.07,
+                MUTE,
+                1,
+            );
+            lines(
+                b,
+                rect(120., 90., width - 325., 31.),
+                "Source active   ·   Gérer les abonnements",
+                20.,
+                0.07,
+                MUTE,
+                1,
+            );
+            self.glyph(
+                rect(body + width - 148., y + 41., 55., 58.),
+                60,
+                "Actualiser",
+                "arrow.clockwise",
+            );
+            if self.source.is_some() {
+                self.glyph(
+                    rect(body + width - 75., y + 41., 55., 58.),
+                    467,
+                    "Oublier",
+                    "trash",
+                );
+            }
+            let b = self.hit(rect(body, y + 161., width, 121.), 290, "Ajouter une source");
+            let card = panel(b, rect(0., 0., width, 121.), 0xffffff, 0.057, 25.);
+            stroke(card, INK, 0.20, 1.);
+            panel(b, rect(21., 22., 78., 78.), 0x53cff6, 0.18, 20.);
+            image(b, rect(42., 43., 36., 36.), symbol("plus", 0x31eaff), true);
+            label(
+                b,
+                rect(121., 26., 760., 41.),
+                "Ajouter une source",
+                26.,
+                0.48,
+                INK,
+            );
+            label(
+                b,
+                rect(121., 68., 804., 32.),
+                "Xtream Codes ou URL M3U",
+                21.,
+                0.08,
+                MUTE,
+            );
+            image(
+                b,
+                rect(width - 41., 48., 22., 22.),
+                symbol("chevron.right", MUTE),
+                true,
+            );
+            lines(c,rect(body+7.,y+296.,width-10.,46.),"Les identifiants restent sur cet appareil, dans le stockage choisi pour chaque source.",18.,0.05,MUTE,1);
+            return;
+        }
+        if section == 1 {
+            panel(c, rect(body, y, width, 220.), 0, 0.36, 26.);
+            label(
+                c,
+                rect(body + 23., y + 15., 650., 42.),
+                "Couleur de la sélection",
+                29.,
+                0.53,
+                INK,
+            );
+            label(c,rect(body+23.,y+56.,width-46.,38.),"Le cadre de la chaîne, de la jaquette ou du bouton sélectionné, sur tous les écrans.",20.,0.06,MUTE);
+            let pitch = (width - 46.) / 8.;
+            for (i, (name, col)) in COLORS.iter().enumerate() {
+                let b = self.hit(
+                    rect(body + 23. + i as f64 * pitch, y + 102., pitch - 10., 97.),
+                    820 + i as isize,
+                    name,
+                );
+                panel(
+                    b,
+                    rect(0., 0., pitch - 10., 97.),
+                    INK,
+                    if i == self.library.settings.color {
+                        0.18
+                    } else {
+                        0.06
+                    },
+                    16.,
+                );
+                stroke(
+                    panel(b, rect(19., 11., pitch - 48., 44.), 0x111721, 0.92, 8.),
+                    *col,
+                    1.,
+                    4.,
+                );
+                center(lines(
+                    b,
+                    rect(0., 61., pitch - 10., 28.),
+                    name,
+                    18.,
+                    0.16,
+                    INK,
+                    1,
+                ));
+            }
+            panel(c, rect(body, y + 245., width, 213.), 0, 0.36, 26.);
+            label(
+                c,
+                rect(body + 23., y + 267., 650., 42.),
+                "Thème",
+                29.,
+                0.53,
+                INK,
+            );
+            label(
+                c,
+                rect(body + 23., y + 313., width - 46., 36.),
+                "Le thème du dock et des fenêtres, pour tous les écrans ou écran par écran.",
+                20.,
+                0.06,
+                MUTE,
+            );
+            self.line_choice(
+                rect(body + 24., y + 369., 520., 58.),
+                "Essayer en plein écran",
+                202,
+                "arrow.up.left.and.arrow.down.right",
+                desktop::TEAL,
+                false,
+            );
+            return;
+        }
+        let s = &self.library.settings;
+        let choices = match section {
+            2 => vec![
+                (
+                    206,
+                    format!(
+                        "Aperçu du direct     ·     {}",
+                        ["Automatique", "Actif", "Inactif"][s.preview % 3]
+                    ),
+                ),
+                (
+                    207,
+                    format!(
+                        "Délai de l’aperçu     ·     {} s",
+                        [1, 2, 4, 8][s.preview_delay % 4]
+                    ),
+                ),
+                (240, "Marges du téléviseur".into()),
+                (239, "Espacement des vignettes".into()),
+                (238, "Sens de défilement".into()),
+                (243, "Replier le volet gauche".into()),
+            ],
+            3 => vec![
+                (
+                    244,
+                    format!("Liquid Glass     ·     {}", state(s.liquid_glass)),
+                ),
+                (241, "Ordre des destinations".into()),
+                (
+                    234,
+                    format!(
+                        "Emplacement     ·     {}",
+                        ["Bas", "Haut", "Gauche", "Droite", "Masqué"][s.edge % 5]
+                    ),
+                ),
+                (235, format!("Loupe     ·     {}/5", s.loupe % 5 + 1)),
+                (
+                    236,
+                    format!(
+                        "Sélection     ·     {}",
+                        ["Contour", "Halo", "Soulevé"][s.focus % 3]
+                    ),
+                ),
+                (
+                    208,
+                    format!(
+                        "Titres récents dans le dock     ·     {}",
+                        state(s.show_recent)
+                    ),
+                ),
+                (202, "Thème et fonds".into()),
+            ],
+            4 => vec![
+                (203, "Mode souris, pointeur et touches".into()),
+                (250, format!("Mode souris     ·     {}", state(s.pointer))),
+                (
+                    209,
+                    format!("Retour direct     ·     {}", state(s.back_direct)),
+                ),
+            ],
+            5 => vec![
+                (
+                    53,
+                    format!("Lecteur     ·     {}", ENGINES[self.library.engine % 3]),
+                ),
+                (200, "Options de lecture".into()),
+                (
+                    62,
+                    format!(
+                        "Image vive VLC     ·     {}",
+                        state(self.library.data.enhance)
+                    ),
+                ),
+                (
+                    211,
+                    format!("Décodage matériel     ·     {}", state(s.hardware)),
+                ),
+                (
+                    213,
+                    format!("Adapter au contenu     ·     {}", state(s.display_match)),
+                ),
+            ],
+            6 => vec![
+                (201, "Tous les réglages réseau".into()),
+                (
+                    220,
+                    format!(
+                        "Profil     ·     {}",
+                        ["Zapping rapide", "Équilibré", "Connexion instable"][s.profile % 3]
+                    ),
+                ),
+                (221, format!("Cache     ·     {} ms", s.cache)),
+                (
+                    228,
+                    format!(
+                        "Format TV     ·     {}",
+                        ["Auto", "HLS", "MPEG-TS"][s.live_format % 3]
+                    ),
+                ),
+            ],
+            7 => vec![
+                (214, format!("Audio     ·     {}", LANGS[s.audio % 10])),
+                (
+                    215,
+                    format!(
+                        "Sous-titres     ·     {}",
+                        if s.captions {
+                            LANGS[s.subtitles % 10]
+                        } else {
+                            "Inactifs"
+                        }
+                    ),
+                ),
+                (
+                    216,
+                    format!("Mémoriser les pistes     ·     {}", state(s.remember)),
+                ),
+                (217, "Oublier les choix de pistes".into()),
+                (200, "Synchronisation et paramètres du lecteur".into()),
+            ],
+            8 => vec![
+                (
+                    24,
+                    format!("Profils et sauvegarde     ·     {}", self.library.name),
+                ),
+                (21, "Mes listes".into()),
+                (204, format!("Historique     ·     {}", state(s.history))),
+                (205, "Effacer l’historique…".into()),
+                (15, "Récents".into()),
+                (68, "Raccourcis du dock".into()),
+            ],
+            _ => vec![
+                (
+                    60,
+                    format!(
+                        "Actualiser le catalogue     ·     {} éléments",
+                        self.catalog.items.len()
+                    ),
+                ),
+                (
+                    200,
+                    format!(
+                        "Lecture     ·     {}",
+                        if is_hd() {
+                            "Surveillance HD"
+                        } else {
+                            "Apple TV 4K"
+                        }
+                    ),
+                ),
+                (201, format!("Réseau     ·     {} ms", s.cache)),
+                (17, "Sources et stockage".into()),
+            ],
+        };
+        for (i, (tag, text)) in choices.iter().enumerate() {
+            self.line_choice(
+                rect(
+                    body,
+                    y + if section == 3 { 83. } else { 96. } * i as f64,
+                    width,
+                    if section == 3 { 69. } else { 78. },
+                ),
+                text,
+                *tag,
+                SECTIONS[section].1,
+                desktop::TEAL,
+                false,
+            );
+        }
+    }
+}

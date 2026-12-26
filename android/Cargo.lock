@@ -216,14 +216,21 @@ dependencies = [
 
 [[package]]
 name = "dock-android"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
+ "base64 0.22.1",
+ "chrono",
  "dock-core",
  "dock-playback",
+ "flate2",
  "jni",
  "libc",
  "ndk-sys",
+ "reqwest",
+ "ring",
+ "serde",
  "serde_json",
+ "zeroize",
 ]
 
 [[package]]

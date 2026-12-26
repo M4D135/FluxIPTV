@@ -1,0 +1,796 @@
+use super::*;
+use std::collections::BTreeSet;
+
+impl Tv {
+    fn text(&self, n: usize) -> String {
+        rust_string(o!(self.fields[n], "text"))
+    }
+    fn connect_source(&mut self) {
+        self.remember_draft();
+        let mut raw = self.text(0);
+        if !raw.contains("://") && !raw.trim().is_empty() {
+            raw = format!("https://{}", raw.trim())
+        }
+        let (username, password) = if self.desk.playlist {
+            (String::new(), String::new())
+        } else {
+            (self.text(1), self.text(2))
+        };
+        let guide = if self.desk.custom_guide {
+            self.text(4).trim().to_string()
+        } else {
+            String::new()
+        };
+        let http = |s: &str| {
+            url::Url::parse(s).is_ok_and(|v| {
+                matches!(v.scheme(), "http" | "https")
+                    && v.has_host()
+                    && v.username().is_empty()
+                    && v.password().is_none()
+            })
+        };
+        let source = match Source::parse(raw.trim()) {
+            Ok(s) if username.is_empty() && password.is_empty() => s,
+            Ok(Source::Playlist(server))
+                if !username.is_empty() && !password.is_empty() && http(&server) =>
+            {
+                Source::Xtream {
+                    server: server.trim_end_matches('/').into(),
+                    username,
+                    password,
+                }
+            }
+            _ => return self.notice("Vérifiez l’adresse et les deux champs Xtream."),
+        };
+        if !guide.is_empty() && !http(&guide) {
+            return self.notice("Adresse de guide invalide.");
+        }
+        let name = valid_name(&self.text(3))
+            .unwrap_or_else(|| format!("Ma liste {}", self.sources.entries.len() + 1));
+        self.load(vault::Saved::new(
+            name,
+            source,
+            (!guide.is_empty()).then_some(guide),
+        ))
+    }
+    fn trailer(&mut self) {
+        let Some(url) = self.metadata.as_ref().and_then(|v| v.trailer.clone()) else {
+            return;
+        };
+        let Ok(parsed) = url::Url::parse(&url) else {
+            return;
+        };
+        if matches!(
+            parsed.host_str(),
+            Some("youtube.com" | "www.youtube.com" | "youtu.be" | "m.youtube.com")
+        ) {
+            let app = o!(class("UIApplication"), "sharedApplication");
+            let link = o!(class("NSURL"),"URLWithString:",Obj=>string(&url));
+            if send!(app,"canOpenURL:",Obj=>link;bool) {
+                v!(app,"openURL:options:completionHandler:",Obj=>link,Obj=>o!(class("NSDictionary"),"dictionary"),Obj=>NIL);
+            } else {
+                self.notice("Installez YouTube pour voir cette bande-annonce.")
+            }
+            return;
+        }
+        let title = format!("Bande-annonce · {}", self.item().title);
+        self.desk.trailer = Some(Item {
+            title,
+            url,
+            id: "trailer".into(),
+            kind: Kind::Movie,
+            ..Default::default()
+        });
+        self.start_video(true);
+    }
+    fn open_list(&mut self, idx: usize) {
+        self.remember_place();
+        let d = &mut self.desk;
+        d.nav.visit(14);
+        d.current = 14;
+        d.tab = 4;
+        d.search.clear();
+        d.group = None;
+        d.facet = None;
+        d.list = Some(idx);
+        self.open_results(true, 100);
+    }
+    fn shortcut(&mut self, n: usize) {
+        if let Some(&id) = self.desk.quick.get(n) {
+            self.open_title(id, true);
+            if self.catalog.items[id].kind == Kind::Series && self.catalog.items[id].url.is_empty()
+            {
+                self.desk.shortcut = self.library.episode_pins.get(&self.catalog_key()).cloned();
+                self.open_episodes()
+            }
+        }
+    }
+    fn save_assignment(&mut self) {
+        let key = self.catalog_key();
+        if self.desk.assign_fav != self.library.data.favorites.contains(&key) {
+            self.library.data.favorite(&key);
+        }
+        if self.desk.assign_dock != self.library.pinned.contains(&key) {
+            self.library.toggle_pin(key.clone());
+        }
+        if self.desk.assign_dock && self.episode.is_some() {
+            let id = item_key(&self.source_id, self.item());
+            self.library.episode_pins.insert(key.clone(), id);
+        } else {
+            self.library.episode_pins.remove(&key);
+        }
+        for (l, on) in self.library.lists.iter_mut().zip(&self.desk.assign) {
+            if l.ids.contains(&key) != *on {
+                l.toggle(key.clone());
+            }
+        }
+        self.persist();
+        self.back()
+    }
+    fn update_parent(&mut self, parent: Option<usize>) {
+        if !self.library.move_list(self.desk.editing, parent) {
+            return self.notice("Déplacement impossible. Quatre niveaux au maximum, sans boucle.");
+        }
+        if let Some(n) = parent {
+            let mut p = n;
+            while let Some(up) = self.library.lists[p].parent {
+                p = up
+            }
+            self.library.lists[p].pinned = true;
+        }
+        self.persist();
+        self.back()
+    }
+    fn switch_profile(&mut self, name: &str, child: bool) {
+        if !self.library.switch(name, child) {
+            return self.notice("Nom de profil invalide ou limite de douze profils atteinte.");
+        }
+        self.persist();
+        self.reset_profile()
+    }
+    fn reset_profile(&mut self) {
+        self.fetch_info = None;
+        self.metadata = None;
+        self.desk = Desk::default();
+        self.desk.theme_space = 6;
+        self.desk.cursor = Point { x: 960., y: 540. };
+        self.desk.counts = self.index.kind_count;
+        self.matches = (0..self.catalog.items.len())
+            .filter(|&i| {
+                self.library
+                    .permits(&self.source_id, &self.catalog.items[i])
+            })
+            .collect();
+        if self.library.child || !self.library.hidden.is_empty() {
+            self.desk.counts = [self.matches.len(), 0, 0, 0];
+            for &i in &self.matches {
+                self.desk.counts[match self.catalog.items[i].kind {
+                    Kind::Live => 1,
+                    Kind::Movie => 2,
+                    _ => 3,
+                }] += 1;
+            }
+        }
+        self.home();
+    }
+    fn code(&mut self) {
+        let pin = self.text(0);
+        v!(self.fields[0],"setText:",Obj=>string(""));
+        if self.desk.locked_until > now() {
+            return self.notice("Trop d’essais. Réessayez dans quelques instants.");
+        }
+        if self.desk.screen == Panel::Pin && !self.library.child {
+            if testing() {
+                return self.notice("Modification du code désactivée pendant les tests.");
+            }
+            if !vault::set_pin(&pin) {
+                return self.notice("Code invalide. Saisissez quatre à huit chiffres.");
+            }
+            self.back();
+            return self.notice("Code parental enregistré.");
+        }
+        if !vault::pin_matches(&pin) {
+            self.desk.attempts += 1;
+            if self.desk.attempts >= 3 {
+                self.desk.attempts = 0;
+                self.desk.locked_until = now() + 30;
+                return self.notice("Trois essais incorrects. Réessayez dans 30 secondes.");
+            }
+            return self.notice("Code incorrect.");
+        }
+        self.desk.attempts = 0;
+        if self.desk.new_pin && !self.library.child {
+            self.desk.screen = Panel::Pin;
+            self.draw(291)
+        } else if let Some(name) = self.desk.pin_target.take() {
+            self.switch_profile(&name, false);
+        }
+    }
+    pub fn confirm(&mut self, kind: isize) {
+        self.desk.confirm = kind;
+        self.go(
+            if kind == 274 {
+                Panel::ConfirmRestore
+            } else {
+                Panel::Delete
+            },
+            40,
+        )
+    }
+    fn portable(&mut self) {
+        if testing() {
+            return self.notice("Les essais sont isolés du stockage.");
+        }
+        let value = backup::export(
+            &self.library,
+            self.source.as_ref(),
+            &self.catalog,
+            &self.source_id,
+            &self.index,
+            now() as u64,
+        );
+        match value {
+            Ok(data) if vault::store("portable.v1", &data) => {
+                self.notice("Copie portable v1 validée et conservée sur cette Apple TV.")
+            }
+            Ok(_) => self.notice("Copie trop volumineuse. Les profils restent inchangés."),
+            Err(e) => self.notice(&e),
+        }
+    }
+    fn restore_portable(&mut self) {
+        let data = vault::raw("portable.v1");
+        match backup::restore(
+            data.as_bytes(),
+            self.source.as_ref(),
+            &self.catalog,
+            &self.source_id,
+            &self.index,
+        ) {
+            Ok((_lib, n)) if n > 0 => {
+                self.notice("Source différente ou titres manquants. Profils inchangés.")
+            }
+            Ok((lib, _)) if lib.others.values().any(|p| p.child) && !vault::pin_set() => {
+                self.notice("Créez un code parental avant de restaurer un profil enfant.")
+            }
+            Ok((lib, _)) if !testing() && lib.save() => {
+                self.library = lib;
+                self.reset_profile();
+                self.notice("Profils restaurés depuis la copie v1.")
+            }
+            Ok(_) => self.notice("Espace insuffisant. Les profils restent inchangés."),
+            Err(_) => self.notice("Aucune copie portable v1 valide sur cette Apple TV."),
+        }
+    }
+    fn confirmed(&mut self) {
+        match self.desk.confirm {
+            205 => self.library.clear_history(),
+            283 if !self.library.child => return self.restore_portable(),
+            274 if !self.library.child => {
+                if let Some(lib) = vault::defaults("snapshot.v1") {
+                    self.library = lib;
+                    self.persist();
+                    return self.reset_profile();
+                }
+                return self.notice("Aucune sauvegarde valide sur cette Apple TV.");
+            }
+            61 if !self.library.child => {
+                let Some(idx) = self.desk.source_edit.take() else {
+                    return;
+                };
+                let active =
+                    self.sources.entries.get(idx).is_some_and(|e| {
+                        Some(e.source.id()) == self.source.as_ref().map(Source::id)
+                    });
+                if !self.sources.forget(idx) {
+                    return self.notice("Impossible de modifier le trousseau.");
+                }
+                if active {
+                    self.source = None;
+                    self.source_id.clear();
+                    self.source_name.clear();
+                    self.guide_override = None;
+                    self.install(Default::default(), Default::default());
+                    self.desk = Desk::default();
+                    self.desk.screen = Panel::Connect;
+                    return self.draw(291);
+                }
+                self.desk.editing = 0;
+            }
+            384 => {
+                self.library.remove_list(self.desk.editing);
+                self.desk.nav.positions.clear();
+                self.desk.list = None;
+                self.desk.editing = 0;
+                self.desk.stack.pop();
+            }
+            _ => return,
+        }
+        self.persist();
+        self.back();
+    }
+    fn choose(&mut self, n: usize, tag: isize) {
+        if n >= self.rows() {
+            return;
+        }
+        match self.desk.screen {
+            Panel::Browse => self.open_title(self.matches[n], self.desk.tab == 1),
+            Panel::Groups => {
+                let q = self.desk.group_query.to_lowercase();
+                self.desk.group = self
+                    .desk
+                    .groups
+                    .iter()
+                    .filter(|(s, _)| s.to_lowercase().contains(&q))
+                    .nth(n)
+                    .map(|(s, _)| s.clone());
+                self.open_results(true, 100);
+            }
+            Panel::Facets => {
+                self.desk.facet = Some(self.desk.facets[n].0.into());
+                self.desk.group = None;
+                self.open_results(true, 100);
+                self.persist();
+            }
+            Panel::Guide => {
+                self.program = n;
+                self.go(Panel::Programme, 355);
+            }
+            Panel::Assign => {
+                self.desk.assign[n] = !self.desk.assign[n];
+                self.draw(tag)
+            }
+            Panel::Profiles => {
+                let name = self.library.others.keys().nth(n).unwrap().clone();
+                if self.library.child {
+                    self.desk.pin_target = Some(name);
+                    self.desk.new_pin = false;
+                    self.go(Panel::Authorize, 291)
+                } else {
+                    self.switch_profile(&name, false)
+                }
+            }
+            Panel::ChildPermissions if !self.library.child => {
+                let key = self.catalog_key();
+                let p = self.library.others.values_mut().nth(n).unwrap();
+                if p.child {
+                    if !p.allowed.remove(&key) {
+                        p.allowed.insert(key);
+                    }
+                    self.persist();
+                    self.draw(tag)
+                }
+            }
+            Panel::Hidden => {
+                let key = digest(&format!(
+                    "{}/{}",
+                    self.source_id, self.desk.hidden_groups[n]
+                ));
+                if !self.library.hidden.remove(&key) {
+                    self.library.hidden.insert(key);
+                }
+                self.persist();
+                self.draw(tag)
+            }
+            Panel::Sources if !self.library.child => {
+                self.save_source = true;
+                match self.desk.editing {
+                    1 => {
+                        self.desk.source_edit = Some(n);
+                        self.go(Panel::Connect, 291);
+                    }
+                    2 => {
+                        self.desk.source_edit = Some(n);
+                        self.confirm(61);
+                    }
+                    _ => {
+                        self.desk.source_edit = None;
+                        self.load(self.sources.entries[n].clone());
+                    }
+                }
+            }
+            Panel::Lists => {
+                if self.desk.editing == 1 {
+                    self.desk.editing = n;
+                    self.go(Panel::ListSettings, 29);
+                } else {
+                    self.open_list(n)
+                }
+            }
+            Panel::ChangeParent => self.update_parent(Some(n)),
+            Panel::Folders => {
+                let folder = self.children()[n];
+                self.desk.folder = Some(folder);
+                self.desk.extra_page = 0;
+                if self.children().is_empty() {
+                    self.open_list(folder)
+                } else {
+                    self.draw(377)
+                }
+            }
+            Panel::Shortcuts => self.shortcut(n),
+            _ => {}
+        }
+    }
+    pub fn select(&mut self, tag: isize) {
+        if self.player.is_some() || self.cinema.waiting {
+            return;
+        }
+        if self.pending.is_some() {
+            if tag == 40 {
+                self.back()
+            }
+            return;
+        }
+        self.note.clear();
+        if self.library.child
+            && matches!(tag,1..=4|17|60|61|270..=274|280|282|283|290|296|297|362|379)
+        {
+            self.notice("Passez à un profil adulte pour cette action.");
+            return;
+        }
+        match tag {
+            1 => self.connect_source(),
+            2 => {
+                self.save_source = !self.save_source;
+                v!(self.control(2),"setTitle:forState:",Obj=>string(self.memory_text()),usize=>0);
+            }
+            3 => {
+                self.desk.source_edit = None;
+                self.demo()
+            }
+            4 | 17 => {
+                self.desk.editing = 0;
+                self.switch(17)
+            }
+            8 | 40 => self.back(),
+            9..=16 | 66..=68 => self.switch(tag),
+            19 => self.setup_guide(),
+            21 => {
+                self.desk.editing = 0;
+                self.go(Panel::Lists, 29)
+            }
+            23 => {
+                let key = self.catalog_key();
+                self.desk.assign_fav = self.library.data.favorites.contains(&key);
+                self.desk.assign_dock = self.library.pinned.contains(&key);
+                self.desk.assign = self
+                    .library
+                    .lists
+                    .iter()
+                    .map(|l| l.ids.contains(&key))
+                    .collect();
+                self.go(Panel::Assign, 370)
+            }
+            24 => self.go(Panel::Profiles, if self.library.child { 100 } else { 29 }),
+            26 => self.go(Panel::Description, 40),
+            27 => self.trailer(),
+            30 => self.search_field(),
+            31 => {
+                self.desk.group_query.clear();
+                self.refresh_groups();
+                self.go(Panel::Groups, 32);
+            }
+            32 => {
+                self.desk.group = None;
+                self.open_results(true, 100)
+            }
+            33 => self.go(Panel::Facets, 363),
+            34 => {
+                self.library.settings.alpha = !self.library.settings.alpha;
+                self.persist();
+                self.open_results(true, 100)
+            }
+            35 => {
+                self.library.settings.hide_sidebar = !self.library.settings.hide_sidebar;
+                self.persist();
+                self.draw(35)
+            }
+            36 => {
+                self.desk.search.clear();
+                self.desk.group = None;
+                self.desk.list = None;
+                self.desk.facet = None;
+                self.open_results(true, 100)
+            }
+            41 | 42 => self.page(tag == 42, 100),
+            50 | 52 => {
+                if self.item().kind == Kind::Series && self.item().url.is_empty() {
+                    self.open_episodes()
+                } else {
+                    self.start_video(tag == 52)
+                }
+            }
+            51 => {
+                let key = self.catalog_key();
+                self.library.data.favorite(&key);
+                self.persist();
+                self.draw(51);
+            }
+            53 => {
+                self.library.engine = (self.library.engine + 1) % 3;
+                self.persist();
+                self.draw(53);
+            }
+            54 => self.guide_request(),
+            900..=944 if self.desk.screen == Panel::Episodes => self.clip_action(tag),
+            55 | 56 => {
+                let idx = self.desk.clip;
+                if let Some(n) = episode_start(&self.episodes, idx, tag == 56) {
+                    self.select_clip(n);
+                    self.draw(50)
+                } else {
+                    self.notice("Aucune autre saison dans cette direction.")
+                }
+            }
+            57 => {
+                self.library.settings.autoplay = !self.library.settings.autoplay;
+                self.persist();
+                self.draw(57)
+            }
+            59 => {
+                let id = self.catalog_key();
+                if !self.library.watched.remove(&id) {
+                    self.library.watched.insert(id);
+                }
+                self.persist();
+                self.draw(59)
+            }
+            60 => {
+                self.desk.source_edit = None;
+                if let Some(source) = self.source.clone() {
+                    self.load(vault::Saved::new(
+                        self.source_name.clone(),
+                        source,
+                        self.guide_override.clone(),
+                    ))
+                } else {
+                    self.demo()
+                }
+            }
+            62..=65 => {
+                let data = &mut self.library.data;
+                match tag {
+                    62 => data.enhance = !data.enhance,
+                    63 => data.delay_ms = data.delay_ms.saturating_sub(50).max(-3000),
+                    64 => data.delay_ms = data.delay_ms.saturating_add(50).min(3000),
+                    _ => {
+                        data.delay_ms = 0;
+                        data.enhance = false;
+                    }
+                }
+                self.persist();
+                self.draw(tag)
+            }
+            69 => self.go(Panel::Shortcuts, 100),
+            100..=139 => {
+                let slots = self.slots();
+                let p = if self.desk.screen == Panel::Browse {
+                    self.desk.page
+                } else {
+                    self.desk.extra_page
+                };
+                self.choose(p * slots + (tag - 100) as usize, tag)
+            }
+            200..=268 => self.setting(tag),
+            270 | 271 => {
+                if tag == 271 && !vault::pin_set() {
+                    return self.notice("Créez d’abord un code parental.");
+                }
+                let name = self.text(0);
+                if self
+                    .library
+                    .others
+                    .keys()
+                    .chain(std::iter::once(&self.library.name))
+                    .any(|n| n.to_lowercase() == name.trim().to_lowercase())
+                {
+                    return self.notice("Ce profil existe déjà.");
+                }
+                self.switch_profile(&name, tag == 271)
+            }
+            272 => {
+                self.desk.pin_target = None;
+                self.desk.new_pin = true;
+                self.go(
+                    if vault::pin_set() {
+                        Panel::Authorize
+                    } else {
+                        Panel::Pin
+                    },
+                    291,
+                )
+            }
+            273 => {
+                if !testing() && vault::persist("snapshot.v1", &self.library) {
+                    self.notice("Profils sauvegardés localement.")
+                } else {
+                    self.notice("Sauvegarde impossible.")
+                }
+            }
+            282 => self.portable(),
+            274 | 283 | 384 => self.confirm(tag),
+            280 => self.go(Panel::ChildPermissions, 100),
+            281 => self.code(),
+            290 => {
+                self.save_source = true;
+                self.desk.source_edit = None;
+                self.desk.draft = None;
+                self.desk.custom_guide = false;
+                self.desk.playlist = false;
+                self.go(Panel::Connect, 291);
+            }
+            296 | 297 | 367 => {
+                let mode = if tag == 297 { 2 } else { 1 };
+                self.desk.editing = if self.desk.editing == mode { 0 } else { mode };
+                self.draw(tag)
+            }
+            311..=315 if !self.library.child => {
+                self.remember_draft();
+                match tag {
+                    311 | 312 => self.desk.playlist = tag == 312,
+                    313 | 314 => {
+                        self.library.settings.live_format = if tag == 313 { 1 } else { 2 };
+                        self.persist()
+                    }
+                    _ => self.desk.custom_guide = !self.desk.custom_guide,
+                }
+                self.draw(tag)
+            }
+            350 | 351 => {
+                if tag == 350 {
+                    self.desk.extra_page = self.desk.extra_page.saturating_sub(1)
+                } else {
+                    self.desk.extra_page += 1
+                }
+                self.draw(tag)
+            }
+            352..=354 => self.seek_guide([0, -1, 1][(tag - 352) as usize]),
+            355 => self.start_video(false),
+            356 => {
+                let item = &self.catalog.items[self.selection];
+                let p = &self.schedule()[self.program];
+                if let Some(url) = self
+                    .source
+                    .as_ref()
+                    .and_then(|s| dock_core::replay_url(s, item, p, now()))
+                {
+                    self.replay = Some(Item {
+                        url,
+                        kind: Kind::Movie,
+                        id: format!("{}-archive-{}", item.id, p.start),
+                        title: p.title.clone(),
+                        description: p.description.clone(),
+                        logo: item.logo.clone(),
+                        group: item.title.clone(),
+                        ..Default::default()
+                    });
+                    self.go(Panel::Detail, 50)
+                } else {
+                    self.notice("Cette émission n’est plus disponible en replay.")
+                }
+            }
+            357 | 358 => {
+                if let Some(id) = next_live(
+                    &self.catalog,
+                    &self.matches,
+                    self.selection,
+                    if tag == 357 { -1 } else { 1 },
+                ) {
+                    self.selection = id;
+                    self.guide_request();
+                }
+            }
+            361 => {
+                self.desk.group_query = self.text(0);
+                self.refresh_groups();
+                self.desk.extra_page = 0;
+                self.draw(361)
+            }
+            362 => {
+                self.desk.hidden_groups = self
+                    .catalog
+                    .items
+                    .iter()
+                    .filter(|v| !v.group.is_empty())
+                    .map(|v| v.group.as_str())
+                    .collect::<BTreeSet<_>>()
+                    .into_iter()
+                    .map(String::from)
+                    .collect();
+                self.go(Panel::Hidden, 100)
+            }
+            363 => {
+                self.desk.facet = None;
+                self.desk.group = None;
+                self.open_results(true, 100);
+                self.persist();
+            }
+            365 | 366 => {
+                let name = self.text(0);
+                let Some(idx) = self.library.add_list(&name, None) else {
+                    return self.notice("Nom de liste invalide, déjà utilisé ou limite atteinte.");
+                };
+                self.library.lists[idx].pinned = tag == 366;
+                if self.desk.screen == Panel::Assign {
+                    self.desk.assign.push(true)
+                }
+                self.persist();
+                self.desk.extra_page = idx / PAGE;
+                self.draw(100 + (idx % PAGE) as isize)
+            }
+            370 => {
+                self.desk.assign_fav = !self.desk.assign_fav;
+                self.draw(370)
+            }
+            371 => {
+                self.desk.assign_dock = !self.desk.assign_dock;
+                self.draw(371)
+            }
+            372 => self.save_assignment(),
+            375 => self.update_parent(None),
+            376 => {
+                if let Some(n) = self.desk.folder {
+                    self.desk.folder = self.library.lists[n].parent;
+                    self.desk.extra_page = 0;
+                    self.draw(100)
+                } else {
+                    self.back()
+                }
+            }
+            377 => {
+                if let Some(i) = self.desk.folder {
+                    self.open_list(i)
+                }
+            }
+            378 => {
+                self.desk.folder = None;
+                self.go(Panel::Folders, 100)
+            }
+            379 => {
+                self.library.hidden.clear();
+                self.persist();
+                self.draw(379)
+            }
+            380 => {
+                let Some(name) = valid_name(&self.text(0)) else {
+                    return self.notice("Nom de liste invalide.");
+                };
+                if self.library.lists.iter().enumerate().any(|(i, l)| {
+                    i != self.desk.editing && name.to_lowercase() == l.name.to_lowercase()
+                }) {
+                    return self.notice("Ce nom est déjà utilisé.");
+                }
+                self.library.lists[self.desk.editing].name = name;
+                self.persist();
+                self.draw(380)
+            }
+            381 | 383 => {
+                let l = &mut self.library.lists[self.desk.editing];
+                if tag == 381 {
+                    l.pinned = !l.pinned
+                } else {
+                    l.icon = (l.icon + 1) % presentation::FOLDER_ICONS.len()
+                }
+                self.persist();
+                self.draw(tag)
+            }
+            382 => self.go(Panel::ChangeParent, 375),
+            385 => self.open_list(self.desk.editing),
+            399 => self.confirmed(),
+            400..=449 | 460..=489 | 600..=610 => self.catalogue_action(tag),
+            700..=709 => {
+                if let Some(&id) = self.layout.list.get((tag - 700) as usize) {
+                    self.open_title(id, true)
+                }
+            }
+            800..=809 => self.settings_section((tag - 800) as usize),
+            820..=827 => {
+                self.library.settings.color = (tag - 820) as usize;
+                self.persist();
+                self.draw(tag)
+            }
+            500..=509 => self.shortcut((tag - 500) as usize),
+            _ => {}
+        }
+    }
+}

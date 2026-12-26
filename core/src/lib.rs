@@ -407,3 +407,7 @@ pub fn channel_programmes(source: &Source, channel: &Item) -> Result<Vec<Program
 
 mod guide;
 pub use guide::{load_guide, parse_xmltv, replay_url, Guide, Programme};
+
+mod locale;
+pub use locale::{country, country_name, language, language_name, locale_index, title_label};
+pub mod portable;

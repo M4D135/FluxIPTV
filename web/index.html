@@ -1,77 +1,231 @@
 <!doctype html>
 <html lang="fr">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="referrer" content="no-referrer">
-<title>Dock IPTV · Web</title>
-<style>
-*{box-sizing:border-box}
-:root{color-scheme:dark;--text:#eef6fa;--muted:#a4b8ce;--accent:#6af0ce;--card:#122338;--edge:#304863}
-body{margin:0;background:radial-gradient(ellipse at 70% -30%,#183953,transparent 58%),#091422;color:var(--text);font:clamp(16px,1.4vw,25px)/1.45 system-ui,sans-serif}
-main{width:93%;max-width:1850px;margin:2.5vh auto}
-header,nav,.line,.controls{display:flex;align-items:center;gap:.55rem;flex-wrap:wrap}
-header{margin-bottom:1em;justify-content:space-between}
-h1,h2,p{margin:0}h1{letter-spacing:-.06em;font-size:1.55em}h1 span{color:var(--accent)}
-h2{font-size:1.15em;overflow-wrap:anywhere}
-small,p,.hint{color:var(--muted);font-size:.87em}
-button,input,.card{border:1px solid var(--edge);background:var(--card);border-radius:.7rem;color:inherit;font:inherit;min-width:0}
-button,input{padding:.52em .87em}
-button{cursor:pointer;transition:background .12s}
-button:hover{background:#284361}
-button.active,.primary{background:var(--accent);color:#082923;font-weight:650}
-:focus{outline:3px solid #ffc965;outline-offset:3px}
-input{background:#0b192a;flex:1}
-input::placeholder{color:#96aac0}
-.line{margin:.75em 0}
-#address{min-width:14em}
-#status{min-height:1.5em;margin-block:.6em;overflow-wrap:anywhere}
-.layout{display:grid;grid-template-columns: minmax(0,43fr) minmax(0,57fr);gap:1.05em;align-items:start}
-.card{padding:1em}
-nav{font-size:.84em;margin:.2em 0 .85em}
-nav button{padding:.5em .7em}
-#list{display:grid;gap:.5em;max-height:46vh;overflow:auto;scrollbar-color:#506985 transparent;padding:.35em}
-#list button{display:flex;align-items:center;text-align:left;gap:.8em;width:100%;background:#0d1b2e}
-#list button:hover,#list .chosen{background:#184059;border-color:var(--accent)}
-#list button span{min-width:0;flex:1}
-#list button strong,#list button small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#list button strong{font-weight:550}
-#list button b{font:600 .85em monospace;color:#f8cc77}
-#pages{justify-content:space-between;font-size:.85em;margin-bottom:0}
-.screen{background:black;position:relative;aspect-ratio:16/9;overflow:hidden;border-radius:.5em;margin-bottom:1em}
-video,#bars{position:absolute;inset:0;width:100%;height:100%}
-[hidden]{display:none!important}
-#bars{background:repeating-linear-gradient(90deg,#f3f3f3 0 14.28%,#eac847 14.28% 28.57%,#64dfd8 28.57% 42.85%,#4bbd89 42.85% 57.14%,#ce70c8 57.14% 71.42%,#e65d57 71.42% 85.71%,#466cd9 85.71% 100%)}
-#bars:before{content:"";position:absolute;bottom:0;height:30%;width:100%;background:linear-gradient(90deg,#151515,#fff)}
-#bars:after{content:"";position:absolute;inset:0;width:3px;background:white;box-shadow:0 0 3px #222;animation:sweep 3s linear infinite alternate}
-@keyframes sweep{to{left:99%}}
-#bars div{position:absolute;inset:50% auto auto 50%;transform:translate(-50%,-50%);background:#071527ed;text-align:center;padding:.5em 1.2em;border-radius:.45em;white-space:nowrap}
-#bars div span{display:block;font-weight:650}
-#detail{margin:.4em 0 .8em;max-height:6em;overflow:auto;overflow-wrap:anywhere}
-.controls button{font-size:.86em}
-.hint{margin-top:1em}
-@media(max-width:850px){.layout{grid-template-columns:1fr}.screen{max-height:45vh}main{width:95%}.card{padding:.7em}#address{width:100%;flex-basis:100%}#list{max-height:32vh}}
-@media(prefers-reduced-motion:reduce){#bars:after{animation:none}}
-</style>
-<main>
-<header><h1>DOCK <span>IPTV</span></h1><small>Lecteur web · Rust / WebAssembly</small></header>
-<div class="line"><input id="address" type="password" autocomplete="off" spellcheck="false" aria-label="Adresse de la liste M3U" placeholder="Adresse de la liste M3U ou M3U8"><button id="open" class="primary">Charger</button><button id="local">Ouvrir un fichier</button><input id="file" type="file" accept=".m3u,.m3u8,text/plain,application/x-mpegURL" hidden></div>
-<p id="status" role="status">Initialisation du lecteur…</p>
-<div class="layout">
-<section class="card">
-<nav aria-label="Collections"><button id="all" class="active">Tout</button><button id="live">Direct</button><button id="films">Films</button><button id="series">Séries</button><button id="stars">★ Favoris</button></nav>
-<div class="line"><input id="search" type="search" placeholder="Rechercher un titre ou un groupe" aria-label="Rechercher"><button id="clear" aria-label="Effacer la recherche">×</button></div>
-<div id="list"></div>
-<div class="line" id="pages"><button id="previous" aria-label="Page précédente">‹</button><small id="count"></small><button id="next" aria-label="Page suivante">›</button></div>
-</section>
-<section class="card">
-<div class="screen"><video id="video" controls playsinline preload="none" hidden></video><div id="bars"><div><span>DOCK IPTV</span><small>Mire hors ligne · 16/9</small></div></div></div>
-<h2 id="title">Mire de contrôle</h2>
-<p id="detail">Sélectionnez un titre pour démarrer la lecture.</p>
-<div class="controls"><button id="star" hidden>☆ Favori</button><button id="pause" hidden>Lecture / pause</button><button id="fullscreen" hidden>Plein écran</button><button id="stop" hidden>Arrêter</button></div>
-</section>
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#090a0d" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Dock IPTV</title>
+<meta id="sample" content="data:video/mp4;base64,/*SAMPLE*/">
+<style>/*HISTORIC*/
+/*ILLUSTRATIONS*/
+/*PORT*/</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="clarity"><feConvolveMatrix order="3" kernelMatrix="0 -0.14 0 -0.14 1.56 -0.14 0 -0.14 0" preserveAlpha="true"/></filter></svg>
+    <a class="skip" href="#main">Aller au contenu</a>
+    <div id="wall" aria-hidden="true"></div>
+    <div id="shade" aria-hidden="true"></div>
+    <header id="home-bar" hidden>
+      <span class="pill" tabindex="0" role="button" aria-label="Changer de profil"
+        ><i data-icon="flux"></i><strong>DOCK IPTV</strong
+        ><span id="home-source"></span></span
+      ><time class="pill" id="clock"></time>
+    </header>
+    <main id="main" tabindex="-1">
+<section id="hero" class="welcome" hidden>
+<i data-icon="flux"></i><h1>Bienvenue dans Dock IPTV</h1><p>Chargez votre liste pour retrouver vos chaînes, films et séries.</p>
+<div class="welcome-types"><i data-icon="server"></i><span>Xtream Codes</span><i data-icon="link"></i><span>Lien M3U</span><i data-icon="file"></i><span>Fichier M3U</span></div>
+<span class="captioned-key"><button id="source" class="sign-key accent welcome-load" type="button" data-sign="plusbox" title="Charger une liste" aria-label="Charger une liste"><i data-icon="plusbox"></i></button><span class="key-caption" aria-hidden="true">Charger une liste</span></span>
+<a class="downloads-link" href="https://flux.estrasse.fr/applications.html" target="_blank" rel="noopener noreferrer">Télécharger Dock IPTV</a></section>
+<section class="home-name" id="home-name" hidden><h1 id="room-title"></h1><p id="room-line"></p><p id="room-story"></p></section>
+<section class="home-shelf" id="home-shelf" aria-label="Accueil" hidden><div class="home-strip" id="home-strip"></div></section>
+<section id="workspace" class="workbench catalog" hidden>
+<aside id="sidebar" class="sidebar glass">
+<div class="side-title"><div class="screen-navigation"><button id="back" class="sign-key" data-sign="back" aria-label="Retour"><i data-icon="back"></i></button><button id="home" class="sign-key" data-sign="home" aria-label="Accueil"><i data-icon="home"></i></button></div>
+<h2 class="eyebrow" id="side-title"></h2><button class="sign-key" data-sign="layout" id="collapse" aria-label="Masquer les catégories"><i data-icon="layout"></i></button></div>
+<div id="side-list"></div></aside>
+<section class="catalog-content"><div class="catalog-top">
+<button id="reveal" class="reveal" data-sign="layout" aria-label="Afficher les catégories" hidden><i data-icon="layout"></i></button>
+<div class="title-block"><h1 id="heading"></h1><small id="count"></small></div>
+<label class="catalog-search"><i data-icon="search"></i><input id="search" type="search" autocomplete="off" placeholder="Rechercher une chaîne"></label>
+<button id="advanced" class="sign-key" data-sign="search" aria-label="Recherche avancée"><i data-icon="search"></i></button>
+<button id="manage" class="sign-key" data-sign="list" aria-label="Mes listes"><i data-icon="list"></i></button>
+<button id="layout" class="sign-key" data-sign="list" aria-label="Tri et affichage"><i data-icon="list"></i></button>
+<button id="refresh" class="sign-key" data-sign="refresh" data-refresh aria-label="Actualiser"><i data-icon="refresh"></i></button>
+<button class="catalog-axis" id="axis" data-catalog-axis="true" aria-pressed="false"><i data-icon="grid"></i><span id="axis-label">Vertical</span></button>
+<button class="pill catalog-zones" id="switch-zone" aria-label="Parcourir les zones"><i data-icon="layout"></i><i data-icon="remote"></i></button></div>
+<div class="catalog-banner" id="banner" hidden></div>
+<div class="grid-stage glass"><div class="media-grid" id="list" role="listbox" aria-label="Catalogue"></div></div></section></section>
+<section id="settings-view" class="workbench settings" hidden><aside class="sidebar glass" id="settings-side"></aside><section id="preferences" class="settings-panel glass"></section></section>
+    </main>
+    <footer id="desk-bar">
+      <nav id="dock" aria-label="Dock"></nav>
+      <button
+        class="pill"
+        id="zones"
+        aria-label="Parcourir les zones"
+        title="Parcourir les zones"
+      >
+        <i data-icon="layout"></i><i data-icon="remote"></i>
+      </button>
+    </footer>
+    <dialog
+      id="source-dialog"
+      class="sheet full"
+      aria-labelledby="source-heading"
+    >
+      <div class="source-layout">
+        <section class="source-intro">
+          <i class="big-symbol" data-icon="server"></i>
+          <h1 id="source-heading">Charger une liste</h1>
+          <p>Connectez votre propre abonnement ou playlist IPTV.</p>
+          <div class="eyebrow">Type de source</div>
+          <div class="switch" aria-label="Type de source">
+            <button type="button" id="xtream" data-format="xtream" aria-pressed="true">
+              Xtream Codes</button
+            ><button type="button" id="m3u" data-format="url" aria-pressed="false">
+              URL M3U</button
+            ><button type="button" id="local" data-format="file" aria-pressed="false">
+              Fichier M3U
+            </button>
+          </div>
+          <small
+            >Les identifiants restent sur cet appareil, dans le stockage choisi pour chaque source.</small
+          >
+        </section>
+        <form id="source-form" class="glass" autocomplete="off">
+          <fieldset data-panel="xtream">
+            <label for="server">Serveur</label
+            ><input
+              id="server"
+              type="text"
+              inputmode="url"
+              autocapitalize="none"
+              enterkeyhint="next"
+              placeholder="https://serveur.exemple:port"
+              spellcheck="false"
+              autocomplete="off"
+              required
+            /><small
+              >Adresse complète, avec le port si nécessaire. Sans protocole :
+              HTTPS.</small
+            ><label for="username">Identifiant</label
+            ><input
+              id="username"
+              autocapitalize="none"
+              enterkeyhint="next"
+              placeholder="Votre identifiant"
+              required
+              autocomplete="off"
+              spellcheck="false"
+            /><label for="password">Mot de passe</label>
+            <div class="inline">
+              <input
+                type="password"
+                id="password"
+                placeholder="Votre mot de passe"
+                required
+                autocomplete="off"
+              /><button
+                type="button"
+                id="show-password"
+                aria-label="Afficher le mot de passe"
+              >
+                <i data-icon="eye"></i>
+              </button>
+            </div>
+          </fieldset>
+          <fieldset data-panel="url" hidden disabled>
+            <label for="address">Adresse de la playlist</label
+            ><input
+              type="text"
+              inputmode="url"
+              autocapitalize="none"
+              id="address"
+              placeholder="https://…"
+              required
+              autocomplete="off"
+              spellcheck="false"
+            />
+          </fieldset>
+          <fieldset data-panel="file" hidden disabled>
+            <label for="playlist">Fichier M3U</label
+            ><input
+              type="file"
+              id="playlist"
+              accept=".m3u,.m3u8,text/plain,audio/x-mpegurl"
+              required
+            />
+            <label for="source-text">Ou collez le contenu de la liste</label>
+            <textarea id="source-text" rows="3" spellcheck="false"></textarea>
+          </fieldset>
+          <div role="status" id="source-result"></div>
+          <div class="source-actions">
+            <span class="captioned-key">
+              <button id="connect" type="button" class="action-confirm sign-key" title="Vérifier et ajouter" aria-label="Vérifier et ajouter"><i data-icon="check"></i></button>
+              <label class="key-caption" for="connect">Vérifier et ajouter</label>
+            </span>
+            <span class="captioned-key">
+              <button id="source-cancel" type="button" class="action-cancel sign-key" title="Annuler" aria-label="Annuler" data-dismiss><i data-icon="close"></i></button>
+              <label class="key-caption" for="source-cancel">Annuler</label>
+            </span>
+          </div>
+          <details id="source-options">
+            <summary>Options</summary>
+            <label for="source-name">Nom de la source (facultatif)</label>
+            <input id="source-name" placeholder="Ex. Mon abonnement" autocomplete="off" maxlength="85">
+            <fieldset data-panel="xtream">
+              <label for="format-tv">Format TV</label>
+              <select id="format-tv">
+                <option value="m3u8">HLS (.m3u8) — recommandé</option>
+                <option value="ts">MPEG-TS (.ts)</option>
+              </select>
+            </fieldset>
+            <label id="remember-source-row"><input type="checkbox" id="remember-source"> Mémoriser la source sur cet appareil</label>
+            <label>Adresse XMLTV facultative<input id="xml-url" type="password" autocomplete="off" placeholder="https://…"></label>
+            <div class="row"><select id="slot" aria-label="Emplacement"><option value="1">Source 1</option><option value="2">Source 2</option><option value="3">Source 3</option><option value="4">Source 4</option></select><button id="restore" type="button" class="action">Rouvrir</button><button type="button" id="forget" class="action">Oublier</button></div>
+          </details>
+        </form>
+      </div>
+    </dialog>
+
+<dialog id="detail-dialog" class="sheet full" aria-label="Fiche du titre"><div id="details"></div></dialog>
+<dialog id="play-dialog" class="sheet full" aria-labelledby="playing">
+<video id="player" playsinline preload="none"></video>
+<div class="player-head">
+<button id="stop" class="sign-key" title="Retour" aria-label="Retour"><i data-icon="back"></i></button>
+<div class="play-names"><h2 id="playing"></h2><p id="play-programme" hidden></p></div>
+<button id="player-next" class="sign-key" title="Épisode suivant" aria-label="Épisode suivant"><i data-icon="next"></i></button>
+<button id="fullscreen" class="sign-key" title="Plein écran" aria-label="Plein écran"><i data-icon="layout"></i></button>
+<span id="play-clock" class="pill"></span>
 </div>
-<p class="hint">Flèches pour naviguer · Entrée pour ouvrir · Échap pour arrêter · / pour rechercher<br>La lecture dépend des formats du navigateur. Les listes en ligne doivent autoriser les requêtes CORS.</p>
-</main>
-<script>/*BINDINGS*/</script>
+<div id="episode-panel" class="episode-panel" role="group" aria-label="Liste des épisodes" hidden></div>
+<div id="next-episode" class="next-episode" role="status" hidden><strong id="next-episode-time"></strong><span id="next-episode-title"></span><div class="inline"><button id="next-now" class="action">Épisode suivant</button><button id="cancel-next" class="action">Annuler</button></div></div>
+<p role="status" id="play-state"></p>
+<div class="play-tray glass">
+<div class="play-progress" id="timeline"><small id="position">0:00</small><input type="range" min="0" max="1000" value="0" id="scrub" aria-label="Position de lecture"><small id="duration"></small><div class="seek-thumbnail" id="thumbnail" hidden></div></div>
+<div class="play-actions" id="play-actions"></div>
+</div>
+</dialog>
+<dialog id="media-dialog" class="sheet compact personal-dialog glass"><h2>Image, pistes et diagnostic</h2><div class="row"><label class="grow">Volume<input type="range" id="volume" min="0" max="100"></label>
+<select id="speed" aria-label="Vitesse"><option>0.5</option><option>0.75</option><option selected>1</option><option>1.25</option><option>1.5</option><option>1.75</option><option>2</option></select></div>
+<div class="row"><select id="effects" aria-label="Filtre"></select><select id="fit" aria-label="Format"></select>
+<select id="audio" aria-label="Audio"></select><select id="subs" aria-label="Sous-titres"></select><select id="quality" aria-label="Qualité"></select></div>
+<div class="row"><select id="sleep" aria-label="Veille"><option value="0">Sans minuterie</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">1 heure</option><option value="90">1 h 30</option></select>
+<button id="pip">Incrustation</button><button id="retry">Relancer</button></div>
+<small id="stats"></small>
+
+
+<button id="media-close" class="action">Fermer</button></dialog>
+<dialog id="filters" class="sheet compact"><h2>Recherche avancée</h2><div class="row"><select id="group" aria-label="Catégorie"></select><select id="locale" aria-label="Pays ou langue"></select><select id="shelf" aria-label="Sélection"></select>
+<select id="sort" aria-label="Tri"><option value="provider">Ordre du fournisseur</option><option value="name">Titre A–Z</option><option value="recent">Plus récents</option></select></div>
+<div id="criteria" class="row">
+<select id="watched" aria-label="Visionnage"><option value="any">Tous les titres</option><option value="progress">À reprendre</option><option value="seen">Déjà vus</option><option value="unseen">Non vus</option></select>
+<input class="grow" id="genre" placeholder="Genre" aria-label="Genre"><input class="grow" id="person" placeholder="Acteur ou réalisateur" aria-label="Acteur ou réalisateur">
+<label>Année min.<input type="number" id="minY" min="1800" max="2199"></label><label>Année max.<input type="number" id="maxY" min="1800" max="2199"></label>
+<label>Durée min.<input type="number" id="minM" min="1" max="1440"></label><label>Durée max.<input type="number" id="maxM" min="1" max="1440"></label>
+<button id="smart">Enregistrer la recherche</button></div>
+
+<div class="row"><button id="apply" class="action">Afficher</button><button id="clear" class="action">Effacer</button></div></dialog>
+<div id="status" role="status" aria-live="polite"></div>
+<dialog id="modal" class="sheet compact personal-dialog glass"><div id="modal-content" class="stack"></div><button id="close" class="action">Fermer</button></dialog>
+<dialog class="sheet compact" id="notices"><h2>Licences des décodeurs intégrés</h2><!--NOTICES--><button id="legal-close" class="action">Fermer</button></dialog>
+<noscript>Activez JavaScript pour utiliser Dock IPTV.</noscript>
+<!--DECODERS-->
+<!--BINDINGS-->
 <script>wasm_bindgen({module_or_path:'data:application/wasm;base64,/*WASM*/'});</script>
-</html>
+</body></html>

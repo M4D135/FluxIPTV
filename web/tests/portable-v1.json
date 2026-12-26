@@ -1,0 +1,171 @@
+{
+  "exportedAt": "2026-12-26T13:27:05Z",
+  "format": "dockiptv-personal-library",
+  "profiles": [
+    {
+      "allowedIDs": [
+        "acdecc23-1b49-10a9-d22b-bfc8594e50df:movie-1"
+      ],
+      "collections": [],
+      "followedSeries": [],
+      "hiddenGroups": [],
+      "hiddenIDs": [],
+      "id": "af2800e8e6e9ad6600dd50931b20f89a",
+      "isChild": true,
+      "name": "Jeune",
+      "overrides": [],
+      "portableState": {
+        "audioPreferences": {
+          "audioLanguage": "auto",
+          "subtitleLanguage": "auto",
+          "subtitleMode": "auto"
+        },
+        "dockSections": [],
+        "favoriteLists": [
+          {
+            "id": "default-live",
+            "isDefault": true,
+            "itemIDs": [],
+            "kind": "live",
+            "name": "Favoris"
+          },
+          {
+            "id": "default-movie",
+            "isDefault": true,
+            "itemIDs": [],
+            "kind": "movie",
+            "name": "Favoris"
+          },
+          {
+            "id": "default-series",
+            "isDefault": true,
+            "itemIDs": [],
+            "kind": "series",
+            "name": "Favoris"
+          }
+        ],
+        "history": []
+      },
+      "preferences": {
+        "availableMinutes": 0,
+        "hideSpoilers": false,
+        "highContrast": false,
+        "homeSections": [
+          "continue",
+          "followed",
+          "favorites",
+          "recent",
+          "live",
+          "collections",
+          "smart"
+        ],
+        "reduceMotion": false,
+        "textScale": 1.0
+      },
+      "smartShelves": []
+    },
+    {
+      "allowedIDs": [],
+      "collections": [
+        {
+          "id": "ae606b1c5dc08d4418d0220e04eed41c",
+          "itemIDs": [
+            "acdecc23-1b49-10a9-d22b-bfc8594e50df:movie-1"
+          ],
+          "name": "En famille"
+        }
+      ],
+      "followedSeries": [],
+      "hiddenGroups": [],
+      "hiddenIDs": [],
+      "id": "afc19f1734c1d195bd8ba741b795a571",
+      "isChild": false,
+      "name": "Principal",
+      "overrides": [
+        {
+          "id": "acdecc23-1b49-10a9-d22b-bfc8594e50df:movie-1",
+          "title": "Un film"
+        }
+      ],
+      "portableState": {
+        "audioPreferences": {
+          "audioLanguage": "auto",
+          "subtitleLanguage": "auto",
+          "subtitleMode": "auto"
+        },
+        "dockSections": [
+          {
+            "id": "dock-pin",
+            "itemIDs": [
+              "acdecc23-1b49-10a9-d22b-bfc8594e50df:movie-1"
+            ],
+            "name": "Raccourcis"
+          }
+        ],
+        "favoriteLists": [
+          {
+            "id": "default-live",
+            "isDefault": true,
+            "itemIDs": [],
+            "kind": "live",
+            "name": "Favoris"
+          },
+          {
+            "id": "default-movie",
+            "isDefault": true,
+            "itemIDs": [
+              "acdecc23-1b49-10a9-d22b-bfc8594e50df:movie-1"
+            ],
+            "kind": "movie",
+            "name": "Favoris"
+          },
+          {
+            "id": "default-series",
+            "isDefault": true,
+            "itemIDs": [],
+            "kind": "series",
+            "name": "Favoris"
+          }
+        ],
+        "history": [
+          {
+            "completed": false,
+            "duration": 90.0,
+            "id": "acdecc23-1b49-10a9-d22b-bfc8594e50df:movie-1",
+            "seconds": 52.0,
+            "updated": "2023-11-14T22:13:20Z"
+          }
+        ]
+      },
+      "preferences": {
+        "availableMinutes": 0,
+        "hideSpoilers": false,
+        "highContrast": false,
+        "homeSections": [
+          "continue",
+          "followed",
+          "favorites",
+          "recent",
+          "live",
+          "collections",
+          "smart"
+        ],
+        "reduceMotion": false,
+        "textScale": 1.0
+      },
+      "smartShelves": [
+        {
+          "id": "bc6d281a0fd7598e52e673127e061a45",
+          "kind": "movie",
+          "name": "Cinéma",
+          "order": "provider",
+          "query": {
+            "text": "Film",
+            "watched": "any"
+          }
+        }
+      ]
+    }
+  ],
+  "schemaVersion": 1
+}

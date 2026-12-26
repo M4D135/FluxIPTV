@@ -1,0 +1,135 @@
+/* Additional controls used by the standalone Rust client. The original theme is in style.css. */
+#status:not(:empty){position:fixed;max-width:min(90vw,54rem);left:50%;bottom:1.3rem;transform:translateX(-50%);background:#181b24ed;border:1px solid #fff3;box-shadow:0 .4rem 1rem #0005;padding:.7rem 1.1rem;border-radius:1.4rem;z-index:5;pointer-events:none}
+body.room-home #status:not(:empty){bottom:auto;top:3.9rem}
+#home-bar .pill:first-child{pointer-events:auto;cursor:pointer}
+#source-text{width:100%;background:#0005;border:1px solid #fff3;color:inherit;font:inherit;border-radius:.9em;padding:.6em;resize:vertical}
+#source-form #slot{width:auto}
+.row,.stack{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap;margin:.6rem 0}
+.stack{flex-direction:column;align-items:stretch}
+.grow{flex:1}
+#modal button:not(.sign-key),#media-dialog button,#filters button,#details .row button,.rust-panel button:not(.sign-key),#programmes button,#episodes button{
+ font:inherit;font-weight:600;padding:.5em .9em;background:#ffffff13;border-radius:1.7em;border:1px solid #ffffff26;display:inline-flex;align-items:center;justify-content:center;gap:.35rem}
+#modal button.primary,#modal button[aria-pressed=true],#programmes button[aria-pressed=true],#details .row button[aria-pressed=true]{color:var(--cyan);background:#39dafa33}
+#modal button.danger,.rust-panel button.danger{color:#ffae99}
+#media-dialog select,#filters select,#modal select,#details select,.rust-panel select,.rust-panel input,#modal textarea,#filters input{
+ font:inherit;background:#0004;border:1px solid #fff2;padding:.6em .8em;border-radius:1em;max-width:100%;min-width:0;color:inherit}
+#media-dialog input[type=range],.rust-panel input[type=checkbox]{accent-color:var(--cyan)}
+.rust-panel{padding:.75em 0;max-width:62rem}
+.rust-panel label{display:flex;justify-content:space-between;align-items:center;gap:1em;border-bottom:1px solid #fff2;min-height:3em;padding:.5em 0}
+.rust-panel label.check{justify-content:flex-start}.rust-panel input[type=checkbox]{width:1.3em;height:1.3em}
+.rust-panel input[type=color]{height:2.1em;width:8em;padding:.2em}
+#modal label,#filters label{display:flex;flex-direction:column;gap:.35em}
+#modal textarea{min-height:6rem}#modal-content small,#details[data-layout=channel] button small{display:block;color:var(--muted)}
+#notices pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.78em}
+#play-state:not(:empty){position:absolute;bottom:4.5rem;left:2rem;color:#fffb;background:#000a;border-radius:2rem;padding:.4em .8em;pointer-events:none}
+#play-dialog.quiet .player-head,#play-dialog.quiet #play-state{opacity:0;pointer-events:none}
+#play-dialog .player-head{transition:opacity .28s}
+body[data-effect=cinema] video{filter:contrast(1.075) saturate(1.08)}
+body[data-effect=vivid] video{filter:contrast(1.1) saturate(1.27)}
+body[data-effect=soft] video{filter:contrast(.94) brightness(1.08)}
+body[data-effect=mono] video{filter:grayscale(1)}
+body[data-effect=sharp] video{filter:url(#clarity)}
+body[data-fit=fill] video{object-fit:cover}body[data-fit=stretch] video{object-fit:fill}
+body.contrast{--muted:white;--glass:#040609f9}
+body.contrast #shade{background:#000c}
+#episodes,#programmes{max-height:52vh;overflow-y:auto;scrollbar-width:thin}
+#episodes button,#programmes button{display:block;text-align:left;border-radius:.7rem}
+#details[data-layout=channel] .detail-copy,#details[data-layout=show] .detail-copy{width:100%;max-width:100%;height:auto;max-height:85vh;overflow-y:auto}
+#details[data-layout=channel] .detail-copy>h1,#details[data-layout=show] .detail-copy>h1{font-size:1.55em}
+#details .watch-progress,.sleeve progress{position:absolute;bottom:0;left:0;width:100%;height:.3rem;accent-color:var(--cyan)}
+.media-grid.rust-list{display:flex;flex-direction:column;overflow:auto;align-items:stretch}
+.media-grid.rust-list .media-item{position:static;display:flex;align-items:center;gap:1rem}
+.media-grid.rust-list .media-item .sleeve{width:6.4rem;height:3.6rem}
+.sleeve .version-count{position:absolute;right:.4rem;bottom:.4rem;font-size:.8rem;color:white;background:#000b;padding:.1em .45em;border-radius:.5em}
+#catalog-options{max-height:80vh;overflow:auto}
+
+.media-item.compact-row{display:flex;align-items:center;gap:1em;background:#0002;border-radius:.9em}
+.media-item.compact-row .sleeve{width:7.6em;height:4.7em}
+#play-dialog.quiet .play-tray{opacity:0;pointer-events:none}
+#play-dialog:not(:has(.play-tray:focus-within)) #play-state{bottom:22%;font-size:.87em}
+#play-dialog .play-actions{overflow-x:auto;scrollbar-width:thin}
+#play-dialog .play-actions button[aria-pressed=true]{color:var(--star)}
+#play-dialog .play-actions button .skip-seconds{font-size:.67em}
+#details .series-cover .symbol{margin-top:.45em}
+#details .series-preview .inline .key-caption{white-space:nowrap}
+#details .episode-list button:focus, #details[data-layout="film"] #play:focus {
+  outline:var(--selection-line) solid var(--selection);
+  outline-offset:1px;
+}
+.sleeve video.mini-preview{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;z-index:2;background:#050609;pointer-events:none}
+/* Preserve the spacing reserved by the series trailer while its link is absent. */
+#details .series-trailer:empty{display:block}
+
+/* Liquid Glass. Keep the unscaled hit row fixed and stretch only its glass plate. */
+body[data-theme=liquidGlass] #desk-bar{padding-bottom:max(6px,.65dvh)}
+body[data-theme=liquidGlass] #desk-bar #dock{
+  --lg-height:clamp(54px,6.5dvh,155px);
+  --lg-step:min(calc(.79 * var(--lg-height)),calc(92vw / (var(--lg-count,6) + 1.8)));
+  height:var(--lg-height);min-height:0;gap:0;max-width:97vw;
+  padding:0 calc(.12 * var(--lg-height));border:none;overflow:visible;
+  background:none;backdrop-filter:none;-webkit-backdrop-filter:none;
+  align-items:center;border-radius:calc(.29 * var(--lg-height));
+  box-shadow:none;isolation:isolate;
+}
+body[data-theme=liquidGlass]:is(.room-home,[data-dock-position=bottom]) #desk-bar #dock{position:relative}
+body[data-theme=liquidGlass] #dock::before{
+  content:"";position:absolute;inset:0 var(--lg-after,0) 0 var(--lg-before,0);z-index:-1;
+  border-radius:inherit;pointer-events:none;
+  background:linear-gradient(180deg,#edf5ff1c 0%,#d1dce114 6%,#9099a225 91%,#dce4ef24 100%),#4c515648;
+  -webkit-backdrop-filter:blur(19px) saturate(1.48);backdrop-filter:blur(19px) saturate(1.48);
+  box-shadow:inset 0 1px 0 #f7fbffa6,inset 0 -1px 0 #e7efff85,inset 1px 0 0 #fcfeff4d,inset -1px 0 0 #fcfeff4d,
+    inset 0 2px 6px #fff1,0 3px 14px #0003;
+}
+body[data-theme=liquidGlass] #desk-bar #dock .dock-item{
+  width:var(--lg-step);height:var(--lg-height);max-width:none;gap:0;
+  justify-content:center;transform:translateX(var(--lg-offset,0));
+  --tile:calc(var(--lg-step) * .75);
+}
+body[data-theme=liquidGlass] #desk-bar #dock .dock-tile{
+  width:var(--tile);height:var(--tile);border-radius:26%;outline:none;
+  color:var(--ink,#bcdeff);background:linear-gradient(163deg,#272729 0%,#19191a 60%,#0a0a0b 100%);
+  box-shadow:inset 0 .7px 1px #ffffff69,inset 0 -.5px 1px #ffffff1a,0 1px 3px #0006;
+  transform-origin:50% 94%;transform:scale(var(--dock-scale,1));
+}
+body[data-theme=liquidGlass] #desk-bar #dock .dock-tile::before{display:none}
+body[data-theme=liquidGlass] #dock .dock-tile .symbol{width:72%;height:72%;color:inherit;filter:drop-shadow(0 1px 1px #0006)}
+body[data-theme=liquidGlass] #desk-bar #dock .dock-label{
+  display:none;position:absolute;z-index:2;pointer-events:none;max-width:36vw;
+  bottom:calc(50% + var(--tile) * (var(--dock-scale,1) - .5) + var(--lg-height) * .22);
+  font-size:clamp(13px,calc(var(--lg-height) * .2),30px);font-weight:500;
+  color:#121315;background:linear-gradient(#e7ecf2e0,#d6dbe2d9);backdrop-filter:blur(20px);
+  border:1px solid #fff9;border-radius:2em;padding:.29em .92em;line-height:1.18;
+  box-shadow:0 2px 6px #0002,inset 0 1px 1px #fff5;
+}
+body[data-theme=liquidGlass] #dock .dock-label::after{
+  content:"";position:absolute;top:100%;left:50%;width:.73em;height:.73em;
+  background:#d6dbe2;transform:translate(-50%,-50%) rotate(45deg);border-radius:0 0 .2em;
+  clip-path:polygon(100% 0,100% 100%,0 100%);box-shadow:1px 1px 0 #fff8;
+}
+body[data-theme=liquidGlass] #desk-bar #dock .magnified{z-index:4}
+body[data-theme=liquidGlass] #desk-bar #dock .magnified .dock-label{display:block}
+body[data-theme=liquidGlass] #desk-bar #dock .dock-item::after{display:none}
+body[data-theme=liquidGlass] #desk-bar #dock .lg-active::after{
+  content:"";display:block;width:calc(var(--lg-height) * .056);aspect-ratio:1;height:auto;
+  position:absolute;bottom:calc(var(--lg-height) * .062);background:#040405;border-radius:50%;
+}
+body[data-theme=liquidGlass]:not(.room-home)[data-position=top] #desk-bar #dock .dock-tile{transform-origin:50% 6%}
+body[data-theme=liquidGlass]:not(.room-home)[data-position=top] #desk-bar #dock .dock-label{top:calc(50% + var(--tile) * (var(--dock-scale,1) - .5) + var(--lg-height) * .22);bottom:auto}
+body[data-theme=liquidGlass]:not(.room-home)[data-position=top] #desk-bar #dock .lg-active::after{top:6%;bottom:auto}
+body[data-theme=liquidGlass]:not(.room-home):is([data-position=left],[data-position=right]) #desk-bar #dock{
+  height:auto;width:var(--lg-height);--lg-step:min(calc(.79 * var(--lg-height)),calc(90dvh / (var(--lg-count,6) + 1.8)));
+  max-height:96dvh;padding:calc(.12 * var(--lg-height)) 0;
+}
+body[data-theme=liquidGlass]:not(.room-home):is([data-position=left],[data-position=right]) #desk-bar #dock::before{inset:var(--lg-before,0) 0 var(--lg-after,0)}
+body[data-theme=liquidGlass]:not(.room-home):is([data-position=left],[data-position=right]) #desk-bar #dock .dock-item{height:var(--lg-step);width:var(--lg-height);transform:translateY(var(--lg-offset,0))}
+body[data-theme=liquidGlass]:not(.room-home):is([data-position=left],[data-position=right]) #desk-bar #dock .dock-label{bottom:auto}
+body[data-theme=liquidGlass]:not(.room-home):is([data-position=top],[data-position=left],[data-position=right]) #dock .dock-label::after{display:none}
+body[data-theme=liquidGlass]:not(.room-home)[data-position=left] #desk-bar #dock .dock-tile{transform-origin:6% 50%}
+body[data-theme=liquidGlass]:not(.room-home)[data-position=right] #desk-bar #dock .dock-tile{transform-origin:94% 50%}
+body[data-theme=liquidGlass]:not(.room-home)[data-position=left] #desk-bar #dock .dock-label{left:calc(65% + var(--tile) * var(--dock-scale,1))}
+body[data-theme=liquidGlass]:not(.room-home)[data-position=right] #desk-bar #dock .dock-label{right:calc(65% + var(--tile) * var(--dock-scale,1))}
+body[data-theme=liquidGlass]:not(.room-home)[data-position=left] #desk-bar #dock .lg-active::after{left:6%;bottom:47%}
+body[data-theme=liquidGlass]:not(.room-home)[data-position=right] #desk-bar #dock .lg-active::after{right:6%;bottom:47%}
+body[data-theme=liquidGlass][data-motion=on] #dock .dock-item,body[data-theme=liquidGlass][data-motion=on] #dock .dock-tile{transition:transform 85ms ease-out}
+body[data-theme=liquidGlass][data-motion=on] #dock::before{transition:inset 85ms ease-out}
+

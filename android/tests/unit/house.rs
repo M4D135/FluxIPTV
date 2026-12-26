@@ -1,0 +1,186 @@
+use super::*;
+use crate::browse::{adjacent, demo, demo_episodes, Landing, LandingState};
+use dock_core::Catalog;
+use std::time::{Duration, Instant};
+#[test]
+fn remember_profiles_and_child_grants_after_restart() {
+    let mut house = House::default();
+    let dir = std::env::temp_dir().join(format!("dock-android-profiles-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let old = Library {
+        favorites: ["opaque".into()].into_iter().collect(),
+        ..Default::default()
+    };
+    fs::write(dir.join("library.json"), serde_json::to_vec(&old).unwrap()).unwrap();
+    let loaded = House::open(&dir).unwrap();
+    assert!(loaded.current.library.favorites.contains("opaque"));
+    assert!(house.add("Junior", true).is_err());
+    assert!(!house.set_pin("1"));
+    assert!(!house.set_pin("abcd"));
+    assert!(house.set_pin("129076"));
+    house.add("Junior", true).unwrap();
+    house.others[0].allowed.insert("demo-2".into());
+    house.switch(0, "", 100).unwrap();
+    assert!(house.add("Other", false).is_err());
+    assert!(!house.set_pin("1122"));
+    let mut b = Browser::new(demo(), false);
+    Selection::default().apply(&mut b, &house.current, "demo");
+    assert_eq!(b.matches, vec![2]);
+    let hidden = Selection {
+        deck: Deck::Hidden,
+        ..Default::default()
+    };
+    hidden.apply(&mut b, &house.current, "demo");
+    assert!(b.matches.is_empty());
+    for _ in 0..5 {
+        assert!(house.switch(0, "bad", 100).is_err());
+    }
+    house.save(&dir).unwrap();
+    let raw = fs::read_to_string(dir.join("profiles.json")).unwrap();
+    assert!(!raw.contains("129076"));
+    let mut house = House::open(&dir).unwrap();
+    assert!(house.current.child);
+    assert!(house.switch(0, "129076", 110).is_err());
+    house.switch(0, "129076", 161).unwrap();
+    assert!(!house.current.child);
+    fs::write(dir.join("profiles.json"), b"{").unwrap();
+    assert!(House::open(&dir).is_err());
+    fs::remove_dir_all(&dir).unwrap();
+}
+#[test]
+fn forbidden_label_and_profile_collision() {
+    let mut h = House::default();
+    for bad in [
+        "",
+        "  ",
+        "abc\nxyz",
+        "https://example.invalid",
+        "password=anything",
+        "username:entry",
+        "MAISON",
+    ] {
+        assert!(h.add(bad, false).is_err());
+    }
+    h.add("Voyage", false).unwrap();
+    assert!(h.add("voyage", false).is_err());
+}
+#[test]
+fn folder_order_hidden_category_and_watch_state() {
+    let mut p = Member::new("A", false);
+    let mut b = Browser::new(demo(), false);
+    p.folders.push(Folder {
+        name: "X".into(),
+        section: Section::Dock,
+        ids: vec!["demo-2".into(), "demo-0".into()],
+        parent: None,
+    });
+    let mut selection = Selection {
+        deck: Deck::Folder(0),
+        ..Default::default()
+    };
+    selection.apply(&mut b, &p, "a");
+    assert_eq!(b.matches, vec![2, 0]);
+    p.groups
+        .insert(("a".into(), b.catalog.items[2].group.clone()));
+    selection.apply(&mut b, &p, "a");
+    assert_eq!(b.matches, vec![0]);
+    selection.apply(&mut b, &p, "b");
+    assert_eq!(b.matches, vec![2, 0]);
+    selection.watched = 3;
+    p.record(&b.catalog.items[0], 25000, 144000, 99);
+    selection.apply(&mut b, &p, "a");
+    assert_eq!(b.matches, vec![0]);
+    p.toggle_seen("demo-0");
+    selection.apply(&mut b, &p, "a");
+    assert!(b.matches.is_empty());
+    selection.watched = 1;
+    selection.apply(&mut b, &p, "a");
+    assert_eq!(b.matches, vec![0]);
+    p.settings.private = true;
+    p.record(&b.catalog.items[0], 71000, 144000, 100);
+    assert_eq!(p.library.history["demo-0"].at, 25000);
+    assert_eq!(p.resume("demo-0"), 0);
+    p.purge();
+    assert!(p.library.history.is_empty());
+    assert!(p.seen.is_empty());
+}
+#[test]
+fn next_episode_without_wrap_and_follow_updates() {
+    let mut f = Follow::default();
+    let ep = demo_episodes();
+    f.observe(&ep[..1]);
+    assert!(f.new.is_empty());
+    f.observe(&ep);
+    assert!(f.new.contains(&ep[1].id));
+    f.observe(&ep[..1]);
+    assert!(f.new.is_empty());
+    let b = Browser::new(
+        Catalog {
+            items: ep.clone(),
+            guide_url: None,
+        },
+        true,
+    );
+    assert_eq!(adjacent(&b, &ep[0], true, Kind::Episode, false), Some(1));
+    assert_eq!(adjacent(&b, &ep[1], true, Kind::Episode, false), None);
+    assert_eq!(adjacent(&b, &ep[1], true, Kind::Episode, true), Some(0));
+    assert_eq!(adjacent(&b, &ep[0], false, Kind::Episode, true), Some(1));
+}
+#[test]
+fn seek_protects_progress_from_spurious_clock_and_retries_once() {
+    let now = Instant::now();
+    let mut landing = Landing::default();
+    landing.expect(900000, now);
+    assert_eq!(landing.observe(0, now), LandingState::Wait);
+    assert_eq!(
+        landing.observe(0, now + Duration::from_secs(2)),
+        LandingState::Seek(900000)
+    );
+    assert_eq!(
+        landing.observe(1000, now + Duration::from_secs(7)),
+        LandingState::Wait
+    );
+    assert_eq!(
+        landing.observe(2000, now + Duration::from_secs(10)),
+        LandingState::Failed
+    );
+    landing.expect(900000, now);
+    assert_eq!(landing.observe(900500, now), LandingState::Ready);
+}
+#[test]
+fn remote_short_hold_cancel_edit_and_submit() {
+    use crate::browse::{center_key, EditAction, Entry};
+    let mut held = false;
+    assert_eq!(center_key(&mut held, 23, true, 0, false), None);
+    assert_eq!(center_key(&mut held, 23, false, 0, false), Some(23));
+    assert_eq!(center_key(&mut held, 23, true, 0, false), None);
+    assert_eq!(center_key(&mut held, 23, true, 1, false), Some(186));
+    assert_eq!(center_key(&mut held, 23, true, 4, false), None);
+    assert_eq!(center_key(&mut held, 23, false, 0, false), None);
+    assert_eq!(center_key(&mut held, 66, true, 0, false), None);
+    assert_eq!(center_key(&mut held, 66, false, 0, true), None);
+    let mut editor = Entry::default();
+    for code in [23, 22, 23, 20, 23, 67, 7, 16] {
+        assert_eq!(editor.remote(code), EditAction::Continue);
+    }
+    assert_eq!(editor.value, "ab09");
+    assert_eq!(editor.remote(4), EditAction::Cancel);
+    assert_eq!(editor.remote(82), EditAction::Paste);
+    assert_eq!(editor.remote(85), EditAction::Submit);
+}
+#[test]
+fn selected_document_can_only_supply_m3u_data() {
+    use crate::browse::document;
+    for input in [
+        "",
+        "file:///tmp/private",
+        "https://example.invalid",
+        "{ \"format\":\"other\" }",
+    ] {
+        assert!(document(input.as_bytes()).is_err());
+    }
+    let data = "\u{feff}#EXTM3U\n#EXTINF:-1,Titre\nhttps://example.invalid/item.ts\n";
+    let text = document(data.as_bytes()).unwrap();
+    let catalog = dock_core::parse_m3u(&text, "").unwrap();
+    assert_eq!(catalog.items[0].title, "Titre");
+}

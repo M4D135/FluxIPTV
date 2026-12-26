@@ -1,0 +1,267 @@
+//! An encrypted, streamed snapshot. Only the UI that still owns the import may
+//! publish the completed file. A cancelled or superseded worker only removes its temp file.
+use dock_core::{Catalog, Source};
+use flate2::{read::MultiGzDecoder, write::GzEncoder, Compression};
+use ring::{
+    aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM},
+    rand::{SecureRandom, SystemRandom},
+};
+use serde::{Deserialize, Serialize};
+use std::fs::{File, OpenOptions};
+use std::io::{self, BufReader, BufWriter, Read, Write};
+use std::path::{Path, PathBuf};
+use zeroize::Zeroizing;
+
+const MAGIC: &[u8] = b"DockTV\x03";
+const MAX_HEADER: usize = 24 * 1024 * 1024;
+const CHUNK: usize = 64 * 1024;
+const MAX_RAW: u64 = 512 * 1024 * 1024;
+pub const WRAPPED: usize = 12 + 32 + 16;
+pub type Key = Zeroizing<[u8; 32]>;
+pub trait Vault {
+    fn wrap(&mut self, data: &Key) -> io::Result<[u8; WRAPPED]>;
+    fn unwrap_key(&mut self, envelope: &[u8; WRAPPED]) -> io::Result<Key>;
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Header {
+    pub source: Source,
+    pub guide: Option<String>,
+    pub saved: u64,
+}
+
+pub fn invalid() -> io::Error {
+    io::Error::other("Coffre indisponible ou catalogue incomplet.")
+}
+
+pub fn slot_file(dir: &Path, slot: u8) -> PathBuf {
+    dir.join(format!("catalogue-{slot}.dat"))
+}
+
+pub struct Prepared {
+    temporary: PathBuf,
+    destination: PathBuf,
+}
+impl Prepared {
+    pub fn publish(self) -> io::Result<()> {
+        std::fs::rename(&self.temporary, &self.destination)
+    }
+}
+impl Drop for Prepared {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.temporary);
+    }
+}
+
+struct Stream {
+    key: LessSafeKey,
+    slot: u8,
+    index: u64,
+}
+impl Stream {
+    fn new(secret: &Key, slot: u8) -> io::Result<Self> {
+        let key = UnboundKey::new(&AES_256_GCM, secret.as_ref()).map_err(|_| invalid())?;
+        Ok(Self {
+            key: LessSafeKey::new(key),
+            slot,
+            index: 0,
+        })
+    }
+    // A fresh data key is generated for every new file. Header, compressed
+    // chunks and the authenticated end marker have disjoint nonce positions.
+    fn next(&mut self) -> io::Result<Nonce> {
+        let mut bytes = [0; 12];
+        bytes[4..].copy_from_slice(&self.index.to_be_bytes());
+        self.index = self.index.checked_add(1).ok_or_else(invalid)?;
+        Ok(Nonce::assume_unique_for_key(bytes))
+    }
+    fn seal(&mut self, out: &mut impl Write, buf: &mut Vec<u8>) -> io::Result<()> {
+        if buf.len() > CHUNK {
+            return Err(invalid());
+        }
+        let nonce = self.next()?;
+        self.key
+            .seal_in_place_append_tag(nonce, Aad::from([self.slot]), buf)
+            .map_err(|_| invalid())?;
+        out.write_all(&(buf.len() as u32).to_be_bytes())?;
+        out.write_all(buf)?;
+        buf.clear();
+        Ok(())
+    }
+    fn open(&mut self, input: &mut impl Read, buf: &mut Vec<u8>) -> io::Result<()> {
+        let mut size = [0; 4];
+        input.read_exact(&mut size)?;
+        let len = u32::from_be_bytes(size) as usize;
+        if !(16..=CHUNK + 16).contains(&len) {
+            return Err(invalid());
+        }
+        buf.resize(len, 0);
+        input.read_exact(buf)?;
+        let nonce = self.next()?;
+        let n = self
+            .key
+            .open_in_place(nonce, Aad::from([self.slot]), buf)
+            .map_err(|_| invalid())?
+            .len();
+        buf.truncate(n);
+        Ok(())
+    }
+}
+
+struct Seal<W> {
+    stream: Stream,
+    out: W,
+    buf: Vec<u8>,
+}
+impl<W: Write> Write for Seal<W> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let n = bytes.len().min(CHUNK - self.buf.len());
+        self.buf.extend_from_slice(&bytes[..n]);
+        if self.buf.len() == CHUNK {
+            self.stream.seal(&mut self.out, &mut self.buf)?;
+        }
+        Ok(n)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        if !self.buf.is_empty() {
+            self.stream.seal(&mut self.out, &mut self.buf)?;
+        }
+        self.out.flush()
+    }
+}
+struct Open<R> {
+    stream: Stream,
+    input: R,
+    buf: Vec<u8>,
+    at: usize,
+    end: bool,
+}
+impl<R: Read> Read for Open<R> {
+    fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+        if self.end || bytes.is_empty() {
+            return Ok(0);
+        }
+        if self.at == self.buf.len() {
+            self.end = true;
+            self.stream.open(&mut self.input, &mut self.buf)?;
+            self.at = 0;
+            if self.buf.is_empty() {
+                if self.input.read(&mut [0u8; 1])? != 0 {
+                    return Err(invalid());
+                }
+                return Ok(0);
+            }
+            self.end = false;
+        }
+        let n = bytes.len().min(self.buf.len() - self.at);
+        bytes[..n].copy_from_slice(&self.buf[self.at..self.at + n]);
+        self.at += n;
+        Ok(n)
+    }
+}
+pub fn prepare(
+    dir: &Path,
+    slot: u8,
+    header: &Header,
+    catalog: &Catalog,
+    vault: &mut impl Vault,
+) -> io::Result<Prepared> {
+    if catalog.items.is_empty() {
+        return Err(invalid());
+    }
+    let mut secret = Zeroizing::new([0u8; 32]);
+    let random = SystemRandom::new();
+    random.fill(secret.as_mut()).map_err(|_| invalid())?;
+    let envelope = vault.wrap(&secret)?;
+    let mut id = [0; 8];
+    random.fill(&mut id).map_err(|_| invalid())?;
+    let temporary = dir.join(format!("pending-{:016x}.tmp", u64::from_be_bytes(id)));
+    let file = OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .open(&temporary)?;
+    let pending = Prepared {
+        temporary,
+        destination: slot_file(dir, slot),
+    };
+    let mut out = BufWriter::new(file);
+    out.write_all(MAGIC)?;
+    out.write_all(&envelope)?;
+    let mut stream = Stream::new(&secret, slot)?;
+    let raw = Zeroizing::new(serde_json::to_vec(header)?);
+    if raw.len() > MAX_HEADER {
+        return Err(invalid());
+    }
+    let mut buf = Vec::new();
+    for slice in raw.chunks(CHUNK) {
+        buf.extend_from_slice(slice);
+        stream.seal(&mut out, &mut buf)?;
+    }
+    stream.seal(&mut out, &mut buf)?;
+    let writer = Seal { stream, out, buf };
+    let mut encoder = GzEncoder::new(writer, Compression::fast());
+    serde_json::to_writer(&mut encoder, catalog)?;
+    let mut writer = encoder.finish()?;
+    writer.flush()?;
+    writer.stream.seal(&mut writer.out, &mut writer.buf)?;
+    writer.out.flush()?;
+    writer.out.get_ref().sync_all()?;
+    Ok(pending)
+}
+fn read(
+    dir: &Path,
+    slot: u8,
+    vault: &mut impl Vault,
+) -> io::Result<(Header, Open<BufReader<File>>)> {
+    let mut input = BufReader::new(File::open(slot_file(dir, slot))?);
+    let mut magic = [0; MAGIC.len()];
+    input.read_exact(&mut magic)?;
+    if magic != MAGIC {
+        return Err(invalid());
+    }
+    let mut envelope = [0; WRAPPED];
+    input.read_exact(&mut envelope)?;
+    let mut stream = Stream::new(&vault.unwrap_key(&envelope)?, slot)?;
+    let mut buf = Vec::new();
+    let mut bytes = Zeroizing::new(Vec::new());
+    loop {
+        stream.open(&mut input, &mut buf)?;
+        if buf.is_empty() {
+            break;
+        }
+        if buf.len() + bytes.len() > MAX_HEADER {
+            return Err(invalid());
+        }
+        bytes.extend_from_slice(&buf);
+    }
+    let header = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
+    Ok((
+        header,
+        Open {
+            stream,
+            input,
+            buf,
+            at: 0,
+            end: false,
+        },
+    ))
+}
+pub fn header(dir: &Path, slot: u8, vault: &mut impl Vault) -> io::Result<Header> {
+    read(dir, slot, vault).map(|p| p.0)
+}
+pub fn restore(dir: &Path, slot: u8, vault: &mut impl Vault) -> io::Result<(Header, Catalog)> {
+    let (header, reader) = read(dir, slot, vault)?;
+    let mut raw = BufReader::new(MultiGzDecoder::new(reader)).take(MAX_RAW);
+    let catalog: Catalog = serde_json::from_reader(&mut raw).map_err(|_| invalid())?;
+    if raw.limit() == 0
+        || catalog.items.is_empty()
+        || !raw.into_inner().into_inner().into_inner().end
+    {
+        return Err(invalid());
+    }
+    Ok((header, catalog))
+}
+
+#[cfg(test)]
+#[path = "../tests/unit/cache.rs"]
+mod tests;

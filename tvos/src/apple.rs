@@ -20,12 +20,16 @@ extern "C" {
     pub fn objc_autoreleasePoolPop(pool: Obj);
 }
 
-#[link(name = "UIKit", kind = "framework")]
 #[link(name = "AVKit", kind = "framework")]
-#[link(name = "AVFoundation", kind = "framework")]
+extern "C" {}
 #[link(name = "QuartzCore", kind = "framework")]
+extern "C" {}
 #[link(name = "Foundation", kind = "framework")]
+extern "C" {}
+#[link(name = "UIKit", kind = "framework")]
 extern "C" {
+    pub fn UIAccessibilityIsReduceMotionEnabled() -> bool;
+    pub fn UIAccessibilityIsReduceTransparencyEnabled() -> bool;
     pub fn UIApplicationMain(
         argc: i32,
         argv: *mut *mut c_char,
@@ -178,4 +182,130 @@ pub fn local_time(seconds: i64) -> String {
     let output = rust_string(o!(formatter,"stringFromDate:",Obj=>date));
     v!(formatter, "release");
     output
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct Point {
+    pub x: f64,
+    pub y: f64,
+}
+#[repr(C)]
+pub struct Scale {
+    pub a: f64,
+    pub b: f64,
+    pub c: f64,
+    pub d: f64,
+    pub tx: f64,
+    pub ty: f64,
+}
+pub fn scale(view: Obj, f: f64) {
+    v!(view,"setTransform:",Scale=>Scale{a:f,b:0.,c:0.,d:f,tx:0.,ty:0.});
+}
+pub fn paint(view: Obj, rgb: u32, alpha: f64, radius: f64) {
+    v!(view,"setBackgroundColor:",Obj=>o!(color(rgb),"colorWithAlphaComponent:",f64=>alpha));
+    v!(o!(view,"layer"),"setCornerRadius:",f64=>radius);
+}
+pub fn panel(parent: Obj, frame: Rect, rgb: u32, alpha: f64, radius: f64) -> Obj {
+    let boxview = view(parent, "UIView", frame);
+    v!(boxview,"setUserInteractionEnabled:",bool=>false);
+    paint(boxview, rgb, alpha, radius);
+    boxview
+}
+pub fn image(parent: Obj, frame: Rect, im: Obj, fit: bool) -> Obj {
+    let v = view(parent, "UIImageView", frame);
+    v!(v,"setImage:",Obj=>im);
+    v!(v,"setContentMode:",isize=>if fit{1}else{2});
+    v!(v,"setClipsToBounds:",bool=>true);
+    v
+}
+pub fn asset(path: &str) -> Obj {
+    o!(class("UIImage"),"imageNamed:",Obj=>string(path))
+}
+pub fn symbol(name: &str, tint: u32) -> Obj {
+    let im = o!(class("UIImage"),"systemImageNamed:",Obj=>string(name));
+    o!(im,"imageWithTintColor:renderingMode:",Obj=>color(tint),isize=>1)
+}
+pub fn lines(parent: Obj, area: Rect, s: &str, size: f64, weight: f64, rgb: u32, n: isize) -> Obj {
+    let l = label(parent, area, s, size, weight, rgb);
+    v!(l,"setNumberOfLines:",isize=>n);
+    v!(l,"setAdjustsFontSizeToFitWidth:",bool=>true);
+    v!(l,"setMinimumScaleFactor:",f64=>0.78);
+    l
+}
+pub fn local_day(sec: i64) -> String {
+    let d = o!(class("NSDate"),"dateWithTimeIntervalSince1970:",f64=>sec as f64);
+    let fmt = o!(class("NSDateFormatter"), "new");
+    v!(fmt,"setLocale:",Obj=>o!(class("NSLocale"),"localeWithLocaleIdentifier:",Obj=>string("fr_FR")));
+    v!(fmt,"setDateFormat:",Obj=>string("EEEE d MMMM"));
+    let s = rust_string(o!(fmt,"stringFromDate:",Obj=>d));
+    v!(fmt, "release");
+    s
+}
+pub fn day_offset(sec: i64, delta: isize) -> i64 {
+    let day = o!(class("NSDate"),"dateWithTimeIntervalSince1970:",f64=>sec as f64);
+    let next = o!(o!(class("NSCalendar"),"currentCalendar"),"dateByAddingUnit:value:toDate:options:",usize=>16,isize=>delta,Obj=>day,usize=>0);
+    send!(next,"timeIntervalSince1970";f64) as i64
+}
+pub fn gesture(host: Obj, target: Obj, selector: &'static str, kind: &str, key: isize) -> Obj {
+    let g = o!(o!(class(kind),"alloc"),"initWithTarget:action:",Obj=>target,Obj=>sel(selector));
+    if key >= 0 {
+        let number = o!(class("NSNumber"),"numberWithInteger:",isize=>key);
+        v!(g,"setAllowedPressTypes:",Obj=>o!(class("NSArray"),"arrayWithObject:",Obj=>number));
+        v!(g,"setAllowedTouchTypes:",Obj=>o!(class("NSArray"),"array"));
+    }
+    v!(host,"addGestureRecognizer:",Obj=>g);
+    v!(g, "release");
+    g
+}
+
+pub fn opacity(rgb: u32, alpha: f64) -> Obj {
+    o!(color(rgb),"colorWithAlphaComponent:",f64=>alpha)
+}
+pub fn stroke(v: Obj, rgb: u32, alpha: f64, w: f64) {
+    let layer = o!(v, "layer");
+    v!(layer,"setBorderWidth:",f64=>w);
+    v!(layer,"setBorderColor:",Obj=>o!(opacity(rgb,alpha),"CGColor"));
+}
+pub fn gradient(host: Obj, frame: Rect, stops: &[(u32, f64)], horizontal: bool) {
+    let layer = o!(class("CAGradientLayer"), "layer");
+    v!(layer,"setFrame:",Rect=>frame);
+    let colors = o!(class("NSMutableArray"), "array");
+    for &(rgb, a) in stops {
+        v!(colors,"addObject:",Obj=>o!(opacity(rgb,a),"CGColor"));
+    }
+    v!(layer,"setColors:",Obj=>colors);
+    if horizontal {
+        v!(layer,"setStartPoint:",Point=>Point{x:0.,y:0.5});
+        v!(layer,"setEndPoint:",Point=>Point{x:1.,y:0.5});
+    }
+    v!(o!(host,"layer"),"addSublayer:",Obj=>layer);
+}
+pub fn glass(parent: Obj, area: Rect, tint: u32, alpha: f64, radius: f64, blur: bool) -> Obj {
+    let pane = panel(parent, area, tint, if blur { 0. } else { alpha }, radius);
+    if blur {
+        let effect = o!(class("UIBlurEffect"),"effectWithStyle:",isize=>2);
+        let back = o!(o!(class("UIVisualEffectView"),"alloc"),"initWithEffect:",Obj=>effect);
+        v!(back,"setFrame:",Rect=>rect(0.,0.,area.w,area.h));
+        v!(back,"setUserInteractionEnabled:",bool=>false);
+        v!(pane,"addSubview:",Obj=>back);
+        v!(back, "release");
+        v!(pane,"setClipsToBounds:",bool=>true);
+        panel(pane, rect(0., 0., area.w, area.h), tint, alpha, radius);
+    }
+    stroke(pane, 0xffffff, 0.22, 1.3);
+    pane
+}
+pub fn center(text: Obj) {
+    v!(text,"setTextAlignment:",isize=>1);
+}
+pub fn shadow(view: Obj) {
+    let layer = o!(view, "layer");
+    v!(layer,"setShadowColor:",Obj=>o!(color(0),"CGColor"));
+    v!(layer,"setShadowOpacity:",f32=>0.74);
+    v!(layer,"setShadowRadius:",f64=>9.);
+}
+pub fn time_clock() -> String {
+    let time = local_time(crate::now());
+    time.split_whitespace().last().unwrap_or("").into()
 }

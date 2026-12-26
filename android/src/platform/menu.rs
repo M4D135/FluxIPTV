@@ -1,0 +1,1739 @@
+use super::provider::remote;
+use super::*;
+mod settings;
+use settings::Preference;
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Field {
+    Address,
+    Server,
+    User,
+    Password,
+    Search,
+    Guide,
+    SourceName(u8),
+    Member(bool),
+    Pin,
+    Unlock(usize),
+    Title,
+    NewFolder(Section, Option<usize>),
+    Rename(usize),
+    Rule,
+}
+impl Field {
+    pub(super) fn masked(self) -> bool {
+        matches!(
+            self,
+            Self::Address
+                | Self::Server
+                | Self::User
+                | Self::Password
+                | Self::Guide
+                | Self::Pin
+                | Self::Unlock(_)
+        )
+    }
+    pub(super) fn title(self) -> &'static str {
+        match self {
+            Self::Address => "Adresse M3U ou lien Xtream",
+            Self::Server => "Xtream    1 / 3    •    Serveur",
+            Self::User => "Xtream    2 / 3    •    Identifiant",
+            Self::Password => "Xtream    3 / 3    •    Mot de passe",
+            Self::Search => "Recherche par titre ou catégorie",
+            Self::Guide => "Guide XMLTV    •    Lien HTTP(S) ou vide pour rétablir",
+            Self::SourceName(_) => "Renommer la source",
+            Self::Member(true) => "Nouveau profil enfant",
+            Self::Member(false) => "Nouveau profil adulte",
+            Self::Pin => "Code parental    •    4 à 8 chiffres",
+            Self::Unlock(_) => "Saisir le code parental",
+            Self::Title => "Corriger le titre    •    Vider pour rétablir",
+            Self::NewFolder(_, _) => "Nom du dossier",
+            Self::Rename(_) => "Renommer le dossier",
+            Self::Rule => "Enregistrer une recherche dynamique",
+        }
+    }
+}
+#[derive(Clone, Copy)]
+pub(super) enum Confirm {
+    Remove(u8),
+    Purge,
+    Profile(usize),
+    Folder(usize),
+    Rule(usize),
+    Export,
+}
+#[derive(Clone, Copy)]
+pub(super) enum Page {
+    Dock,
+    Home,
+    Add,
+    Sources,
+    Source(u8),
+    Profiles,
+    Profile(usize),
+    Settings,
+    Appearance,
+    Graphics,
+    DockPreferences,
+    Order,
+    Fan(Option<usize>),
+    Remote,
+    Network,
+    Diagnostic,
+    Sound,
+    Image,
+    Privacy,
+    Filter,
+    Facet(u8),
+    Item,
+    Text,
+    Organize,
+    Folders(Option<usize>),
+    Folder(usize),
+    Rule(usize),
+    Grant,
+    Backup,
+    Pair,
+    Confirm(Confirm),
+    Player,
+    Tracks(bool),
+    Channels,
+    Seasons,
+    About,
+}
+#[derive(Clone)]
+pub(super) enum Command {
+    Open(Page),
+    Back,
+    Browse,
+    Edit(Field),
+    Select(usize, Deck),
+    Demo,
+    Paste,
+    PickFile,
+    Source(u8, bool),
+    LastLive,
+    Play(bool),
+    StartIndex(usize),
+    Guide,
+    Trailer,
+    Favorite,
+    Pin,
+    Jump(usize),
+    Follow,
+    Hide,
+    HideGroup,
+    See,
+    Grant(usize),
+    Switch(usize),
+    Save(usize),
+    Rule(usize),
+    Facet(u8, String),
+    Sort,
+    Watch,
+    Clear,
+    Run(Confirm),
+    Import,
+    Pair(String),
+    Pref(Preference),
+    Track(bool, i32),
+    Resync,
+    Restart,
+    Season(String),
+}
+pub(super) struct Menu {
+    pub(super) page: Page,
+    pub(super) title: String,
+    pub(super) subtitle: String,
+    pub(super) rows: Vec<(String, Command)>,
+    pub(super) selected: usize,
+    pub(super) hint: String,
+}
+impl Menu {
+    fn new(page: Page) -> Self {
+        Self {
+            page,
+            title: String::new(),
+            subtitle: "Dock IPTV".into(),
+            rows: vec![],
+            selected: 0,
+            hint: String::new(),
+        }
+    }
+    fn row(&mut self, label: impl Into<String>, action: Command) {
+        self.rows.push((label.into(), action))
+    }
+    fn open(&mut self, label: impl Into<String>, page: Page) {
+        self.row(label, Command::Open(page));
+    }
+    fn edit(&mut self, label: impl Into<String>, field: Field) {
+        self.row(label, Command::Edit(field));
+    }
+    fn head(&mut self, title: &str, hint: &str) {
+        self.title = title.into();
+        self.hint = hint.into();
+    }
+    fn empty(&mut self) {
+        if self.rows.is_empty() {
+            self.row("Retour", Command::Back);
+        }
+    }
+}
+fn kind_filter(k: Kind) -> usize {
+    match k {
+        Kind::Live => 1,
+        Kind::Movie => 2,
+        _ => 3,
+    }
+}
+fn season(item: &Item) -> String {
+    let parts = item.title.split_whitespace().next().unwrap_or_default();
+    let raw = parts
+        .strip_prefix('S')
+        .or_else(|| parts.strip_prefix('s'))
+        .unwrap_or("");
+    let v: String = raw.chars().take_while(|c| c.is_ascii_digit()).collect();
+    if v.is_empty() {
+        item.group.clone()
+    } else {
+        format!("Saison {v}")
+    }
+}
+
+fn tile_action(tile: &Tile, catalog: bool) -> Command {
+    use Command::*;
+    match tile.key {
+        Key::Room(i) if !catalog && i != 5 => Open(Page::Add),
+        Key::Room(i @ 0..=2) => Select(i + 1, Deck::All),
+        Key::Room(3) => Edit(Field::Search),
+        Key::Room(4) => Select(4, Deck::All),
+        Key::Room(_) => Open(Page::Settings),
+        Key::Folder(i) => Open(Page::Fan(Some(i))),
+        Key::More => Open(Page::Fan(None)),
+        Key::Title(_) => tile.art().map_or(Back, Jump),
+    }
+}
+impl App {
+    pub(super) fn home(&mut self) {
+        self.menu.clear();
+        self.pending_backup = None;
+        self.leave_details();
+        self.shelf = None;
+        self.push(Page::Dock);
+    }
+    pub(super) fn source_name(&self, slot: u8) -> String {
+        self.house
+            .names
+            .get(&slot)
+            .cloned()
+            .unwrap_or_else(|| format!("Source {}", slot + 1))
+    }
+    pub(super) fn push(&mut self, page: Page) {
+        let mut m = Menu::new(page);
+        let p = &self.house.current;
+        let active = self.browser.current();
+        let adult = !p.child;
+        let catalog = !self.root().catalog.items.is_empty();
+        use Command::*;
+        match page {
+            Page::Dock => {
+                m.head("Dock IPTV", "Menu   Accueil et profils");
+                m.row(
+                    if catalog {
+                        "Accueil"
+                    } else {
+                        "Charger une liste"
+                    },
+                    Open(if catalog { Page::Home } else { Page::Add }),
+                );
+                self.bar = Bar::build(self.root(), p, &self.scope);
+                for tile in &self.bar.tiles {
+                    m.row(&tile.label, tile_action(tile, catalog));
+                }
+                if catalog {
+                    m.selected = self.bar.index(p.dock.focus.as_ref()) + 1;
+                }
+            }
+            Page::Order => {
+                self.bar = Bar::build(self.root(), p, &self.scope);
+                m.head(
+                    "Icônes et raccourcis",
+                    "↑ ↓   Choisir    ← →   Déplacer    OK   Terminer",
+                );
+                let ordered = self
+                    .bar
+                    .tiles
+                    .iter()
+                    .filter(|t| t.key != Key::More)
+                    .chain(&self.bar.extra);
+                for tile in ordered.take(self.bar.editable.len()) {
+                    m.row(&tile.label, Back);
+                }
+                m.selected = self
+                    .bar
+                    .editable
+                    .iter()
+                    .position(|k| Some(k) == p.dock.focus.as_ref())
+                    .unwrap_or_default();
+            }
+            Page::Fan(None) => {
+                m.head("Autres", "↑ ↓   Choisir    OK   Ouvrir");
+                for tile in &self.bar.extra {
+                    m.row(&tile.label, tile_action(tile, catalog));
+                }
+            }
+            Page::Fan(Some(n)) => {
+                if let Some(folder) = p.folders.get(n) {
+                    m.head(&folder.name, "↑ ↓   Choisir    OK   Ouvrir");
+                    for &i in self.bar.folders.get(n).into_iter().flatten() {
+                        if let Some(it) = self
+                            .root()
+                            .catalog
+                            .items
+                            .get(i)
+                            .filter(|it| p.visible(it, &self.scope))
+                        {
+                            m.row(p.title(it), Jump(i));
+                        }
+                    }
+                    for (i, child) in p
+                        .folders
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, f)| f.parent == Some(n))
+                    {
+                        m.open(&child.name, Page::Fan(Some(i)));
+                    }
+                    m.row("Voir dans Favoris", Select(0, Deck::Folder(n)));
+                }
+            }
+            Page::Home => {
+                m.head(
+                    "Accueil",
+                    "Menu dans le catalogue pour organiser, filtrer ou changer de profil.",
+                );
+                if catalog {
+                    m.row(
+                        format!(
+                            "Retrouver mon catalogue     •     {} titres",
+                            self.browser.matches.len()
+                        ),
+                        Browse,
+                    );
+                    m.edit("Rechercher", Field::Search);
+                    m.row("Continuer à regarder", Select(5, Deck::All));
+                    m.row("Mes favoris", Select(4, Deck::All));
+                    m.open("Mes dossiers et recherches", Page::Folders(None));
+                    m.open("Catégories, langues, pays et tri", Page::Filter);
+                    if !p.last_live.is_empty() {
+                        m.row("Dernière chaîne", LastLive);
+                    }
+                    for i in [1, 2, 3] {
+                        m.row(FILTERS[i], Select(i, Deck::All));
+                    }
+                    m.row("Séries suivies", Select(3, Deck::Following));
+                    m.row("Nouveaux épisodes", Select(3, Deck::Fresh));
+                    m.row("Historique", Select(0, Deck::Recent));
+                }
+                if adult {
+                    if !catalog {
+                        m.edit("Ajouter un lien M3U ou Xtream", Field::Address);
+                        m.edit("Serveur, identifiant et mot de passe Xtream", Field::Server);
+                        m.row("Ouvrir depuis le presse-papiers", Paste);
+                    }
+                    m.open("Sources et guide TV", Page::Sources);
+                    if !catalog {
+                        m.row("Essayer la démo hors ligne", Demo);
+                    }
+                }
+                m.open("Profils", Page::Profiles);
+                m.open("Réglages", Page::Settings);
+                if adult && self.source.is_some() {
+                    m.open("Sauvegarde personnelle", Page::Backup);
+                }
+                m.open("Aide et crédits", Page::About);
+            }
+            Page::Add => {
+                m.head(
+                    "Charger une liste",
+                    "← →   Type de source    ↑ ↓   Action    OK   Valider",
+                );
+                match self.format {
+                    0 => m.edit("Xtream Codes", Field::Server),
+                    1 => m.edit("URL M3U", Field::Address),
+                    _ => m.row("Fichier M3U", PickFile),
+                }
+                m.row("Coller une adresse ou une liste M3U", Paste);
+                m.row("Essayer la démo", Demo);
+                m.row("Annuler", Back);
+            }
+            Page::Sources => {
+                m.head(
+                    "Sources",
+                    "Copie locale chiffrée, actualisation sur demande.",
+                );
+                for slot in 0..8 {
+                    if cache::slot_file(&self.dir, slot).exists() {
+                        m.open(
+                            format!(
+                                "{}    {}",
+                                self.source_name(slot),
+                                if self.house.slot == Some(slot) {
+                                    "✓"
+                                } else {
+                                    ""
+                                }
+                            ),
+                            Page::Source(slot),
+                        );
+                    }
+                }
+                m.open("Ajouter une source", Page::Add);
+                m.row("Parcourir les fichiers M3U", PickFile);
+                m.row("Coller une adresse ou une liste M3U", Paste);
+                m.row("Ouvrir la démo", Demo);
+            }
+            Page::Source(i) => {
+                m.head(
+                    &self.source_name(i),
+                    "La suppression conserve les favoris et l’historique des profils.",
+                );
+                m.row("Ouvrir le catalogue local", Source(i, false));
+                m.row("Actualiser depuis le fournisseur", Source(i, true));
+                m.edit("Renommer", Field::SourceName(i));
+                if self.house.slot == Some(i) && self.source.is_some() {
+                    m.edit("Personnaliser le guide XMLTV", Field::Guide);
+                }
+                m.open("Retirer cette source", Page::Confirm(Confirm::Remove(i)));
+            }
+            Page::Profiles => {
+                m.head(
+                    "Profils",
+                    if adult {
+                        "Un profil enfant n’affiche que les titres autorisés."
+                    } else {
+                        "Le code parental est nécessaire pour quitter ce profil."
+                    },
+                );
+                for (i, user) in self.house.others.iter().enumerate() {
+                    m.open(
+                        format!(
+                            "{}  ·  {}",
+                            user.name,
+                            if user.child { "Enfant" } else { "Adulte" }
+                        ),
+                        Page::Profile(i),
+                    );
+                }
+                if adult {
+                    m.edit("Ajouter un profil adulte", Field::Member(false));
+                    if self.house.protected() {
+                        m.edit("Ajouter un profil enfant", Field::Member(true));
+                    }
+                    m.edit(
+                        if self.house.protected() {
+                            "Modifier le code parental"
+                        } else {
+                            "Définir un code parental"
+                        },
+                        Field::Pin,
+                    );
+                }
+            }
+            Page::Profile(i) => {
+                if let Some(user) = self.house.others.get(i) {
+                    m.head(
+                        &user.name,
+                        "Chaque profil a ses propres favoris, réglages et reprises.",
+                    );
+                    m.row("Utiliser ce profil", Switch(i));
+                    if adult {
+                        m.open("Retirer ce profil", Page::Confirm(Confirm::Profile(i)));
+                    }
+                }
+            }
+            Page::Filter => {
+                m.head(
+                    "Filtres",
+                    "Les filtres se cumulent. Effacer rétablit le catalogue complet.",
+                );
+                for (id, label, selected) in [
+                    (0, "Catégorie", &self.selection.group),
+                    (1, "Langue", &self.selection.language),
+                    (2, "Pays", &self.selection.country),
+                ] {
+                    m.open(
+                        format!(
+                            "{label}    •    {}",
+                            if selected.is_empty() {
+                                "Tous"
+                            } else {
+                                selected
+                            }
+                        ),
+                        Page::Facet(id),
+                    );
+                }
+                m.row(
+                    format!(
+                        "Trier    •    {}",
+                        ["Fournisseur", "Titre", "Récemment vus", "Ordre inverse"]
+                            [self.selection.sort as usize]
+                    ),
+                    Sort,
+                );
+                m.row(
+                    format!(
+                        "État    •    {}",
+                        ["Tous", "Vus", "Non vus", "En cours"][self.selection.watched as usize]
+                    ),
+                    Watch,
+                );
+                m.row("Voir les résultats", Browse);
+                m.edit("Chercher un titre ou groupe", Field::Search);
+                if matches!(self.root().filter, 1..=3) {
+                    m.edit("Sauvegarder cette recherche", Field::Rule);
+                }
+                m.row("Effacer tous les filtres", Clear);
+            }
+            Page::Facet(k) => {
+                m.head(["Catégories", "Langues", "Pays"][k as usize], "");
+                m.row("Tous", Facet(k, String::new()));
+                let mut choices = BTreeSet::new();
+                for item in self.root().catalog.items.iter().filter(|it| {
+                    p.visible(it, &self.scope)
+                        && (!matches!(self.root().filter, 1..=3)
+                            || kind_filter(it.kind) == self.root().filter)
+                }) {
+                    let (code, name) = match k {
+                        0 => (item.group.as_str(), item.group.as_str()),
+                        1 => {
+                            let c = dock_core::language(item);
+                            (c, dock_core::language_name(c))
+                        }
+                        _ => {
+                            let c = dock_core::country(item);
+                            (c, dock_core::country_name(c))
+                        }
+                    };
+                    if !code.is_empty() {
+                        choices.insert((name, code));
+                    }
+                }
+                for (name, code) in choices {
+                    m.row(name, Facet(k, code.to_string()));
+                }
+            }
+            Page::Item | Page::Text => {
+                if let Some(it) = active {
+                    let hidden = self.selection.deck == Deck::Hidden;
+                    let info = self
+                        .movie
+                        .as_ref()
+                        .filter(|(id, _)| id == &it.id)
+                        .map(|(_, m)| m);
+                    let description = info
+                        .map(|v| v.description.as_str())
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or(&it.description);
+                    let spoiler = p.settings.spoilers && !p.completed(&it.id);
+                    m.head(
+                        if spoiler && it.kind == Kind::Episode {
+                            "Épisode"
+                        } else {
+                            p.title(it)
+                        },
+                        if spoiler {
+                            "Résumé masqué"
+                        } else {
+                            description
+                        },
+                    );
+                    m.subtitle = it.group.clone();
+                    if let Some(x) = info {
+                        let score = x
+                            .rating
+                            .map(|n| format!("★  {n:.1} / 10"))
+                            .unwrap_or_default();
+                        m.subtitle = format!(
+                            "{}    {}    {}    {}",
+                            x.genre, x.release_date, score, x.director
+                        );
+                    }
+                    if matches!(page, Page::Text) {
+                        let mut content = if spoiler {
+                            "Résumé masqué".to_string()
+                        } else {
+                            description.to_owned()
+                        };
+                        if let Some(x) = info {
+                            content.push_str(&format!(
+                                "    {}    {}    {}",
+                                x.original_title, x.director, x.cast
+                            ));
+                        }
+                        let mut line = String::new();
+                        for word in content.split_whitespace() {
+                            if line.chars().count() + word.chars().count() > 68 && !line.is_empty()
+                            {
+                                m.row(std::mem::take(&mut line), Back);
+                            }
+                            line.push_str(word);
+                            line.push(' ');
+                        }
+                        if !line.is_empty() {
+                            m.row(line, Back);
+                        }
+                    } else if hidden {
+                        if p.hidden.contains(&it.id) {
+                            m.row("Rétablir ce titre", Hide);
+                        }
+                        if p.groups.contains(&(self.scope.clone(), it.group.clone())) {
+                            m.row("Rétablir cette catégorie", HideGroup);
+                        }
+                    } else {
+                        if it.kind == Kind::Series {
+                            m.row("Saisons et épisodes", Play(true));
+                            m.row(
+                                if p.follows.contains_key(&it.id) {
+                                    "Ne plus suivre cette série"
+                                } else {
+                                    "Suivre cette série"
+                                },
+                                Follow,
+                            );
+                        } else {
+                            let pos = p.resume(&it.id);
+                            if pos > 0 {
+                                m.row(
+                                    format!(
+                                        "Reprendre à {}",
+                                        clock(pos.min(i32::MAX as u64) as i32)
+                                    ),
+                                    Play(true),
+                                );
+                            }
+                            m.row(
+                                if it.kind == Kind::Live {
+                                    "Regarder le direct"
+                                } else if pos > 0 {
+                                    "Lire depuis le début"
+                                } else {
+                                    "Lire"
+                                },
+                                Play(false),
+                            );
+                        }
+                        if it.kind == Kind::Live && !self.browser.episodes {
+                            m.row("Guide TV et replay", Guide);
+                        }
+                        if it.kind == Kind::Episode {
+                            m.open("Choisir une saison", Page::Seasons);
+                        }
+                        if info.is_some_and(|x| x.trailer.is_some()) && adult {
+                            m.row("Bande-annonce", Trailer);
+                        }
+                        if !description.is_empty() || info.is_some() {
+                            m.open("Synopsis et distribution", Page::Text);
+                        }
+                        m.row(
+                            if p.library.favorites.contains(&it.id) {
+                                "★   Retirer des favoris"
+                            } else {
+                                "☆   Ajouter aux favoris"
+                            },
+                            Favorite,
+                        );
+                        if matches!(it.kind, Kind::Movie | Kind::Episode) {
+                            m.row(
+                                if p.completed(&it.id) {
+                                    "Marquer comme non vu"
+                                } else {
+                                    "Marquer comme vu"
+                                },
+                                See,
+                            );
+                        }
+                        if !self.browser.episodes {
+                            m.row(
+                                if p.dock.pins.contains(&it.id) {
+                                    "Retirer du dock"
+                                } else {
+                                    "Ajouter au dock"
+                                },
+                                Pin,
+                            );
+                        }
+                        m.open("Ranger dans un dossier", Page::Organize);
+                        if adult && !self.browser.episodes {
+                            if self.house.others.iter().any(|u| u.child) {
+                                m.open("Autorisations des enfants", Page::Grant);
+                            }
+                            m.edit("Corriger le titre", Field::Title);
+                            m.row("Masquer ce titre", Hide);
+                            if !it.group.is_empty() {
+                                m.row("Masquer cette catégorie", HideGroup);
+                            }
+                        }
+                        if !self.browser.episodes {
+                            m.open("Filtrer le catalogue", Page::Filter);
+                        }
+                        m.open("Réglages", Page::Settings);
+                    }
+                } else {
+                    m.head("Catalogue", "");
+                    m.open("Modifier les filtres", Page::Filter);
+                    m.row("Tout afficher", Clear);
+                }
+            }
+            Page::Grant => {
+                m.head(
+                    "Autorisations",
+                    "OK accorde ou retire l’accès au titre ou à la série entière.",
+                );
+                if let Some(item) = active {
+                    for (i, who) in self
+                        .house
+                        .others
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, u)| u.child)
+                    {
+                        m.row(
+                            format!(
+                                "{}   {}",
+                                if who.allowed.contains(&item.id) {
+                                    "✓"
+                                } else {
+                                    "○"
+                                },
+                                who.name
+                            ),
+                            Grant(i),
+                        );
+                    }
+                }
+            }
+            Page::Organize => {
+                m.head("Organiser", "OK ajoute ou retire le titre du dossier.");
+                if let Some(it) = active {
+                    for (i, f) in p.folders.iter().enumerate() {
+                        if matches!(f.section,Section::Favorites(k) if kind_filter(k)!=kind_filter(it.kind))
+                        {
+                            continue;
+                        }
+                        m.row(
+                            format!(
+                                "{}    {}",
+                                if f.ids.contains(&it.id) { "✓" } else { "○" },
+                                f.name
+                            ),
+                            Save(i),
+                        );
+                    }
+                    m.edit(
+                        "Nouvelle collection",
+                        Field::NewFolder(Section::Collection, None),
+                    );
+                    m.edit(
+                        "Nouveau dossier du Dock",
+                        Field::NewFolder(Section::Dock, None),
+                    );
+                    m.edit(
+                        "Nouvelle liste de favoris",
+                        Field::NewFolder(Section::Favorites(it.kind), None),
+                    );
+                }
+            }
+            Page::Folders(parent) => {
+                m.head("Mes dossiers", "Ajoutez des titres depuis leur fiche.");
+                for (i, f) in p
+                    .folders
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, f)| f.parent == parent)
+                {
+                    let label = match f.section {
+                        Section::Dock => "Dock",
+                        Section::Collection => "Collection",
+                        Section::Favorites(_) => "Favoris",
+                    };
+                    m.open(
+                        format!(
+                            "{}    •    {}    •    {} titres",
+                            f.name,
+                            label,
+                            f.ids.len()
+                        ),
+                        Page::Folder(i),
+                    );
+                }
+                if parent.is_none() {
+                    for (i, r) in p.smart.iter().enumerate() {
+                        m.open(format!("{}    •    Recherche", r.name), Page::Rule(i));
+                    }
+                    m.edit(
+                        "Nouvelle collection",
+                        Field::NewFolder(Section::Collection, None),
+                    );
+                }
+                m.edit(
+                    "Nouveau dossier du Dock",
+                    Field::NewFolder(Section::Dock, parent),
+                );
+            }
+            Page::Folder(i) => {
+                if let Some(f) = p.folders.get(i) {
+                    m.head(&f.name, "");
+                    m.row("Afficher les titres", Select(0, Deck::Folder(i)));
+                    if f.section == Section::Dock {
+                        m.open("Sous-dossiers", Page::Folders(Some(i)));
+                    }
+                    m.edit("Renommer", Field::Rename(i));
+                    m.open("Supprimer", Page::Confirm(Confirm::Folder(i)));
+                }
+            }
+            Page::Rule(i) => {
+                if let Some(r) = p.smart.get(i) {
+                    m.head(&r.name, &r.text);
+                    m.row("Exécuter", Rule(i));
+                    m.open("Supprimer", Page::Confirm(Confirm::Rule(i)));
+                }
+            }
+            Page::Seasons => {
+                m.head("Saisons", "");
+                m.row("Toutes les saisons", Season(String::new()));
+                for label in self
+                    .browser
+                    .catalog
+                    .items
+                    .iter()
+                    .map(season)
+                    .collect::<BTreeSet<_>>()
+                {
+                    if !label.is_empty() {
+                        m.row(label.clone(), Season(label));
+                    }
+                }
+            }
+            Page::Backup => {
+                m.head(
+                    "Sauvegarde personnelle",
+                    "Profils et références de la source active. Aucun accès ni code parental.",
+                );
+                m.open(
+                    "Copier la bibliothèque dans le presse-papiers",
+                    Page::Confirm(Confirm::Export),
+                );
+                m.row("Prévisualiser depuis le presse-papiers", Import);
+            }
+            Page::Pair => {
+                if let Some(v) = &self.pending_backup {
+                    let count = v["profiles"].as_array().map_or(0, Vec::len);
+                    m.head(
+                        "Rattacher une ancienne source",
+                        "Les profils sont ajoutés sans remplacer les profils locaux.",
+                    );
+                    m.subtitle = format!(
+                        "{count} profils    •    Rattacher à {}",
+                        self.house
+                            .slot
+                            .map(|i| self.source_name(i))
+                            .unwrap_or_else(|| "la source active".into())
+                    );
+                    m.row("Importer sans rattacher les titres", Pair(String::new()));
+                    for alias in backup::aliases(v) {
+                        m.row(format!("Associer  {alias}"), Pair(alias));
+                    }
+                }
+            }
+            Page::Confirm(action) => {
+                let question = match action {
+                    Confirm::Remove(_) => "Retirer la source et son cache ?",
+                    Confirm::Profile(_) => "Supprimer ce profil et son historique ?",
+                    Confirm::Folder(_) => "Supprimer ce dossier ?",
+                    Confirm::Rule(_) => "Supprimer cette recherche ?",
+                    Confirm::Purge => "Effacer l’historique de ce profil ?",
+                    Confirm::Export => "Copier les profils et leurs historiques ?",
+                };
+                m.head(
+                    question,
+                    if matches!(action, Confirm::Export) {
+                        "Le presse-papiers peut être lu par d’autres applications."
+                    } else {
+                        "Cette opération est définitive."
+                    },
+                );
+                m.row("Annuler", Back);
+                m.row("Confirmer", Run(action));
+            }
+            Page::Channels => {
+                m.head("Chaînes", "OK pour changer de chaîne.");
+                for (index, &j) in self.browser.matches.iter().enumerate() {
+                    let it = &self.browser.catalog.items[j];
+                    if it.kind == Kind::Live {
+                        if index == self.browser.selected {
+                            m.selected = m.rows.len();
+                        }
+                        m.row(p.title(it), StartIndex(index));
+                    }
+                }
+            }
+            Page::About => {
+                m.head(
+                    "Dock IPTV Rust 0.2",
+                    "Décodeur VLC pour ARM sous LGPL. Notices dans assets/licences.",
+                );
+                for s in [
+                    "Maintenir OK pour ouvrir les actions du titre",
+                    "Rouge   Favori ou recalage en lecture",
+                    "Vert   Filtres ou pistes audio",
+                    "Jaune   Recherche ou sous-titres",
+                    "Lecture   Lire sans ouvrir la fiche",
+                    "Page ±   Parcourir la liste plus vite",
+                    "Menu   Options pendant la lecture",
+                    "Les liens de votre fournisseur restent sur cet appareil",
+                ] {
+                    m.row(s, Back);
+                }
+            }
+            Page::Tracks(_) => return,
+            _ => self.settings_menu(&mut m),
+        }
+        m.empty();
+        self.menu.push(m);
+    }
+    pub(super) fn tracks(&mut self, env: &mut JNIEnv, sub: bool) -> Result<()> {
+        if let Some(player) = self.player.as_ref() {
+            let mut m = Menu::new(Page::Tracks(sub));
+            m.head(
+                if sub { "Sous-titres" } else { "Pistes audio" },
+                "Aucune piste supplémentaire si la liste est vide.",
+            );
+            for (id, name) in player.tracks(env, sub)? {
+                m.row(name, Command::Track(sub, id));
+            }
+            m.empty();
+            self.menu.push(m);
+        } else {
+            self.note = "Sélection des pistes disponible avec VLC sur ARM.".into();
+        }
+        Ok(())
+    }
+    fn rebuild(&mut self) {
+        if let Some(old) = self.menu.pop() {
+            self.push(old.page);
+            if let Some(new) = self.menu.last_mut() {
+                if !matches!(old.page, Page::Dock) || self.browser.catalog.items.is_empty() {
+                    new.selected = old.selected.min(new.rows.len().saturating_sub(1));
+                }
+            }
+        }
+    }
+    fn back(&mut self, env: &mut JNIEnv) -> Result<()> {
+        if let Some(m) = self.menu.pop() {
+            if matches!(m.page, Page::Dock) {
+                self.save();
+                env.call_method(&self.view.activity, "finish", "()V", &[])?;
+            }
+            if matches!(m.page, Page::Pair) {
+                self.pending_backup = None;
+            }
+            if matches!(m.page, Page::Add) {
+                self.login = Default::default();
+            }
+            if self.menu.is_empty() && self.play.is_none() {
+                self.refresh();
+            }
+            if !matches!(
+                self.menu.last().map(|m| m.page),
+                Some(Page::Tracks(_)) | None
+            ) {
+                self.rebuild();
+            }
+        } else if let Some(parent) = self.parent.take() {
+            self.browser = parent;
+            self.refresh();
+        } else if !self.browser.query.is_empty() || self.selection.deck != Deck::All {
+            self.reset(0, Deck::All);
+        } else {
+            self.home();
+        }
+        Ok(())
+    }
+    fn reset(&mut self, filter: usize, deck: Deck) {
+        self.leave_details();
+        self.menu.clear();
+        self.browser.query.clear();
+        self.browser.selected = 0;
+        self.selection = Selection {
+            deck,
+            ..Default::default()
+        };
+        self.browser.filter = filter;
+        self.refresh();
+    }
+    fn edit(&mut self, field: Field) {
+        self.field = field;
+        let value = match field {
+            Field::Search => self.root().query.clone(),
+            Field::Rename(i) => self
+                .house
+                .current
+                .folders
+                .get(i)
+                .map(|f| f.name.clone())
+                .unwrap_or_default(),
+            Field::SourceName(i) => self.source_name(i),
+            Field::Title => self
+                .browser
+                .current()
+                .map(|i| self.house.current.title(i).to_owned())
+                .unwrap_or_default(),
+            _ => String::new(),
+        };
+        self.entry = Some(Entry {
+            value,
+            search: field == Field::Search,
+            row: if matches!(field, Field::Pin | Field::Unlock(_)) {
+                2
+            } else {
+                0
+            },
+            ..Default::default()
+        });
+    }
+    fn switch(&mut self, n: usize, pin: &str) {
+        match self.house.switch(n, pin, epoch()) {
+            Ok(()) => {
+                self.reset(0, Deck::All);
+                self.movie = None;
+                self.home();
+            }
+            Err(reason) => self.note = reason,
+        }
+        self.save();
+    }
+    fn submit_field(&mut self, env: &mut JNIEnv, raw: &str) -> Result<()> {
+        let name = || label(raw).ok_or("Choisissez un nom de 1 à 60 caractères, sans adresse.");
+        match self.field {
+            Field::Address => return self.submit(env, raw),
+            Field::Search => {
+                self.leave_details();
+                self.browser.query = raw.trim().chars().take(256).collect();
+                self.browser.selected = 0;
+                self.refresh();
+                self.menu.clear();
+                return Ok(());
+            }
+            Field::Server => {
+                match Source::parse(raw.trim()) {
+                    Ok(Source::Playlist(s)) if remote(&s) && !s.contains(['?', '#']) => {
+                        self.login.0 = Zeroizing::new(s);
+                        self.edit(Field::User);
+                    }
+                    _ => self.note = "Adresse de serveur invalide.".into(),
+                }
+                return Ok(());
+            }
+            Field::User => {
+                if !raw.trim().is_empty() {
+                    self.login.1 = Zeroizing::new(raw.trim().into());
+                    self.edit(Field::Password);
+                } else {
+                    self.login = Default::default();
+                    self.note = "Identifiant requis.".into();
+                }
+                return Ok(());
+            }
+            Field::Password => {
+                let (base, user) = std::mem::take(&mut self.login);
+                if !raw.is_empty() && raw.len() <= 1024 && user.len() <= 1024 {
+                    return self.add_source(
+                        env,
+                        Source::Xtream {
+                            server: base.trim_end_matches('/').into(),
+                            username: user.to_string(),
+                            password: raw.into(),
+                        },
+                        None,
+                        false,
+                    );
+                }
+                self.note = "Identifiants invalides.".into();
+                return Ok(());
+            }
+            Field::Guide => {
+                if let Some(src) = self.source.clone() {
+                    let url = if raw.trim().is_empty() {
+                        None
+                    } else if remote(raw.trim()) && raw.len() < 32000 {
+                        Some(raw.trim().into())
+                    } else {
+                        self.note = "Lien XMLTV invalide.".into();
+                        return Ok(());
+                    };
+                    return self.add_source(env, src, url, true);
+                }
+            }
+            Field::Unlock(i) => {
+                self.switch(i, raw);
+                return Ok(());
+            }
+            Field::Pin => {
+                self.note = if self.house.set_pin(raw) {
+                    "Code parental enregistré.".into()
+                } else {
+                    "Le code doit contenir 4 à 8 chiffres.".into()
+                };
+            }
+            Field::Member(child) => {
+                if let Err(e) = self.house.add(raw, child) {
+                    self.note = e;
+                }
+            }
+            Field::Title if raw.trim().is_empty() => {
+                if let Some(it) = self.browser.current() {
+                    self.house.current.titles.remove(&it.id);
+                }
+            }
+            field => {
+                let Ok(name) = name() else {
+                    self.note = "Nom invalide.".into();
+                    return Ok(());
+                };
+                let p = &mut self.house.current;
+                match field {
+                    Field::Title => {
+                        if let Some(it) = self.browser.current() {
+                            p.titles.insert(it.id.clone(), name);
+                        }
+                    }
+                    Field::SourceName(slot) => {
+                        self.house.names.insert(slot, name);
+                    }
+                    Field::NewFolder(section, parent) => {
+                        if p.folders.len() < 490 {
+                            let ids =
+                                if matches!(self.menu.last().map(|m| m.page), Some(Page::Organize))
+                                {
+                                    self.browser
+                                        .current()
+                                        .map(|i| vec![i.id.clone()])
+                                        .unwrap_or_default()
+                                } else {
+                                    vec![]
+                                };
+                            p.folders.push(Folder {
+                                section,
+                                parent,
+                                name,
+                                ids,
+                            });
+                        } else {
+                            self.note = "Limite de dossiers atteinte.".into();
+                        }
+                    }
+                    Field::Rename(i) => {
+                        if let Some(f) = p.folders.get_mut(i) {
+                            f.name = name;
+                        }
+                    }
+                    Field::Rule => {
+                        let kind = match self.browser.filter {
+                            1 => Kind::Live,
+                            2 => Kind::Movie,
+                            _ => Kind::Series,
+                        };
+                        if p.smart.len() < 100 {
+                            p.smart.push(Rule {
+                                name,
+                                text: label(&self.browser.query).unwrap_or_default(),
+                                kind,
+                                language: self.selection.language.clone(),
+                                watched: self.selection.watched,
+                                sort: self.selection.sort,
+                            });
+                            self.note = "Recherche ajoutée à vos dossiers.".into();
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        self.save();
+        self.rebuild();
+        Ok(())
+    }
+    fn confirm(&mut self, env: &mut JNIEnv, action: Confirm) -> Result<()> {
+        if self.house.current.child
+            && !matches!(
+                action,
+                Confirm::Purge | Confirm::Folder(_) | Confirm::Rule(_)
+            )
+        {
+            return Ok(());
+        }
+        match action {
+            Confirm::Remove(i) => {
+                self.remove(i);
+                return Ok(());
+            }
+            Confirm::Purge => {
+                self.house.current.purge();
+                self.refresh();
+                self.menu.pop();
+                self.rebuild();
+                self.note = "Historique effacé.".into();
+            }
+            Confirm::Profile(i) => {
+                if i < self.house.others.len() {
+                    self.house.others.remove(i);
+                }
+                self.home();
+                self.push(Page::Profiles);
+            }
+            Confirm::Folder(i) => {
+                let folders = &mut self.house.current.folders;
+                if i < folders.len() {
+                    folders.remove(i);
+                    self.house.current.dock.forget_folder(i);
+                    for f in folders.iter_mut() {
+                        if let Some(p) = f.parent {
+                            f.parent = if p == i {
+                                None
+                            } else {
+                                Some(if p > i { p - 1 } else { p })
+                            };
+                        }
+                    }
+                }
+                self.reset(0, Deck::All);
+                self.home();
+                self.push(Page::Folders(None));
+            }
+            Confirm::Rule(i) => {
+                let rules = &mut self.house.current.smart;
+                if i < rules.len() {
+                    rules.remove(i);
+                }
+                self.home();
+                self.push(Page::Folders(None));
+            }
+            Confirm::Export => {
+                if let Some(source) = self.source.as_ref() {
+                    let bytes = backup::export(&self.house, source, &self.root().catalog, epoch());
+                    self.note = match bytes {
+                        Ok(s) if s.len() <= 400000 => {
+                            self.view.copy(env, &s)?;
+                            "Bibliothèque copiée.".into()
+                        }
+                        Ok(_) => "Export trop grand pour le presse-papiers Android.".into(),
+                        Err(e) => e,
+                    };
+                }
+                self.menu.pop();
+            }
+        }
+        self.save();
+        Ok(())
+    }
+    fn play_item(&mut self, env: &mut JNIEnv, resume: bool) -> Result<()> {
+        if self.selection.deck == Deck::Hidden {
+            return Ok(());
+        }
+        if let Some(item) = self.browser.current().cloned() {
+            if item.kind == Kind::Series {
+                self.episodes(item);
+            } else {
+                self.start(env, item, resume)?;
+            }
+        }
+        Ok(())
+    }
+    fn handle(&mut self, env: &mut JNIEnv, command: Command) -> Result<()> {
+        use Command::*;
+        match command {
+            Open(Page::Tracks(sub)) => self.tracks(env, sub)?,
+            Open(page) => self.push(page),
+            Back => self.back(env)?,
+            Browse => {
+                self.menu.clear();
+                self.refresh();
+            }
+            Edit(field) => self.edit(field),
+            Select(filter, deck) => self.reset(filter, deck),
+            Jump(index) => self.jump(env, index, false)?,
+            Demo => self.demo(),
+            PickFile => self.choose_file(env)?,
+            Paste => {
+                let s = Zeroizing::new(self.view.clipboard(env)?);
+                self.submit(env, &s)?;
+            }
+            Source(i, refresh) => self.restore(env, i, refresh)?,
+            LastLive => {
+                self.reset(1, Deck::All);
+                if let Some(i) =
+                    self.browser.matches.iter().position(|&i| {
+                        self.browser.catalog.items[i].id == self.house.current.last_live
+                    })
+                {
+                    self.switch_item(env, i)?;
+                } else {
+                    self.note = "Dernière chaîne absente de cette sélection.".into();
+                }
+            }
+            Play(resume) => self.play_item(env, resume)?,
+            StartIndex(i) => self.switch_item(env, i)?,
+            Guide => self.guide(),
+            Trailer => self.trailer(env)?,
+            Favorite | Pin | Follow | Hide | HideGroup | See | Grant(_) | Save(_) => {
+                if let Some(item) = self.browser.current() {
+                    let p = &mut self.house.current;
+                    match command {
+                        Favorite => p.library.favorite(&item.id),
+                        Pin if !self.browser.episodes => {
+                            if !p.dock.toggle(&item.id) {
+                                self.note = "Limite de raccourcis atteinte.".into();
+                            }
+                        }
+                        Follow => {
+                            if p.follows.remove(&item.id).is_none() {
+                                let name = label(&item.title).unwrap_or_else(|| "Série".into());
+                                p.follows.insert(
+                                    item.id.clone(),
+                                    super::super::house::Follow {
+                                        name,
+                                        ..Default::default()
+                                    },
+                                );
+                            }
+                        }
+                        Hide if !p.child => toggle(&mut p.hidden, &item.id),
+                        HideGroup if !p.child => {
+                            let key = (self.scope.clone(), item.group.clone());
+                            if !p.groups.remove(&key) {
+                                p.groups.insert(key);
+                            }
+                        }
+                        See => p.toggle_seen(&item.id),
+                        Grant(i) if !p.child => {
+                            if let Some(u) = self.house.others.get_mut(i).filter(|u| u.child) {
+                                toggle(&mut u.allowed, &item.id);
+                            }
+                        }
+                        Save(i) => {
+                            if let Some(f) = p.folders.get_mut(i) {
+                                f.toggle(&item.id);
+                            }
+                        }
+                        _ => {}
+                    }
+                    self.save();
+                    if matches!(command, Hide | HideGroup) {
+                        self.menu.clear();
+                    }
+                    if self.menu.is_empty() {
+                        self.refresh();
+                    } else {
+                        self.rebuild();
+                    }
+                }
+            }
+            Rule(i) => {
+                if let Some(r) = self.house.current.smart.get(i).cloned() {
+                    self.reset(kind_filter(r.kind), Deck::All);
+                    self.browser.query = r.text;
+                    self.selection.language = r.language;
+                    self.selection.sort = r.sort;
+                    self.selection.watched = r.watched;
+                    self.refresh();
+                }
+            }
+            Switch(i) => {
+                if self.house.current.child {
+                    self.edit(Field::Unlock(i))
+                } else {
+                    self.switch(i, "")
+                }
+            }
+            Facet(k, v) => {
+                match k {
+                    0 => self.selection.group = v,
+                    1 => self.selection.language = v,
+                    _ => self.selection.country = v,
+                }
+                self.menu.pop();
+                self.browser.selected = 0;
+                if self.menu.is_empty() {
+                    self.refresh();
+                } else {
+                    self.rebuild();
+                }
+            }
+            Sort => {
+                self.selection.sort = (self.selection.sort + 1) % 4;
+                self.rebuild();
+            }
+            Watch => {
+                self.selection.watched = (self.selection.watched + 1) % 4;
+                self.rebuild();
+            }
+            Clear => self.reset(0, Deck::All),
+            Run(action) => self.confirm(env, action)?,
+            Import => {
+                let data = Zeroizing::new(self.view.clipboard(env)?);
+                match dock_core::portable::preview(data.as_bytes()) {
+                    Ok(v) => {
+                        self.pending_backup = Some(v);
+                        self.push(Page::Pair);
+                    }
+                    Err(e) => self.note = e,
+                }
+            }
+            Pair(alias) => {
+                if let (Some(v), Some(source)) =
+                    (self.pending_backup.as_ref(), self.source.as_ref())
+                {
+                    let catalog = &self.parent.as_ref().unwrap_or(&self.browser).catalog;
+                    match backup::append(&mut self.house, source, catalog, v, &alias) {
+                        Ok(n) => {
+                            self.save();
+                            self.home();
+                            self.push(Page::Profiles);
+                            self.note = format!("{n} profils ajoutés.");
+                        }
+                        Err(e) => self.note = e,
+                    }
+                }
+            }
+            Pref(which) => self.preference(env, which)?,
+            Track(sub, id) => {
+                if let Some(v) = self.player.as_ref() {
+                    self.note = if v.track(env, sub, id)? {
+                        "Piste sélectionnée.".into()
+                    } else {
+                        "Piste indisponible.".into()
+                    };
+                    self.menu.clear();
+                    if let Some(p) = self.play.as_mut() {
+                        p.show_until = Instant::now() + Duration::from_secs(4);
+                    }
+                }
+            }
+            Resync => self.resync(env)?,
+            Restart => self.restart(env)?,
+            Season(name) => {
+                let b = &mut self.browser;
+                b.matches = (0..b.catalog.items.len())
+                    .filter(|&i| name.is_empty() || season(&b.catalog.items[i]) == name)
+                    .collect();
+                b.selected = 0;
+                self.menu.clear();
+            }
+        }
+        Ok(())
+    }
+    fn jump(&mut self, env: &mut JNIEnv, index: usize, play: bool) -> Result<()> {
+        let Some(item) = self
+            .root()
+            .catalog
+            .items
+            .get(index)
+            .filter(|it| self.house.current.visible(it, &self.scope))
+            .cloned()
+        else {
+            return Ok(());
+        };
+        self.shelf = None;
+        self.reset(kind_filter(item.kind), Deck::All);
+        if let Some(at) = self.browser.matches.iter().position(|&i| i == index) {
+            self.browser.selected = at;
+            if play || item.kind == Kind::Live {
+                self.play_item(env, true)?;
+            } else {
+                self.details(&item);
+            }
+        } else {
+            self.note = "Titre indisponible avec les réglages actuels.".into();
+        }
+        Ok(())
+    }
+    fn dock_key(&mut self, env: &mut JNIEnv, key: i32, fresh: bool) -> Result<()> {
+        let loaded = !self.browser.catalog.items.is_empty();
+        let Some(m) = self.menu.last_mut() else {
+            return Ok(());
+        };
+        let index = m.selected.saturating_sub(1);
+        let Some(tile) = self.bar.tiles.get(index) else {
+            return Ok(());
+        };
+        if let Some(i) = self.shelf {
+            match key {
+                4 | 19..=22 => {
+                    self.shelf = tile.step(Some(i), key, fresh);
+                    if !self.house.current.settings.private {
+                        tile.remember(&self.browser, &mut self.house.current.dock, self.shelf);
+                    }
+                }
+                82 | 186 => {
+                    self.shelf = None;
+                    self.push(Page::Home);
+                }
+                23 | 66 | 85 | 126 => {
+                    if let Some(&j) = tile.items.get(i) {
+                        self.jump(env, j, matches!(key, 85 | 126))?;
+                    }
+                }
+                _ => {}
+            }
+            return Ok(());
+        }
+        match key {
+            4 => self.back(env)?,
+            19 if !loaded => m.selected = 0,
+            19 if !tile.items.is_empty() => {
+                self.shelf = if self.house.current.settings.private {
+                    Some(0)
+                } else {
+                    tile.entry(&self.browser, &self.house.current.dock)
+                }
+            }
+            186 if self.bar.editable.contains(&tile.key) && m.selected > 0 => {
+                self.house.current.dock.focus = Some(tile.key.clone());
+                self.push(Page::Order)
+            }
+            19 | 82 | 186 => self.push(Page::Home),
+            20..=22 if m.selected == 0 => {
+                m.selected = 1;
+                self.house.current.dock.focus = Some(tile.key.clone());
+            }
+            21 | 22 => {
+                let at = self.bar.shift(index, key, fresh);
+                m.selected = at + 1;
+                self.house.current.dock.focus = Some(self.bar.tiles[at].key.clone());
+            }
+            23 | 66 | 85 | 126 => {
+                if let Some((_, a)) = m.rows.get(m.selected).cloned() {
+                    if m.selected > 0 {
+                        self.house.current.dock.focus = Some(tile.key.clone());
+                    }
+                    if let Command::Jump(at) = a {
+                        self.jump(env, at, matches!(key, 85 | 126))?;
+                    } else {
+                        self.handle(env, a)?;
+                    }
+                }
+            }
+            84 | 185 if loaded => self.edit(Field::Search),
+            _ => {}
+        }
+        Ok(())
+    }
+    fn order_key(&mut self, key: i32) -> bool {
+        let Some(m) = self
+            .menu
+            .last_mut()
+            .filter(|m| matches!(m.page, Page::Order))
+        else {
+            return false;
+        };
+        let Some(delta) = (match key {
+            21 => Some(-1),
+            22 => Some(1),
+            _ => None,
+        }) else {
+            return false;
+        };
+        let i = m.selected;
+        let j = i.saturating_add_signed(delta);
+        let keys = &self.bar.editable;
+        if let (Some(a), Some(b)) = (keys.get(i), keys.get(j)) {
+            if i != j && self.house.current.dock.swap(a, b) {
+                self.house.current.dock.focus = Some(a.clone());
+                self.bar.editable.swap(i, j);
+                m.rows.swap(i, j);
+                m.selected = j;
+                self.save();
+            }
+        }
+        true
+    }
+    pub(super) fn key(&mut self, env: &mut JNIEnv, key: i32, fresh: bool) -> Result<()> {
+        self.note.clear();
+        let key = if self.house.current.settings.horizontal
+            && self.menu.is_empty()
+            && self.play.is_none()
+            && self.entry.is_none()
+        {
+            match key {
+                19 => 21,
+                20 => 22,
+                21 => 19,
+                22 => 20,
+                n => n,
+            }
+        } else {
+            key
+        };
+        if self.blocked {
+            if key == 4 {
+                env.call_method(&self.view.activity, "finish", "()V", &[])?;
+            }
+            return Ok(());
+        }
+        if self.waiting.is_some() {
+            if key == 4 {
+                let movie = self.loading.contains("film");
+                self.waiting = None;
+                self.timer_mode();
+                self.note = "Chargement annulé.".into();
+                if movie {
+                    self.push(Page::Item);
+                }
+            }
+            return self.draw(env);
+        }
+        if let Some(editor) = self.entry.as_mut() {
+            match editor.remote(key) {
+                EditAction::Continue => {}
+                EditAction::Cancel => {
+                    let _ = Zeroizing::new(std::mem::take(&mut editor.value));
+                    self.entry = None;
+                    self.login = Default::default();
+                }
+                EditAction::Paste => {
+                    let value = Zeroizing::new(self.view.clipboard(env)?);
+                    if editor.value.len() + value.len() <= 32000 {
+                        editor.value.push_str(&value);
+                    }
+                }
+                EditAction::Submit => {
+                    if let Some(editor) = self.entry.take() {
+                        self.submit_field(env, &Zeroizing::new(editor.value))?;
+                    }
+                }
+            }
+        } else if self
+            .menu
+            .last()
+            .is_some_and(|m| matches!(m.page, Page::Dock))
+        {
+            self.dock_key(env, key, fresh)?;
+        } else if self.order_key(key) {
+            return self.draw(env);
+        } else if let Some(m) = self.menu.last_mut() {
+            if matches!(m.page, Page::Add) && matches!(key, 21 | 22) {
+                self.format = (self.format + if key == 21 { 2 } else { 1 }) % 3;
+                m.selected = 0;
+                self.rebuild();
+                return self.draw(env);
+            }
+            let jump = match key {
+                19 if matches!(m.page, Page::Fan(_)) => 1,
+                20 if matches!(m.page, Page::Fan(_)) => -1,
+                22 if matches!(m.page, Page::Settings) => 0,
+                21 if matches!(m.page, Page::Item) => -1,
+                22 if matches!(m.page, Page::Item) => 1,
+                19 => -1,
+                20 => 1,
+                21 | 92 | 166 => -(PAGE as isize),
+                22 | 93 | 167 => PAGE as isize,
+                _ => 0,
+            };
+            m.selected = m
+                .selected
+                .saturating_add_signed(jump)
+                .min(m.rows.len().saturating_sub(1));
+            match key {
+                4 => self.back(env)?,
+                82 | 186 if !matches!(m.page, Page::Home) && self.play.is_none() => {
+                    self.push(Page::Home)
+                }
+                23 | 66 | 85 | 126 | 22 if key != 22 || matches!(m.page, Page::Settings) => {
+                    if let Some((_, a)) = m.rows.get(m.selected).cloned() {
+                        if let Command::Jump(i) = a {
+                            self.jump(env, i, matches!(key, 85 | 126))?;
+                        } else {
+                            self.handle(env, a)?;
+                        }
+                    }
+                }
+                86 if self.play.is_some() => return self.stop(env),
+                _ => {}
+            }
+        } else if self.play.is_some() {
+            return self.play_key(env, key);
+        } else {
+            let b = &mut self.browser;
+            match key {
+                4 => self.back(env)?,
+                19 => b.step(-(crate::scene::lanes(b) as isize)),
+                20 => b.step(crate::scene::lanes(b) as isize),
+                92 | 166 => b.step(-((crate::scene::lanes(b) * 2) as isize)),
+                93 | 167 => b.step((crate::scene::lanes(b) * 2) as isize),
+                21 if !b.episodes && b.selected % crate::scene::lanes(b) == 0 => {
+                    self.push(Page::Facet(0))
+                }
+                21 | 22 => b.step(if key == 21 { -1 } else { 1 }),
+                87 | 88 => {
+                    if self.selection.deck != Deck::All {
+                        self.selection.deck = Deck::All;
+                    }
+                    b.switch(if key == 88 { -1 } else { 1 }, &self.house.current.library);
+                    self.selection.refine(b, &self.house.current, &self.scope);
+                }
+                23 | 66 => {
+                    if let Some(item) = b.current().cloned() {
+                        if self.selection.deck == Deck::Hidden {
+                            self.push(Page::Item);
+                        } else if item.kind == Kind::Movie && !b.episodes && self.source.is_some() {
+                            self.details(&item);
+                        } else {
+                            self.play_item(env, true)?;
+                        }
+                    } else {
+                        self.push(Page::Filter);
+                    }
+                }
+                85 | 126 => self.play_item(env, true)?,
+                82 | 186 => {
+                    if let Some(item) = b.current().cloned() {
+                        if self.selection.deck == Deck::Hidden {
+                            self.push(Page::Item);
+                        } else {
+                            self.details(&item);
+                        }
+                    } else {
+                        self.push(Page::Filter);
+                    }
+                }
+                84 | 185 => self.edit(Field::Search),
+                165 | 172 => {
+                    if let Some(item) = b.current().cloned() {
+                        if item.kind == Kind::Live && self.selection.deck != Deck::Hidden {
+                            self.guide();
+                        } else {
+                            self.details(&item);
+                        }
+                    }
+                }
+                183 => match self.house.current.settings.red {
+                    1 => self.edit(Field::Search),
+                    2 => self.guide(),
+                    3 => self.home(),
+                    _ => self.handle(env, Command::Favorite)?,
+                },
+                184 => {
+                    let page = if b.episodes {
+                        Page::Seasons
+                    } else {
+                        Page::Filter
+                    };
+                    self.push(page);
+                }
+                _ => {}
+            }
+        }
+        self.draw(env)
+    }
+}

@@ -1,7 +1,10 @@
 use crate::apple::*;
-use crate::quality::{FilterGuard, Profile};
 use dock_core::{Item, Kind};
 use dock_playback::{Action, Sample, Watch};
+use dock_tv::{
+    quality::{FilterGuard, Profile},
+    track_language, Options, Stall,
+};
 use std::time::Instant;
 
 #[repr(C)]
@@ -84,7 +87,18 @@ pub struct Player {
     pub ready: bool,
     pub position: f64,
     pub length: f64,
-    pub retry: bool,
+    pub paused: bool,
+    pub tracks: [String; 2],
+    requested: [String; 2],
+    initialised: [bool; 2],
+    skip: u32,
+    timeout: u32,
+    stall: u32,
+    monitor: Stall,
+    pub tray: Obj,
+    hud_keys: Vec<Obj>,
+    pub live_panel: Obj,
+    live_layer: Obj,
     pub corrections: u32,
     pub shown: u64,
     pub lost: u64,
@@ -109,19 +123,28 @@ pub struct Player {
 pub enum Status {
     Active,
     Closed,
+    Ended,
     Failed,
 }
 
+pub struct Start<'a> {
+    pub id: String,
+    pub vlc: bool,
+    pub settings: &'a Options,
+    pub requested: [String; 2],
+    pub resume: f64,
+    pub profile: Profile,
+}
 impl Player {
-    pub fn start(
-        root: Obj,
-        item: &Item,
-        id: String,
-        vlc: bool,
-        retry: bool,
-        resume: f64,
-        profile: Profile,
-    ) -> Option<Self> {
+    pub fn start(root: Obj, item: &Item, request: Start<'_>) -> Option<Self> {
+        let Start {
+            id,
+            vlc,
+            settings,
+            requested,
+            resume,
+            profile,
+        } = request;
         let hd = profile.monitor_hd;
         let url = if item.url == "demo" {
             resource("mire", "mp4")
@@ -136,7 +159,7 @@ impl Player {
         }
         let live = item.kind == Kind::Live;
         let modal = o!(
-            class(if vlc {
+            class(if vlc || live {
                 "DockCinema"
             } else {
                 "AVPlayerViewController"
@@ -144,6 +167,7 @@ impl Player {
             "new"
         );
         v!(modal,"setModalPresentationStyle:",isize=>0);
+        let mut live_layer = NIL;
         let mut output = NIL;
         let mut overlay = NIL;
         let decoder = if vlc {
@@ -153,10 +177,14 @@ impl Player {
             v!(video,"setBackgroundColor:",Obj=>color(0));
             let media = o!(class("VLCMedia"),"mediaWithURL:",Obj=>url);
             for option in [
-                ":network-caching=3000",
+                format!(":network-caching={}", settings.cache).as_str(),
                 ":drop-late-frames",
                 ":skip-frames",
-                ":avcodec-hw=any",
+                if settings.hardware {
+                    ":avcodec-hw=any"
+                } else {
+                    ":avcodec-hw=none"
+                },
             ] {
                 v!(media,"addOption:",Obj=>string(option));
             }
@@ -176,14 +204,66 @@ impl Player {
             decoder
         } else {
             let media = o!(class("AVPlayerItem"),"playerItemWithURL:",Obj=>url);
+            v!(media,"setPreferredForwardBufferDuration:",f64=>settings.cache as f64/1000.);
+            v!(media,"setPreferredPeakBitRate:",f64=>settings.bitrate as f64*1_000_000.);
             if hd && !live {
                 output = o!(o!(class("AVPlayerItemVideoOutput"),"alloc"),"initWithPixelBufferAttributes:",Obj=>NIL);
                 v!(media,"addOutput:",Obj=>output);
             }
             let decoder = o!(o!(class("AVPlayer"),"alloc"),"initWithPlayerItem:",Obj=>media);
-            v!(modal,"setPlayer:",Obj=>decoder);
+            v!(decoder,"setAutomaticallyWaitsToMinimizeStalling:",bool=>settings.native_wait);
+            if live {
+                let host = o!(modal, "view");
+                v!(host,"setBackgroundColor:",Obj=>color(0));
+                live_layer = o!(class("AVPlayerLayer"),"playerLayerWithPlayer:",Obj=>decoder);
+                v!(live_layer,"setFrame:",Rect=>send!(host,"bounds";Rect));
+                v!(o!(host,"layer"),"addSublayer:",Obj=>live_layer);
+            } else {
+                v!(modal,"setPlayer:",Obj=>decoder);
+                if send!(modal,"respondsToSelector:",Obj=>sel("setAppliesPreferredDisplayCriteriaAutomatically:\0");bool)
+                {
+                    v!(modal,"setAppliesPreferredDisplayCriteriaAutomatically:",bool=>settings.display_match);
+                }
+            }
             decoder
         };
+        let live_panel = if live {
+            let pane = panel(
+                o!(modal, "view"),
+                rect(70., 84., 620., 933.),
+                0x0d111a,
+                0.84,
+                33.,
+            );
+            stroke(pane, 0xffffff, 0.19, 1.3);
+            v!(pane,"setHidden:",bool=>true);
+            pane
+        } else {
+            NIL
+        };
+        let host = o!(modal, "view");
+        let hold = gesture(
+            host,
+            root,
+            "cinemaHold:\0",
+            "UILongPressGestureRecognizer",
+            6,
+        );
+        let mut hud_keys = vec![];
+        if !vlc && !live {
+            for key in 0..=6 {
+                let tap = gesture(host, root, "cinemaTap:\0", "UITapGestureRecognizer", key);
+                v!(tap,"setName:",Obj=>string(&key.to_string()));
+                if key == 6 {
+                    v!(tap,"requireGestureRecognizerToFail:",Obj=>hold);
+                }
+                v!(tap,"setEnabled:",bool=>false);
+                hud_keys.push(tap);
+            }
+        }
+        let tray = view(host, "UIView", send!(host,"bounds";Rect));
+        v!(tray,"setUserInteractionEnabled:",bool=>false);
+        v!(tray,"setHidden:",bool=>true);
         v!(root,"presentViewController:animated:completion:",Obj=>modal,bool=>false,Obj=>NIL);
         v!(decoder, "play");
         let filter_guard = if vlc && profile.vivid {
@@ -202,7 +282,18 @@ impl Player {
         Some(Self {
             id,
             vlc,
-            retry,
+            tray,
+            hud_keys,
+            live_panel,
+            live_layer,
+            paused: false,
+            skip: settings.skip,
+            timeout: settings.timeout,
+            stall: settings.stall,
+            monitor: Default::default(),
+            tracks: Default::default(),
+            requested,
+            initialised: [false; 2],
             decoder,
             modal,
             output,
@@ -264,36 +355,23 @@ impl Player {
     pub fn command(&mut self, press: isize) {
         match press {
             5 => self.dismiss(),
-            4 if self.ready && !self.live && send!(self.decoder,"isSeekable";bool) => {
+            4 if self.vlc && self.ready && !self.live && send!(self.decoder,"isSeekable";bool) => {
                 self.seek(self.position);
                 self.corrections += 1;
             }
             4 | 6 => {
                 self.interrupted(self.elapsed());
-                if send!(self.decoder,"state";isize) == 3 {
+                if self.paused {
                     v!(self.decoder, "play")
                 } else {
                     v!(self.decoder, "pause")
                 }
             }
-            2 => self.seek(self.position - 15.),
-            3 => self.seek(self.position + 15.),
+            2 => self.seek(self.position - self.skip as f64),
+            3 => self.seek(self.position + self.skip as f64),
             0 | 1 => {
-                let tracks = if press == 0 {
-                    o!(self.decoder, "audioTracks")
-                } else {
-                    o!(self.decoder, "textTracks")
-                };
-                let count = send!(tracks,"count";usize);
-                let track = |i: usize| o!(tracks,"objectAtIndex:",usize=>i);
-                let index = (0..count)
-                    .find(|i| send!(track(*i),"isSelected";bool))
-                    .map_or(0, |i| i + 1);
-                if press == 1 && index == count {
-                    v!(self.decoder, "deselectAllTextTracks");
-                } else if count > 0 {
-                    v!(track(index%count),"setSelectedExclusively:",bool=>true);
-                }
+                self.cycle_track(press as usize);
+                self.refresh_tracks();
             }
             _ => {}
         }
@@ -307,11 +385,16 @@ impl Player {
         let now = self.elapsed();
         if self.vlc {
             let state = send!(self.decoder,"state";isize);
+            self.paused = state == 3;
             if state == 6 || state == 4 && !self.ready && now > 1500 {
                 return Status::Failed;
             }
             if self.ready && state == 4 {
-                return Status::Closed;
+                return if self.live || (self.length > 0. && self.position + 3. < self.length) {
+                    Status::Failed
+                } else {
+                    Status::Ended
+                };
             }
             let media = o!(self.decoder, "media");
             if media.is_null() {
@@ -342,7 +425,7 @@ impl Player {
                 // Give video output time to reconfigure before considering an HD resync.
                 self.watch.interrupt(now);
             }
-            if self.hd && self.ready && !self.live && self.resume == 0. {
+            if self.hd && self.ready && self.resume == 0. {
                 let sample = Sample {
                     clock: now,
                     position: ms,
@@ -352,7 +435,7 @@ impl Player {
                     audio: stats.audio,
                     playing: state == 2,
                     seekable: send!(self.decoder,"isSeekable";bool),
-                    live: false,
+                    live: self.live,
                 };
                 match self.watch.read(sample) {
                     Action::Resync => {
@@ -363,7 +446,9 @@ impl Player {
                     Action::Hold => {}
                 }
             }
-            let show = now < self.overlay_until || state == 3;
+            let show = send!(self.tray,"isHidden";bool)
+                && !self.live
+                && (now < self.overlay_until || state == 3);
             v!(self.overlay,"setHidden:",bool=>!show);
             if show && self.ready {
                 let pos = if self.live {
@@ -372,12 +457,7 @@ impl Player {
                     format!("{} / {}", duration(ms / 1000), duration(total / 1000))
                 };
                 let pause = if state == 3 { "Pause · " } else { "" };
-                let navigation = if self.live {
-                    ""
-                } else {
-                    "← → 15 s      Centre · Recaler"
-                };
-                let text = format!("{pause}{pos}      {navigation}      ↑ Audio      ↓ Sous-titres      Menu · Retour");
+                let text = format!("{pause}{pos}     ← → {} s     Centre · Recaler     ↑ Audio {}     ↓ Sous-titres {}     Menu · Retour", self.skip,self.tracks[0],self.tracks[1]);
                 v!(self.overlay,"setText:",Obj=>string(&text));
             }
         } else {
@@ -388,7 +468,17 @@ impl Player {
             let time = send!(self.decoder,"currentTime";Time);
             self.position = time.seconds();
             self.length = send!(media,"duration";Time).seconds();
-            self.ready |= send!(self.modal,"isReadyForDisplay";bool);
+            self.ready |=
+                send!(if self.live{self.live_layer}else{self.modal},"isReadyForDisplay";bool);
+            self.paused = send!(self.decoder,"timeControlStatus";isize) == 0;
+            if self.ready && self.paused && self.length > 0. && self.position + 0.12 >= self.length
+            {
+                return if self.live {
+                    Status::Failed
+                } else {
+                    Status::Ended
+                };
+            }
             if !self.output.is_null()
                 && self.ready
                 && now >= self.next_native_seek
@@ -416,10 +506,25 @@ impl Player {
                 self.bad_stamps = 0;
             }
         }
-        if !self.ready && now >= 22000 {
+        if self.ready {
+            if self
+                .monitor
+                .frozen(now, self.position, self.paused, self.stall)
+            {
+                return Status::Failed;
+            }
+            if self.last_save.elapsed().as_secs() == 0 || self.initialised != [true; 2] {
+                self.refresh_tracks();
+            }
+        }
+        if !self.ready && now >= self.timeout.clamp(5, 90) as u64 * 1000 {
             return Status::Failed;
         }
-        if self.ready && self.resume > 0. && self.length > 0. {
+        if self.ready
+            && self.resume > 0.
+            && self.length > 0.
+            && (!self.vlc || send!(self.decoder,"isSeekable";bool))
+        {
             if self.resume + 5. < self.length {
                 self.seek(self.resume);
             }
@@ -440,10 +545,253 @@ impl Drop for Player {
             v!(self.decoder,"setDrawable:",Obj=>NIL);
         } else {
             v!(self.decoder, "pause");
-            v!(self.modal,"setPlayer:",Obj=>NIL);
+            v!(if self.live{self.live_layer}else{self.modal},"setPlayer:",Obj=>NIL);
         }
         v!(self.output, "release");
         v!(self.decoder, "release");
         v!(self.modal, "release");
+    }
+}
+
+#[link(name = "AVFoundation", kind = "framework")]
+extern "C" {
+    static AVMediaCharacteristicAudible: Obj;
+    static AVMediaCharacteristicLegible: Obj;
+}
+
+struct Group {
+    options: Obj,
+    selected: Obj,
+    native: Obj,
+    decoder: Obj,
+    index: usize,
+}
+impl Group {
+    fn count(&self) -> usize {
+        send!(self.options,"count";usize)
+    }
+    fn at(&self, i: usize) -> Obj {
+        o!(self.options,"objectAtIndex:",usize=>i)
+    }
+    fn code(&self, option: Obj) -> String {
+        let text = if self.native.is_null() {
+            rust_string(o!(option, "language"))
+        } else {
+            rust_string(o!(option, "extendedLanguageTag"))
+        };
+        track_language(&text.to_lowercase()).into()
+    }
+    fn select(&self, option: Obj) {
+        if option.is_null() && self.index == 0 {
+            return;
+        }
+        if !self.native.is_null() {
+            v!(o!(self.decoder,"currentItem"),"selectMediaOption:inMediaSelectionGroup:",Obj=>option,Obj=>self.native)
+        } else if option.is_null() {
+            v!(self.decoder, "deselectAllTextTracks")
+        } else {
+            v!(option,"setSelectedExclusively:",bool=>true)
+        }
+    }
+}
+
+impl Player {
+    fn group(&self, index: usize) -> Group {
+        let decoder = self.decoder;
+        if self.vlc {
+            let options = if index == 0 {
+                o!(decoder, "audioTracks")
+            } else {
+                o!(decoder, "textTracks")
+            };
+            let selected = (0..send!(options,"count";usize))
+                .map(|n| o!(options,"objectAtIndex:",usize=>n))
+                .find(|&v| send!(v,"isSelected";bool))
+                .unwrap_or(NIL);
+            Group {
+                options,
+                selected,
+                native: NIL,
+                decoder,
+                index,
+            }
+        } else {
+            let item = o!(decoder, "currentItem");
+            let code = unsafe {
+                if index == 0 {
+                    AVMediaCharacteristicAudible
+                } else {
+                    AVMediaCharacteristicLegible
+                }
+            };
+            let native =
+                o!(o!(item,"asset"),"mediaSelectionGroupForMediaCharacteristic:",Obj=>code);
+            let options = o!(native, "options");
+            let selected = if native.is_null() {
+                NIL
+            } else {
+                o!(o!(item,"currentMediaSelection"),"selectedMediaOptionInMediaSelectionGroup:",Obj=>native)
+            };
+            Group {
+                options,
+                selected,
+                native,
+                decoder,
+                index,
+            }
+        }
+    }
+    fn cycle_track(&mut self, n: usize) {
+        let g = self.group(n);
+        if g.count() == 0 {
+            return;
+        }
+        let next = (0..g.count())
+            .position(|i| g.at(i) == g.selected)
+            .map_or(0, |i| i + 1);
+        g.select(if n == 1 && next == g.count() {
+            NIL
+        } else {
+            g.at(next % g.count())
+        });
+        self.initialised[n] = true;
+    }
+    pub fn refresh_tracks(&mut self) {
+        for n in 0..2 {
+            let g = self.group(n);
+            if g.count() == 0 {
+                continue;
+            }
+            if !self.initialised[n] {
+                let code = self.requested[n].as_str();
+                if code == "off" && n == 1 {
+                    g.select(NIL)
+                } else if !code.is_empty() {
+                    if let Some(track) =
+                        (0..g.count()).map(|i| g.at(i)).find(|&v| g.code(v) == code)
+                    {
+                        g.select(track)
+                    }
+                }
+                self.initialised[n] = true;
+            }
+            self.tracks[n] = if n == 1 && g.selected.is_null() {
+                "off".into()
+            } else {
+                g.code(g.selected)
+            };
+        }
+    }
+}
+
+/// The preview owns exactly one muted player. Its layer is removed synchronously
+/// before the parent cell goes away or a full-screen playback starts.
+pub struct Preview {
+    player: Obj,
+    layer: Obj,
+}
+impl Preview {
+    pub fn start(item: &Item, host: Obj) -> Option<Self> {
+        let url = if item.url == "demo" {
+            resource("mire", "mp4")
+        } else {
+            let u = url::Url::parse(&item.url).ok()?;
+            if !matches!(u.scheme(), "http" | "https") {
+                return None;
+            }
+            o!(class("NSURL"),"URLWithString:",Obj=>string(&item.url))
+        };
+        if url.is_null() || host.is_null() {
+            return None;
+        }
+        let media = o!(class("AVPlayerItem"),"playerItemWithURL:",Obj=>url);
+        v!(media,"setPreferredPeakBitRate:",f64=>2_000_000.);
+        v!(media,"setPreferredForwardBufferDuration:",f64=>1.);
+        let player = o!(o!(class("AVPlayer"),"alloc"),"initWithPlayerItem:",Obj=>media);
+        v!(player,"setMuted:",bool=>true);
+        v!(player,"setVolume:",f32=>0.);
+        let layer = o!(
+            o!(class("AVPlayerLayer"),"playerLayerWithPlayer:",Obj=>player),
+            "retain"
+        );
+        let bounds = send!(host,"bounds";Rect);
+        v!(layer,"setFrame:",Rect=>rect(0.,0.,bounds.w,bounds.h-68.));
+        v!(layer,"setZPosition:",f64=>2.);
+        v!(o!(host,"layer"),"addSublayer:",Obj=>layer);
+        v!(player, "play");
+        Some(Self { player, layer })
+    }
+}
+impl Drop for Preview {
+    fn drop(&mut self) {
+        v!(self.player, "pause");
+        v!(self.layer,"setPlayer:",Obj=>NIL);
+        v!(self.layer, "removeFromSuperlayer");
+        v!(self.layer, "release");
+        v!(self.player, "release");
+    }
+}
+impl Player {
+    pub fn controls(&self, show: bool) {
+        if !self.vlc && !self.live {
+            v!(self.modal,"setShowsPlaybackControls:",bool=>!show);
+            for &key in &self.hud_keys {
+                v!(key,"setEnabled:",bool=>show)
+            }
+        }
+        if show {
+            v!(o!(self.modal,"view"),"bringSubviewToFront:",Obj=>self.tray);
+            v!(self.overlay,"setHidden:",bool=>true);
+            v!(self.live_panel,"setHidden:",bool=>true);
+        }
+        v!(self.tray,"setHidden:",bool=>!show);
+    }
+    pub fn track_names(&self, n: usize) -> Vec<(String, bool)> {
+        let group = self.group(n);
+        let mut out = vec![];
+        for i in 0..group.count() {
+            let row = group.at(i);
+            let name = if self.vlc {
+                rust_string(o!(row, "trackName"))
+            } else {
+                rust_string(o!(row, "displayName"))
+            };
+            out.push((
+                if name.is_empty() {
+                    format!("Piste {}", i + 1)
+                } else {
+                    name
+                },
+                row == group.selected,
+            ));
+        }
+        if n == 1 {
+            out.push(("Désactivés".into(), group.selected.is_null()))
+        }
+        out
+    }
+    pub fn pick_track(&mut self, n: usize, idx: usize) {
+        let g = self.group(n);
+        if idx > g.count() {
+            return;
+        }
+        if idx == g.count() && g.native.is_null() && !self.vlc {
+            return;
+        }
+        g.select(if idx == g.count() { NIL } else { g.at(idx) });
+        self.initialised[n] = true;
+        self.refresh_tracks()
+    }
+    pub fn sync(&mut self) {
+        if !self.live && self.ready {
+            self.seek(self.position);
+            self.corrections += 1;
+        }
+    }
+    pub fn delay(&mut self, value: i32) {
+        self.delay_us = value.clamp(-3000, 3000) as isize * 1000;
+        if self.vlc {
+            v!(self.decoder,"setCurrentAudioPlaybackDelay:",isize=>self.delay_us);
+        }
     }
 }

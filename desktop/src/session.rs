@@ -40,14 +40,30 @@ pub struct Session {
     opened: Instant,
     resume: u64,
     settings_applied: bool,
-    error: bool,
+    volume: u32,
+    pub error: bool,
+    pub tracks_applied: bool,
+    last_frame: Instant,
 }
 impl Session {
-    pub fn new(ctx: &Context, item: Item, lib: &Library, at: u64) -> Result<Self, String> {
+    pub fn new(
+        ctx: &Context,
+        item: Item,
+        lib: &Library,
+        at: u64,
+        cache: u32,
+    ) -> Result<Self, String> {
         let player = Player::open(
             &item.url,
-            if item.kind == Kind::Live { 1500 } else { 3000 },
+            if cache > 0 {
+                cache.clamp(250, 12000)
+            } else if item.kind == Kind::Live {
+                1500
+            } else {
+                3000
+            },
             Some(ctx.clone()),
+            lib.volume,
         )?;
         let started = Instant::now();
         Ok(Self {
@@ -72,7 +88,10 @@ impl Session {
             opened: started,
             resume: at,
             settings_applied: false,
+            volume: lib.volume,
             error: false,
+            tracks_applied: false,
+            last_frame: started,
         })
     }
     fn tick(&self) -> u64 {
@@ -88,10 +107,13 @@ impl Session {
         self.watch.interrupt(self.tick());
         self.player.seek(to.min(self.duration.saturating_sub(1000)));
         self.texture = None;
+        self.last_frame = Instant::now();
+        self.opened = self.last_frame;
     }
     pub fn pause(&mut self) {
         self.paused = !self.paused;
         self.player.pause(self.paused);
+        self.last_frame = Instant::now();
         self.watch.interrupt(self.tick());
     }
     pub fn sync(&mut self) {
@@ -118,6 +140,9 @@ impl Session {
         };
         self.opened = Instant::now();
         self.settings_applied = false;
+        self.tracks_applied = false;
+        self.last_frame = Instant::now();
+        self.stats = (0, 0, 0);
         self.enhanced = false;
         self.player.stop();
         let cache = if self.live() { 3000 } else { 5000 };
@@ -125,6 +150,7 @@ impl Session {
             &self.item.url,
             cache * self.attempts as u32,
             Some(ctx.clone()),
+            self.volume,
         ) {
             Ok(v) => {
                 self.player = v;
@@ -144,11 +170,13 @@ impl Session {
     }
     /// True only at the natural end of a programme.
     pub fn update(&mut self, ctx: &Context, lib: &Library) -> bool {
+        self.volume = lib.volume;
         if self.error {
             return false;
         }
         ctx.request_repaint_after(Duration::from_millis(200));
         if let Some(frame) = self.player.picture() {
+            self.last_frame = Instant::now();
             let elapsed = self.tick();
             self.first.get_or_insert(elapsed);
             let improve = self.enhanced && frame.h < 720 && !self.live();
@@ -185,8 +213,15 @@ impl Session {
             self.reopen(ctx);
             return false;
         }
+        if self.last_frame.elapsed().as_secs() > 18 {
+            self.reopen(ctx);
+            return false;
+        }
         if state != 3 {
             return false;
+        }
+        if self.stats.0 > 12 && self.message.starts_with("Reconnexion") {
+            self.message.clear();
         }
         self.position = self.player.position();
         self.duration = self.player.duration();
@@ -233,7 +268,7 @@ impl Session {
     }
 }
 pub fn verify(url: &str) -> Result<(), String> {
-    let p = Player::open(url, 1500, None)?;
+    let p = Player::open(url, 1500, None, 0)?;
     let start = Instant::now();
     let mut sought = false;
     let mut after = 0;
@@ -273,4 +308,35 @@ pub fn verify(url: &str) -> Result<(), String> {
         std::thread::sleep(Duration::from_millis(25));
     }
     Err("La mire ne reprend pas au repère de 64 secondes.".into())
+}
+
+pub fn preferred_track(
+    tracks: &[(i32, String, bool)],
+    saved: Option<i32>,
+    language: &str,
+) -> Option<i32> {
+    if let Some(id) = saved.filter(|id| tracks.iter().any(|(i, _, _)| i == id)) {
+        return Some(id);
+    }
+    let code = language.trim().to_lowercase();
+    let words: &[&str] = match code.as_str() {
+        "auto" | "" => return None,
+        "off" => return tracks.iter().find(|t| t.0 < 0).map(|t| t.0),
+        "fr" | "fra" | "fre" => &["fr", "fra", "fre", "french", "français", "francais"],
+        "en" | "eng" => &["en", "eng", "english", "anglais"],
+        "de" | "deu" => &["de", "deu", "ger", "allemand", "german", "deutsch"],
+        "es" | "spa" => &["es", "spa", "spanish", "español", "espagnol"],
+        "it" | "ita" => &["it", "ita", "italian", "italiano", "italien"],
+        _ => &[code.as_str()],
+    };
+    tracks
+        .iter()
+        .find(|(i, name, _)| {
+            *i >= 0
+                && name
+                    .to_lowercase()
+                    .split(|c: char| !c.is_alphabetic())
+                    .any(|s| words.contains(&s))
+        })
+        .map(|t| t.0)
 }

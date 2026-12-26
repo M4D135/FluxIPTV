@@ -206,7 +206,12 @@ pub struct Player {
     frames: Arc<Shared>,
 }
 impl Player {
-    pub fn open(url: &str, cache: u32, ctx: Option<eframe::egui::Context>) -> Result<Self, String> {
+    pub fn open(
+        url: &str,
+        cache: u32,
+        ctx: Option<eframe::egui::Context>,
+        volume: u32,
+    ) -> Result<Self, String> {
         let url = CString::new(url).map_err(|_| "Adresse incorrecte")?;
         let api = Api::open()?;
         let args = [
@@ -253,6 +258,7 @@ impl Player {
                 player,
                 frames,
             };
+            result.sound(volume, 0);
             if (result.api.media_player_play)(player) < 0 {
                 return Err("Lecture impossible.".into());
             }

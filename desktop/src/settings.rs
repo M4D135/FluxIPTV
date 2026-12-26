@@ -1,0 +1,936 @@
+use super::*;
+use desk::{NAMES, THEMES};
+use personal::ParentLock;
+use std::io::{Read, Write};
+
+impl Dock {
+    pub fn lock_modal(&mut self, ctx: &Context) {
+        let Some(name) = self.desk.unlock.clone() else {
+            return;
+        };
+        egui::Modal::new(egui::Id::new("unlock")).show(ctx, |ui| {
+            ui.heading("Code parental");
+            if let Some(t) = self.desk.blocked.filter(|t| *t > Instant::now()) {
+                ui.label(format!(
+                    "Réessayez dans {} s",
+                    t.saturating_duration_since(Instant::now()).as_secs() + 1
+                ));
+                ctx.request_repaint_after(Duration::from_secs(1));
+            } else {
+                let r = ui.add(
+                    egui::TextEdit::singleline(&mut self.desk.secret)
+                        .password(true)
+                        .char_limit(12),
+                );
+                r.request_focus();
+                if ui.button("Valider").clicked() || ctx.input(|k| k.key_pressed(Key::Enter)) {
+                    if self
+                        .desk
+                        .home
+                        .lock
+                        .as_ref()
+                        .is_some_and(|pin| pin.accepts(&self.desk.secret))
+                    {
+                        self.desk.secret.clear();
+                        self.desk.unlock = None;
+                        self.switch(&name, true);
+                        return;
+                    }
+                    self.desk.secret.clear();
+                    self.desk.failures += 1;
+                    if self.desk.failures >= 5 {
+                        self.desk.blocked = Some(Instant::now() + Duration::from_secs(30));
+                        self.desk.failures = 0;
+                    }
+                }
+                if self.desk.failures > 0 {
+                    ui.colored_label(Color::LIGHT_RED, "Code incorrect.");
+                }
+            }
+            if ui.button("Annuler").clicked() || ctx.input(|k| k.key_pressed(Key::Escape)) {
+                self.desk.secret.clear();
+                self.desk.unlock = None;
+            }
+        });
+    }
+    pub fn settings(&mut self, ui: &mut Ui) {
+        let u = chrome::unit(ui.ctx().screen_rect().size());
+        let panels = [
+            (4, "Sources", 21),
+            (1, "Apparence", 22),
+            (7, "Graphismes", 23),
+            (2, "Dock", 24),
+            (8, "Clavier", 25),
+            (0, "Vidéo", 26),
+            (9, "Réseau", 27),
+            (10, "Audio et sous-titres", 28),
+            (3, "Bibliothèque", 29),
+            (11, "Diagnostic", 30),
+        ];
+        let child = self.desk.person.child;
+        if child {
+            self.desk.settings = 0;
+        }
+        let h = ui.available_height();
+        if !child && !ui.ctx().wants_keyboard_input() && !self.desk.bar {
+            let delta = ui.input(|s| {
+                s.key_pressed(Key::ArrowDown) as isize - s.key_pressed(Key::ArrowUp) as isize
+            });
+            if delta != 0 {
+                let index = panels
+                    .iter()
+                    .position(|(id, _, _)| *id == self.desk.settings)
+                    .unwrap_or_default();
+                self.desk.settings =
+                    panels[(index as isize + delta).rem_euclid(panels.len() as isize) as usize].0;
+            }
+        }
+        let mut persist = false;
+        ui.horizontal_top(|ui|{
+            ui.add_space(43.*u);
+            ui.allocate_ui_with_layout(egui::vec2(306.*u,h),egui::Layout::top_down(egui::Align::Min),|ui|{
+                ui.set_width(306.*u);ui.spacing_mut().item_spacing=Vec2::splat(7.*u);
+                ui.horizontal(|ui|{
+                    if self.nav_icon(ui,7,"Retour",37.*u){self.back()}
+                    if self.nav_icon(ui,0,"Accueil",37.*u){self.go(0)}
+                    ui.label(RichText::new("RÉGLAGES").font(chrome::bold(21.*u)).color(Color::from_rgb(255,195,99)).extra_letter_spacing(1.));
+                });
+                ui.add_space(7.*u);
+                egui::ScrollArea::vertical().id_salt("setting_sidebar").max_height((h-144.*u).max(100.)).show(ui,|ui|{
+                    for (n,title,icon) in panels{
+                        if child&&n!=0{continue}
+                        if matches!(n,1|0|3){ui.separator();}
+                        let (r,resp)=ui.allocate_exact_size(egui::vec2(298.*u,49.*u),egui::Sense::click());
+                        let p=ui.painter();
+                        if resp.hovered()||self.desk.settings==n{p.rect_filled(r,10,Color::from_rgba_unmultiplied(145,130,202,67));}
+                        let glyph=egui::Rect::from_center_size(r.left_center()+egui::vec2(27.*u,0.),Vec2::splat(31.*u));
+                        let color=match n{0|9|10=>Color::from_rgb(103,201,240),4=>MINT,_=>Color::from_rgb(198,180,255)};
+                        p.rect_filled(glyph,6,color.gamma_multiply(0.25));
+                        if let Some(t)=self.desk.art.symbol(ui.ctx(),icon){art::paint(p,glyph.shrink(5.*u),t,false)}
+                        p.text(r.left_center()+egui::vec2(53.*u,0.),egui::Align2::LEFT_CENTER,self.desk.t(title),chrome::bold(20.*u),Color::WHITE);
+                        if resp.clicked(){self.desk.settings=n;}
+                    }
+                });
+                ui.separator();self.profile_menu(ui);
+            });
+            if self.desk.space!=6{return}
+            ui.add_space(22.*u);
+            ui.vertical(|ui|{
+                let n=self.desk.settings;
+                let (_,title,icon)=panels.iter().find(|t|t.0==n).copied().unwrap_or((3,if n==5{"Famille"}else{"Sauvegarde"},29));
+                let sub=match n{
+                    1=>"Langue, sélection, thème, fonds et fiches.",4=>"Listes M3U, comptes Xtream et guide TV.",
+                    0=>"Vidéo, fluidité et options de lecture.",2=>"Ordre, position et agrandissement des icônes.",
+                    7=>"Lisibilité, mouvement et grille.",8=>"Navigation entre les zones.",
+                    9=>"Mémoire tampon et reconnexion.",10=>"Langues et décalage audio.",11=>"Catalogue et lecture.",
+                    _=>"Profils, listes, progression et sauvegardes."
+                };
+                let (r,_)=ui.allocate_exact_size(egui::vec2(ui.available_width(),120.*u),egui::Sense::hover());
+                let p=ui.painter();
+                chrome::gradient(p,r,Color::from_rgba_unmultiplied(134,117,166,63),Color::from_rgba_unmultiplied(105,96,132,17),true);
+                p.line_segment([r.left_bottom(),r.right_bottom()],egui::Stroke::new(1.,Color::from_white_alpha(110)));
+                let glyph=egui::Rect::from_center_size(r.left_center()+egui::vec2(68.*u,0.),Vec2::splat(67.*u));
+                p.rect_filled(glyph,13,Color::from_white_alpha(34));
+                if let Some(t)=self.desk.art.symbol(ui.ctx(),icon){art::paint(p,glyph.shrink(15.*u),t,false)}
+                p.text(r.left_top()+egui::vec2(121.,22.)*u,egui::Align2::LEFT_TOP,self.desk.t(title),chrome::bold(39.*u),Color::WHITE);
+                p.text(r.left_top()+egui::vec2(121.,78.)*u,egui::Align2::LEFT_TOP,sub,egui::FontId::proportional(22.*u),Color::LIGHT_GRAY);
+                if !self.notice.is_empty(){ui.horizontal_wrapped(|ui|{ui.colored_label(MINT,&self.notice);if ui.small_button("×").clicked(){self.notice.clear()}});}
+                egui::ScrollArea::vertical().id_salt(("settings",n)).show(ui,|ui|{
+                    ui.set_width(ui.available_width().max(120.));
+                    if n==1&&!child{
+                        ui.add_space(9.*u);
+                        ui.horizontal_top(|ui|{
+                            ui.add_space(23.*u);
+                            ui.vertical(|ui|{
+                                ui.set_width((ui.available_width()-85.*u).max(280.*u));
+                                self.appearance(ui);
+                            });
+                        });
+                        return
+                    }
+                    let panel=egui::Frame::NONE.inner_margin((23.*u) as i8).outer_margin(10).corner_radius(17.).fill(Color::from_black_alpha(95)).stroke(egui::Stroke::new(1.,Color::from_white_alpha(40)));
+                    let before=(self.desk.home.grid,self.desk.person.still,self.desk.person.contrast);
+                    panel.show(ui,|ui|{
+                        ui.set_width(ui.available_width());
+                        if child{self.preferences(ui);return}
+                        match n{
+                            0=>self.preferences(ui),
+                            1|2=>self.appearance(ui),
+                            3=>{ui.horizontal_wrapped(|ui|{
+                                if ui.button("Famille et contrôle parental").clicked(){self.desk.settings=5}
+                                if ui.button("Sauvegarde et transfert").clicked(){self.desk.settings=6}
+                                if ui.button("Historique").clicked(){self.go(9)}
+                                if ui.button("À reprendre").clicked(){self.go(8)}
+                            });ui.separator();self.shelves(ui)},
+                            4=>self.sources(ui),
+                            5=>self.family(ui),
+                            6=>self.transfer(ui),
+                            7=>{
+                                ui.checkbox(&mut self.desk.person.contrast,"Contraste élevé");ui.checkbox(&mut self.desk.person.still,"Réduire les animations");
+                                ui.checkbox(&mut self.desk.home.grid,"Afficher les jaquettes en grille");
+                                ui.checkbox(&mut self.desk.show_titles,"Titres sous les jaquettes");
+                            }
+                            8=>{
+                                ui.heading("Retour");
+                                ui.horizontal_wrapped(|ui|{ui.selectable_value(&mut self.desk.home.back_mode,0,"Remonter à la barre");ui.selectable_value(&mut self.desk.home.back_mode,1,"Quitter l’écran");ui.selectable_value(&mut self.desk.home.back_mode,2,"Montrer le plan");});
+                                ui.label("Tab et Maj+Tab parcourent les zones. Commande et les flèches vont à la recherche, à la barre, à la colonne et au contenu.");
+                                ui.label("Maintenir Échap ramène à l’accueil.");
+                            }
+                            9=>{
+                                ui.add(egui::Slider::new(&mut self.desk.home.cache,0..=12000).step_by(250.).suffix(" ms").text("Tampon réseau"));
+                                ui.label("0 pour le choix automatique. Le changement s’applique au prochain flux.");
+                            }
+                            10=>{
+                                ui.add(egui::Slider::new(&mut self.lib.volume,0..=100).text("Volume"));
+                                ui.add(egui::Slider::new(&mut self.lib.delay_ms,-3000..=3000).suffix(" ms").text("Décalage audio"));
+                                ui.label("Langues audio et sous-titres");
+                                ui.horizontal_wrapped(|ui|{
+                                    ui.add(egui::TextEdit::singleline(&mut self.desk.person.audio).hint_text("fr").char_limit(20));
+                                    ui.add(egui::TextEdit::singleline(&mut self.desk.person.sub).hint_text("auto").char_limit(20));
+                                });
+                            }
+                            _=>{
+                                ui.label(format!("{} titres · {} chargements terminés",self.catalog.items.len(),self.year));
+                                ui.label(format!("{} favoris · {} progressions",self.lib.favorites.len(),self.lib.history.len()));
+                                ui.label(&self.desk.diagnosis);
+                                if ui.button("Tester avec une mire").clicked(){
+                                    if let Ok(url)=fixture(){self.watch(ui.ctx(),Item{title:"Mire locale".into(),id:"local-mire".into(),kind:Kind::Movie,url,..Default::default()},0)}
+                                }
+                            }
+                        }
+                    });
+                    persist|=before!=(self.desk.home.grid,self.desk.person.still,self.desk.person.contrast);
+                });
+            });
+        });
+        if persist || ui.input(|i| i.pointer.any_released() || i.key_released(Key::Enter)) {
+            self.save_library()
+        }
+    }
+    fn preferences(&mut self, ui: &mut Ui) {
+        ui.heading("Lecture et accessibilité");
+        if !self.desk.person.child {
+            ui.checkbox(
+                &mut self.desk.home.auto_preview,
+                "Aperçu silencieux dans la vignette du direct",
+            );
+            if self.desk.home.auto_preview {
+                ui.add(
+                    egui::Slider::new(&mut self.desk.home.preview_delay, 1..=10)
+                        .suffix(" s")
+                        .text("Délai avant l’aperçu"),
+                );
+            }
+        }
+        let p = &mut self.desk.person;
+        ui.checkbox(
+            &mut self.lib.enhance,
+            "Contraste renforcé en basse définition",
+        );
+        ui.add(egui::Slider::new(&mut self.lib.volume, 0..=100).text("Volume"));
+        ui.add(
+            egui::Slider::new(&mut self.lib.delay_ms, -3000..=3000)
+                .suffix(" ms")
+                .text("Décalage audio"),
+        );
+        if !p.child {
+            ui.add(
+                egui::Slider::new(&mut self.desk.home.cache, 0..=12000)
+                    .step_by(250.)
+                    .suffix(" ms")
+                    .text("Tampon réseau · 0 pour automatique"),
+            );
+        }
+        ui.horizontal(|ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut p.audio)
+                    .hint_text("Langue audio")
+                    .char_limit(20),
+            );
+            ui.add(
+                egui::TextEdit::singleline(&mut p.sub)
+                    .hint_text("Langue des sous-titres")
+                    .char_limit(20),
+            );
+        });
+        ui.checkbox(&mut p.spoiler, "Masquer les spoilers");
+        ui.checkbox(&mut p.contrast, "Contraste élevé");
+        ui.checkbox(&mut p.still, "Réduire les animations");
+        p.scale = p.scale.clamp(100, 160);
+        if ui
+            .add(
+                egui::Slider::new(&mut p.scale, 100..=160)
+                    .suffix(" %")
+                    .text("Taille du texte"),
+            )
+            .drag_stopped()
+        {
+            ui.ctx().set_zoom_factor(p.scale as f32 / 100.);
+        }
+        if ui.button("Enregistrer les préférences").clicked() {
+            self.save_library();
+        }
+        ui.separator();
+        ui.label("Navigation · Tab bascule entre le dock et la grille. Entrée ouvre un titre. Échap revient en arrière. Maintenir Échap ramène à l’accueil.");
+        ui.label("Lecture · Espace pour la pause, F pour le plein écran, M pour le son, R pour recaler le flux, flèches pour naviguer.");
+        ui.label("Clic droit sur une vignette pour gérer un titre ou ouvrir sa fiche.");
+    }
+    fn appearance(&mut self, ui: &mut Ui) {
+        let u = chrome::unit(ui.ctx().screen_rect().size());
+        let h = &mut self.desk.home;
+        if self.desk.settings == 2 {
+            ui.heading("Style du dock");
+            ui.horizontal_wrapped(|ui| {
+                ui.selectable_value(&mut h.liquid_glass, false, "Thème d’origine");
+                ui.selectable_value(&mut h.liquid_glass, true, "Liquid Glass");
+            });
+            if h.liquid_glass {
+                if h.liquid_size == 0 {
+                    h.liquid_size = 100;
+                }
+                ui.add(
+                    egui::Slider::new(&mut h.liquid_size, 80..=145)
+                        .suffix(" %")
+                        .text("Taille du dock"),
+                );
+                ui.label("Une barre en verre, des icônes sombres et une loupe qui suit le pointeur. Le point marque la rubrique ouverte.");
+            }
+            ui.add_space(12. * u);
+            ui.heading("Disposition du dock");
+            ui.horizontal(|ui| {
+                for (i, name) in ["Bas", "Haut", "Gauche", "Droite"].iter().enumerate() {
+                    ui.selectable_value(&mut h.edge, i, *name);
+                }
+            });
+            ui.checkbox(&mut h.hide_bar, "Masquer le dock hors de l’accueil");
+            ui.checkbox(&mut h.recent_off, "Masquer les titres récents");
+            let zoom = if h.liquid_glass {
+                h.liquid_zoom.get_or_insert(3)
+            } else {
+                &mut h.zoom
+            };
+            ui.add(egui::Slider::new(zoom, 0..=4).text("Agrandissement au survol"));
+            ui.horizontal(|ui| {
+                ui.selectable_value(&mut h.focus, 0, "Contour");
+                ui.selectable_value(&mut h.focus, 1, "Halo");
+            });
+            ui.label("Glissez les icônes du dock pour les réordonner.");
+            if ui.button("Rétablir l’ordre").clicked() {
+                h.order = (1..=6).collect();
+            }
+        } else {
+            let panel = egui::Frame::NONE
+                .inner_margin((23. * u) as i8)
+                .corner_radius(25. * u)
+                .fill(Color::from_black_alpha(81))
+                .stroke(egui::Stroke::new(1., Color::from_white_alpha(31)));
+            let caption = |ui: &mut Ui, title: &str, help: &str| {
+                ui.set_width(ui.available_width());
+                ui.spacing_mut().item_spacing = egui::vec2(12., 9.) * u;
+                ui.label(
+                    RichText::new(title)
+                        .font(chrome::bold(28. * u))
+                        .color(Color::WHITE),
+                );
+                ui.label(RichText::new(help).size(22. * u).color(Color::LIGHT_GRAY));
+                ui.separator();
+            };
+            let choice = |ui: &mut Ui, title: &str, active: bool| {
+                let color = if active {
+                    Color::from_rgb(50, 102, 120)
+                } else {
+                    Color::from_gray(34)
+                };
+                let name = if active {
+                    format!("{title} ✓")
+                } else {
+                    title.into()
+                };
+                ui.add(
+                    egui::Button::new(RichText::new(name).font(chrome::bold(20. * u)))
+                        .corner_radius(24. * u)
+                        .min_size(egui::vec2(85., 42.) * u)
+                        .fill(color)
+                        .stroke(egui::Stroke::new(
+                            1.,
+                            if active {
+                                MINT
+                            } else {
+                                Color::from_white_alpha(63)
+                            },
+                        )),
+                )
+                .clicked()
+            };
+            panel.show(ui, |ui| {
+                caption(ui, "Langue", "La langue des menus et des messages.");
+                ui.horizontal_wrapped(|ui| {
+                    if choice(ui, "Langue de l’appareil", false) {
+                        h.english = std::env::var("LANG").is_ok_and(|s| s.starts_with("en"))
+                    }
+                    if choice(ui, "English", h.english) {
+                        h.english = true
+                    }
+                    if choice(ui, "Français", !h.english) {
+                        h.english = false
+                    }
+                });
+            });
+            ui.add_space(14. * u);
+            panel.show(ui,|ui|{
+                caption(ui,"Couleur de la sélection","Le cadre de la chaîne, de la jaquette ou du bouton sélectionné, sur tous les écrans.");
+                ui.horizontal_wrapped(|ui|{
+                    for (n,(name,c)) in [
+                        ("Rouge",Color::from_rgb(255,45,58)),("Orange",Color::from_rgb(255,152,22)),
+                        ("Jaune",Color::YELLOW),("Vert",Color::GREEN),("Bleu",Color::LIGHT_BLUE),
+                        ("Violet",Color::from_rgb(194,124,249)),("Rose",Color::from_rgb(255,93,168)),("Blanc",Color::WHITE)
+                    ].into_iter().enumerate(){
+                        let (r,resp)=ui.allocate_exact_size(egui::vec2(124.,105.)*u,egui::Sense::click());
+                        let p=ui.painter();
+                        let selected=h.selection==n;
+                        p.rect_filled(r,17.*u,Color::from_white_alpha(if resp.hovered()||selected{37}else{15}));
+                        let sample=egui::Rect::from_center_size(r.center_top()+egui::vec2(0.,36.)*u,egui::vec2(83.,48.)*u);
+                        p.rect_stroke(sample,9.*u,egui::Stroke::new(5.*u,c),egui::StrokeKind::Inside);
+                        p.text(r.center_bottom()-egui::vec2(0.,24.*u),egui::Align2::CENTER_CENTER,if selected{format!("{name} ✓")}else{name.into()},chrome::bold(19.*u),Color::WHITE);
+                        if resp.clicked(){h.selection=n}
+                    }
+                });
+            });
+            ui.add_space(14. * u);
+            panel.show(ui, |ui| {
+                caption(
+                    ui,
+                    "Thème",
+                    "L’apparence du dock et des fenêtres, sur tous les écrans ou écran par écran.",
+                );
+                if choice(ui, "Essayer en plein écran", false) {
+                    self.full = !self.full;
+                    ui.ctx()
+                        .send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.full));
+                }
+                ui.label(RichText::new("Le thème habille").size(23. * u));
+                ui.horizontal_wrapped(|ui| {
+                    for (idx, name) in [
+                        "Le dock et les fenêtres",
+                        "Le dock seulement",
+                        "Les fenêtres seulement",
+                    ]
+                    .iter()
+                    .enumerate()
+                    {
+                        if choice(ui, name, h.theme_target == idx) {
+                            h.theme_target = idx
+                        }
+                    }
+                });
+            });
+            ui.add_space(17. * u);
+            ui.checkbox(&mut h.grid, "Affichage en grille");
+            let scope = &mut self.desk.goto;
+            ui.horizontal_wrapped(|ui| {
+                ui.selectable_value(scope, None, "Toutes les sections");
+                for (n, name) in NAMES.iter().enumerate() {
+                    ui.selectable_value(scope, Some(n), *name);
+                }
+            });
+            let mut theme = scope
+                .and_then(|n| h.themes.get(&n).copied())
+                .unwrap_or(h.theme);
+            let mut scene = scope
+                .and_then(|n| h.scenes.get(&n).copied())
+                .unwrap_or(h.scene);
+            ui.horizontal_wrapped(|ui| {
+                for (n, name) in THEMES.iter().enumerate() {
+                    if ui.selectable_value(&mut theme, n, *name).changed() {
+                        if let Some(k) = scope {
+                            h.themes.insert(*k, theme);
+                        } else {
+                            h.theme = theme;
+                            h.themes.clear();
+                        }
+                    }
+                }
+            });
+            let label = |n: usize| match n {
+                0 => "Automatique",
+                1 => "Uni",
+                _ => art::SCENES[(n - 2) % art::SCENES.len()].0,
+            };
+            egui::ComboBox::from_id_salt("scene")
+                .selected_text(label(scene))
+                .show_ui(ui, |ui| {
+                    for n in 0..art::SCENES.len() + 2 {
+                        if ui.selectable_value(&mut scene, n, label(n)).changed() {
+                            if let Some(k) = scope {
+                                h.scenes.insert(*k, scene);
+                            } else {
+                                h.scene = scene;
+                                h.scenes.clear();
+                            }
+                        }
+                    }
+                });
+            if let Some(k) = scope {
+                ui.horizontal(|ui| {
+                    ui.label("Couleur");
+                    let mut rgb = h.accents.get(k).copied().unwrap_or([88, 230, 191]);
+                    if ui.color_edit_button_srgb(&mut rgb).changed() {
+                        h.accents.insert(*k, rgb);
+                    }
+                    if ui.button("Hériter du thème").clicked() {
+                        h.accents.remove(k);
+                        h.themes.remove(k);
+                        h.scenes.remove(k);
+                    }
+                });
+            }
+        }
+        if ui.button("Enregistrer").clicked() {
+            self.save_library()
+        }
+    }
+    fn family(&mut self, ui: &mut Ui) {
+        ui.heading("Profils de la famille");
+        ui.horizontal(|ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut self.desk.rename)
+                    .char_limit(32)
+                    .hint_text("Nom de ce profil"),
+            );
+            if ui.button("Renommer").clicked() {
+                let old = self.profiles.current().to_string();
+                match self.profiles.rename(&self.desk.rename) {
+                    Ok(()) => {
+                        self.desk.home.people.remove(&old);
+                        self.desk.rename.clear();
+                        self.save_library()
+                    }
+                    Err(e) => self.notice = e.into(),
+                }
+            }
+        });
+        ui.small("Le code parental sert à sortir d’un profil enfant.");
+        ui.horizontal(|ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut self.desk.secret)
+                    .password(true)
+                    .hint_text("4 à 12 chiffres")
+                    .char_limit(12),
+            );
+            if ui
+                .button(if self.desk.home.lock.is_some() {
+                    "Changer le code"
+                } else {
+                    "Créer un code"
+                })
+                .clicked()
+            {
+                match ParentLock::new(&std::mem::take(&mut self.desk.secret)) {
+                    Ok(p) => {
+                        self.desk.home.lock = Some(p);
+                        self.save_library()
+                    }
+                    Err(e) => self.notice = e.into(),
+                }
+            }
+        });
+        if self.desk.home.lock.is_some() {
+            ui.small("Un enfant n’accède qu’aux titres autorisés depuis la fiche d’un adulte.");
+            ui.horizontal(|ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.new_profile)
+                        .char_limit(32)
+                        .hint_text("Nom de l’enfant"),
+                );
+                if ui.button("Ajouter un profil enfant").clicked() {
+                    let name = std::mem::take(&mut self.new_profile).trim().to_owned();
+                    let old = self.profiles.current().to_owned();
+                    if self.profiles.get(&name).is_none() && self.profiles.select(&name).is_ok() {
+                        self.desk.home.people.insert(
+                            name,
+                            personal::Person {
+                                child: true,
+                                ..Default::default()
+                            },
+                        );
+                        let _ = self.profiles.select(&old);
+                        self.save_library();
+                    } else {
+                        self.notice = "Nom invalide, déjà pris ou limite atteinte.".into()
+                    }
+                }
+            });
+        }
+        let mut remove = None;
+        for name in self
+            .profiles
+            .names()
+            .filter(|n| *n != self.profiles.current())
+        {
+            ui.horizontal(|ui| {
+                ui.label(name);
+                if let Some(p) = self.desk.home.people.get_mut(name) {
+                    if self.desk.home.lock.is_some()
+                        && ui.checkbox(&mut p.child, "Enfant").changed()
+                    {
+                        self.desk.changed = true;
+                    }
+                    if p.child {
+                        ui.label(format!("{} autorisations", p.allowed.len()));
+                    }
+                }
+                if self.desk.pending_delete.as_deref() == Some(name) {
+                    if ui.button("Confirmer la suppression").clicked() {
+                        remove = Some(name.to_string());
+                    }
+                    if ui.button("Annuler").clicked() {
+                        self.desk.pending_delete = None;
+                    }
+                } else if ui.button("Supprimer").clicked() {
+                    self.desk.pending_delete = Some(name.into());
+                }
+            });
+        }
+        if let Some(name) = remove {
+            self.profiles.remove(&name);
+            self.desk.home.people.remove(&name);
+            self.desk.pending_delete = None;
+            self.save_library()
+        }
+    }
+    fn sources(&mut self, ui: &mut Ui) {
+        if self.desk.store.is_some() || self.import.is_some() {
+            ui.spinner();
+            return;
+        }
+        if ui.button("Nouvelle source").clicked() {
+            self.loading_form = true;
+            self.desk.name.clear();
+            self.desk.remember = false;
+            self.desk.updating = None;
+        }
+        if self.desk.transient {
+            return;
+        }
+        for src in self.desk.home.sources.clone() {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(format!("{} · {} titres", src.name, src.titles));
+                if ui.button("Ouvrir").clicked() {
+                    self.saved_source(ui.ctx(), src.id.clone())
+                }
+                let mut startup = self.desk.home.startup == src.id;
+                if ui.checkbox(&mut startup, "Au démarrage").changed() {
+                    self.desk.home.startup = if startup {
+                        src.id.clone()
+                    } else {
+                        String::new()
+                    };
+                    self.desk.changed = true
+                }
+                if ui.button("Modifier").clicked() {
+                    match storage::edit(&src.id) {
+                        Ok(source) => {
+                            self.desk.name = src.name.clone();
+                            self.desk.updating = Some(src.id.clone());
+                            self.desk.remember = true;
+                            match source {
+                                Source::Playlist(p) => {
+                                    self.xtream = false;
+                                    self.address = p;
+                                }
+                                Source::Xtream {
+                                    server,
+                                    username,
+                                    password,
+                                } => {
+                                    self.xtream = true;
+                                    self.address = server;
+                                    self.user = username;
+                                    self.password = password;
+                                }
+                            }
+                            self.loading_form = true;
+                        }
+                        Err(e) => self.notice = e,
+                    }
+                }
+                let confirm = self.desk.pending_delete.as_deref() == Some(&src.id);
+                if ui
+                    .button(if confirm {
+                        "Confirmer l’oubli"
+                    } else {
+                        "Oublier"
+                    })
+                    .clicked()
+                {
+                    if !confirm {
+                        self.desk.pending_delete = Some(src.id.clone());
+                        return;
+                    }
+                    if let Err(e) = storage::forget(&src.id) {
+                        self.notice = e;
+                        return;
+                    }
+                    self.desk.home.sources.retain(|s| s.id != src.id);
+                    if self.desk.home.startup == src.id {
+                        self.desk.home.startup.clear();
+                    }
+                    if self.source.as_ref().is_some_and(|s| s.id() == src.id) {
+                        self.source = None;
+                        self.catalog = Catalog::default();
+                        self.guide = None;
+                        self.schedule = None;
+                        self.desk.index(&self.catalog);
+                        self.go(0);
+                    }
+                    self.desk.pending_delete = None;
+                    self.save_library();
+                }
+            });
+        }
+        ui.separator();
+        ui.heading("Guide XMLTV");
+        ui.add(
+            egui::TextEdit::singleline(&mut self.desk.guide_url)
+                .password(true)
+                .hint_text("URL XMLTV ou fichier local"),
+        );
+        if ui.button("Charger pour cette session").clicked() {
+            let url = std::mem::take(&mut self.desk.guide_url);
+            self.schedule = Some(task(ui.ctx(), move || dock_core::load_guide(url.trim())));
+        }
+    }
+    fn shelves(&mut self, ui: &mut Ui) {
+        ui.heading("Listes et collections");
+        ui.add(
+            egui::TextEdit::singleline(&mut self.desk.draft)
+                .char_limit(60)
+                .hint_text("Nom de la liste"),
+        );
+        ui.add(
+            egui::TextEdit::singleline(&mut self.desk.automatic)
+                .hint_text("Recherche automatique facultative"),
+        );
+        egui::ComboBox::from_id_salt("parent")
+            .selected_text(if self.desk.group_name.is_empty() {
+                "Au premier niveau"
+            } else {
+                &self.desk.group_name
+            })
+            .show_ui(ui, |ui| {
+                ui.selectable_value(
+                    &mut self.desk.group_name,
+                    String::new(),
+                    "Au premier niveau",
+                );
+                for s in &self.desk.person.shelves {
+                    if s.dock {
+                        ui.selectable_value(&mut self.desk.group_name, s.title.clone(), &s.title);
+                    }
+                }
+            });
+        ui.horizontal(|ui| {
+            for (name, dock) in [("Créer une liste", false), ("Ajouter au dock", true)] {
+                if ui.button(name).clicked() {
+                    let name = self.desk.draft.clone();
+                    let query = self.desk.automatic.clone();
+                    let parent = if dock {
+                        self.desk.group_name.clone()
+                    } else {
+                        String::new()
+                    };
+                    match self.desk.new_shelf(&name, dock, &query, parent) {
+                        Ok(_) => {
+                            self.desk.draft.clear();
+                            self.desk.automatic.clear();
+                            self.desk.group_name.clear();
+                            self.desk.changed = true
+                        }
+                        Err(e) => self.notice = e,
+                    }
+                }
+            }
+        });
+        let mut open = None;
+        let mut move_to = None;
+        let mut remove = None;
+        for (n, s) in self.desk.person.shelves.iter_mut().enumerate() {
+            ui.push_id(n, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    if ui.button(&s.title).clicked() {
+                        open = Some(n)
+                    }
+                    self.desk.changed |= ui.checkbox(&mut s.dock, "Dock").changed();
+                    if n > 0 && ui.button("↑").clicked() {
+                        move_to = Some(n)
+                    }
+                    if ui.button("Retirer").clicked() {
+                        remove = Some(n)
+                    }
+                });
+                ui.collapsing("Filtres et ordre", |ui| {
+                    if !s.query.is_empty() || !s.watched.is_empty() {
+                        self.desk.changed |= ui.text_edit_singleline(&mut s.query).changed();
+                        for (label, k) in [
+                            ("Tout", "any"),
+                            ("À voir", "unseen"),
+                            ("En cours", "progress"),
+                            ("Vu", "seen"),
+                        ] {
+                            self.desk.changed |= ui
+                                .selectable_value(&mut s.watched, k.into(), label)
+                                .changed();
+                        }
+                        ui.horizontal(|ui| {
+                            self.desk.changed |= ui
+                                .add(
+                                    egui::DragValue::new(&mut s.min_year)
+                                        .range(0..=2200)
+                                        .prefix("De "),
+                                )
+                                .changed();
+                            self.desk.changed |= ui
+                                .add(
+                                    egui::DragValue::new(&mut s.max_year)
+                                        .range(0..=2200)
+                                        .prefix("À "),
+                                )
+                                .changed();
+                        });
+                    } else {
+                        let mut up = None;
+                        for (idx, id) in s.items.iter().enumerate() {
+                            if let Some(i) = self.desk.by_id.get(id) {
+                                if ui
+                                    .button(format!("↑  {}", self.catalog.items[*i].title))
+                                    .clicked()
+                                    && idx > 0
+                                {
+                                    up = Some(idx)
+                                }
+                            }
+                        }
+                        if let Some(i) = up {
+                            s.items.swap(i - 1, i);
+                            self.desk.changed = true;
+                        }
+                    }
+                });
+            });
+        }
+        if let Some(n) = open {
+            self.open_shelf(n)
+        }
+        if let Some(n) = move_to {
+            self.desk.person.shelves.swap(n - 1, n);
+            self.desk.changed = true
+        }
+        if let Some(n) = remove {
+            let old = self.desk.person.shelves.remove(n);
+            for s in &mut self.desk.person.shelves {
+                if s.parent == old.title {
+                    s.parent = old.parent.clone()
+                }
+            }
+            self.desk.changed = true
+        }
+        ui.separator();
+        if ui
+            .button("Réafficher tous les titres et catégories masqués")
+            .clicked()
+        {
+            self.desk.person.hidden.clear();
+            self.desk.person.hidden_groups.clear();
+            self.filter();
+            self.save_library();
+        }
+    }
+    fn transfer(&mut self, ui: &mut Ui) {
+        ui.heading("Sauvegarde personnelle · format v1");
+        if self.source.is_none() {
+            ui.label("Ouvrez une source avant de transférer vos profils.");
+            return;
+        }
+        ui.label("La sauvegarde contient les profils, les listes et les progressions de la source ouverte. Les identifiants de connexion et le code parental sont exclus.");
+        if ui
+            .add(
+                egui::TextEdit::singleline(&mut self.desk.backup_path)
+                    .desired_width(500.)
+                    .hint_text("Chemin du fichier .json"),
+            )
+            .changed()
+        {
+            self.desk.transfer = None;
+            self.desk.alias.clear()
+        }
+        let path = PathBuf::from(self.desk.backup_path.trim());
+        ui.horizontal(|ui| {
+            if ui.button("Exporter sans écraser").clicked() {
+                self.save_library();
+                self.notice = personal::export(
+                    &self.profiles,
+                    &self.desk.home,
+                    self.source.as_ref().unwrap(),
+                    &self.catalog,
+                )
+                .and_then(|b| {
+                    std::fs::File::create_new(&path)
+                        .and_then(|mut f| f.write_all(&b))
+                        .map_err(|_| "Choisissez un nouveau fichier accessible.".to_owned())
+                })
+                .map(|()| "Sauvegarde créée.".into())
+                .unwrap_or_else(|e| e);
+            }
+            if ui.button("Prévisualiser").clicked() {
+                self.desk.transfer = None;
+                self.desk.alias.clear();
+                let mut bytes = Vec::new();
+                match std::fs::File::open(&path)
+                    .and_then(|f| {
+                        f.take(dock_core::portable::LIMIT as u64 + 1)
+                            .read_to_end(&mut bytes)
+                    })
+                    .map_err(|_| "Fichier illisible.".to_owned())
+                    .and_then(|_| dock_core::portable::preview(&bytes))
+                {
+                    Ok(v) => {
+                        self.desk.transfer = Some(v);
+                        self.notice.clear();
+                    }
+                    Err(e) => self.notice = e,
+                }
+            }
+        });
+        if let Some(data) = self.desk.transfer.clone() {
+            let mut ids = BTreeSet::new();
+            personal::aliases(&data, &mut ids);
+            for p in data["profiles"].as_array().unwrap() {
+                ui.label(p["name"].as_str().unwrap_or_default());
+            }
+            ui.label("Associez une source à celle qui est ouverte. Les titres sans correspondance seront ignorés.");
+            for alias in &ids {
+                ui.selectable_value(&mut self.desk.alias, alias.clone(), alias);
+            }
+            if (ids.is_empty() || !self.desk.alias.is_empty())
+                && ui.button("Importer dans de nouveaux profils").clicked()
+            {
+                self.save_library();
+                match personal::restore(
+                    &data,
+                    &self.desk.alias,
+                    &self.catalog,
+                    self.source.as_ref().unwrap(),
+                    &mut self.desk.home,
+                    &mut self.profiles,
+                ) {
+                    Ok(n) => {
+                        self.desk.transfer = None;
+                        self.notice = format!("Import effectué · {n} correspondances.");
+                        self.save_library()
+                    }
+                    Err(e) => self.notice = e,
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,482 @@
+//! One projection for the D-pad, the local HTML and the native fallback.
+//! Rebuilt when entering the dock, never by repeating an arrow key.
+use super::{
+    browse::Browser,
+    house::{Member, Section},
+    scene::ROOMS,
+};
+use dock_core::{Item, Kind};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Key {
+    Room(usize),
+    Title(String),
+    Folder(usize),
+    More,
+}
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Dock {
+    pub order: Vec<usize>,
+    pub pins: Vec<String>,
+    pub focus: Option<Key>,
+    pub shelf: [Option<String>; 6],
+}
+impl Dock {
+    pub fn rooms(&self) -> Vec<usize> {
+        let mut out = Vec::with_capacity(ROOMS.len());
+        for v in self.order.iter().copied().chain(0..ROOMS.len()) {
+            if v < ROOMS.len() && !out.contains(&v) {
+                out.push(v);
+            }
+        }
+        out
+    }
+    pub fn toggle(&mut self, id: &str) -> bool {
+        if self.pins.iter().any(|k| k == id) {
+            self.pins.retain(|k| k != id);
+            if matches!(self.focus.as_ref(),Some(Key::Title(key)) if key==id) {
+                self.focus = None;
+            }
+        } else if !id.is_empty() && self.pins.len() < 10_000 {
+            self.pins.push(id.into());
+        } else {
+            return false;
+        }
+        true
+    }
+    pub fn forget_folder(&mut self, id: usize) {
+        if let Some(Key::Folder(n)) = &mut self.focus {
+            if *n == id {
+                self.focus = None;
+            } else if *n > id {
+                *n -= 1;
+            }
+        }
+    }
+    // Move by identity, not by catalogue index. Pins belonging to a different
+    // account stay at their existing positions.
+    pub fn swap(&mut self, a: &Key, b: &Key) -> bool {
+        match (a, b) {
+            (Key::Room(i), Key::Room(j)) => {
+                self.order = self.rooms();
+                swap(&mut self.order, i, j)
+            }
+            (Key::Title(i), Key::Title(j)) => swap(&mut self.pins, i, j),
+            _ => false,
+        }
+    }
+}
+fn swap<T: PartialEq>(keys: &mut [T], a: &T, b: &T) -> bool {
+    let Some(i) = keys.iter().position(|v| v == a) else {
+        return false;
+    };
+    let Some(j) = keys.iter().position(|v| v == b) else {
+        return false;
+    };
+    keys.swap(i, j);
+    true
+}
+pub struct Tile {
+    pub key: Key,
+    pub label: String,
+    pub glyph: &'static str,
+    pub items: Vec<usize>,
+    pub total: usize,
+    pub live: bool,
+    pub resumable: bool,
+}
+impl Tile {
+    fn room(id: usize) -> Self {
+        Self {
+            key: Key::Room(id),
+            label: ROOMS[id].1.into(),
+            glyph: ROOMS[id].3,
+            items: vec![],
+            total: 0,
+            live: id == 0,
+            resumable: false,
+        }
+    }
+    fn title(m: &Member, it: &Item, n: usize, resumable: bool) -> Self {
+        let glyph = match it.kind {
+            Kind::Live => "live",
+            Kind::Movie => "movie",
+            _ => "series",
+        };
+        Self {
+            key: Key::Title(it.id.clone()),
+            label: m.title(it).to_string(),
+            glyph,
+            items: vec![n],
+            total: 1,
+            live: it.kind == Kind::Live,
+            resumable,
+        }
+    }
+    pub fn art(&self) -> Option<usize> {
+        if matches!(self.key, Key::Title(_)) {
+            self.items.first().copied()
+        } else {
+            None
+        }
+    }
+    pub fn shelf(&self, at: Option<usize>) -> (usize, &[usize]) {
+        let page = if self.live { 10 } else { 5 };
+        let start = at.filter(|n| *n < self.items.len()).unwrap_or_default() / page * page;
+        (
+            start,
+            &self.items[start..self.items.len().min(start + page)],
+        )
+    }
+    pub fn entry(&self, b: &Browser, dock: &Dock) -> Option<usize> {
+        if self.items.is_empty() {
+            return None;
+        }
+        if let Key::Room(i) = self.key {
+            if let Some(id) = dock.shelf.get(i).and_then(Option::as_ref) {
+                if let Some(at) = self
+                    .items
+                    .iter()
+                    .position(|&n| b.catalog.items.get(n).is_some_and(|it| &it.id == id))
+                {
+                    return Some(at);
+                }
+            }
+        }
+        Some(0)
+    }
+    pub fn remember(&self, b: &Browser, dock: &mut Dock, at: Option<usize>) {
+        if let Key::Room(i) = self.key {
+            if let Some(it) = at
+                .and_then(|n| self.items.get(n))
+                .and_then(|&n| b.catalog.items.get(n))
+            {
+                dock.shelf[i] = Some(it.id.clone());
+            }
+        }
+    }
+    /// Holding a direction stops at the edge, a new press wraps the shelf.
+    pub fn step(&self, at: Option<usize>, key: i32, fresh: bool) -> Option<usize> {
+        let len = self.items.len();
+        if len == 0 || key == 4 {
+            return None;
+        }
+        let stride = if self.live { 2 } else { 1 };
+        let Some(i) = at.filter(|i| *i < len) else {
+            return (key == 19).then_some(0);
+        };
+        let col = i / stride;
+        let last = (len - 1) / stride;
+        let reach = |x: usize| (x * stride + i % stride).min(len - 1);
+        match key {
+            19 if i % stride > 0 => Some(i - 1),
+            20 if i % stride + 1 < stride && i + 1 < len => Some(i + 1),
+            20 => None,
+            21 if col > 0 => Some(reach(col - 1)),
+            22 if col < last => Some(reach(col + 1)),
+            21 if fresh && last > 0 => Some(reach(last)),
+            22 if fresh && last > 0 => Some(reach(0)),
+            _ => Some(i),
+        }
+    }
+}
+#[derive(Default)]
+pub struct Bar {
+    pub tiles: Vec<Tile>,
+    pub extra: Vec<Tile>,
+    pub editable: Vec<Key>,
+    pub folders: Vec<Vec<usize>>,
+}
+impl Bar {
+    pub fn build(b: &Browser, m: &Member, scope: &str) -> Self {
+        let mut rooms: Vec<_> = (0..ROOMS.len()).map(Tile::room).collect();
+        let mut live_groups = BTreeMap::<&str, Vec<usize>>::new();
+        let mut favorites = Vec::new();
+        let mut last = None;
+        let items = &b.catalog.items;
+        let mut wanted: HashSet<&str> = m.dock.pins.iter().map(String::as_str).collect();
+        for f in &m.folders {
+            if !matches!(f.section, Section::Favorites(_)) {
+                wanted.extend(f.ids.iter().map(String::as_str));
+            }
+        }
+        let mut known = HashMap::new();
+        let mut recent = Vec::new();
+        let settings = &m.settings;
+        let history = !settings.private && (settings.dock_resume || settings.dock_recent > 0);
+        for (i, it) in items.iter().enumerate() {
+            if !m.visible(it, scope) {
+                continue;
+            }
+            if wanted.contains(it.id.as_str()) {
+                known.insert(it.id.as_str(), i);
+            }
+            let index = match it.kind {
+                Kind::Live => 0,
+                Kind::Movie => 1,
+                Kind::Series => 2,
+                _ => continue,
+            };
+            let favorite = m.library.favorites.contains(&it.id);
+            if favorite {
+                push(&mut rooms[4], i);
+            }
+            rooms[index].total += 1;
+            if index == 0 {
+                let group = live_groups.entry(it.group.as_str()).or_default();
+                if group.len() < 12 && !separator(&it.title) {
+                    group.push(i);
+                }
+                if favorite && favorites.len() < 12 {
+                    favorites.push(i);
+                }
+                if history && it.id == m.last_live {
+                    last = Some(i);
+                }
+            } else if rooms[index].items.len() < 16 && !adult(&it.group) && !separator(&it.title) {
+                rooms[index].items.push(i)
+            }
+            if history {
+                if let Some(mark) = m.library.history.get(&it.id) {
+                    recent.push((std::cmp::Reverse(mark.seen), i));
+                }
+            }
+        }
+        let live = &mut rooms[0].items;
+        for i in last.into_iter().chain(favorites) {
+            if !live.contains(&i) && live.len() < 12 {
+                live.push(i);
+            }
+        }
+        for (name, group) in live_groups {
+            if live.len() >= 8 {
+                break;
+            }
+            if !adult(name) {
+                for i in group {
+                    if !live.contains(&i) && live.len() < 12 {
+                        live.push(i);
+                    }
+                }
+            }
+        }
+        if live.len() > 1 && live.len() % 2 == 1 {
+            live.pop();
+        }
+        // The first half occupies the top row, the second the bottom row.
+        // Store in column order for the same horizontal and vertical steps
+        // as the original home-shelf.mjs columnsOf().
+        columns(live);
+        let order = m.dock.rooms();
+        rooms.sort_by_key(|r| order.iter().position(|&n| Key::Room(n) == r.key));
+        let mut editable: Vec<_> = rooms.iter().map(|r| r.key.clone()).collect();
+        if items.is_empty() {
+            return Self {
+                tiles: rooms,
+                editable,
+                ..Default::default()
+            };
+        }
+        let mut used = HashSet::new();
+        for id in &m.dock.pins {
+            if let Some(&i) = known.get(id.as_str()).filter(|&&i| used.insert(i)) {
+                let tile = Tile::title(m, &items[i], i, false);
+                editable.push(tile.key.clone());
+                rooms.push(tile);
+            }
+        }
+        let mut folders = Vec::with_capacity(m.folders.len());
+        for (n, f) in m.folders.iter().enumerate() {
+            let ids: Vec<_> = f
+                .ids
+                .iter()
+                .filter_map(|s| known.get(s.as_str()).copied())
+                .take(12)
+                .collect();
+            folders.push(ids.clone());
+            if f.parent.is_some() || matches!(f.section, Section::Favorites(_)) {
+                continue;
+            }
+            let mut ids = ids;
+            let live = !ids.is_empty() && ids.iter().all(|&i| items[i].kind == Kind::Live);
+            if live {
+                columns(&mut ids);
+            }
+            rooms.push(Tile {
+                key: Key::Folder(n),
+                label: f.name.clone(),
+                glyph: "folder",
+                total: ids.len(),
+                items: ids,
+                live,
+                resumable: false,
+            });
+        }
+        recent.sort_unstable();
+        if settings.dock_resume {
+            if let Some(&(_, i)) = recent
+                .iter()
+                .find(|(_, i)| m.resume(&items[*i].id) > 0 && !used.contains(i))
+            {
+                rooms.push(Tile::title(m, &items[i], i, true));
+                used.insert(i);
+            }
+        }
+        for i in recent
+            .into_iter()
+            .map(|(_, i)| i)
+            .chain(last)
+            .filter(|&i| used.insert(i))
+            .take(settings.dock_recent.min(12) as usize)
+        {
+            rooms.push(Tile::title(m, &items[i], i, false))
+        }
+        let limit = capacity(m);
+        let mut extra = Vec::new();
+        if rooms.len() > limit {
+            extra = rooms.split_off(limit - 1);
+            let ids = extra.iter().filter_map(Tile::art).take(16).collect();
+            rooms.push(Tile {
+                key: Key::More,
+                label: "Autres".into(),
+                glyph: "list",
+                total: extra.len(),
+                items: ids,
+                live: false,
+                resumable: false,
+            });
+        }
+        Self {
+            tiles: rooms,
+            extra,
+            folders,
+            editable,
+        }
+    }
+    pub fn index(&self, focus: Option<&Key>) -> usize {
+        self.tiles
+            .iter()
+            .position(|t| Some(&t.key) == focus)
+            .or_else(|| {
+                self.extra
+                    .iter()
+                    .any(|t| Some(&t.key) == focus)
+                    .then(|| self.tiles.len().saturating_sub(1))
+            })
+            .or_else(|| self.tiles.iter().position(|t| t.key == Key::Room(0)))
+            .unwrap_or(0)
+    }
+    pub fn shift(&self, index: usize, key: i32, fresh: bool) -> usize {
+        let last = self.tiles.len().saturating_sub(1);
+        match key {
+            21 if index > 0 => index - 1,
+            22 if index < last => index + 1,
+            21 if fresh => last,
+            22 if fresh => 0,
+            _ => index.min(last),
+        }
+    }
+}
+fn columns(items: &mut [usize]) {
+    let original = items.to_vec();
+    let width = items.len().div_ceil(2);
+    for (n, dest) in items.iter_mut().enumerate() {
+        *dest = original[n / 2 + (n % 2) * width];
+    }
+}
+fn push(tile: &mut Tile, i: usize) {
+    tile.total += 1;
+    if tile.items.len() < 16 {
+        tile.items.push(i)
+    }
+}
+fn separator(title: &str) -> bool {
+    let mut chars = title.trim().chars();
+    chars
+        .next()
+        .is_some_and(|c| !c.is_alphanumeric() && Some(c) == chars.next())
+}
+fn adult(name: &str) -> bool {
+    let s = name.to_lowercase().replace('é', "e");
+    ["18+", "+18", "+ 18", "x-rated"]
+        .iter()
+        .any(|word| s.contains(word))
+        || s.split(|c: char| !c.is_alphanumeric()).any(|s| {
+            matches!(
+                s,
+                "xxx"
+                    | "adult"
+                    | "adults"
+                    | "adulte"
+                    | "adultes"
+                    | "adulto"
+                    | "adultos"
+                    | "adulti"
+                    | "porn"
+                    | "porno"
+                    | "hentai"
+                    | "erotic"
+                    | "erotica"
+                    | "erotico"
+                    | "erotik"
+                    | "erotique"
+                    | "erotiques"
+                    | "onlyfans"
+                    | "18plus"
+                    | "xrated"
+            )
+        })
+}
+// The Android TV stylesheet uses 71 units per cell at the 16:9 viewing
+// distance. Keep space for the two enlarged neighbours, as in dock-sections.mjs.
+pub fn strength(m: &Member) -> f64 {
+    let s = &m.settings;
+    if s.no_motion || s.quality == 2 {
+        0.
+    } else {
+        [0., 1., 1.55, 2.1, 2.7][s.magnify.min(4) as usize] * 0.36
+    }
+}
+pub fn slots(length: f64, cell: f64, gap: f64, padding: f64, zoom: f64) -> usize {
+    if cell <= 0. {
+        return 1;
+    }
+    (((length - padding - cell * zoom * 2.25 + gap) / (cell + gap)).floor() as usize).max(1)
+}
+pub fn fit(wanted: usize, slots: impl Fn(f64) -> usize) -> f64 {
+    for pc in (68..=100).rev().step_by(4) {
+        let s = pc as f64 / 100.;
+        if slots(s) >= wanted {
+            return s;
+        }
+    }
+    0.66
+}
+fn room_for(m: &Member, size: f64) -> usize {
+    slots(
+        if m.settings.dock_recent > 3 {
+            905.
+        } else {
+            829.
+        },
+        71. * size,
+        8. * size,
+        38.,
+        strength(m),
+    )
+}
+fn capacity(m: &Member) -> usize {
+    let expanded = m.settings.dock_recent > 3;
+    let limit = 12 + (m.settings.dock_recent.min(12) as usize).saturating_sub(3);
+    room_for(m, if expanded { 0.66 } else { 1. }).clamp(7, limit)
+}
+pub fn size(m: &Member, count: usize) -> f64 {
+    fit(count, |scale| room_for(m, scale))
+}
+
+#[cfg(test)]
+#[path = "../tests/unit/dock.rs"]
+mod tests;
