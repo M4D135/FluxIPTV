@@ -1,0 +1,276 @@
+use crate::vlc::Player;
+use dock_core::{Item, Kind};
+use dock_playback::{Action, Library, Sample, Watch};
+use eframe::egui::{ColorImage, Context, TextureHandle, TextureOptions};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+pub fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+pub fn time(ms: u64) -> String {
+    let s = ms / 1000;
+    if s >= 3600 {
+        format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
+    } else {
+        format!("{:02}:{:02}", s / 60, s % 60)
+    }
+}
+pub struct Session {
+    pub item: Item,
+    pub player: Player,
+    pub texture: Option<TextureHandle>,
+    pub pixels: Vec<u8>,
+    pub watch: Watch,
+    pub first: Option<u64>,
+    pub speed: f32,
+    pub stats: (u64, u64, u64),
+    pub position: u64,
+    pub duration: u64,
+    pub paused: bool,
+    pub message: String,
+    pub attempts: u8,
+    pub dragging: Option<u64>,
+    pub show_stats: bool,
+    pub enhanced: bool,
+    started: Instant,
+    checked: Instant,
+    opened: Instant,
+    resume: u64,
+    settings_applied: bool,
+    error: bool,
+}
+impl Session {
+    pub fn new(ctx: &Context, item: Item, lib: &Library, at: u64) -> Result<Self, String> {
+        let player = Player::open(
+            &item.url,
+            if item.kind == Kind::Live { 1500 } else { 3000 },
+            Some(ctx.clone()),
+        )?;
+        let started = Instant::now();
+        Ok(Self {
+            item,
+            player,
+            texture: None,
+            pixels: vec![],
+            watch: Watch::default(),
+            first: None,
+            speed: 1.,
+            stats: (0, 0, 0),
+            position: 0,
+            duration: 0,
+            paused: false,
+            message: String::new(),
+            attempts: 0,
+            dragging: None,
+            show_stats: false,
+            enhanced: lib.enhance,
+            started,
+            checked: started,
+            opened: started,
+            resume: at,
+            settings_applied: false,
+            error: false,
+        })
+    }
+    fn tick(&self) -> u64 {
+        self.started.elapsed().as_millis() as u64
+    }
+    pub fn live(&self) -> bool {
+        self.item.kind == Kind::Live
+    }
+    pub fn jump(&mut self, to: u64) {
+        if self.live() || !self.player.seekable() {
+            return;
+        }
+        self.watch.interrupt(self.tick());
+        self.player.seek(to.min(self.duration.saturating_sub(1000)));
+        self.texture = None;
+    }
+    pub fn pause(&mut self) {
+        self.paused = !self.paused;
+        self.player.pause(self.paused);
+        self.watch.interrupt(self.tick());
+    }
+    pub fn sync(&mut self) {
+        if self.live() || !self.player.seekable() {
+            return;
+        }
+        self.enhanced = false;
+        self.jump(self.player.position());
+        self.message = "Recalage au point de lecture".into();
+    }
+    pub fn reopen(&mut self, ctx: &Context) {
+        if self.attempts >= 2 {
+            self.error = true;
+            self.message = "Flux interrompu. Revenez au catalogue pour réessayer.".into();
+            return;
+        }
+        self.attempts += 1;
+        let clock = self.tick();
+        self.watch.interrupt(clock);
+        self.resume = if self.live() {
+            0
+        } else {
+            self.position.max(self.resume)
+        };
+        self.opened = Instant::now();
+        self.settings_applied = false;
+        self.enhanced = false;
+        self.player.stop();
+        let cache = if self.live() { 3000 } else { 5000 };
+        match Player::open(
+            &self.item.url,
+            cache * self.attempts as u32,
+            Some(ctx.clone()),
+        ) {
+            Ok(v) => {
+                self.player = v;
+                self.message = format!("Reconnexion {}/2", self.attempts);
+                self.texture = None;
+            }
+            Err(msg) => {
+                self.message = msg;
+                self.error = true;
+            }
+        }
+    }
+    pub fn record(&self, lib: &mut Library) {
+        if !self.live() && self.resume == 0 && self.first.is_some() {
+            lib.record(&self.item.id, self.position, self.duration, now());
+        }
+    }
+    /// True only at the natural end of a programme.
+    pub fn update(&mut self, ctx: &Context, lib: &Library) -> bool {
+        if self.error {
+            return false;
+        }
+        ctx.request_repaint_after(Duration::from_millis(200));
+        if let Some(frame) = self.player.picture() {
+            let elapsed = self.tick();
+            self.first.get_or_insert(elapsed);
+            let improve = self.enhanced && frame.h < 720 && !self.live();
+            frame.rgba(&mut self.pixels, improve);
+            let image = ColorImage::from_rgba_premultiplied([frame.w, frame.h], &self.pixels);
+            if let Some(tex) = self.texture.as_mut() {
+                tex.set(image, TextureOptions::LINEAR)
+            } else {
+                self.texture = Some(ctx.load_texture("image", image, TextureOptions::LINEAR))
+            }
+            self.player.recycle(frame);
+        }
+        if self.checked.elapsed() < Duration::from_millis(350) {
+            return false;
+        }
+        self.checked = Instant::now();
+        let state = self.player.state();
+        if self.paused || state == 4 {
+            self.watch.interrupt(self.tick());
+            return false;
+        }
+        if state == 6
+            && !self.live()
+            && self.duration > 0
+            && self.duration.saturating_sub(self.position) < 5000
+        {
+            self.position = self.duration;
+            return true;
+        }
+        if state == 7
+            || state == 6
+            || (self.texture.is_none() && self.opened.elapsed().as_secs() > 18)
+        {
+            self.reopen(ctx);
+            return false;
+        }
+        if state != 3 {
+            return false;
+        }
+        self.position = self.player.position();
+        self.duration = self.player.duration();
+        if !self.settings_applied {
+            self.player.sound(lib.volume, lib.delay_ms);
+            if self.speed != 1. {
+                self.player.rate(self.speed);
+            }
+            self.settings_applied = true;
+        }
+        if self.resume > 0 && self.duration > 0 && self.player.seekable() {
+            let at = std::mem::take(&mut self.resume);
+            if at + 5000 < self.duration {
+                self.jump(at)
+            }
+            return false;
+        }
+        let (frames, audio, lost) = self.player.stats();
+        if lost.saturating_sub(self.stats.2) >= 3 {
+            self.enhanced = false
+        }
+        self.stats = (frames, audio, lost);
+        let sample = Sample {
+            clock: self.tick(),
+            position: self.position,
+            frames,
+            audio,
+            lost,
+            duration: self.duration,
+            live: self.live(),
+            playing: self.speed == 1.0 && self.dragging.is_none(),
+            seekable: self.player.seekable(),
+        };
+        match self.watch.read(sample) {
+            Action::Hold => {}
+            Action::Resync => self.sync(),
+            Action::Reopen => self.reopen(ctx),
+            Action::Stop => {
+                self.error = true;
+                self.message = "Le flux ne fournit plus d’image.".into();
+            }
+        }
+        false
+    }
+}
+pub fn verify(url: &str) -> Result<(), String> {
+    let p = Player::open(url, 1500, None)?;
+    let start = Instant::now();
+    let mut sought = false;
+    let mut after = 0;
+    let mut previous = Vec::new();
+    let mut differences = 0;
+    while start.elapsed().as_secs() < 15 {
+        if let Some(pic) = p.picture() {
+            let mut pixels = vec![];
+            pic.rgba(&mut pixels, false);
+            if pixels.len() != pic.w * pic.h * 4 {
+                return Err("Taille d’image invalide".into());
+            }
+            if !previous.is_empty() && previous != pixels {
+                differences += 1;
+            }
+            previous = pixels;
+            if sought && (64000..70000).contains(&p.position()) {
+                after += 1;
+                if after >= 5 && differences > 3 {
+                    println!(
+                        "PASS vidéo {} × {}, {} images, {} changements, reprise à {} ms",
+                        pic.w,
+                        pic.h,
+                        p.stats().0,
+                        differences,
+                        p.position()
+                    );
+                    return Ok(());
+                }
+            }
+            p.recycle(pic);
+            if p.position() > 500 && !sought && p.seekable() {
+                p.seek(64000);
+                sought = true;
+            }
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    Err("La mire ne reprend pas au repère de 64 secondes.".into())
+}

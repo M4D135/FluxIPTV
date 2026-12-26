@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>Dock IPTV Rust</string>
+  <key>CFBundleDisplayName</key><string>Dock IPTV Rust</string>
+  <key>CFBundleExecutable</key><string>dock-iptv</string>
+  <key>CFBundleIdentifier</key><string>fr.estrasse.flux.mac.rust</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>0.1.0</string>
+  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleIconFile</key><string>AppIcon.icns</string>
+  <key>LSMinimumSystemVersion</key><string>12.0</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSLocalNetworkUsageDescription</key><string>Lire les sources vidéo du réseau local que vous avez choisies.</string>
+</dict>
+</plist>

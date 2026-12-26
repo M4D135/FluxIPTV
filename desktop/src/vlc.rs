@@ -1,0 +1,377 @@
+//! libVLC 3. The video thread publishes the latest presented frame only.
+use libloading::Library;
+use std::{
+    ffi::{c_char, c_void, CStr, CString},
+    path::PathBuf,
+    sync::{Arc, Mutex},
+};
+type Ptr = *mut c_void;
+type Lock = unsafe extern "C" fn(Ptr, *mut Ptr) -> Ptr;
+type Display = unsafe extern "C" fn(Ptr, Ptr);
+type Setup =
+    unsafe extern "C" fn(*mut Ptr, *mut c_char, *mut u32, *mut u32, *mut u32, *mut u32) -> u32;
+
+#[repr(C)]
+struct Track {
+    id: i32,
+    name: *const c_char,
+    next: *mut Track,
+}
+
+macro_rules! api {
+    ($($f:ident($($arg:ty),*) $(-> $out:ty)?;)+) => {
+        struct Api { _library:Library, $($f:unsafe extern "C" fn($($arg),*) $(-> $out)?,)+ }
+        impl Api {
+            unsafe fn resolve(lib:Library)->Option<Self> {
+                let version = lib.get::<unsafe extern "C" fn()->*const c_char>(b"libvlc_get_version").ok()?();
+                if !CStr::from_ptr(version).to_bytes().starts_with(b"3."){return None}
+                Some(Self { $($f:*lib.get(concat!("libvlc_",stringify!($f)).as_bytes()).ok()?,)+ _library:lib })
+            }
+        }
+    }
+}
+api! {
+    new(i32,*const *const c_char)->Ptr;
+    release(Ptr);
+    media_new_location(Ptr,*const c_char)->Ptr;
+    media_add_option(Ptr,*const c_char);
+    media_get_stats(Ptr,*mut i32)->i32;
+    media_release(Ptr);
+    media_player_new_from_media(Ptr)->Ptr;
+    media_player_play(Ptr)->i32;
+    media_player_stop(Ptr);
+    media_player_release(Ptr);
+    media_player_get_time(Ptr)->i64;
+    media_player_get_length(Ptr)->i64;
+    media_player_set_time(Ptr,i64);
+    media_player_get_state(Ptr)->i32;
+    media_player_set_pause(Ptr,i32);
+    media_player_is_seekable(Ptr)->i32;
+    media_player_set_rate(Ptr,f32)->i32;
+    video_set_callbacks(Ptr,Lock,Option<unsafe extern "C" fn(Ptr,Ptr,*const Ptr)>,Display,Ptr);
+    video_set_format_callbacks(Ptr,Setup,Option<unsafe extern "C" fn(Ptr)>);
+    video_get_size(Ptr,u32,*mut u32,*mut u32)->i32;
+    video_get_spu_description(Ptr)->*mut Track;
+    video_get_spu(Ptr)->i32;
+    video_set_spu(Ptr,i32)->i32;
+    audio_get_track_description(Ptr)->*mut Track;
+    audio_get_track(Ptr)->i32;
+    audio_set_track(Ptr,i32)->i32;
+    track_description_list_release(*mut Track);
+    audio_set_volume(Ptr,i32)->i32;
+    audio_set_delay(Ptr,i64)->i32;
+}
+impl Api {
+    fn open() -> Result<Self, String> {
+        let mut paths: Vec<PathBuf> = Vec::new();
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(p) = exe.parent() {
+                #[cfg(target_os = "macos")]
+                paths.push(p.join("../Frameworks/VLCKit.framework/VLCKit"));
+                #[cfg(windows)]
+                paths.push(p.join("libvlc.dll"));
+                #[cfg(target_os = "linux")]
+                paths.push(p.join("../lib/libvlc.so.5"));
+            }
+        }
+        #[cfg(target_os = "macos")]
+        paths.extend(
+            [
+                "/Applications/FluxIPTV.app/Contents/Frameworks/VLCKit.framework/VLCKit",
+                "/Applications/VLC.app/Contents/MacOS/lib/libvlc.dylib",
+            ]
+            .map(PathBuf::from),
+        );
+        #[cfg(windows)]
+        if let Some(p) = std::env::var_os("ProgramFiles") {
+            paths.push(PathBuf::from(p).join("VideoLAN/VLC/libvlc.dll"));
+        }
+        #[cfg(target_os = "linux")]
+        paths.push(PathBuf::from("libvlc.so.5"));
+        paths
+            .into_iter()
+            .find_map(|p| unsafe { Self::resolve(Library::new(p).ok()?) })
+            .ok_or_else(|| {
+                "Lecteur indisponible. Installez VLC 3 et relancez Dock IPTV.".to_string()
+            })
+    }
+}
+#[derive(Clone, Copy)]
+#[repr(C, align(32))]
+struct Block([u8; 32]);
+pub struct Picture {
+    pub w: usize,
+    pub h: usize,
+    pitch: usize,
+    bytes: Vec<Block>,
+}
+impl Picture {
+    pub fn rgba(&self, out: &mut Vec<u8>, enhance: bool) {
+        out.clear();
+        // RV32 on a little-endian host is B,G,R,X. Never sample row padding.
+        let pixels = unsafe {
+            std::slice::from_raw_parts(self.bytes.as_ptr().cast::<u8>(), self.bytes.len() * 32)
+        };
+        out.reserve(self.w * self.h * 4);
+        for row in pixels.chunks_exact(self.pitch).take(self.h) {
+            for p in row[..self.w * 4].chunks_exact(4) {
+                let adjust = |v: u8| {
+                    if enhance {
+                        ((v as i32 - 128) * 106 / 100 + 128).clamp(0, 255) as u8
+                    } else {
+                        v
+                    }
+                };
+                out.extend_from_slice(&[adjust(p[2]), adjust(p[1]), adjust(p[0]), 255])
+            }
+        }
+    }
+}
+#[derive(Default)]
+struct Frames {
+    width: usize,
+    height: usize,
+    pitch: usize,
+    ready: Option<Box<Picture>>,
+    recycled: Option<Box<Picture>>,
+    count: u64,
+    ctx: Option<eframe::egui::Context>,
+}
+type Shared = Mutex<Frames>;
+unsafe extern "C" fn setup(
+    opaque: *mut Ptr,
+    chroma: *mut c_char,
+    w: *mut u32,
+    h: *mut u32,
+    pitch: *mut u32,
+    lines: *mut u32,
+) -> u32 {
+    if *w == 0 || *h == 0 || *w > 8192 || *h > 8192 {
+        return 0;
+    }
+    let mut f = (&*((*opaque).cast::<Shared>()))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    std::ptr::copy_nonoverlapping(b"RV32".as_ptr(), chroma.cast::<u8>(), 4);
+    *pitch = (*w * 4).next_multiple_of(32);
+    *lines = (*h).next_multiple_of(32);
+    f.width = *w as usize;
+    f.height = *h as usize;
+    f.pitch = *pitch as usize;
+    1
+}
+unsafe extern "C" fn lock(opaque: Ptr, planes: *mut Ptr) -> Ptr {
+    let mut f = (&*opaque.cast::<Shared>())
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let mut p = f
+        .recycled
+        .take()
+        .filter(|b| {
+            b.pitch == f.pitch && b.bytes.len() == f.pitch * f.height.next_multiple_of(32) / 32
+        })
+        .unwrap_or_else(|| {
+            Box::new(Picture {
+                w: f.width,
+                h: f.height,
+                pitch: f.pitch,
+                bytes: vec![Block([0; 32]); f.pitch * f.height.next_multiple_of(32) / 32],
+            })
+        });
+    p.w = f.width;
+    p.h = f.height;
+    *planes = p.bytes.as_mut_ptr().cast();
+    Box::into_raw(p).cast()
+}
+unsafe extern "C" fn display(opaque: Ptr, picture: Ptr) {
+    if picture.is_null() {
+        return;
+    }
+    let mut f = (&*opaque.cast::<Shared>())
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if let Some(old) = f.ready.replace(Box::from_raw(picture.cast::<Picture>())) {
+        f.recycled = Some(old)
+    }
+    f.count += 1;
+    if let Some(ctx) = &f.ctx {
+        ctx.request_repaint();
+    }
+}
+pub struct Player {
+    api: Api,
+    instance: Ptr,
+    media: Ptr,
+    player: Ptr,
+    frames: Arc<Shared>,
+}
+impl Player {
+    pub fn open(url: &str, cache: u32, ctx: Option<eframe::egui::Context>) -> Result<Self, String> {
+        let url = CString::new(url).map_err(|_| "Adresse incorrecte")?;
+        let api = Api::open()?;
+        let args = [
+            c"--quiet".as_ptr(),
+            c"--no-video-title-show".as_ptr(),
+            c"--no-snapshot-preview".as_ptr(),
+        ];
+        unsafe {
+            let instance = (api.new)(args.len() as i32, args.as_ptr());
+            if instance.is_null() {
+                return Err("VLC n’a pas pu démarrer.".into());
+            }
+            let media = (api.media_new_location)(instance, url.as_ptr());
+            if media.is_null() {
+                (api.release)(instance);
+                return Err("Adresse illisible.".into());
+            }
+            let cache =
+                CString::new(format!(":network-caching={}", cache.clamp(500, 12000))).unwrap();
+            (api.media_add_option)(media, cache.as_ptr());
+            (api.media_add_option)(media, c":drop-late-frames".as_ptr());
+            let player = (api.media_player_new_from_media)(media);
+            if player.is_null() {
+                (api.media_release)(media);
+                (api.release)(instance);
+                return Err("Décodage indisponible.".into());
+            }
+            let frames = Arc::new(Mutex::new(Frames {
+                ctx,
+                ..Default::default()
+            }));
+            (api.video_set_callbacks)(
+                player,
+                lock,
+                None,
+                display,
+                Arc::as_ptr(&frames).cast_mut().cast(),
+            );
+            (api.video_set_format_callbacks)(player, setup, None);
+            let result = Self {
+                api,
+                instance,
+                media,
+                player,
+                frames,
+            };
+            if (result.api.media_player_play)(player) < 0 {
+                return Err("Lecture impossible.".into());
+            }
+            Ok(result)
+        }
+    }
+    pub fn picture(&self) -> Option<Box<Picture>> {
+        let mut frame = self.frames.lock().ok()?.ready.take()?;
+        let (mut width, mut height) = (0, 0);
+        // Decoder frame sizes can include padding (e.g. 160 × 96 for a 160 × 90 movie).
+        if unsafe { (self.api.video_get_size)(self.player, 0, &mut width, &mut height) } == 0
+            && width > 0
+            && height > 0
+            && width as usize <= frame.w
+            && height as usize <= frame.h
+        {
+            frame.w = width as usize;
+            frame.h = height as usize;
+        }
+        Some(frame)
+    }
+    pub fn recycle(&self, p: Box<Picture>) {
+        self.frames.lock().unwrap().recycled = Some(p)
+    }
+    pub fn stop(&self) {
+        unsafe {
+            (self.api.media_player_stop)(self.player);
+        }
+    }
+    pub fn state(&self) -> i32 {
+        unsafe { (self.api.media_player_get_state)(self.player) }
+    }
+    pub fn position(&self) -> u64 {
+        unsafe { (self.api.media_player_get_time)(self.player).max(0) as u64 }
+    }
+    pub fn duration(&self) -> u64 {
+        unsafe { (self.api.media_player_get_length)(self.player).max(0) as u64 }
+    }
+    pub fn seekable(&self) -> bool {
+        unsafe { (self.api.media_player_is_seekable)(self.player) != 0 }
+    }
+    pub fn seek(&self, ms: u64) {
+        if self.seekable() {
+            unsafe { (self.api.media_player_set_time)(self.player, ms as i64) }
+        }
+    }
+    pub fn pause(&self, pause: bool) {
+        unsafe { (self.api.media_player_set_pause)(self.player, pause as i32) }
+    }
+    pub fn rate(&self, rate: f32) -> bool {
+        unsafe { (self.api.media_player_set_rate)(self.player, rate) == 0 }
+    }
+    pub fn sound(&self, volume: u32, delay: i32) {
+        unsafe {
+            (self.api.audio_set_volume)(self.player, volume.min(100) as i32);
+            (self.api.audio_set_delay)(self.player, i64::from(delay) * 1000);
+        }
+    }
+    pub fn stats(&self) -> (u64, u64, u64) {
+        // libvlc_media_stats_t in 3.x consists of 15 consecutive 32-bit values.
+        let mut counts = [0i32; 15];
+        unsafe {
+            (self.api.media_get_stats)(self.media, counts.as_mut_ptr());
+        }
+        (
+            self.frames.lock().unwrap().count,
+            counts[10].max(0) as u64,
+            counts[9].max(0) as u64,
+        )
+    }
+    pub fn tracks(&self, sub: bool) -> Vec<(i32, String, bool)> {
+        unsafe {
+            let (list, chosen) = if sub {
+                (self.api.video_get_spu_description, self.api.video_get_spu)
+            } else {
+                (
+                    self.api.audio_get_track_description,
+                    self.api.audio_get_track,
+                )
+            };
+            let head = list(self.player);
+            let current = chosen(self.player);
+            let mut cursor = head;
+            let mut result = vec![];
+            while let Some(t) = cursor.as_ref() {
+                let name = if t.id < 0 {
+                    "Désactiver".into()
+                } else if t.name.is_null() {
+                    format!("Piste {}", t.id)
+                } else {
+                    CStr::from_ptr(t.name).to_string_lossy().into_owned()
+                };
+                result.push((t.id, name, t.id == current));
+                cursor = t.next;
+            }
+            if !head.is_null() {
+                (self.api.track_description_list_release)(head)
+            }
+            result
+        }
+    }
+    pub fn select(&self, sub: bool, id: i32) {
+        unsafe {
+            let set = if sub {
+                self.api.video_set_spu
+            } else {
+                self.api.audio_set_track
+            };
+            set(self.player, id);
+        }
+    }
+}
+impl Drop for Player {
+    fn drop(&mut self) {
+        unsafe {
+            (self.api.media_player_stop)(self.player);
+            (self.api.media_player_release)(self.player);
+            (self.api.media_release)(self.media);
+            (self.api.release)(self.instance);
+        }
+    }
+}
