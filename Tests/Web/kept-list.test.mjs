@@ -48,8 +48,11 @@ test("the list of a source is kept on the device, closed to whoever reads its st
   const record = store.bases.get("flux.kept-list").get("catalogue");
   assert.deepEqual([record.savedAt, record.build], [savedAt, 91]);
   // Nothing of an address, and so nothing of an identifier, is written in clear.
-  const written = Buffer.from(record.ciphertext).toString("latin1");
-  for (const word of ["provider.invalid", "secret", "live-9000"]) assert.equal(written.includes(word), false);
+  assert.equal(record.parts.length, 4, "header and three separately sealed batches");
+  for (const {data} of record.parts) {
+    const written = Buffer.from(await data.arrayBuffer()).toString("latin1");
+    for (const word of ["provider.invalid", "secret", "live-9000"]) assert.equal(written.includes(word), false);
+  }
   const kept = await savedCatalogue(91);
   assert.deepEqual(kept, { savedAt, items, account: { endpoints: ["http://provider.invalid:8080/"] }, transportOrigin: "https://abcd.flux-source.invalid" });
   // Its date is known before it is opened: whether its provider is asked again hangs on it.
@@ -70,6 +73,38 @@ test("the list of a source is kept on the device, closed to whoever reads its st
   assert.notEqual(await savedCatalogue(91), undefined, "the list kept before stays");
   await forgetCatalogue();
   assert.equal(await savedCatalogue(91), undefined);
+});
+
+test("a long catalogue never needs a single full-size buffer or replaces the old list on interruption", async t => {
+  const store = globalThis.indexedDB = privateStore();
+  t.after(() => { delete globalThis.indexedDB; });
+  const { saveCatalogue, keptCatalogue } = await import("../../web/saved-source.mjs?batches");
+  const items = Array.from({length: 12001}, (_, id) => ({id, title: "Test ".repeat(20)}));
+  const encrypt = crypto.subtle.encrypt.bind(crypto.subtle), sizes = [];
+  const cancel = new AbortController();
+  let interrupt = false;
+  t.mock.method(crypto.subtle, "encrypt", (options, key, data) => {
+    sizes.push(data.byteLength);
+    if (interrupt && sizes.length === 2) cancel.abort();
+    return encrypt(options, key, data);
+  });
+  await saveCatalogue({items}, 136);
+  assert.ok(Math.max(...sizes) < 600000);
+  const original = store.bases.get("flux.kept-list").get("catalogue");
+  sizes.length = 0;
+  assert.equal(await saveCatalogue({items}, 136, undefined, 1024), null);
+  assert.equal(sizes.length, 1, "over the cap, stop before encrypting the first batch");
+  sizes.length = 0;
+  interrupt = true;
+  assert.equal(await saveCatalogue({items}, 136, cancel.signal), undefined);
+  assert.equal(sizes.length, 2);
+  assert.equal(store.bases.get("flux.kept-list").get("catalogue"), original);
+  assert.deepEqual((await (await keptCatalogue(136)).read()).items, items);
+  const parts = original.parts;
+  [parts[1], parts[2]] = [parts[2], parts[1]];
+  await assert.rejects((await keptCatalogue(136)).read());
+  parts.pop();
+  await assert.rejects((await keptCatalogue(136)).read());
 });
 
 test("an account opens with its kept list, and asks its provider only for what is opened", async t => {

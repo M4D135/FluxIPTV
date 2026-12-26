@@ -204,9 +204,21 @@ async function listLoadingSmoke(page, provider, { platform, tv }) {
   await home();
   assert.deepEqual(provider.asked, []);
   let saved = await record(2 * day);
+  // A due catalogue must not be decrypted alongside its replacement. On a
+  // cancellation, the very same copy must still be there to fall back to.
+  await page.addInitScript(() => {
+    const decrypt = SubtleCrypto.prototype.decrypt;
+    window.catalogueReads = 0;
+    SubtleCrypto.prototype.decrypt = function (...args) {
+      if (args[2].byteLength > 2000) window.catalogueReads++;
+      return decrypt.apply(this, args);
+    };
+  });
   films(5000);
   await page.reload();
   await steps.waitFor();
+  await page.waitForFunction(() => document.querySelector('.list-steps li[data-state="done"]'));
+  assert.equal(await page.evaluate(() => window.catalogueReads), 0);
   assert(await focused(cancelKey));
   await alone();
   await page.keyboard.press("Enter");
@@ -214,6 +226,7 @@ async function listLoadingSmoke(page, provider, { platform, tv }) {
   await gone();
   assert(await page.locator("#dock").isVisible());
   assert.equal(await record(), saved, "the kept list comes back with its date");
+  assert.ok(await page.evaluate(() => window.catalogueReads > 0));
   assert.equal(await page.locator("dialog[open]").count(), 0);
   // A Back before it is known whether the list is due: the kept list, not the page of a new installation.
   provider.asked.length = 0;
@@ -276,11 +289,20 @@ async function listLoadingSmoke(page, provider, { platform, tv }) {
   assert.equal(await page.locator("dialog[open]").count(), 0);
   // It is read to its end, and kept with the date of this reading.
   films(300);
+  provider.asked.length = 0;
   await page.reload();
   await home();
   await gone();
   for (let n = 0; n < 50 && !await record(); n++) await page.waitForTimeout(50);
   assert(Date.now() - await record() < 30000);
+  // The TV also signals visibility on resume. A finished load stays finished.
+  await page.evaluate(() => {
+    for (let i = 0; i < 5; i++) document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await page.waitForTimeout(500);
+  assert.equal(provider.asked.filter(action => action === "account").length, 1);
+  assert.equal(provider.asked.filter(action => action === "get_vod_streams").length, 1);
+  await gone();
 
   // ---- A playlist comes in one piece, and its guide step says it is unavailable.
   await page.evaluate(() => { location.hash = "reglages"; });

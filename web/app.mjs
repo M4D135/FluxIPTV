@@ -1408,20 +1408,24 @@ async function restoreSource() {
     // « À chaque démarrage » (David, 7/12) : the kept list opens at once, and its provider is
     // asked after it, in the background — never steps at a launch.
     if (!launch && (!held || Date.now() - held.savedAt >= listAge() || held.savedAt > Date.now() + 60000)) ask();
-    const kept = await held?.read().catch(() => undefined);
-    held = undefined;
-    if (!kept) ask();
+    // When the list is due, avoid keeping two full inventories in the WebView.
+    // The old one is only needed if the update fails or is cancelled.
+    const readKept = () => held?.read().catch(() => undefined);
+    let kept = due ? undefined : await readKept();
+    if (!due && !kept) ask();
     let opened, missed;
     if (due && !job.signal.aborted) {
       try { opened = await openPlaylist(config, job.signal, undefined, report); }
       catch (error) {
-        if (!kept && !job.signal.aborted) throw error;
         missed = error;
       }
     }
+    if (due && (!opened || job.signal.aborted)) kept = await readKept();
+    held = undefined;
     if (!opened && !job.signal.aborted) {
-      try { opened = await openPlaylist(config, job.signal, undefined, report, kept); }
-      catch (error) { if (!job.signal.aborted) throw error; }
+      if (missed && !kept) throw missed;
+      try { opened = await openPlaylist(config, job.signal, undefined, report, kept, !!missed); }
+      catch (error) { if (!job.signal.aborted) throw missed || error; }
     }
     if (job.signal.aborted) {
       if (!kept) return;

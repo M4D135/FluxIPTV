@@ -1,13 +1,13 @@
 package fr.estrasse.flux;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.ActivityNotFoundException;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
-import android.os.SystemClock;
 import android.view.KeyEvent;
 import android.view.View;
 import android.webkit.*;
@@ -19,8 +19,7 @@ public final class FluxActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
     private static final String START = "https://" + HOST + "/index.html";
     private static final int PICK_LIST = 42;
-    /** When Android last took the page back, in the time since the device started. */
-    private static long pageLost = -60000;
+    private AlertDialog pageLost;
     private WebView web;
     private FrameLayout frame;
     private View fullscreen;
@@ -106,19 +105,24 @@ public final class FluxActivity extends Activity {
                     return new WebResourceResponse(type == null ? "application/octet-stream" : type, null, 200, "OK", headers, input);
                 } catch (IOException ignored) { return missing(); }
             }
-            // A television short of memory takes back the process that draws the page, and ends the
-            // application with it unless it answers here: the page starts again, at once or when the
-            // application comes back to the screen. Twice within a minute, Android does as it wants.
+            // A full catalogue can take longer than a minute. Recreating a visible page here
+            // started the same download after every renderer loss, regardless of that delay.
             @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
-                long now = SystemClock.elapsedRealtime();
-                if (web == null || now - pageLost < 60000) return false;
-                pageLost = now;
+                if (view != web) return true;
                 nativePlayer.close();
                 fullscreen = null;
+                exitFullscreen = null;
                 frame.removeAllViews();
                 web.destroy();
                 web = null;
-                if (shown) recreate();
+                if (shown && !isFinishing() && !isDestroyed()) {
+                    pageLost = new AlertDialog.Builder(FluxActivity.this)
+                        .setTitle("Dock IPTV")
+                        .setMessage("Android a interrompu l’affichage. Voulez-vous rouvrir l’application ?")
+                        .setPositiveButton("Réessayer", (dialog, which) -> recreate())
+                        .setNegativeButton("Quitter", (dialog, which) -> finish())
+                        .setOnCancelListener(dialog -> finish()).show();
+                }
                 return true;
             }
         });
@@ -255,7 +259,10 @@ public final class FluxActivity extends Activity {
         super.onResume();
         shown = true;
         // Its page was taken back while another application was on the screen.
-        if (web == null) { frame.post(this::recreate); return; }
+        if (web == null) {
+            if (pageLost == null) frame.post(this::recreate);
+            return;
+        }
         web.onResume();
         // A television leaves its applications open: coming back to Dock IPTV checks the kept
         // list of its source, as the page does for a return to the front (David, 7/12).
@@ -263,6 +270,7 @@ public final class FluxActivity extends Activity {
             web.evaluateJavascript("document.dispatchEvent(new Event('visibilitychange'))", null);
     }
     @Override protected void onDestroy() {
+        if (pageLost != null) pageLost.dismiss();
         nativePlayer.destroy();
         media.close();
         httpSources.close();

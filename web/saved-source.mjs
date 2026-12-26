@@ -94,25 +94,42 @@ const breath = () => new Promise(resolve => setTimeout(resolve));
 export async function saveCatalogue(list, build, signal, cap = keptCap) {
   if (!canSaveSource || !Array.isArray(list?.items) || !list.items.length) return;
   const savedAt = Date.now();
-  // A long list is written in slices, so that the remote keeps its answer meanwhile.
-  const lines = [JSON.stringify({ format: listFormat, account: list.account, ...(list.guideURL ? {guideURL:list.guideURL} : {}),
-    ...(list.source ? {source:list.source} : {}), transportOrigin: list.transportOrigin || "" })];
-  for (let at = 0; at < list.items.length; at += slice) {
-    lines.push(JSON.stringify(list.items.slice(at, at + slice)));
-    await breath();
-    if (signal?.aborted) return;
-  }
+  // A 32-bit WebView cannot hold the catalogue, all its JSON, the joined text, the
+  // UTF-8 copy and the encrypted buffer together. Seal one slice at a time. IndexedDB
+  // stores the blobs by reference and commits the entire replacement in one put.
+  const head = { format: listFormat, account: list.account, ...(list.guideURL ? {guideURL:list.guideURL} : {}),
+    ...(list.source ? {source:list.source} : {}), transportOrigin: list.transportOrigin || "" };
   const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(lines.join("\n")));
-  // Over the cap the list is not kept and the one kept before it stays: a box must not be filled.
-  // The refusal is told apart (audit of 0.9.61, finding 8): the page must never say the list
-  // stays on the device when it does not.
-  if (ciphertext.byteLength > cap) return null;
+  const parts = [], count = 1 + Math.ceil(list.items.length / slice);
+  let size = 0;
+  for (let i = 0; i < count; i++) {
+    if (signal?.aborted) return;
+    const value = i ? list.items.slice((i - 1) * slice, i * slice) : head;
+    const bytes = new TextEncoder().encode(JSON.stringify(value));
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    size += iv.byteLength + bytes.byteLength + 16; // GCM tag
+    if (size > cap) return null;
+    const ciphertext = await crypto.subtle.encrypt(partOptions(iv, i, count), key, bytes);
+    parts.push({ iv, data: new Blob([ciphertext]) });
+    await breath();
+  }
+  if (signal?.aborted) return;
   try {
-    await record("put", { key, iv, ciphertext, savedAt, build: build ?? null, size: ciphertext.byteLength }, signal, keptList, keptDB, keptStore);
+    await record("put", { key, parts, savedAt, build: build ?? null, size }, signal, keptList, keptDB, keptStore);
   } catch { throw storageError(); }
   return savedAt;
+}
+
+// A fresh key for every catalogue. Bind each slice to its slot and the complete set.
+function partOptions(iv, index, count) {
+  return { name: "AES-GCM", iv, additionalData: new TextEncoder().encode(index + "/" + count) };
+}
+
+async function readPart({ parts, key }, index) {
+  const { iv, data } = parts[index];
+  // Response also works on television WebViews older than Blob.arrayBuffer().
+  const bytes = await new Response(data).arrayBuffer();
+  return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt(partOptions(iv, index, parts.length), key, bytes)));
 }
 
 // « Garder la liste d'un build précédent quand le format (Stored.version) n'a pas changé »
@@ -134,13 +151,20 @@ export async function keptCatalogue(build) {
   }
   if (!stored) return;
   return { savedAt: stored.savedAt, async read() {
-    const text = new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: stored.iv }, stored.key, stored.ciphertext));
-    const [first, ...lines] = text.split("\n");
-    const head = JSON.parse(first);
+    let head, lines;
+    if (stored.parts) head = await readPart(stored, 0);
+    else {
+      // Through 0.9.92 the whole list was sealed together.
+      const text = new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: stored.iv }, stored.key, stored.ciphertext));
+      lines = text.split("\n");
+      head = JSON.parse(lines.shift());
+    }
     if (head.format !== listFormat) return;
     const items = [];
-    for (const line of lines) {
-      for (const item of JSON.parse(line)) items.push(item);
+    const count = lines ? lines.length : stored.parts.length - 1;
+    for (let i = 0; i < count; i++) {
+      const batch = lines ? JSON.parse(lines[i]) : await readPart(stored, i + 1);
+      for (const item of batch) items.push(item);
       await breath();
     }
     if (!items.length) return;
