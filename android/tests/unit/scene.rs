@@ -79,6 +79,7 @@ fn same_historical_assets_and_markup_without_a_script_or_stream_url() {
                 &labels,
                 0,
                 &it.description,
+                None,
             ),
         ),
     );
@@ -247,4 +248,119 @@ fn liquid_glass_is_opt_in_per_profile_and_keeps_magnification_controls() {
     restored.settings.no_motion = true;
     assert_eq!(draw(&restored).matches("--dock-scale:1.0000").count(), 6);
     assert!(!Member::default().settings.dock_liquid);
+}
+#[test]
+fn secondary_dock_retains_the_catalogue_and_works_on_all_four_sides() {
+    let mut m = Member::new("Maison", false);
+    let mut b = Browser::new(showroom(), false);
+    b.filter = 1;
+    b.refresh(&m.library);
+    b.selected = 2;
+    let art = Map::new();
+    m.dock.pins = b
+        .catalog
+        .items
+        .iter()
+        .take(6)
+        .map(|i| i.id.clone())
+        .collect();
+    for (side, top, name, file) in [
+        (0, false, "bottom", "Dock-secondaire"),
+        (0, true, "top", "Dock-haut"),
+        (1, false, "leading", "Dock-gauche"),
+        (2, false, "trailing", "Dock-droite"),
+    ] {
+        m.settings.dock_side = side;
+        m.settings.dock_top = top;
+        m.settings.dock_liquid = side > 0;
+        let bar = Bar::build(&b, &m, "demo");
+        let ui = UI {
+            member: &m,
+            browser: &b,
+            scope: "demo",
+            note: "",
+            art: &art,
+            group: "",
+            folder: None,
+            bar: &bar,
+        };
+        let catalog = ui.render(Screen::Catalog);
+        assert!(catalog.contains("data-dock='off'"));
+        let quick = ui.render(Screen::Quick(6, None));
+        assert!(quick.contains(&format!("data-dock-position='{name}'")));
+        assert!(quick.contains("class='workbench catalog'"));
+        assert!(quick.contains("magnified dock-shortcut"));
+        assert!(quick.contains("data-dock='on'"));
+        assert_eq!(quick.matches("aria-selected='true'").count(), 1);
+        capture(file, &quick);
+        let fan = ui.render(Screen::Quick(6, Some((&["Le port", "La voie"], 1))));
+        assert!(fan.contains("dock-fan-item tv-focus"));
+        assert_eq!(ui.render(Screen::Catalog), catalog);
+    }
+}
+#[test]
+fn film_sheet_has_credits_and_keeps_playback_addresses_out_of_html() {
+    let p = Member::new("Maison", false);
+    let mut b = Browser::new(showroom(), false);
+    b.filter = 2;
+    b.refresh(&p.library);
+    let i = b.matches[0];
+    b.catalog.items[i].id = "fixture-test".into();
+    let item = b.current().unwrap();
+    let info = dock_core::MovieInfo {
+        original_title: "The Last Screening".into(),
+        director: "Alexandre Laurent".into(),
+        cast: "Camille Morel, Gabriel Martin, Louise Perrin".into(),
+        rating: Some(8.2),
+        release_date: "2011".into(),
+        genre: "Aventure · Drame".into(),
+        trailer: Some("https://video.apple.com/fixture.m4v".into()),
+        playback_urls: vec!["https://media.invalid/example.mp4".into()],
+        ..Default::default()
+    };
+    let actions = [
+        "Lire",
+        "Bande-annonce",
+        "Synopsis et distribution",
+        "Ajouter aux favoris",
+        "Marquer comme vu",
+        "Ajouter au dock",
+        "Ranger dans un dossier",
+        "Corriger le titre",
+        "Masquer ce titre",
+        "Masquer cette catégorie",
+        "Filtrer le catalogue",
+        "Réglages",
+    ];
+    let render = |m: &dock_core::MovieInfo| {
+        UI {
+            member: &p,
+            browser: &b,
+            scope: "demo",
+            note: "",
+            art: &Map::new(),
+            group: "",
+            folder: None,
+            bar: &Bar::build(&b, &p, "demo"),
+        }
+        .render(Screen::Details(
+            &item.title,
+            &crate::film::tags(m),
+            &actions,
+            1,
+            &item.description,
+            Some(m),
+        ))
+    };
+    let html = render(&info);
+    assert!(
+        html.contains("Titre original")
+            && html.contains("Alexandre Laurent")
+            && html.contains("Camille Morel")
+    );
+    assert!(!html.contains("example.mp4") && !html.contains("fixture.m4v"));
+    capture("Fiche-film", &html);
+    let mut bad = info;
+    bad.director = "<script>".into();
+    assert!(!render(&bad).contains("<script>"));
 }

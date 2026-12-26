@@ -10,7 +10,8 @@ pub(super) fn fetch(
         Source::Playlist(raw) if raw.trim_start().starts_with("#EXTM3U") => {
             dock_core::parse_m3u(raw, "")
         }
-        src => dock_core::load(src),
+        src => network::Http::api(src, network::LIST)
+            .and_then(|http| dock_core::load_with(src, |u| http.fetch(u))),
     }
     .map_err(|_| OFFLINE.to_string())?;
     if catalog.items.is_empty() {
@@ -140,6 +141,7 @@ impl App {
             self.note = "Suppression impossible.".into();
             return;
         }
+        cache::finish_restore(&self.dir, slot);
         self.house.names.remove(&slot);
         if self.house.slot == Some(slot) {
             self.house.slot = None;
@@ -172,7 +174,7 @@ impl App {
         };
         self.loading = "Recherche des saisons et des épisodes…";
         self.waiting = worker(move || {
-            let items = dock_core::episodes(&source, &item)
+            let items = network::episodes(&source, &item)
                 .map_err(|_| "Les épisodes ne sont pas disponibles.")?;
             if items.is_empty() {
                 return Err("Aucun épisode disponible.".into());
@@ -213,7 +215,11 @@ impl App {
         self.loading = "Ouverture du guide TV et des replays…";
         self.waiting = worker(move || {
             if matches!(source, Source::Xtream { .. }) {
-                if let Ok(schedule) = dock_core::channel_programmes(&source, &channel) {
+                if let Ok(schedule) =
+                    network::Http::api(&source, 4 * 1024 * 1024).and_then(|http| {
+                        dock_core::channel_programmes_with(&source, &channel, |u| http.fetch(u))
+                    })
+                {
                     let b = programmes(&schedule, &source, &channel, now);
                     if !b.matches.is_empty() {
                         return Ok(Loaded::Programme(b, None));
@@ -223,7 +229,10 @@ impl App {
             let url = url
                 .filter(|u| remote(u))
                 .ok_or("Aucun guide. Configurez XMLTV dans Sources.")?;
-            let g = dock_core::load_guide(&url).map_err(|_| "Guide indisponible.")?;
+            let g = network::Http::auxiliary(network::origin(&source), network::GUIDE)
+                .fetch(&url)
+                .and_then(|(_, bytes)| dock_core::parse_xmltv(&bytes))
+                .map_err(|_| "Guide indisponible.")?;
             let b = programmes(g.schedule(&channel), &source, &channel, now);
             if b.matches.is_empty() {
                 return Err("Aucun programme pour cette chaîne.".into());
@@ -260,7 +269,9 @@ impl App {
         self.loading = "Chargement de la fiche du film…";
         self.waiting = worker(move || {
             Ok(Loaded::Movie(
-                dock_core::movie_info(&src, &item).unwrap_or_default(),
+                network::Http::api(&src, 4 * 1024 * 1024)
+                    .and_then(|http| dock_core::movie_info_with(&src, &item, |u| http.fetch(u)))
+                    .unwrap_or_default(),
             ))
         });
         self.timer_mode();
@@ -338,6 +349,14 @@ impl App {
             Loaded::Movie(m) => {
                 if let Some(item) = self.browser.current() {
                     self.movie = Some((item.id.clone(), m));
+                    if self
+                        .menu
+                        .last()
+                        .is_some_and(|m| matches!(m.page, Page::Item))
+                    {
+                        self.menu.pop();
+                        self.note = "Fiche complétée. Choisissez Bande-annonce.".into();
+                    }
                     self.push(Page::Item);
                 }
             }
@@ -364,6 +383,33 @@ impl App {
         }
         self.menu.clear();
         self.parent = Some(std::mem::replace(&mut self.browser, b));
+    }
+    pub(super) fn search_film(&mut self) {
+        let Some(item) = self.browser.current().filter(|i| i.kind == Kind::Movie) else {
+            return;
+        };
+        let profile = &self.house.current;
+        if profile.child || profile.settings.private {
+            return;
+        }
+        let mut info = self
+            .movie
+            .as_ref()
+            .filter(|(id, _)| id == &item.id)
+            .map(|(_, m)| m.clone())
+            .unwrap_or_default();
+        if info.description.is_empty() {
+            info.description = item.description.clone();
+        }
+        let film = crate::film::identity(profile.title(item), &info);
+        let english = profile.settings.audio == "en";
+        self.loading = "Recherche Apple demandée…";
+        self.waiting = worker(move || {
+            let http = network::Http::store()?;
+            crate::film::search(film, info, english, |url| http.fetch(url).map(|(_, b)| b))
+                .map(Loaded::Movie)
+        });
+        self.timer_mode();
     }
     pub(super) fn trailer(&mut self, env: &mut JNIEnv) -> Result<()> {
         let Some(url) = self.movie.as_ref().and_then(|(_, m)| m.trailer.as_deref()) else {
@@ -410,5 +456,5 @@ impl App {
     }
 }
 pub(super) fn remote(s: &str) -> bool {
-    s.starts_with("https://") || s.starts_with("http://")
+    network::http(s).is_some()
 }

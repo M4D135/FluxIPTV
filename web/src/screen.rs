@@ -1,6 +1,6 @@
 //! Historical Dock layout. Icons are the original static vectors, never provider markup.
 use super::*;
-use render::{code_name, test_mode};
+use render::test_mode;
 
 const ROOMS: [(&str, &str, &str); 6] = [
     ("direct", "TV", "live"),
@@ -170,6 +170,7 @@ impl App {
         }
     }
     pub fn wall(&self) {
+        ink::clear();
         let body = doc().body().unwrap();
         let pref = self.pref();
         toggle_class(
@@ -285,11 +286,16 @@ impl App {
         }
         self.reset_filters();
         self.filters();
+        self.restore_grid();
         if room == "all" {
             let _ = element("search").focus();
         }
     }
     pub fn back(&mut self) {
+        if shown("clip-dialog") {
+            self.close_clip();
+            return;
+        }
         if shown("modal") {
             close();
             return;
@@ -478,7 +484,11 @@ impl App {
             &format!(
                 "{}{}",
                 plural(room, rows.len()),
-                if room == "live" { " en direct" } else { "" }
+                if room == "live" {
+                    tr(" en direct")
+                } else {
+                    String::new()
+                }
             ),
         );
         text("room-story", "");
@@ -573,18 +583,34 @@ impl App {
             .correction(i)
             .and_then(|c| c.artwork.as_ref())
             .unwrap_or(&it.logo);
-        if self
-            .family
-            .options
-            .get(&self.me().id)
-            .is_none_or(|o| o.logos)
-            && provider::remote(art)
+        let art = if provider::remote(art) {
+            art
+        } else {
+            self.extras.get(&i).map_or(art, |e| &e.art)
+        };
+        let settings = self.family.options.get(&self.me().id);
+        let fallback = if !self.demo()
+            && self.admin()
+            && settings.is_some_and(|o| o.logos && o.online_logos)
         {
+            logos::address(it).filter(|url| url != art && logos::available(url))
+        } else {
+            None
+        };
+        let primary = if settings.is_none_or(|o| o.logos) && logos::available(art) {
+            Some(art.as_str())
+        } else {
+            None
+        };
+        if let Some(art) = primary.or(fallback.as_deref()) {
             let img = append(&s, "img", "");
             attr(&img, "alt", "");
             attr(&img, "loading", "lazy");
             attr(&img, "decoding", "async");
             attr(&img, "referrerpolicy", "no-referrer");
+            if let Some(alternate) = fallback.as_deref().filter(|f| *f != art) {
+                attr(&img, "data-alternative", alternate)
+            }
             attr(&img, "src", art);
             toggle_class(&s, "pictured", true);
         }
@@ -630,6 +656,9 @@ impl App {
         if let Some(n) = info.rating {
             facts.push(format!("★ {n:.1}"))
         }
+        if let Some(extra) = self.extras.get(&i) {
+            facts.extend(extra.tags.iter().cloned())
+        }
         facts.join(" · ")
     }
     fn summary(&self, i: usize) -> &str {
@@ -651,6 +680,7 @@ impl App {
             show("banner", false);
             return;
         }
+        self.backdrop(i);
         let b = element("banner");
         b.set_text_content(None);
         show("banner", true);
@@ -704,29 +734,8 @@ impl App {
         toggle_class(&fav, "active", p.fav(id));
         sign(&actions, "description", "list", "Description complète");
         let slot = styled(&actions, "div", "film-action-slot", "");
-        let preview = styled(&slot, "div", "preview-actions", "");
         let info = self.details.get(&i);
-        if let Some(url) = info
-            .and_then(|m| m.trailer.as_ref())
-            .filter(|u| provider::remote(u))
-        {
-            let link = styled(&preview, "a", "sign-key trailer-key", "");
-            icon(&link, "playbox");
-            attr(&link, "href", url);
-            attr(&link, "target", "_blank");
-            attr(&link, "rel", "noopener noreferrer");
-            attr(&link, "aria-label", "Bande-annonce");
-        } else {
-            let b = sign(&preview, "trailer", "playbox", "Bande-annonce");
-            attr(&b, "disabled", "");
-            toggle_class(&b, "trailer-key", true);
-            styled(
-                &preview,
-                "span",
-                "preview-note",
-                &tr("Pas de bande-annonce"),
-            );
-        }
+        self.clip_button(&slot, i, false);
         if !self.detail_note.is_empty() {
             append(&content, "p", &self.detail_note);
         }
@@ -743,6 +752,9 @@ impl App {
             styled(&synopsis, "h3", "eyebrow", &tr("Synopsis"));
             let text = append(&synopsis, "p", summary);
             let _ = text.style().set_property("-webkit-line-clamp", "17");
+            if let Some(extra) = self.extras.get(&i).filter(|x| !x.source.is_empty()) {
+                append(&synopsis, "small", &extra.source);
+            }
         }
         let poster = styled(panel, "aside", "detail-poster", "");
         self.face(&poster, i, "", None);
@@ -754,10 +766,14 @@ impl App {
             info.map(|d| d.director.as_str()).unwrap_or_default()
         };
         if !director.is_empty() {
-            append(&credits, "p", &format!("Réalisation   {director}"));
+            append(
+                &credits,
+                "p",
+                &format!("{}   {director}", tr("Réalisation")),
+            );
         }
         if demo {
-            append(&credits, "p", "Production   Marion Dumas");
+            append(&credits, "p", &tr("Production   Marion Dumas"));
         }
         let cast = if demo {
             "Camille Morel, Gabriel Martin, Louise Perrin"
@@ -776,8 +792,20 @@ impl App {
                     .take(2)
                     .collect::<String>()
                     .to_uppercase();
-                styled(&v, "div", "cast-photo", &initials);
+                let portrait = styled(&v, "div", "cast-photo", &initials);
+                if let Some(extra) = self.extras.get(&i) {
+                    if let Some(url) = extra.credits.get(who).filter(|_| self.pref().logos) {
+                        let img = append(&portrait, "img", "");
+                        attr(&img, "loading", "lazy");
+                        attr(&img, "alt", "");
+                        attr(&img, "referrerpolicy", "no-referrer");
+                        attr(&img, "src", url);
+                    }
+                }
                 append(&v, "strong", who);
+                if let Some(role) = self.extras.get(&i).and_then(|x| x.roles.get(who)) {
+                    append(&v, "small", role);
+                }
                 if demo {
                     append(
                         &v,
@@ -1096,19 +1124,7 @@ impl App {
         let region = button(&root, "regions", "");
         region.set_class_name("region");
         icon(&region, "globe");
-        let selected = val("locale");
-        node_text(
-            &region,
-            &tr(if selected.is_empty() {
-                if live {
-                    "Tous les pays"
-                } else {
-                    "Toutes les langues"
-                }
-            } else {
-                code_name(&selected)
-            }),
-        );
+        node_text(&region, &self.show_region());
         side_row(
             &root,
             "everything",
@@ -1198,7 +1214,7 @@ impl App {
         }
         text(
             "count",
-            &format!("{} · {}", plural(mode, n), self.source_name()),
+            &format!("{} · {}", plural(mode, n), tr(self.source_name())),
         );
         attr(
             &element("search"),
@@ -1214,6 +1230,7 @@ impl App {
         if let Some(&i) = self.matches.first() {
             self.banner(i)
         } else {
+            ink::clear();
             show("banner", false)
         }
         let list = element("list");

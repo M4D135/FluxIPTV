@@ -103,3 +103,33 @@ body.android-tv #dock[data-skin="liquid"] .dock-item[aria-current]:after {
   background:#090a0b
 }
 body.android-tv:not(.room-home) #dock[data-skin="liquid"] .dock-item[aria-current]:after{bottom:calc(-5 * var(--s))}
+/* Remote dock over the current catalogue. Reserve an outline for the
+   focused shortcut, without discarding the programme selected underneath. */
+body.remote-dock-open .catalog {filter:brightness(.7)}
+body.remote-dock-open #desk-bar {z-index:16}
+body.remote-dock-open #dock .magnified .dock-tile {
+  outline:var(--selection-line) solid var(--selection);
+  outline-offset:2px
+}
+body.remote-dock-open #dock .magnified .dock-label {
+  display:block;position:absolute;max-width:22vw;padding:.42em .86em;
+  background:#141925f5;color:white;border-radius:1em;font-size:calc(11 * var(--s));
+  white-space:nowrap;bottom:calc(var(--tile) * var(--dock-scale,1) + 2.4em);z-index:5
+}
+body.remote-dock-open #dock[data-skin="liquid"] .magnified .dock-label {background:#e5e7ee;color:#111}
+body.remote-dock-open[data-dock-position="top"] #dock .magnified .dock-label{bottom:auto;top:calc(100% + 1em)}
+body.remote-dock-open:is([data-dock-position="leading"],[data-dock-position="trailing"]) #dock{
+  height:auto;max-height:91vh!important;overflow:visible!important;gap:.45vh!important;justify-content:center;
+}
+body.remote-dock-open:is([data-dock-position="leading"],[data-dock-position="trailing"]) #dock .dock-item{
+ --tile:min(calc(46 * var(--s)),4.85vh,calc(74vh / var(--tv-count,12)));--cell:calc(1.3 * var(--tile));min-height:var(--tile);height:var(--tile)
+}
+body.remote-dock-open:is([data-dock-position="leading"],[data-dock-position="trailing"]) #dock .dock-label{display:none}
+body.remote-dock-open:is([data-dock-position="leading"],[data-dock-position="trailing"]) #dock .magnified .dock-label{display:block;bottom:0}
+body.remote-dock-open[data-dock-position="leading"] #dock .magnified .dock-label{left:calc(100% + 1em)}
+body.remote-dock-open[data-dock-position="trailing"] #dock .magnified .dock-label{right:calc(100% + 1em)}
+body.remote-dock-open #dock:not([data-skin="liquid"]) .dock-item:not(.magnified) .dock-label{visibility:hidden}
+body.remote-dock-open .dock-fan {z-index:24;bottom:19vh}
+
+body.android-tv #details .credits p{max-width:96%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;vertical-align:middle}
+body.android-tv #details .credits .eyebrow{margin-right:.45em;color:var(--muted)}

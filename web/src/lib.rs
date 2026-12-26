@@ -1,10 +1,19 @@
-//! Dock IPTV browser client. Business logic, DOM, WebCrypto and playback policy run in Rust.
+mod clips;
+use dock_core::discovery;
+mod facts;
+mod online;
+// Dock IPTV browser client. Business logic, DOM, WebCrypto and playback policy run in Rust.
 mod events;
 mod home;
+mod ink;
 mod liquid;
+mod logos;
 mod model;
 mod navigation;
 mod provider;
+mod regions;
+mod release;
+mod remote;
 mod render;
 mod screen;
 mod vault;
@@ -280,17 +289,22 @@ fn label(mode: &str) -> &str {
 thread_local! {
  static APP:RefCell<App>=RefCell::new(App::default());
  static ENGLISH:Cell<bool>=const{Cell::new(false)};
- static TRANSLATIONS:HashMap<String,String>=serde_json::from_str(include_str!("../assets/en.json")).unwrap_or_default();
+ static TRANSLATIONS:HashMap<String,String>={
+    let mut existing=serde_json::from_str::<HashMap<String,String>>(include_str!("../assets/en.json")).expect("English catalog");
+    existing.extend(serde_json::from_str::<HashMap<String,String>>(include_str!("en-port.json")).expect("Web terms"));existing
+ };
 }
 fn tr(s: &str) -> String {
     if !ENGLISH.get() {
         return s.into();
     }
-    TRANSLATIONS.with(|m|m.get(s).cloned()).unwrap_or_else(||match s{
- "Votre cinéma à la maison"=>"Your home cinema","Ouvrez votre liste ou essayez la démo hors ligne."=>"Open your playlist or try the offline demo.",
- "Direct · Films · Séries"=>"Live · Movies · Series","Charger la liste →"=>"Load playlist →","Fichier ou texte"=>"File or text","Lien M3U"=>"M3U link","Adresse de la liste"=>"Playlist URL","Serveur Xtream"=>"Xtream server","Identifiant"=>"Username","Fichier M3U ou M3U8"=>"M3U or M3U8 file","Ou collez le contenu de la liste"=>"Or paste the playlist here","Guide TV et sauvegarde sur cet appareil"=>"TV guide and on-device storage","Adresse XMLTV facultative"=>"Optional XMLTV URL","Mémoriser la source et le catalogue dans ce navigateur"=>"Save source and catalog in this browser","Les identifiants sont chiffrés localement. Toute personne ayant accès à ce profil du navigateur peut ouvrir les sources enregistrées."=>"Credentials are encrypted locally. Anyone with access to this browser profile can open saved sources.",
- "▶   Démo"=>"▶   Demo","Rouvrir"=>"Reopen","← Précédent"=>"← Previous","Suivant →"=>"Next →","Titre, catégorie, acteur…"=>"Title, category, actor…","Image, pistes et diagnostic"=>"Picture, tracks and diagnostics","Licences des décodeurs intégrés"=>"Bundled decoder licenses","Sans minuterie"=>"No timer","Réglages"=>"Settings","Télévision"=>"TV","Toutes les catégories"=>"All categories","Tous les pays et langues"=>"All regions and languages","Profil et bibliothèque"=>"Profile and library","Lecture et qualité"=>"Playback and quality","Liste et sources"=>"Playlist and sources","Aucun titre ne correspond à ces filtres."=>"No items match these filters.",
- _=>s}.to_owned())
+    TRANSLATIONS
+        .with(|m| {
+            m.get(s)
+                .or_else(|| m.get(&s.split_whitespace().collect::<Vec<_>>().join(" ")))
+                .cloned()
+        })
+        .unwrap_or_else(|| s.to_owned())
 }
 fn update(f: impl FnOnce(&mut App)) {
     APP.with_borrow_mut(f)
@@ -304,6 +318,7 @@ struct App {
     pin: Option<Pin>,
     auth_busy: bool,
     pending: Option<Family>,
+    pending_sources: Vec<String>,
     mode: String,
     source_tab: String,
     settings_tab: usize,
@@ -342,6 +357,10 @@ struct App {
     channel_guide: HashMap<usize, Vec<Programme>>,
     epg_loaded: bool,
     details: HashMap<usize, MovieInfo>,
+    extras: HashMap<usize, facts::Extra>,
+    lookup_task: Option<AbortController>,
+    tmdb_session: String,
+    trailer: Option<clips::Trailer>,
     episodes: Vec<Item>,
     season: String,
     guide_day: String,
@@ -355,11 +374,26 @@ struct App {
     save_generation: u32,
     filter_ticket: u32,
     original_text: Vec<(web_sys::Node, String)>,
-    original_placeholders: Vec<(Element, String)>,
+    original_labels: Vec<(Element, &'static str, String)>,
 }
 impl App {
     fn me(&self) -> &Profile {
         self.family.me()
+    }
+    fn language(&self) -> &'static str {
+        let saved = self
+            .family
+            .options
+            .get(&self.me().id)
+            .map_or("system", |o| o.lang.as_str());
+        resolve_language(saved, || {
+            window()
+                .navigator()
+                .languages()
+                .iter()
+                .filter_map(|s| s.as_string())
+                .collect()
+        })
     }
     fn pref(&self) -> Appearance {
         self.family
@@ -430,6 +464,8 @@ impl App {
             self.protected |= self.pin.is_none()
         }
         self.install_icons();
+        logos::install();
+        ink::install();
         self.tray();
         self.capture_labels();
         self.apply_style();
@@ -616,7 +652,11 @@ impl App {
                     set(field, "")
                 }
                 self.install(h, list, slot, refresh);
-                status(&format!("{} titres chargés{delta}", self.ids.len()));
+                status(&format!(
+                    "{} {}{delta}",
+                    self.ids.len(),
+                    tr("titres chargés")
+                ));
                 self.persist_source();
             }
         }
@@ -722,6 +762,7 @@ impl App {
         self.guide = Guide::default();
         self.channel_guide.clear();
         self.details.clear();
+        self.extras.clear();
         self.save_generation = self.save_generation.wrapping_add(1);
         self.slot = slot;
         self.head = Some(h);
@@ -739,6 +780,12 @@ impl App {
             .map(|it| fold(&format!("{} {} {}", it.title, it.group, it.description)))
             .collect();
         self.locales = dock_core::locale_index(&self.list);
+        // The Web selector also exposes single-entry languages on small playlists.
+        for (locale, row) in self.locales.iter_mut().zip(&self.list.items) {
+            if *locale == "unclassified" && row.kind != Kind::Live {
+                *locale = dock_core::language(row)
+            }
+        }
         let mut buckets: HashMap<String, Vec<usize>> = HashMap::new();
         for (i, it) in self.list.items.iter().enumerate() {
             if let Some(k) = work_key(it) {
@@ -951,3 +998,5 @@ fn demo_catalog() -> (Header, Catalog) {
     });
     (head, list)
 }
+#[cfg(test)]
+mod discovery_tests;

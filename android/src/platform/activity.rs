@@ -46,7 +46,7 @@ unsafe extern "C" fn on_input(_: i32, _: i32, data: *mut c_void) -> i32 {
         let mut handled = false;
         if AInputEvent_getType(event) == AINPUT_EVENT_TYPE_KEY as i32 {
             let code = AKeyEvent_getKeyCode(event);
-            handled = matches!(code,4|7..=16|19..=23|66|67|82|84..=90|92|93|126|127|165..=167|172|183..=186);
+            handled = remote::handles(code);
             let down = AKeyEvent_getAction(event) == AKEY_EVENT_ACTION_DOWN as i32;
             let repeat = AKeyEvent_getRepeatCount(event);
             if handled && matches!(code, 23 | 66) {
@@ -58,7 +58,7 @@ unsafe extern "C" fn on_input(_: i32, _: i32, data: *mut c_void) -> i32 {
                         repeat,
                         AKeyEvent_getFlags(event) & 0x20 != 0,
                     ) {
-                        return app.key(env, key, true);
+                        return app.button(env, key, true);
                     }
                     Ok(())
                 });
@@ -66,7 +66,86 @@ unsafe extern "C" fn on_input(_: i32, _: i32, data: *mut c_void) -> i32 {
                 && down
                 && (repeat == 0 || matches!(code, 19..=22 | 67 | 89 | 90 | 92 | 93))
             {
-                dispatch(a, |app, env| app.key(env, code, repeat == 0));
+                dispatch(a, |app, env| app.button(env, code, repeat == 0));
+            }
+        } else if AInputEvent_getType(event) == AINPUT_EVENT_TYPE_MOTION as i32
+            && AInputEvent_getSource(event) & 2 != 0
+            && AMotionEvent_getPointerCount(event) > 0
+        {
+            let action = AMotionEvent_getAction(event) & 255;
+            handled = matches!(action, 0..=3 | 5 | 6);
+            if handled && action != 2 {
+                dispatch(a, |app, env| {
+                    let root = &app.view.surfaces.root;
+                    let width = env.call_method(root, "getWidth", "()I", &[])?.i()?.max(1) as f32;
+                    let height = env.call_method(root, "getHeight", "()I", &[])?.i()?.max(1) as f32;
+                    let x = AMotionEvent_getX(event, 0) / width;
+                    let y = AMotionEvent_getY(event, 0) / height;
+                    let Some(gesture) =
+                        app.touch
+                            .input(action, x, y, AMotionEvent_getEventTime(event))
+                    else {
+                        return Ok(());
+                    };
+                    if app.bind_key.is_some() {
+                        return Ok(());
+                    }
+                    let key = match gesture {
+                        remote::Gesture::Swipe(k) => k,
+                        remote::Gesture::Tap(x, y, long) => {
+                            let content =
+                                app.menu.is_empty() && app.waiting.is_none() && app.entry.is_none();
+                            if content && app.play.is_some() {
+                                if long {
+                                    186
+                                } else if x < 0.24 {
+                                    21
+                                } else if x > 0.76 {
+                                    22
+                                } else {
+                                    23
+                                }
+                            } else if content
+                                && app.browser.filter == 1
+                                && app.browser.query.is_empty()
+                                && !app.house.current.settings.dock_visible
+                            {
+                                if y > 0.92 {
+                                    remote::DOCK
+                                } else if let Some(i) = remote::live_cell(
+                                    x,
+                                    y,
+                                    app.browser.selected,
+                                    app.browser.matches.len(),
+                                ) {
+                                    app.browser.selected = i;
+                                    if long {
+                                        186
+                                    } else {
+                                        23
+                                    }
+                                } else if x < 0.17 {
+                                    remote::ZONES
+                                } else {
+                                    return Ok(());
+                                }
+                            } else if long {
+                                186
+                            } else if app
+                                .menu
+                                .last()
+                                .is_some_and(|m| matches!(m.page, Page::Confirm(_)))
+                            {
+                                return Ok(());
+                            } else if (0.32..0.68).contains(&x) && (0.25..0.75).contains(&y) {
+                                23
+                            } else {
+                                return Ok(());
+                            }
+                        }
+                    };
+                    app.key(env, key, true)
+                })
             }
         }
         AInputQueue_finishEvent(queue, event, handled as i32);
@@ -97,7 +176,12 @@ unsafe extern "C" fn tick(fd: i32, _: i32, data: *mut c_void) -> i32 {
 }
 unsafe extern "C" fn pause(a: *mut ANativeActivity) {
     dispatch(a, |app, env| {
+        app.touch = Default::default();
+        app.bind_key = None;
         app.images.cancel();
+        if app.preview.take(None) == Take::Release {
+            app.release(env)?;
+        }
         app.set_timer(false);
         // Save the last highlighted tile on suspension, without writing the
         // profile file on every arrow repeat.
@@ -137,7 +221,7 @@ unsafe extern "C" fn destroy(a: *mut ANativeActivity) {
             )?;
             env.call_method(&web.view, "destroy", "()V", &[])?;
         }
-        if app.play.is_some() {
+        if app.play.is_some() || app.player.is_some() {
             app.release(env)?;
         }
         if let Some(core) = app.core.take() {
@@ -212,7 +296,12 @@ pub unsafe extern "C" fn ANativeActivity_onCreate(
             env.exception_clear()?;
         }
         if let Some(slot) = app.house.slot {
-            app.restore(env, slot, false)?;
+            if cache::start_restore(&app.dir, slot).is_ok() {
+                app.restore(env, slot, false)?;
+            } else {
+                app.note =
+                    "Reprise interrompue. Ouvrez la liste depuis Réglages, puis Sources.".into();
+            }
         }
         app.draw(env)
     });

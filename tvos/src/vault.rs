@@ -1,6 +1,6 @@
 use crate::apple::*;
 use dock_core::Source;
-use dock_tv::Library;
+use dock_tv::{catalog_cache, Library};
 use serde::{Deserialize, Serialize};
 
 #[link(name = "Security", kind = "framework")]
@@ -23,7 +23,14 @@ fn query(key: &str) -> Obj {
     let q = o!(class("NSMutableDictionary"), "dictionary");
     unsafe {
         put(q, kSecClass, kSecClassGenericPassword);
-        put(q, kSecAttrService, string("com.m4d135.FluxIPTV.RustTV"));
+        let service = "com.m4d135.FluxIPTV.RustTV";
+        #[cfg(target_abi = "sim")]
+        let service = if super::arg("--test-cache-session") {
+            "com.m4d135.FluxIPTV.RustTV.SuiteTest.catalog"
+        } else {
+            service
+        };
+        put(q, kSecAttrService, string(service));
         put(q, kSecAttrAccount, string(key));
     }
     q
@@ -95,6 +102,8 @@ pub struct Saved {
     pub legacy: Option<String>,
     #[serde(default)]
     pub stable: bool,
+    #[serde(default)]
+    secret: Option<catalog_cache::Secret>,
 }
 impl Saved {
     pub fn new(name: String, source: Source, guide: Option<String>) -> Self {
@@ -104,7 +113,13 @@ impl Saved {
             guide,
             legacy: None,
             stable: true,
+            secret: None,
         }
+    }
+    pub fn cache(&self) -> Option<catalog_cache::Cache> {
+        let home = std::env::var_os("HOME")?;
+        let root = std::path::PathBuf::from(home).join("Library/Caches/DockIPTV/Catalog");
+        catalog_cache::Cache::new(&root, &self.source, self.secret.as_ref()?)
     }
     pub fn migrate(&mut self) {
         if !self.stable {
@@ -134,6 +149,7 @@ impl Directory {
                     source,
                     guide: None,
                     stable: true,
+                    secret: None,
                 }],
                 selected: 0,
             };
@@ -143,7 +159,7 @@ impl Directory {
     pub fn active(&self) -> Option<&Saved> {
         self.entries.get(self.selected)
     }
-    pub fn upsert(&mut self, entry: Saved, replace: Option<usize>) -> bool {
+    pub fn upsert(&mut self, mut entry: Saved, replace: Option<usize>) -> bool {
         let id = entry.source.id();
         let mut next = Self {
             entries: self.entries.clone(),
@@ -152,7 +168,18 @@ impl Directory {
         let index = replace
             .filter(|i| *i < next.entries.len())
             .or_else(|| next.entries.iter().position(|v| v.source.id() == id));
+        if entry.secret.is_none() {
+            entry.secret = catalog_cache::key();
+        }
         if let Some(i) = index {
+            if self
+                .entries
+                .iter()
+                .enumerate()
+                .any(|(n, row)| n != i && row.source.id() == id)
+            {
+                return false;
+            }
             next.entries[i] = entry;
             next.selected = i
         } else {
@@ -164,6 +191,13 @@ impl Directory {
         }
         if !write("sources.v2", &next) {
             return false;
+        }
+        if let Some(old) = index.and_then(|i| self.entries.get(i)) {
+            if Some(old.secret) != next.active().map(|n| n.secret) || old.source.id() != id {
+                if let Some(cache) = old.cache() {
+                    cache.remove();
+                }
+            }
         }
         *self = next;
         delete("playlist");
@@ -184,6 +218,9 @@ impl Directory {
         if !write("sources.v2", &next) {
             return false;
         }
+        if let Some(cache) = self.entries[n].cache() {
+            cache.remove();
+        }
         *self = next;
         delete("playlist");
         true
@@ -201,8 +238,7 @@ pub fn set_pin(code: &str) -> bool {
         && write("parent.v1", &code)
 }
 pub fn defaults(key: &str) -> Option<Library> {
-    let d = o!(class("NSUserDefaults"), "standardUserDefaults");
-    Library::from_json(&rust_string(o!(d,"stringForKey:",Obj=>string(key))))
+    Library::from_json(&raw(key))
 }
 pub fn persist(key: &str, value: &Library) -> bool {
     let Ok(s) = serde_json::to_string(value) else {
@@ -210,22 +246,120 @@ pub fn persist(key: &str, value: &Library) -> bool {
     };
     store(key, &s)
 }
-pub fn raw(key: &str) -> String {
+const QUOTA: usize = 850_000;
+fn value(key: &str) -> Obj {
     let d = o!(class("NSUserDefaults"), "standardUserDefaults");
-    rust_string(o!(d,"stringForKey:",Obj=>string(key)))
+    o!(d,"objectForKey:",Obj=>string(key))
+}
+fn binary(data: Obj) -> bool {
+    !data.is_null() && send!(data,"isKindOfClass:",Obj=>class("NSData");bool)
+}
+fn size(key: &str) -> usize {
+    let data = value(key);
+    if binary(data) {
+        send!(data,"length";usize)
+    } else if send!(data,"isKindOfClass:",Obj=>class("NSString");bool) {
+        send!(data,"lengthOfBytesUsingEncoding:",usize=>4;usize)
+    } else {
+        0
+    }
+}
+pub fn raw(key: &str) -> String {
+    let data = value(key);
+    if !binary(data) {
+        return if send!(data,"isKindOfClass:",Obj=>class("NSString");bool) {
+            rust_string(data)
+        } else {
+            String::new()
+        };
+    }
+    let count = send!(data,"length";usize);
+    let bytes = send!(data,"bytes";*const u8);
+    if bytes.is_null() || count > QUOTA {
+        return String::new();
+    }
+    dock_tv::backup::unpack(unsafe { std::slice::from_raw_parts(bytes, count) }).unwrap_or_default()
 }
 pub fn store(key: &str, s: &str) -> bool {
-    let others: usize = ["library.v1", "snapshot.v1", "portable.v1"]
+    let used: usize = ["library.v1", "snapshot.v1", "portable.v1"]
         .into_iter()
         .filter(|&k| k != key)
-        .map(|k| raw(k).len())
+        .map(size)
         .sum();
-    if s.len().saturating_add(others) > 850_000 {
+    let free = QUOTA.saturating_sub(used);
+    let object = if key == "library.v1" && s.len() <= free {
+        string(s)
+    } else {
+        let Some(data) = dock_tv::backup::pack(s).filter(|b| b.len() <= free) else {
+            return false;
+        };
+        o!(class("NSData"),"dataWithBytes:length:",*const u8=>data.as_ptr(),usize=>data.len())
+    };
+    if object.is_null() {
         return false;
     }
     let d = o!(class("NSUserDefaults"), "standardUserDefaults");
-    v!(d,"setObject:forKey:",Obj=>string(s),Obj=>string(key));
+    v!(d,"setObject:forKey:",Obj=>object,Obj=>string(key));
     true
+}
+#[cfg(target_abi = "sim")]
+pub fn check_backups(app: &mut super::Tv) {
+    let bundle = o!(class("NSBundle"), "mainBundle");
+    assert_eq!(
+        rust_string(o!(bundle, "bundleIdentifier")),
+        "com.m4d135.FluxIPTV.RustTV.SuiteTest"
+    );
+    let id = app.index.keys[0].clone();
+    if super::arg("--seed") {
+        app.library.settings.liquid_glass = true;
+        app.library.data.favorite(&id);
+        app.library.record(&id, 86., 1200., 1700000000);
+        let text = dock_tv::backup::export(
+            &app.library,
+            None,
+            &app.catalog,
+            &app.source_id,
+            &app.index,
+            1700000000,
+        )
+        .unwrap();
+        assert!(
+            app.library.save()
+                && persist("snapshot.v1", &app.library)
+                && store("portable.v1", &text)
+        );
+        assert!(binary(value("snapshot.v1")) && binary(value("portable.v1")));
+        eprintln!(
+            "PASS sauvegardes des profils, instantané et v1, tailles {} / {} / {} octets",
+            size("library.v1"),
+            size("snapshot.v1"),
+            size("portable.v1")
+        );
+    } else {
+        let snapshot = defaults("snapshot.v1").unwrap();
+        let data = raw("portable.v1");
+        let (lib, missing) = dock_tv::backup::restore(
+            data.as_bytes(),
+            None,
+            &app.catalog,
+            &app.source_id,
+            &app.index,
+        )
+        .unwrap();
+        assert_eq!(missing, 0);
+        assert!(snapshot.settings.liquid_glass);
+        for copy in [&snapshot, &lib] {
+            assert!(copy.data.favorites.contains(&id));
+            assert_eq!(copy.data.resume(&id), 86000);
+        }
+        let d = o!(class("NSUserDefaults"), "standardUserDefaults");
+        for key in ["library.v1", "snapshot.v1", "portable.v1"] {
+            v!(d,"removeObjectForKey:",Obj=>string(key));
+        }
+        app.library = snapshot;
+        app.switch(14);
+        eprintln!("PASS restauration après arrêt, sauvegardes locale et portable, favori et reprise à 86 secondes");
+    }
 }
 pub trait Persist {
     fn save(&self) -> bool;

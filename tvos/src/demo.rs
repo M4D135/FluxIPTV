@@ -144,6 +144,8 @@ pub fn poster(host: Obj, item: &Item, r: Rect) {
             "CHAÎNE LOCALE"
         } else if item.kind == Kind::Series {
             "JAQUETTE LOCALE · 2014"
+        } else if arg("--vhs") {
+            "JAQUETTE LOCALE · 1995"
         } else {
             "JAQUETTE LOCALE · 2024"
         },

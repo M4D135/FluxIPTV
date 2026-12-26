@@ -14,7 +14,7 @@ mkdir -p ../build/cargo
 export CARGO_TARGET_DIR="$(cd ../build/cargo && pwd)"
 rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
 cargo fetch --locked
-cargo test --locked --offline --lib
+cargo test --locked --offline
 rustc --edition 2021 package.rs -o "$CARGO_TARGET_DIR/pack-android"
 "$CARGO_TARGET_DIR/pack-android" /chemin/de/sortie/Dock-IPTV-Rust-Android-TV-non-signe.apk
 ```
@@ -36,6 +36,10 @@ Sur Linux, adapter le nom du sous-dossier du NDK et le chemin du cache du décod
 - OK ouvre la fiche du film, la série ou la chaîne. Lecture démarre directement. Menu ou un appui maintenu sur OK affiche les actions. Info ou Guide ouvre les programmes et replays disponibles. Les données proviennent du guide de la chaîne Xtream ou du guide XMLTV configuré.
 - En lecture, OK alterne pause et lecture. Gauche et droite sautent de 15 secondes par défaut. Haut et bas changent de chaîne ou d’épisode. Rouge demande un recalage. Vert et jaune ouvrent les pistes audio et les sous-titres du décodeur VLC. Menu affiche les réglages. Retour quitte le niveau courant.
 
+- Dans le catalogue, **D** ou une nouvelle pression vers le bord du dock ouvre la barre secondaire. La flèche vers le catalogue et Retour ferment la barre en gardant la sélection. **Z** ouvre les catégories. Les touches H, T, F, S, V, R, / et Espace appellent respectivement l’accueil, le direct, les films, les séries, les favoris, les réglages, la recherche et la lecture.
+- Dans **Réglages → Télécommande**, choisissez un profil de touches puis une action avec OK. La touche suivante est associée à l’action. Refaire la même opération retire l’association. Retour, Échap et la croix directionnelle restent disponibles. Les profils nommés d’après des télécommandes s’appliquent aux événements reçus par Android.
+- Un balayage court agit comme une flèche. Dans la grille du direct avec le dock masqué, toucher la vignette ouvre la chaîne. En lecture, un appui au centre alterne pause et lecture. Un appui sur le bord gauche ou droit recule ou avance. Un appui long affiche les actions.
+
 ## Personnaliser le dock
 
 Dans **Réglages → Dock**, le style Original reste sélectionné par défaut. Choisir **Style du dock** pour passer à Liquid Glass. Une barre gris froid accueille alors les icônes noires à pictogrammes colorés. Une bulle claire indique le nom de la sélection, avec un point noir sous son icône. La loupe agrandit la sélection et ses voisines. Le mode fluide et la réduction des animations neutralisent cet agrandissement. Le réglage Verre et le contraste permettent de réduire les effets de transparence.
@@ -45,16 +49,32 @@ Dans **Réglages → Dock**, le style Original reste sélectionné par défaut. 
 - **Autres** regroupe les raccourcis qui ne tiennent plus sur la barre. Les réglages permettent de montrer la vidéo à reprendre et jusqu’à douze titres récents. Le mode privé retire ces suggestions et cesse de mémoriser les déplacements sur les étagères. Sur la barre comme sur l’étagère, une flèche maintenue s’arrête au bord et une nouvelle pression passe à l’autre extrémité.
 - L’ordre et la sélection sont propres au profil. Les positions des titres sont retrouvées par identifiant après actualisation. La section historique `shortcuts` du format personnel v1 conserve les épingles de la source associée, dans leur ordre. Le style et l’ordre des six rubriques restent locaux.
 
+## Aperçus et films
+
+Le direct peut proposer un aperçu muet sur ARM dans la grille des chaînes avec le dock masqué, le rendu accéléré et VLC sans sortie numérique. Le délai se règle dans **Réglages → Vidéo**. Il vaut une seconde par défaut et peut passer à trois, cinq ou dix secondes ou être désactivé. OK agrandit la même surface vidéo et prend le contrôle audio. Si le décodeur refuse cette transition, sa fermeture précède toute nouvelle ouverture. Une sortie du lecteur évite de relancer aussitôt la même chaîne en miniature.
+
+La fiche utilise les détails du fournisseur, les crédits et la distribution quand ils sont disponibles. Si aucune bande-annonce n’est fournie, un adulte hors mode privé peut demander une recherche sur Apple. Cette action envoie le titre nettoyé et éventuellement le titre original. Elle privilégie les résultats du pays correspondant à la langue choisie, vérifie le titre et l’année quand elle est connue et présente le résultat avant une lecture distincte. L’extrait a un identifiant vide et ne modifie pas la reprise du film.
+
 ## Données et continuité
 
-Le catalogue et sa source sont chiffrés par blocs AES-GCM dans le stockage privé. Chaque sauvegarde utilise une nouvelle clé protégée par AndroidKeyStore. Seul un chargement encore attendu peut publier sa copie. Une réouverture de l’activité restaure le cache une fois, sans téléchargement automatique. Retour détache le résultat tardif. Un échec garde la liste déjà ouverte. Les liens HTTP explicites restent possibles pour les anciens fournisseurs et circulent en clair.
+Le catalogue et sa source sont chiffrés par blocs AES-GCM dans le stockage privé. Chaque sauvegarde utilise une nouvelle clé protégée par AndroidKeyStore. Seul un chargement encore attendu peut publier sa copie. Une réouverture de l’activité restaure le cache une fois, sans téléchargement automatique. Retour détache le résultat tardif. Si l’activité s’interrompt avant la fin de la reprise, le lancement suivant s’arrête à l’accueil. Relancer explicitement la liste depuis **Réglages → Sources** réactive la reprise automatique après un affichage réussi. Un échec garde la liste déjà ouverte. Les liens HTTP explicites restent possibles pour les anciens fournisseurs et circulent en clair.
 
 Les profils ont leurs propres favoris, titres masqués, listes, réglages et progressions. Les données locales des profils sont dans un fichier privé remplacé atomiquement. Le code parental est vérifié par PBKDF2 avec sel et temporisation. Les profils enfants utilisent une liste d’autorisations. Le format personnel v1 exporte les profils et les références de la source active via le presse-papiers sur confirmation. Les identifiants de connexion et le code parental en sont exclus. L’import ajoute des profils, lie seulement l’ancien alias choisi et ignore les correspondances M3U ambiguës. La limite d’export du presse-papiers est de 400 000 octets.
 
 Le lecteur vérifie l’évolution du temps, des images rendues et perdues et des blocs audio signalés par VLC. Une image figée pendant une progression audio peut déclencher un repositionnement, puis une réouverture bornée. Une horloge incohérente après un saut ne remplace pas immédiatement la reprise sauvegardée. La sortie numérique dépend des capacités HDMI. Le filtre de netteté VLC utilise le décodage logiciel. Une source dont les images sont erronées avec des horodatages apparemment cohérents peut échapper à ces mesures.
 
+## Contrôle local d’un remplacement
+
+Le paquet d’essai est indépendant du canal historique. Le vérificateur Rust de l’hôte lit uniquement trois fichiers locaux. Le premier APK doit être un exemplaire de confiance déjà signé. Fournir une empreinte de provenance fiable au format sha256sum avec le nom exact du second fichier.
+
+```sh
+cargo run --locked --offline --bin verify_update -- ancien.apk nouveau.apk nouveau.apk.sha256
+```
+
+Le contrôle exige deux signatures valides et le même certificat, l’identifiant de test, les trois architectures, une version numérique et un numéro de compilation croissant. Il limite la taille à 160 Mio. Il ne lance aucune installation. La variable BUILD_TOOLS désigne les outils Android qui fournissent aapt et apksigner.
+
 ## Vérification et limites
 
 Les tests Rust sur hôte couvrent la lecture unique du résultat, l’annulation, le cache chiffré, l’import d’un document, le clavier, les appuis courts et maintenus, les profils, les sauvegardes v1, les épisodes, le guide, la reprise, les raccourcis, la conservation de la sélection et la production des vues. Pour conserver les aperçus HTML des tests, fournir le répertoire existant DOCK_ANDROID_SCREENS. Les contrôles statiques du paquet examinent le manifeste, le DEX, l’intégrité ZIP, l’alignement et les points d’entrée de chaque bibliothèque Rust.
 
-Aucune installation ni validation sur box ou émulateur pour cette version. Les interactions de la WebView avec le D-pad, le sélecteur Android, AndroidKeyStore, la lecture HDMI, les pistes, la qualité du décodage et la stabilité avec un abonnement réel restent à contrôler. Les écrans de saisie, certains menus, les transitions, les aperçus vidéo et les panneaux du lecteur diffèrent encore du client historique. Le dock secondaire hors accueil affiche les six rubriques. Le dimensionnement du dock d’accueil est calculé pour un téléviseur 16:9. Les captures Chrome sur hôte restent à confronter à la WebView réelle. Les sources externes de métadonnées, les commandes tactiles, les mises à jour intégrées et certaines règles avancées de dossiers et de personnalisation restent incomplètes. Le lecteur ne compare pas le contenu visuel à la bande son et ne garantit pas la correction d’un mauvais montage.
+Aucune installation ni validation sur box ou émulateur pour cette version. Les interactions de la WebView avec le D-pad, le sélecteur Android, AndroidKeyStore, la lecture HDMI, les pistes, la qualité du décodage et la stabilité avec un abonnement réel restent à contrôler. Les écrans de saisie, certains menus, les transitions, les aperçus vidéo et les panneaux du lecteur diffèrent encore du client historique. Au repos le dock permanent conserve ses six rubriques. Son ouverture affiche aussi les raccourcis et les dossiers. Le dimensionnement du dock d’accueil est calculé pour un téléviseur 16:9. Les captures Chrome sur hôte restent à confronter à la WebView réelle. Les autres fournisseurs de métadonnées, le pilotage tactile détaillé, les mises à jour intégrées et certaines règles de dossiers restent incomplets. Android vérifie le point d’entrée de la lecture. Les redirections média, les segments HLS et les plages MP4 sont ensuite délégués au lecteur natif. La politique de contrôle par ressource du relais historique reste à reproduire. Le lecteur ne compare pas le contenu visuel à la bande son et ne garantit pas la correction d’un mauvais montage.

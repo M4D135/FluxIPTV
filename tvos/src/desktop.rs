@@ -4,6 +4,7 @@ use presentation::{destination, space};
 #[derive(Default)]
 pub struct Layout {
     pub custom: bool,
+    pub case_scene: Option<inspector::Display>,
     pub list: Vec<usize>,
     pub dock: Vec<(isize, Obj, Obj, Obj)>,
     pub plate: Option<Rect>,
@@ -142,6 +143,9 @@ impl Tv {
             return;
         }
         self.tick_clock();
+        if let Some(scene) = self.layout.case_scene.as_mut() {
+            scene.tick();
+        }
         if let Some((at, id, image)) = self.layout.scene {
             if at.elapsed().as_millis() >= if is_hd() { 650 } else { 360 } {
                 self.layout.scene = None;
@@ -612,7 +616,7 @@ impl Tv {
                     0.
                 },
             );
-            if matches!(self.desk.screen, Panel::Detail | Panel::Episodes) {
+            if t != 950 && matches!(self.desk.screen, Panel::Detail | Panel::Episodes) {
                 paint(
                     b,
                     if focused { 0xd60918 } else { 0x151724 },
@@ -635,7 +639,6 @@ impl Tv {
                 )
             }
         }
-        self.preview = None;
         self.preview_target = None;
         let id = if (100..140).contains(&tag) && self.desk.screen == Panel::Browse {
             self.matches
@@ -647,6 +650,14 @@ impl Tv {
             None
         };
         if let Some(id) = id {
+            if self
+                .preview
+                .as_ref()
+                .is_some_and(|old| old.showing(&self.catalog.items[id]))
+            {
+                return;
+            }
+            self.preview = None;
             if self.catalog.items[id].kind == Kind::Live {
                 if s.preview_on(is_hd()) {
                     self.preview_target = Some((Instant::now(), id, button))
@@ -656,7 +667,7 @@ impl Tv {
             }
         }
         if matches!(self.desk.screen, Panel::Detail | Panel::Episodes) {
-            let hint=match tag{57=>format!("Enchaîner les épisodes   ·   {}",if self.library.settings.autoplay{"Activé"}else{"Désactivé"}),53=>format!("Lecteur   ·   {}",ENGINES[self.library.engine%3]),51=>"Ajouter aux favoris ou retirer le titre".into(),26=>"Lire la description complète".into(),23=>"Favoris, listes et dock".into(),52=>"Recommencer au début".into(),59=>"Marquer comme vu ou non vu".into(),280=>"Accès enfants".into(),_=>"Directions · choisir     ›     Valider · ouvrir     ›     Lecture · regarder     ›     Retour · fermer".into()};
+            let hint=match tag{950=>"Boîtier 3D     ·     OK pour examiner les deux faces".into(),57=>format!("Enchaîner les épisodes   ·   {}",if self.library.settings.autoplay{"Activé"}else{"Désactivé"}),53=>format!("Lecteur   ·   {}",ENGINES[self.library.engine%3]),51=>"Ajouter aux favoris ou retirer le titre".into(),26=>"Lire la description complète".into(),23=>"Favoris, listes et dock".into(),52=>"Recommencer au début".into(),59=>"Marquer comme vu ou non vu".into(),280=>"Accès enfants".into(),_=>"Directions · choisir     ›     Valider · ouvrir     ›     Lecture · regarder     ›     Retour · fermer".into()};
             if let Some(note) = self.layout.summary {
                 v!(note,"setText:",Obj=>string(&hint));
             }

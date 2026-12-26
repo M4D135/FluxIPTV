@@ -7,11 +7,19 @@ mod cache;
 #[cfg(any(test, target_os = "android"))]
 mod dock;
 #[cfg(any(test, target_os = "android"))]
+mod film;
+#[cfg(any(test, target_os = "android"))]
 mod house;
 #[cfg(target_os = "android")]
 mod keystore;
+#[cfg(any(test, target_os = "android"))]
+mod network;
 #[cfg(target_os = "android")]
 mod platform;
+#[cfg(any(test, target_os = "android"))]
+mod preview;
+#[cfg(any(test, target_os = "android"))]
+mod remote;
 #[cfg(any(test, target_os = "android"))]
 mod scene;
 #[cfg(target_os = "android")]

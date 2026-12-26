@@ -15,6 +15,9 @@ use zeroize::Zeroizing;
 mod art;
 mod menu;
 mod player;
+use super::{network, remote};
+mod preview;
+use super::preview::{Preview, Take};
 mod provider;
 mod web;
 use menu::{Field, Menu, Page};
@@ -83,6 +86,7 @@ struct View {
     video: GlobalRef,
     hud: GlobalRef,
     surfaces: vlc::Surfaces,
+    floating: vlc::Surfaces,
     density: f32,
     web: Option<web::Surface>,
 }
@@ -125,6 +129,20 @@ impl View {
                 None
             }
         };
+        // Unlike SurfaceView these two views can be shown *over* the local
+        // catalogue then expanded in place, without detaching VLC's output.
+        let floating = vlc::Surfaces {
+            video: component(env, ctx, "android/view/TextureView")?,
+            sub: component(env, ctx, "android/view/TextureView")?,
+            root: root.clone(),
+            texture: true,
+        };
+        env.call_method(&floating.sub, "setOpaque", "(Z)V", &[false.into()])?;
+        for v in [&floating.video, &floating.sub] {
+            int(env, v, "setVisibility", 8)?;
+            let params = frame(env, MATCH, MATCH, 17)?;
+            add(env, &root, v, &params)?;
+        }
         let list = component(env, ctx, "android/widget/LinearLayout")?;
         int(env, &list, "setOrientation", 1)?;
         let resources = env
@@ -225,7 +243,9 @@ impl View {
             hud,
             density,
             web,
+            floating,
             surfaces: vlc::Surfaces {
+                texture: false,
                 video: surface,
                 sub,
                 root,
@@ -455,11 +475,15 @@ struct App {
     play: Option<Play>,
     note: String,
     held: bool,
+    bind_key: Option<usize>,
+    touch: remote::Touch,
     pending_backup: Option<Value>,
     movie: Option<(String, dock_core::MovieInfo)>,
     core: Option<vlc::Core>,
     player: Option<vlc::Player>,
+    preview: Preview,
     closing: Pending<()>,
+    permit: Pending<bool>,
     opening: bool,
     suspended: bool,
     watch: Watch,
@@ -511,11 +535,15 @@ impl App {
             play: None,
             note: String::new(),
             held: false,
+            bind_key: None,
+            touch: Default::default(),
             pending_backup: None,
             movie: None,
             core: None,
             player: None,
+            preview: Preview::Idle,
             closing: None,
+            permit: None,
             opening: false,
             suspended: false,
             watch: Default::default(),
@@ -543,6 +571,7 @@ impl App {
             self.waiting.is_some()
                 || self.closing.is_some()
                 || self.play.is_some()
+                || self.preview.timed()
                 || self.images.active(),
         );
     }
@@ -589,6 +618,7 @@ impl App {
         }
     }
     fn draw(&mut self, env: &mut JNIEnv) -> Result<()> {
+        self.preview_focus(env)?;
         self.artwork(env)?;
         let member = &self.house.current;
         let overlay = self.play.is_some();
@@ -783,21 +813,31 @@ impl App {
     }
     fn tick(&mut self, env: &mut JNIEnv) -> Result<()> {
         if let Some(result) = take_finished(&mut self.waiting) {
+            let catalog = matches!(result, Ok(Loaded::Catalog { .. }));
             match result {
                 Ok(data) => self.loaded(env, data)?,
                 Err(e) => self.note = e,
             }
             self.timer_mode();
-            return self.draw(env);
+            self.draw(env)?;
+            if catalog {
+                if let Some(slot) = self.house.slot {
+                    cache::finish_restore(&self.dir, slot);
+                }
+            }
+            return Ok(());
         }
         if self.images_ready() && self.play.is_none() {
-            return self.draw(env);
+            self.draw(env)?;
         }
         if take_finished(&mut self.closing).is_some() {
             self.timer_mode();
         }
         if self.play.is_some() {
             self.play_tick(env)?;
+        } else if self.preview.timed() && self.preview_tick(env).is_err() {
+            env.exception_clear()?;
+            self.abort_preview(env)?;
         }
         Ok(())
     }

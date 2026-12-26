@@ -59,10 +59,13 @@ impl Tv {
             x,
         }
     }
+    pub fn grid_slots(&self) -> usize {
+        let g = self.grid();
+        g.columns * g.rows
+    }
     pub fn slots(&self) -> usize {
         if self.desk.screen == Panel::Browse {
-            let g = self.grid();
-            g.columns * g.rows
+            self.grid_slots()
         } else {
             PAGE
         }

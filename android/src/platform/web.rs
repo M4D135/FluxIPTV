@@ -6,7 +6,7 @@ use std::cell::Cell;
 pub(super) struct Surface {
     pub view: GlobalRef,
     legacy: bool,
-    broken: Cell<bool>,
+    pub(super) broken: Cell<bool>,
 }
 impl Surface {
     pub fn create(env: &mut JNIEnv, ctx: &JObject, root: &JObject) -> Result<Self> {
@@ -155,7 +155,17 @@ impl App {
         } else if let Some(editor) = &self.entry {
             Screen::Typing(&lines[0], &lines[1], editor)
         } else if let Some(m) = self.menu.last() {
+            let quick = self
+                .menu
+                .iter()
+                .rev()
+                .find(|m| matches!(m.page, Page::Quick))
+                .map(|m| m.selected.saturating_sub(1));
             match m.page {
+                Page::Quick => Screen::Quick(m.selected.saturating_sub(1), None),
+                Page::Fan(_) if quick.is_some() => {
+                    Screen::Quick(quick.unwrap_or_default(), Some((&all, m.selected)))
+                }
                 Page::Dock if self.browser.catalog.items.is_empty() => {
                     Screen::Welcome(m.selected.checked_sub(1))
                 }
@@ -173,7 +183,17 @@ impl App {
                 ),
                 Page::Add => Screen::Source(self.format, sel),
                 Page::Settings => Screen::Preferences(&text, &all, m.selected),
-                Page::Item => Screen::Details(&m.title, &m.subtitle, &all, m.selected, &m.hint),
+                Page::Item => Screen::Details(
+                    &m.title,
+                    &m.subtitle,
+                    &all,
+                    m.selected,
+                    &m.hint,
+                    self.movie
+                        .as_ref()
+                        .filter(|(id, _)| self.browser.current().is_some_and(|it| &it.id == id))
+                        .map(|(_, info)| info),
+                ),
                 _ => Screen::Settings(&m.title, &lines[1], &rows, sel, &m.hint),
             }
         } else {

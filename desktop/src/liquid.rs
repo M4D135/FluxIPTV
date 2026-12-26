@@ -294,7 +294,7 @@ pub fn draw(d: &mut Desk, ui: &mut Ui, edge: usize, extra: bool) -> (Option<usiz
         _ => -Vec2::Y,
     };
     let len = panel.size().dot(axis);
-    let count = d.home.order.len();
+    let count = d.home.order.len() + d.rail.visible.len();
     let u = (chrome::unit(screen.size()) * 1.35)
         .min(len / (count as f32 * 62. + 207.))
         .max(0.42);
@@ -423,7 +423,26 @@ pub fn draw(d: &mut Desk, ui: &mut Ui, edge: usize, extra: bool) -> (Option<usiz
             tip = Some((tile, dest));
         }
     }
-    if let Some((a, b)) = swap.filter(|(a, b)| *a < count && *b < count) {
+    if !d.rail.visible.is_empty() {
+        let first = d.home.order.len();
+        let boundary = (lens.cells[first - 1].0 + lens.cells[first].0) * 0.5;
+        let sep = origin + axis * boundary;
+        p.line_segment(
+            [sep - normal * cell * 0.62, sep + normal * cell * 0.62],
+            Stroke::new(1., Color::from_black_alpha(172)),
+        );
+        for (n, &(x, side)) in lens.cells.iter().skip(first).enumerate() {
+            let tile = Rect::from_center_size(
+                origin + x * axis + normal * ((side - cell) * 0.5),
+                Vec2::splat(side),
+            );
+            d.draw_extra(ui, n, tile, 0, &p, false, true);
+            if nearest == Some(first + n) {
+                tooltip(&p, tile, normal, d.rail.visible[n].label(), u, screen)
+            }
+        }
+    }
+    if let Some((a, b)) = swap.filter(|(a, b)| *a < d.home.order.len() && *b < d.home.order.len()) {
         d.home.order.swap(a, b);
         d.focus = b;
         d.changed = true;

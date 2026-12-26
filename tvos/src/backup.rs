@@ -18,6 +18,20 @@ fn token(scope: &str, item: &Item) -> Option<String> {
     }
     portable::item_reference(scope, item)
 }
+impl Personal {
+    pub fn remember_episode(&mut self, source: Option<&Source>, episode: &Item) {
+        let Some(source) = source else {
+            return;
+        };
+        if episode.kind != Kind::Episode {
+            return;
+        }
+        if let Some(reference) = portable::reference(source, &episode.id) {
+            self.episode_refs
+                .insert(item_key(&source.id(), episode), reference);
+        }
+    }
+}
 pub fn export(
     lib: &Library,
     source: Option<&Source>,
@@ -27,19 +41,20 @@ pub fn export(
     now: u64,
 ) -> Result<String, String> {
     let scope = source.map_or_else(|| "demo".to_owned(), portable::alias);
-    let resolve = |id: &str| {
-        index
-            .lookup
-            .get(id)
-            .and_then(|&n| token(&scope, &catalog.items[n]))
-            .unwrap_or_else(|| format!("unresolved:tv-{id}"))
-    };
-    let items = |list: &[String]| list.iter().map(|s| resolve(s)).collect::<Vec<_>>();
     let mut profiles = vec![];
     for (n, (name, p)) in std::iter::once((&lib.name, &lib.current))
         .chain(lib.others.iter())
         .enumerate()
     {
+        let resolve = |id: &str| {
+            index
+                .lookup
+                .get(id)
+                .and_then(|&n| token(&scope, &catalog.items[n]))
+                .or_else(|| p.episode_refs.get(id).cloned())
+                .unwrap_or_else(|| format!("unresolved:tv-{id}"))
+        };
+        let items = |list: &[String]| list.iter().map(|s| resolve(s)).collect::<Vec<_>>();
         let mut profile = portable::empty_profile(&format!("tv-{n}"), name);
         profile["isChild"] = json!(p.child);
         profile["allowedIDs"] = json!(p.allowed.iter().map(|s| resolve(s)).collect::<Vec<_>>());
@@ -59,7 +74,18 @@ pub fn export(
         let mut collections = vec![];
         let mut folders = vec![];
         if !p.pinned.is_empty() {
-            folders.push(json!({"id":"tv-pins","name":"Épinglés","itemIDs":items(&p.pinned)}));
+            let pins = p
+                .pinned
+                .iter()
+                .map(|id| {
+                    p.episode_pins
+                        .get(id)
+                        .and_then(|episode| p.episode_refs.get(episode))
+                        .cloned()
+                        .unwrap_or_else(|| resolve(id))
+                })
+                .collect::<Vec<_>>();
+            folders.push(json!({"id":"tv-pins","name":"Épinglés","itemIDs":pins}));
         }
         for (i, l) in p.lists.iter().enumerate() {
             let mut value =
@@ -101,6 +127,7 @@ pub fn export(
         for id in p
             .recent
             .iter()
+            .chain(p.last_episode.values())
             .chain(p.data.history.keys())
             .chain(p.watched.iter())
         {
@@ -139,6 +166,16 @@ pub fn restore(
             table.insert(token, index.keys[n].clone());
         }
     }
+    let episode = |id: &str| -> Option<(String, String)> {
+        let full = portable::paired(source?, &scope, id)?;
+        let (series, _) = full.split_once(":episode:")?;
+        let parent = digest(&format!("{source_id}/{series}"));
+        let child = digest(&format!("{source_id}/{full}"));
+        index
+            .lookup
+            .contains_key(&parent)
+            .then_some((parent, child))
+    };
     let skipped = std::cell::Cell::new(0);
     let get = |v: &Value| {
         let id = v.as_str()?;
@@ -151,10 +188,8 @@ pub fn restore(
         {
             return Some(key.to_string());
         }
-        if let Some(i) = source.and_then(|s| portable::paired(s, &scope, id)) {
-            if i.contains(":episode:") {
-                return Some(digest(&format!("{source_id}/{i}")));
-            }
+        if let Some((_, child)) = episode(id) {
+            return Some(child);
         }
         skipped.set(skipped.get() + 1);
         None
@@ -208,7 +243,22 @@ pub fn restore(
                     continue;
                 }
                 if key == "dock" && id == "tv-pins" {
-                    p.pinned = items;
+                    let mut pins = items;
+                    for row_id in row["itemIDs"]
+                        .as_array()
+                        .ok_or(INVALID)?
+                        .iter()
+                        .filter_map(Value::as_str)
+                    {
+                        if let Some((parent, child)) = episode(row_id) {
+                            if let Some(pin) = pins.iter_mut().find(|value| **value == child) {
+                                *pin = parent.clone();
+                                p.episode_refs.insert(child.clone(), row_id.to_owned());
+                                p.episode_pins.insert(parent, child);
+                            }
+                        }
+                    }
+                    p.pinned = pins;
                     continue;
                 }
                 let name = row["name"].as_str().ok_or(INVALID)?;
@@ -247,7 +297,17 @@ pub fn restore(
                 if row["completed"] == true {
                     p.watched.insert(id.clone());
                 }
-                if let Some(parent) = get(&row["seriesID"]) {
+                let reference = row["id"].as_str().ok_or(INVALID)?;
+                if let Some((parent, _)) = episode(reference) {
+                    p.episode_refs.insert(id.clone(), reference.into());
+                    p.recent.retain(|item| *item != id);
+                    if let Some(target) = get(&row["seriesID"]) {
+                        if target != parent {
+                            return Err(INVALID.into());
+                        }
+                        p.last_episode.insert(parent, id);
+                    }
+                } else if let Some(parent) = get(&row["seriesID"]) {
                     p.last_episode.insert(parent, id);
                 }
             }
@@ -264,4 +324,26 @@ pub fn restore(
         return Err(INVALID.into());
     }
     Ok((library, skipped.get()))
+}
+
+/// NSUserDefaults on tvOS has a single, small quota. Snapshots can be
+/// larger than the current library. Keep compressed copies atomically
+/// alongside older plain-string values, with a bound on decompression.
+pub fn pack(text: &str) -> Option<Vec<u8>> {
+    use std::io::Write;
+    if text.is_empty() || text.len() > portable::LIMIT {
+        return None;
+    }
+    let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    enc.write_all(text.as_bytes()).ok()?;
+    enc.finish().ok()
+}
+pub fn unpack(data: &[u8]) -> Option<String> {
+    use std::io::Read;
+    let mut text = String::new();
+    flate2::read::GzDecoder::new(data)
+        .take((portable::LIMIT + 1) as u64)
+        .read_to_string(&mut text)
+        .ok()?;
+    (text.len() <= portable::LIMIT).then_some(text)
 }

@@ -189,6 +189,16 @@ fn tracks(obj: &JsValue, key: &str) -> Vec<Track> {
         })
         .collect()
 }
+fn track_signature(t: &Track) -> String {
+    use sha2::{Digest, Sha256};
+    let text = format!(
+        "{}:{}:{}",
+        t.code.to_ascii_lowercase(),
+        fold(&t.label),
+        t.forced
+    );
+    format!("{:x}", Sha256::digest(text.as_bytes()))
+}
 fn track_index(rows: &[Track], preferred: &str, mode: &str) -> Option<usize> {
     let tag = preferred.split('-').next().unwrap_or_default();
     rows.iter().position(|t| {
@@ -302,7 +312,12 @@ fn choose_track(obj: &JsValue, hls: bool, audio: bool, index: i32) {
     }
 }
 impl Playback {
-    fn make(media: Media, pref: &Appearance, seeking: f64) -> Option<Self> {
+    fn make(
+        media: Media,
+        pref: &Appearance,
+        seeking: f64,
+        mut preview: Option<MiniPlayer>,
+    ) -> Option<Self> {
         let native = !video()
             .can_play_type("application/vnd.apple.mpegurl")
             .is_empty();
@@ -347,6 +362,22 @@ impl Playback {
             frame_mark: now(),
             thumbnails: preview::Frames::default(),
         };
+        if let Some(mini) = &mut preview {
+            if p.media.live()
+                && mini.channel == Some((p.media.index, p.plan[0].1))
+                && mini.promote()
+            {
+                p.handle = mini.engine.take();
+                p.failed = mini.failed.clone();
+                p.started = mini.started;
+                p.last_advance = now();
+                p.watch.interrupt(now() as u64);
+                p.wait_play = false;
+                p.play();
+                return Some(p);
+            }
+        }
+        drop(preview);
         p.attach(pref);
         Some(p)
     }
@@ -470,6 +501,33 @@ impl Playback {
         }
         (video().into(), false)
     }
+    fn track_key(&self, field: &str) -> String {
+        let item = self.media.parent.as_ref().unwrap_or(&self.media.key);
+        format!("{field}:{item}")
+    }
+    fn track_value(&self, field: &str, value: i32) -> Option<String> {
+        if field == "subs" && value == -1 {
+            return Some("off".into());
+        }
+        let (obj, hls) = self.source();
+        if value < 0 {
+            return None;
+        }
+        if field == "quality" && hls {
+            let level = get(&get(&obj, "levels"), &value.to_string());
+            let h = num(&level, "height") as u32;
+            let b = num(&level, "bitrate") as u32;
+            return (h > 0).then(|| format!("{h}:{b}"));
+        }
+        let key = if field == "audio" {
+            "audioTracks"
+        } else if hls {
+            "subtitleTracks"
+        } else {
+            "textTracks"
+        };
+        tracks(&obj, key).get(value as usize).map(track_signature)
+    }
     fn select(&mut self, field: &str, value: i32) {
         let (obj, hls) = self.source();
         match field {
@@ -523,11 +581,11 @@ impl Playback {
             add_option(
                 id,
                 "-2",
-                if sound {
+                &tr(if sound {
                     "Audio auto"
                 } else {
                     "Sous-titres auto"
-                },
+                }),
             );
             if !sound {
                 add_option(id, "-1", &tr("Désactivés"))
@@ -539,7 +597,18 @@ impl Playback {
                 set(id, &current);
                 continue;
             }
-            let pick = if mode == "off" || lang == "off" {
+            let remembered = pref.tracks.get(&self.track_key(id)).and_then(|saved| {
+                if !sound && saved == "off" {
+                    Some(-1)
+                } else {
+                    rows.iter()
+                        .position(|row| &track_signature(row) == saved)
+                        .map(|i| i as i32)
+                }
+            });
+            let pick = if remembered.is_some() {
+                remembered
+            } else if mode == "off" || lang == "off" {
                 Some(-1)
             } else if mode != "auto" || !matches!(lang.as_str(), "auto" | "original") {
                 track_index(&rows, lang, mode)
@@ -554,7 +623,8 @@ impl Playback {
             }
         }
         element("quality").set_text_content(None);
-        add_option("quality", "-1", "Qualité auto");
+        add_option("quality", "-1", &tr("Qualité auto"));
+        let selected = pref.tracks.get(&self.track_key("quality"));
         let cap = pref.quality.parse::<u32>().unwrap_or_default();
         let mut chosen = None;
         for i in 0..count {
@@ -566,7 +636,15 @@ impl Playback {
                 .network
                 .accepts_level(h as u32, (kbps * 1000.) as u32, cap)
             {
-                chosen = Some(i)
+                chosen = Some(i);
+                if hls
+                    && selected.is_some_and(|s| {
+                        *s == format!("{}:{}", h as u32, num(&level, "bitrate") as u32)
+                    })
+                {
+                    put(&obj, "currentLevel", i as i32);
+                    set("quality", &i.to_string());
+                }
             }
         }
         if hls && (cap > 0 || self.network.bitrate > 0) && count > 0 {
@@ -754,7 +832,8 @@ impl Playback {
         text(
             "play-state",
             &format!(
-                "{state} · {}{}",
+                "{} · {}{}",
+                tr(state),
                 elapsed(pos),
                 if v.duration().is_finite() {
                     format!(" / {}", elapsed(v.duration()))
@@ -766,17 +845,32 @@ impl Playback {
         text(
             "stats",
             &format!(
-                "{} · {}×{} · réserve {:.1} s · {} images perdues sur {}{} · {} recalages{}",
+                "{} · {}×{} · {} {:.1} s · {} {} {}{} · {} {}{}",
                 self.engine().label(),
                 v.video_width(),
                 v.video_height(),
+                if ENGLISH.get() { "buffer" } else { "réserve" },
                 buffer,
                 lost,
+                if ENGLISH.get() {
+                    "frames dropped out of"
+                } else {
+                    "images perdues sur"
+                },
                 frames + lost,
                 delta,
                 self.resynced,
+                if ENGLISH.get() {
+                    "resyncs"
+                } else {
+                    "recalages"
+                },
                 if self.quality_reduced {
-                    " · filtre suspendu"
+                    if ENGLISH.get() {
+                        " · filter suspended"
+                    } else {
+                        " · filtre suspendu"
+                    }
                 } else {
                     ""
                 }
@@ -792,6 +886,29 @@ impl Playback {
     }
 }
 impl App {
+    fn stream_urls(&self, i: usize, item: &Item) -> Vec<String> {
+        let mut urls = self
+            .details
+            .get(&i)
+            .map(|d| d.playback_urls.clone())
+            .unwrap_or_default();
+        if !urls.contains(&item.url) {
+            urls.insert(0, item.url.clone())
+        }
+        if item.kind == Kind::Live
+            && self
+                .head
+                .as_ref()
+                .is_some_and(|h| matches!(h.source, Source::Xtream { .. }))
+            && item.url.contains("/live/")
+        {
+            if let Some(prefix) = item.url.strip_suffix(".m3u8") {
+                let first = self.head.as_ref().is_some_and(|h| h.ts);
+                urls.insert(if first { 0 } else { 1 }, format!("{prefix}.ts"))
+            }
+        }
+        urls
+    }
     pub fn play_selected(&mut self, restart: bool) {
         let Some(i) = self.selected.filter(|&i| self.visible(i)) else {
             return;
@@ -816,26 +933,7 @@ impl App {
             self.episode(n, restart);
             return;
         }
-        let mut urls = self
-            .details
-            .get(&i)
-            .map(|d| d.playback_urls.clone())
-            .unwrap_or_default();
-        if !urls.contains(&item.url) {
-            urls.insert(0, item.url.clone())
-        }
-        if item.kind == Kind::Live
-            && self
-                .head
-                .as_ref()
-                .is_some_and(|h| matches!(h.source, Source::Xtream { .. }))
-            && item.url.contains("/live/")
-        {
-            if let Some(prefix) = item.url.strip_suffix(".m3u8") {
-                let first = self.head.as_ref().is_some_and(|h| h.ts);
-                urls.insert(if first { 0 } else { 1 }, format!("{prefix}.ts"))
-            }
-        }
+        let urls = self.stream_urls(i, &item);
         self.launch(
             Media {
                 index: i,
@@ -920,6 +1018,7 @@ impl App {
         } else {
             0
         };
+        let preview = self.preview.borrow_mut().take();
         self.stop();
         self.sleep_at = keep;
         self.sleep_count = remaining;
@@ -958,7 +1057,7 @@ impl App {
         set("speed", "1");
         text("stats", "");
         attr(&doc().body().unwrap(), "data-effect", &pref.effect);
-        self.decoder = Playback::make(media, &pref, pos);
+        self.decoder = Playback::make(media, &pref, pos, preview);
         self.sync_tray();
         if self.decoder.is_none() {
             text(
@@ -1210,7 +1309,23 @@ impl App {
             }
             "quality" | "audio" | "subs" => {
                 if let Some(p) = &mut self.decoder {
-                    p.select(id, val(id).parse().unwrap_or(-2))
+                    let choice = val(id).parse().unwrap_or(-2);
+                    let key = p.track_key(id);
+                    let value = p.track_value(id, choice);
+                    p.select(id, choice);
+                    let saved = &mut self.family.options().tracks;
+                    match value {
+                        Some(v) => {
+                            saved.insert(key, v);
+                        }
+                        None => {
+                            saved.remove(&key);
+                        }
+                    }
+                    while saved.len() > 240 {
+                        saved.pop_first();
+                    }
+                    self.save();
                 }
             }
             "sleep" => {
@@ -1222,6 +1337,7 @@ impl App {
         true
     }
     pub fn tick(&mut self) {
+        self.clip_tick();
         self.check_preview();
         let t = now();
         if self.clock != t / 60000 {
@@ -1335,7 +1451,7 @@ impl App {
         append(
             &root,
             "p",
-            "La durée continue en pause. L’arrêt par épisodes suit la série en cours.",
+            &tr("La durée continue en pause. L’arrêt par épisodes suit la série en cours."),
         );
         let duration = field(&root, "minutes", "Durée (minutes)", "number", "30");
         attr(&duration, "min", "1");
@@ -1588,7 +1704,7 @@ impl App {
     pub fn diagnostics(&self) {
         let root = dialog("Diagnostic de lecture");
         let Some(report) = &self.report else {
-            append(&root, "p", "Aucune session de lecture.");
+            append(&root, "p", &tr("Aucune session de lecture."));
             return;
         };
         for (name, val) in [
@@ -1704,13 +1820,45 @@ impl App {
 
 /// A single muted, opt-in preview. The main player never competes for a connection.
 pub struct MiniPlayer {
+    channel: Option<(usize, Engine)>,
+    promoted: bool,
     element: HtmlVideoElement,
     engine: Option<EngineHandle>,
     failed: Rc<Cell<bool>>,
     started: i64,
 }
+impl MiniPlayer {
+    // Keep the HTMLMediaElement and the MediaSource attached to it. Moving a
+    // prepared node does not issue a second playlist, segment or stream request.
+    fn promote(&mut self) -> bool {
+        let old = video();
+        let host = element("play-dialog");
+        let el = &self.element;
+        if !el.is_connected() || el.error().is_some() || el.ended() || self.failed.get() {
+            return false;
+        }
+        if call(&host, "moveBefore", &[el, &old]).is_err()
+            && host.insert_before(el, Some(&old)).is_err()
+        {
+            return false;
+        }
+        old.remove();
+        el.set_id("player");
+        el.set_class_name("");
+        let _ = el.remove_attribute("aria-hidden");
+        let _ = el.remove_attribute("disablepictureinpicture");
+        el.set_volume(old.volume());
+        el.set_muted(old.muted());
+        el.set_playback_rate(1.);
+        self.promoted = true;
+        true
+    }
+}
 impl Drop for MiniPlayer {
     fn drop(&mut self) {
+        if self.promoted {
+            return;
+        }
         let _ = self.element.pause();
         self.engine.take();
         let _ = self.element.remove_attribute("src");
@@ -1725,6 +1873,11 @@ impl App {
         self.preview.borrow_mut().take();
     }
     pub fn schedule_preview(&self, i: usize) {
+        if self.preview.borrow().as_ref().is_some_and(|v| {
+            v.element.is_connected() && v.channel.is_some_and(|(index, _)| index == i)
+        }) {
+            return;
+        }
         self.stop_preview();
         if self.mode != "live" || self.decoder.is_some() || self.list.items[i].kind != Kind::Live {
             return;
@@ -1757,7 +1910,9 @@ impl App {
     }
     fn start_preview(&self, i: usize) -> Option<()> {
         let target = doc().query_selector(&format!("#row-{i} .sleeve")).ok()??;
-        let url = &self.list.items.get(i)?.url;
+        let urls = self.stream_urls(i, self.list.items.get(i)?);
+        let url = urls.first()?;
+        let pref = self.pref();
         let media: HtmlVideoElement = doc().create_element("video").ok()?.dyn_into().ok()?;
         media.set_muted(true);
         media.set_class_name("mini-preview");
@@ -1767,7 +1922,7 @@ impl App {
         let kind = candidates(
             url,
             true,
-            "auto",
+            &pref.engine,
             !media
                 .can_play_type("application/vnd.apple.mpegurl")
                 .is_empty(),
@@ -1775,8 +1930,19 @@ impl App {
         .into_iter()
         .next()?;
         let failed = Rc::new(Cell::new(false));
-        let engine = bind(media.clone(), kind, url, true, failed.clone(), 6, 10).ok()?;
+        let engine = bind(
+            media.clone(),
+            kind,
+            url,
+            true,
+            failed.clone(),
+            pref.cache.clamp(3, 120),
+            pref.connection.live_minutes.min(60) * 60,
+        )
+        .ok()?;
         let mini = MiniPlayer {
+            channel: Some((i, kind)),
+            promoted: false,
             element: media.clone(),
             engine,
             failed: failed.clone(),
@@ -1814,5 +1980,46 @@ impl App {
         if invalid {
             self.stop_preview()
         }
+    }
+}
+impl MiniPlayer {
+    pub fn trailer(root: &Element, url: &str) -> Option<Self> {
+        let media: HtmlVideoElement = doc().create_element("video").ok()?.dyn_into().ok()?;
+        media.set_controls(true);
+        attr(&media, "playsinline", "");
+        media.set_id("clip-player");
+        let engine = candidates(
+            url,
+            false,
+            "auto",
+            !media
+                .can_play_type("application/vnd.apple.mpegurl")
+                .is_empty(),
+        )
+        .into_iter()
+        .next()?;
+        let failed = Rc::new(Cell::new(false));
+        let engine = bind(media.clone(), engine, url, false, failed.clone(), 12, 30).ok()?;
+        root.append_child(&media).ok()?;
+        let ready = media.play().ok()?;
+        spawn_local(async move {
+            let _ = JsFuture::from(ready).await;
+        });
+        Some(Self {
+            channel: None,
+            promoted: false,
+            element: media,
+            engine,
+            failed,
+            started: now(),
+        })
+    }
+    pub fn ended(&self) -> bool {
+        self.element.ended()
+    }
+    pub fn unavailable(&self) -> bool {
+        self.failed.get()
+            || self.element.error().is_some()
+            || self.element.ready_state() < 1 && now() - self.started > 18000
     }
 }

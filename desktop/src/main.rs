@@ -1,16 +1,25 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 mod art;
 mod assets;
+mod backdrop;
 mod case;
 mod catalog_ui;
 mod chrome;
 mod desk;
+mod history;
 mod liquid;
 mod personal;
 mod preview;
+mod quick;
+mod release;
+mod remote;
+mod retro;
+mod series;
 mod session;
 mod settings;
 mod storage;
+mod studio;
+mod trailer;
 mod vlc;
 use dock_core::{Catalog, Guide, Item, Kind, MovieInfo, Programme, Source};
 use dock_iptv_sdk::Profiles;
@@ -119,6 +128,7 @@ struct Dock {
     query: String,
     group: String,
     tab: usize,
+    release: release::Versions,
     import: Pending<(Source, Catalog)>,
     schedule: Pending<Guide>,
     season: Pending<Vec<Item>>,
@@ -142,7 +152,12 @@ struct Dock {
     sort: bool,
     timer: Option<Instant>,
     playing_episode: Option<usize>,
-    autoplay: bool,
+    series: series::Browser,
+    studio: studio::Studio,
+    cycle: studio::Cycle,
+    remote: remote::Remote,
+    trailer: trailer::Trailer,
+    versions: dock_core::versions::Versions,
     year: u64,
 }
 impl Dock {
@@ -225,9 +240,19 @@ impl Dock {
         ctx.set_zoom_factor(d.desk.person.scale.clamp(100, 160) as f32 / 100.);
         if !cfg!(test) && transient {
             if std::env::args().nth(1).as_deref() == Some("--preview") {
+                if let Some(mode @ ("studio" | "fonds")) = std::env::args().nth(4).as_deref() {
+                    d.studio.demo(&d.desk.home, mode == "studio");
+                }
+                if std::env::args().nth(4).as_deref() == Some("remote") {
+                    d.desk.home.remote = true;
+                }
                 d.desk.preview_path = std::env::args_os().nth(2).map(PathBuf::from);
                 d.desk.person.still = true;
-                d.desk.settings = 1;
+                d.desk.settings = match std::env::args().nth(4).as_deref() {
+                    Some("versions") => 11,
+                    Some("shade") => 7,
+                    _ => 1,
+                };
                 if let Some(mode) = std::env::args().nth(4).filter(|s| s.starts_with("glass")) {
                     d.desk.home.liquid_glass = true;
                     d.desk.home.liquid_zoom = Some(3);
@@ -250,8 +275,10 @@ impl Dock {
                 d.desk.home.auto_preview =
                     matches!(std::env::args().nth(4).as_deref(), Some("live"));
                 d.desk.preview_play = std::env::args().nth(4).as_deref() == Some("play");
-                d.desk.preview_detail =
-                    matches!(std::env::args().nth(4).as_deref(), Some("detail" | "back"));
+                d.desk.preview_detail = matches!(
+                    std::env::args().nth(4).as_deref(),
+                    Some("detail" | "back" | "trailer")
+                );
                 d.desk.preview_space = std::env::args()
                     .nth(3)
                     .and_then(|n| n.parse::<usize>().ok())
@@ -281,6 +308,7 @@ impl Dock {
             .people
             .insert(self.profiles.current().into(), self.desk.person.clone());
         self.desk.library(&self.lib);
+        self.refresh_rail();
         self.desk.changed = false;
         if !self.desk.transient && storage::persist(&self.profiles, &self.desk.home).is_err() {
             self.notice = "Impossible d’enregistrer la progression.".into()
@@ -301,6 +329,7 @@ impl Dock {
             self.notice = e.into();
             return;
         }
+        self.release = Default::default();
         self.lib = self.profiles.library().clone();
         let home = std::mem::take(&mut self.desk.home);
         let person = home
@@ -379,8 +408,9 @@ impl Dock {
     }
     fn dismiss_details(&mut self) {
         self.desk.sleeve = Default::default();
-        self.desk.seasons.clear();
-        self.desk.show_season.clear();
+        self.series = Default::default();
+        self.trailer = Default::default();
+        self.playing_episode = None;
         self.selected = None;
         self.episodes.clear();
         self.season = None;
@@ -407,6 +437,8 @@ impl Dock {
                     title: format!("Épisode {}", n % 16 + 1),
                     group: format!("Les saisons · Saison {}", n / 16 + 1),
                     kind: Kind::Episode,
+                    logo: format!("demo-landscape-{}", (n + 2) % 3),
+                    description: "Épisode de démonstration locale.".into(),
                     ..self.catalog.items[i].clone()
                 })
                 .collect();
@@ -474,7 +506,10 @@ impl Dock {
                     self.desk.index(&cat);
                     self.desk.library(&self.lib);
                     self.source = Some(source);
+                    self.versions = dock_core::versions::Versions::new(&cat);
                     self.catalog = cat;
+                    self.desk.rail = Default::default();
+                    self.refresh_rail();
                     self.guide = None;
                     self.schedule = self
                         .catalog
@@ -497,9 +532,52 @@ impl Dock {
                         self.group.clear();
                         self.query.clear();
                         self.go(self.desk.preview_space);
+                        if self.desk.preview_path.is_some()
+                            && matches!(
+                                std::env::args().nth(4).as_deref(),
+                                Some("dock" | "fan" | "glass-dock")
+                            )
+                        {
+                            self.desk.person.pinned = [0, 25, 26, 27, 28]
+                                .map(|n| self.catalog.items[n].id.clone())
+                                .into();
+                            self.lib.favorite("demo-live-0");
+                            self.lib.record("demo-movie-4", 30000, 80000, 3);
+                            history::visit(&mut self.lib, "demo-live-5", 2);
+                            self.desk.library(&self.lib);
+                            self.desk.person.shelves.push(personal::Shelf {
+                                title: "Favoris".into(),
+                                items: [5, 27, 0, 1, 25]
+                                    .map(|n| self.catalog.items[n].id.clone())
+                                    .into(),
+                                dock: true,
+                                ..Default::default()
+                            });
+                            self.refresh_rail();
+                            if std::env::args().nth(4).as_deref() == Some("fan") {
+                                self.desk.rail.chosen = Some(5)
+                            }
+                        }
                         if self.desk.preview_detail {
                             if let Some(&i) = self.results.first() {
                                 self.select(ctx, i);
+                                if self.catalog.items[i].id == "demo-series" {
+                                    let length = 42 * 60_000;
+                                    self.lib.record(&self.episodes[0].id, length, length, 1);
+                                    self.lib.record(
+                                        &self.episodes[1].id,
+                                        length * 36 / 100,
+                                        length,
+                                        2,
+                                    );
+                                }
+                                if std::env::args().nth(4).as_deref() == Some("trailer") {
+                                    self.desk.sleeve.show_back();
+                                    let item = &self.catalog.items[i];
+                                    self.trailer.stream = Some(item.url.clone());
+                                    self.trailer
+                                        .start(ctx, item, item.url.clone(), &self.lib, 500);
+                                }
                                 if std::env::args().nth(4).as_deref() == Some("back") {
                                     self.desk.sleeve.flip()
                                 }
@@ -553,6 +631,7 @@ impl Dock {
             .desk
             .shelf
             .and_then(|n| self.desk.person.shelves.get(n));
+        let history = history::History::from(&self.lib);
         let mut totals = std::collections::BTreeMap::new();
         let mut groups = std::collections::BTreeMap::new();
         self.results = self.catalog.search(&self.query, kind, None);
@@ -567,16 +646,16 @@ impl Dock {
                     return false;
                 }
             } else if self.tab == 4 && !self.lib.favorites.contains(&it.id)
-                || self.tab == 5 && self.lib.resume(&it.id) == 0
-                || self.desk.space == 9 && !self.lib.history.contains_key(&it.id)
+                || self.tab == 5 && history.progress(&it.id).is_none()
+                || self.desk.space == 9 && !history.has(&it.id)
             {
                 return false;
             }
             self.desk.subset[0] += 1;
             self.desk.subset[1] += usize::from(self.lib.favorites.contains(&it.id));
-            self.desk.subset[2] += usize::from(self.lib.resume(&it.id) > 0);
+            self.desk.subset[2] += usize::from(history.progress(&it.id).is_some());
             if self.desk.scope == 1 && !self.lib.favorites.contains(&it.id)
-                || self.desk.scope == 2 && self.lib.resume(&it.id) == 0
+                || self.desk.scope == 2 && history.progress(&it.id).is_none()
             {
                 return false;
             }
@@ -596,7 +675,7 @@ impl Dock {
             .collect();
         if self.tab == 5 || self.desk.space == 9 {
             self.results.sort_by_key(|&i| {
-                std::cmp::Reverse(self.lib.history[&self.catalog.items[i].id].seen)
+                std::cmp::Reverse(history.order(&self.catalog.items[i].id, self.tab == 5))
             })
         } else if self.sort {
             self.results.sort_by_cached_key(|&i| {
@@ -676,13 +755,32 @@ impl Dock {
                 .position(|&i| self.catalog.items[i].id == item.id)
                 .unwrap_or_default();
         }
-        let reuse = self.preview.promote(&item, &self.lib);
+        let reuse = if item.id.starts_with("trailer-") {
+            self.trailer
+                .session
+                .take()
+                .filter(|clip| clip.item.id == item.id && clip.item.url == item.url)
+        } else {
+            self.preview.promote(&item, &self.lib)
+        };
+        self.trailer.session = None;
+        let alternates: Vec<_> = self
+            .selected
+            .filter(|&i| self.catalog.items[i].id == item.id)
+            .and(self.metadata.as_ref())
+            .into_iter()
+            .flat_map(|m| &m.playback_urls)
+            .filter(|v| **v != item.url)
+            .take(2)
+            .cloned()
+            .collect();
         self.session = None;
         match reuse.map_or_else(
             || Session::new(ctx, item, &self.lib, at, self.desk.home.cache),
             Ok,
         ) {
-            Ok(s) => {
+            Ok(mut s) => {
+                s.alternates = alternates;
                 self.session = Some(s);
                 self.saved = Some(Instant::now());
                 self.notice.clear();
@@ -841,10 +939,16 @@ impl Dock {
         }
     }
     fn details(&mut self, ctx: &Context, i: usize) {
+        let mut other = None;
+        self.trailer.poll(ctx, &self.lib);
+        if !self.desk.sleeve.back() {
+            if let Some(s) = self.trailer.session.as_mut().filter(|s| !s.paused) {
+                s.pause();
+            }
+        }
         let item = &self.catalog.items[i];
         let mut open = true;
         let mut selected = None;
-        let mut next = None;
         let region = ctx.screen_rect();
         let u = chrome::unit(region.size());
         let w = region.width();
@@ -901,6 +1005,12 @@ impl Dock {
             self.desk.sleeve.paint(
                 &p,
                 case::Artwork {
+                    motion: self
+                        .trailer
+                        .session
+                        .as_ref()
+                        .and_then(|s| s.texture.as_ref())
+                        .map(|t| (t.id(), t.size_vec2())),
                     title: self.desk.person.caption(item),
                     summary,
                     release,
@@ -951,7 +1061,7 @@ impl Dock {
                         egui::Frame::NONE
                             .inner_margin(egui::Margin::symmetric(10, 6))
                             .corner_radius(17.)
-                            .fill(Color::from_white_alpha(24))
+                            .fill(Color::from_white_alpha(5))
                             .show(ui, |ui| {
                                 ui.label(RichText::new(part).font(chrome::bold(21. * u)));
                             });
@@ -975,7 +1085,7 @@ impl Dock {
                         )
                         .on_hover_text("Lire")
                         .clicked()
-                        || ctx.input(|i| i.key_pressed(Key::Space))
+                        || ctx.input(|i| i.key_pressed(Key::Space) || i.key_pressed(Key::Enter))
                             && !ctx.wants_keyboard_input()
                             && self.desk.manage.is_none()
                             && self.resume.is_none())
@@ -997,10 +1107,97 @@ impl Dock {
                     self.desk.manage = Some(i);
                     self.desk.edit_title = self.desk.person.caption(item).into();
                 }
-                if self.metadata.as_ref().is_none_or(|m| m.trailer.is_none()) {
-                    ui.weak("Pas de bande-annonce");
+                if item.kind == Kind::Movie
+                    && self.trailer.stream.is_none()
+                    && self.metadata.as_ref().is_none_or(|m| m.trailer.is_none())
+                {
+                    if self.trailer.lookup.is_some() {
+                        ui.spinner();
+                        if ui.button("Annuler").clicked() {
+                            self.trailer.lookup = None;
+                        }
+                    } else if !self.desk.person.child
+                        && ui
+                            .button("Chercher une bande-annonce")
+                            .on_hover_text("Rechercher le titre et l’année sur l’iTunes Store")
+                            .clicked()
+                    {
+                        self.trailer.start_search(
+                            ctx,
+                            item,
+                            self.metadata.as_ref(),
+                            self.desk.home.english,
+                        );
+                    }
                 }
             });
+            if let Some(trailer) = self
+                .trailer
+                .stream
+                .clone()
+                .or_else(|| self.metadata.as_ref()?.trailer.clone())
+            {
+                if trailer.starts_with("https://www.youtube.com/watch?v=") {
+                    if !self.desk.person.child && ui.button("Bande-annonce sur YouTube ↗").clicked()
+                    {
+                        ctx.open_url(egui::OpenUrl::new_tab(trailer));
+                    }
+                } else {
+                    ui.horizontal_wrapped(|ui| {
+                        if let Some(s) = &mut self.trailer.session {
+                            if ui
+                                .button(if s.paused {
+                                    "Reprendre au verso"
+                                } else {
+                                    "Pause"
+                                })
+                                .clicked()
+                            {
+                                self.desk.sleeve.show_back();
+                                s.pause();
+                            }
+                            if ui.button("Arrêter").clicked() {
+                                self.trailer.session = None;
+                            }
+                        } else if ui.button("Aperçu au verso").clicked() {
+                            self.desk.sleeve.show_back();
+                            self.trailer.start(
+                                ctx,
+                                item,
+                                trailer.clone(),
+                                &self.lib,
+                                self.desk.home.cache,
+                            );
+                        }
+                        if ui.button("Voir la bande-annonce").clicked() {
+                            selected = Some(Item {
+                                title: format!("Bande-annonce · {}", item.title),
+                                url: trailer,
+                                id: format!("trailer-{}", item.id),
+                                ..item.clone()
+                            });
+                        }
+                    });
+                }
+            }
+            if !self.trailer.message.is_empty() {
+                ui.label(&self.trailer.message);
+            }
+            for j in self.versions.others(i) {
+                if let Some(version) = self
+                    .catalog
+                    .items
+                    .get(j)
+                    .filter(|v| self.desk.person.permits(v))
+                {
+                    if ui
+                        .button(format!("Autre version · {}", version.title))
+                        .clicked()
+                    {
+                        other = Some(j)
+                    }
+                }
+            }
             ui.separator();
             if item.kind == Kind::Series {
                 if ui
@@ -1061,7 +1258,7 @@ impl Dock {
                             ui.painter().circle_filled(
                                 r.center(),
                                 54. * u,
-                                Color::from_white_alpha(37),
+                                Color::from_white_alpha(5),
                             );
                             let initials = name
                                 .split_whitespace()
@@ -1095,20 +1292,6 @@ impl Dock {
                 if let Some(note) = m.rating {
                     ui.colored_label(MINT, format!("Note · {note:.1}"));
                 }
-                if let Some(trailer) = &m.trailer {
-                    if trailer.starts_with("https://www.youtube.com/watch?v=") {
-                        if ui.button("Bande-annonce sur YouTube ↗").clicked() {
-                            ctx.open_url(egui::OpenUrl::new_tab(trailer));
-                        }
-                    } else if ui.button("Voir la bande-annonce").clicked() {
-                        selected = Some(Item {
-                            title: format!("Bande-annonce · {}", item.title),
-                            url: trailer.clone(),
-                            id: format!("trailer-{}", item.id),
-                            ..item.clone()
-                        });
-                    }
-                }
             }
             for (n, url) in urls.iter().enumerate().skip(1) {
                 if ui.button(format!("Essayer le flux {}", n + 1)).clicked() {
@@ -1120,64 +1303,6 @@ impl Dock {
             }
             if self.season.is_some() || self.movie.is_some() || self.channel.is_some() {
                 ui.spinner();
-            }
-            if !self.episodes.is_empty() {
-                ui.checkbox(&mut self.autoplay, "Enchaîner les épisodes");
-                ui.horizontal_wrapped(|ui| {
-                    let mut seen = BTreeSet::new();
-                    ui.selectable_value(
-                        &mut self.desk.show_season,
-                        String::new(),
-                        "Toutes les saisons",
-                    );
-                    for ep in &self.episodes {
-                        if seen.insert(&ep.group) {
-                            ui.selectable_value(
-                                &mut self.desk.show_season,
-                                ep.group.clone(),
-                                ep.group.rsplit(" · ").next().unwrap_or(&ep.group),
-                            );
-                        }
-                    }
-                });
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.desk.seasons)
-                        .hint_text("Filtrer par saison ou épisode"),
-                );
-            }
-            for (n, ep) in self.episodes.iter().enumerate() {
-                if !self.desk.show_season.is_empty() && self.desk.show_season != ep.group {
-                    continue;
-                }
-                if !self.desk.seasons.is_empty()
-                    && !ep
-                        .title
-                        .to_lowercase()
-                        .contains(&self.desk.seasons.to_lowercase())
-                    && !ep
-                        .group
-                        .to_lowercase()
-                        .contains(&self.desk.seasons.to_lowercase())
-                {
-                    continue;
-                }
-                let resume = self.lib.resume(&ep.id);
-                let label = if resume > 0 {
-                    format!("{} · {}", ep.title, time(resume))
-                } else {
-                    ep.title.clone()
-                };
-                if ui
-                    .button(if self.desk.person.spoiler {
-                        format!("Épisode {}", n + 1)
-                    } else {
-                        label
-                    })
-                    .clicked()
-                {
-                    next = Some(n);
-                    selected = Some(ep.clone())
-                }
             }
             if let Some(source) = self.source.as_ref().filter(|_| item.kind == Kind::Live) {
                 let t = now() as i64;
@@ -1227,8 +1352,12 @@ impl Dock {
         {
             self.dismiss_details();
         }
+        if let Some(n) = other {
+            self.select(ctx, n);
+            return;
+        }
         if let Some(it) = selected {
-            self.playing_episode = next;
+            self.playing_episode = None;
             self.play(ctx, it)
         }
     }
@@ -1274,6 +1403,9 @@ impl Dock {
             self.desk.channel_bar = false;
         }
         let escape = ctx.input(|i| i.key_pressed(Key::Escape));
+        if ctx.input(|i| i.key_pressed(Key::O)) {
+            self.desk.flyout = if self.desk.flyout == 6 { 0 } else { 6 };
+        }
         let options = self.desk.flyout != 0;
         if escape {
             self.desk.flyout = 0;
@@ -1377,7 +1509,10 @@ impl Dock {
         }
         let expired = self.timer.is_some_and(|t| Instant::now() >= t);
         let mut close = (escape && !in_list && !options) || ended || expired;
-        let mut pause = !ctx.wants_keyboard_input() && ctx.input(|i| i.key_pressed(Key::Space));
+        let mut pause = !ctx.wants_keyboard_input()
+            && ctx.input(|i| {
+                i.key_pressed(Key::Space) || i.key_pressed(Key::Enter) && !in_list && !options
+            });
         let mut full = !ctx.wants_keyboard_input() && ctx.input(|i| i.key_pressed(Key::F));
         if ctx.input(|i| i.key_pressed(Key::ArrowLeft)) {
             s.jump(s.position.saturating_sub(15000))
@@ -1533,6 +1668,7 @@ impl Dock {
                 |i| (self.catalog.items[i].clone(), 0),
             );
             let keep = self.desk.channel_bar;
+            s.record(&mut self.lib);
             self.session = None;
             self.watch(ctx, item, at);
             self.desk.channel_bar = keep;
@@ -1546,7 +1682,7 @@ impl Dock {
             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.full));
         }
         if close {
-            let next = if ended && !expired && self.autoplay {
+            let next = if ended && !expired && self.desk.person.autoplay {
                 self.playing_episode
                     .map(|i| i + 1)
                     .filter(|i| *i < self.episodes.len())
@@ -1555,8 +1691,7 @@ impl Dock {
             };
             self.close_video(ctx);
             if let Some(n) = next {
-                self.playing_episode = Some(n);
-                self.play(ctx, self.episodes[n].clone());
+                self.episode(ctx, n);
             }
         } else if self.saved.is_none_or(|t| t.elapsed().as_secs() >= 30) {
             self.save_library();
@@ -1564,6 +1699,9 @@ impl Dock {
     }
 }
 impl eframe::App for Dock {
+    fn raw_input_hook(&mut self, _: &Context, raw: &mut egui::RawInput) {
+        self.remote.inject(raw)
+    }
     fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
         self.poll(ctx);
         if let Some(path) = &self.desk.preview_path {
@@ -1589,7 +1727,21 @@ impl eframe::App for Dock {
                 }
             }
         }
+        if self.desk.home.remote
+            && self.desk.unlock.is_none()
+            && self
+                .remote
+                .panel(ctx, self.session.is_some(), self.desk.home.english)
+        {
+            self.desk.home.remote = false;
+            self.save_library();
+        }
         if self.session.is_some() {
+            if ctx.input(|i| i.key_pressed(Key::Home)) {
+                self.close_video(ctx);
+                self.go(0);
+                return;
+            }
             self.cinema(ctx);
             return;
         }
@@ -1609,6 +1761,11 @@ impl eframe::App for Dock {
             }
         }
         self.preview.visible = None;
+        if self.studio.open {
+            self.update_preview(ctx);
+            self.studio_page(ctx);
+            return;
+        }
         self.wallpaper(ctx);
         self.shortcuts(ctx);
         let detail = self
@@ -1626,6 +1783,10 @@ impl eframe::App for Dock {
             }))
             .show(ctx, |ui| {
                 if detail {
+                    if !self.episodes.is_empty() {
+                        self.series_page(ui, self.selected.unwrap());
+                        return;
+                    }
                     if self.desk.manage.is_none() && self.resume.is_none() {
                         self.desk.sleeve.interact(ui, self.desk.person.still)
                     }
@@ -1705,9 +1866,10 @@ impl eframe::App for Dock {
                     self.browse(ui)
                 }
             });
-        if let Some(i) = self.selected {
+        if let Some(i) = self.selected.filter(|_| self.episodes.is_empty()) {
             self.details(ctx, i)
         }
+        self.quick_actions(ctx);
         if let Some(i) = self.desk.manage {
             self.manage(ctx, i)
         }

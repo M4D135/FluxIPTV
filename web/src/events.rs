@@ -91,34 +91,11 @@ fn move_focus(key: &str) {
         let _ = el.focus();
     }
 }
-fn key_token(e: &KeyboardEvent) -> String {
-    let key = e.key();
-    match key.as_str() {
-        "Spacebar" | " " => "Space".into(),
-        "Enter" | "Select" | "NumpadEnter" | "Accept" => "Enter".into(),
-        "Esc" | "GoBack" | "Back" | "BrowserBack" => "Escape".into(),
-        "Unidentified" | "" => match e.key_code() {
-            13 => "Enter",
-            19 | 179 => "MediaPlayPause",
-            27 | 461 => "Escape",
-            32 => "Space",
-            37 => "ArrowLeft",
-            38 => "ArrowUp",
-            39 => "ArrowRight",
-            40 => "ArrowDown",
-            412 => "MediaRewind",
-            413 => "MediaStop",
-            415 => "MediaPlay",
-            417 => "MediaFastForward",
-            n => return format!("Code{n}"),
-        }
-        .into(),
-        _ => key,
-    }
-}
 impl App {
     pub fn click(&mut self, id: &str) {
-        self.stop_preview();
+        if !id.starts_with("row-") {
+            self.stop_preview();
+        }
         self.controls_at = now();
         if MODES.contains(&id) {
             if self.head.is_none() && id != "settings" {
@@ -131,7 +108,12 @@ impl App {
         if id == "restart" && shown("modal") {
             close()
         }
-        if self.media_action(id) || self.episode_click(id) || self.player_control(id) {
+        if self.region_action(id)
+            || self.clip_action(id)
+            || self.media_action(id)
+            || self.episode_click(id)
+            || self.player_control(id)
+        {
             return;
         }
         match id {
@@ -181,6 +163,8 @@ impl App {
                 self.terms.clear();
                 self.matches.clear();
                 self.details.clear();
+                self.extras.clear();
+                self.tmdb_session.clear();
                 self.guide = Guide::default();
                 self.navigate("source")
             }
@@ -192,11 +176,9 @@ impl App {
             }
             "player-next" => self.skip(true),
             "player-fav" => self.library_action("star"),
-            "advanced" | "layout" | "regions" => {
+            "advanced" | "layout" => {
                 popup("filters");
-                if id == "regions" {
-                    focus("#locale")
-                } else if id == "layout" {
+                if id == "layout" {
                     focus("#sort")
                 }
             }
@@ -205,6 +187,9 @@ impl App {
                 self.filter()
             }
             "clear" | "clear-search" => {
+                let key = self.room_key();
+                self.family.options().orders.remove(&key);
+                self.save_region(String::new());
                 self.reset_filters();
                 self.filter()
             }
@@ -246,6 +231,7 @@ impl App {
                     self.version(n)
                 }
             }
+            "versions-check" if self.admin() => release::check(self),
             "licenses" => popup("notices"),
             "legal-close" => shut("notices"),
             "reset-bindings" => {
@@ -321,7 +307,7 @@ impl App {
                     append(
                         &root,
                         "p",
-                        "Échap annule. Les touches système restent réservées.",
+                        &tr("Échap annule. Les touches système restent réservées."),
                     );
                 } else {
                     self.library_action(id)
@@ -357,7 +343,17 @@ impl App {
             return;
         }
         match id {
-            "group" | "shelf" | "locale" | "sort" | "watched" => self.filter(),
+            "locale" => {
+                self.save_region(val("locale"));
+                self.filter()
+            }
+            "sort" => {
+                let key = self.room_key();
+                self.family.options().orders.insert(key, val("sort"));
+                self.save();
+                self.filter()
+            }
+            "group" | "shelf" | "watched" => self.filter(),
             "version" => {
                 if let Ok(i) = val(id).parse() {
                     self.version(i)
@@ -372,26 +368,27 @@ impl App {
                 self.draw_detail()
             }
             "import" => self.import_file(),
-            "associate" => {
-                let alias = val(id);
-                text(
-                    "association-info",
-                    if alias.is_empty() {
-                        "Sans choix explicite, les titres de la source active restent détachés."
-                    } else {
-                        "Seules les références de la source choisie seront rattachées."
-                    },
-                )
-            }
+            _ if id.starts_with("associate") => text(
+                "association-info",
+                "Chaque source non associée reste détachée de son catalogue local.",
+            ),
             _ if id.starts_with("opt-") => self.preference(id),
             _ => (),
         }
     }
     fn keyboard(&mut self, event: &KeyboardEvent) -> bool {
-        if event.is_composing() || event.alt_key() {
+        if event.is_composing() || event.key_code() == 229 || event.alt_key() || event.shift_key() {
             return false;
         }
-        let raw = key_token(event);
+        if event.key() == "Tab" && !self.capturing.is_empty() {
+            self.capturing.clear();
+            close();
+            return true;
+        }
+        let Some(token) = remote::token(&event.key(), event.key_code()) else {
+            return false;
+        };
+        let raw = remote::raw(&token).to_owned();
         self.controls_at = now();
         if event.ctrl_key() || event.meta_key() {
             if raw.eq_ignore_ascii_case("f") && self.head.is_some() && !shown("play-dialog") {
@@ -406,34 +403,24 @@ impl App {
                 close();
                 return true;
             }
-            if [
-                "Control",
-                "Meta",
-                "Shift",
-                "Alt",
-                "F5",
-                "F11",
-                "F12",
-                "Power",
-                "AudioVolumeUp",
-                "AudioVolumeDown",
-                "AudioVolumeMute",
-            ]
-            .contains(&raw.as_str())
-                || raw.len() > 48
-            {
-                return false;
+            if event.repeat() {
+                return true;
             }
-            let p = self.family.options();
-            let key = format!("{}:{}", p.device, raw);
+            if remote::conflict(&self.pref(), &token, &self.capturing)
+                && !confirm("Clé déjà affectée, la remplacer ?")
+            {
+                return true;
+            }
             let action = std::mem::take(&mut self.capturing);
-            let prefix = format!("{}:", p.device);
-            p.bindings
-                .retain(|k, v| !k.starts_with(&prefix) || *v != action);
-            p.bindings.insert(key, action);
+            if !remote::assign(self.family.options(), &action, &token) {
+                return true;
+            }
             self.save();
             close();
             self.settings();
+            return true;
+        }
+        if regions::search_key(&raw) {
             return true;
         }
         if raw == "Escape" {
@@ -441,6 +428,19 @@ impl App {
                 self.back()
             }
             return true;
+        }
+        if shown("clip-dialog") {
+            if raw == "ArrowRight" || raw == "ArrowLeft" {
+                if !event.repeat() {
+                    self.clip_action(if raw == "ArrowRight" {
+                        "clip-next"
+                    } else {
+                        "clip-prev"
+                    });
+                }
+                return true;
+            }
+            return false;
         }
         let active = doc().active_element();
         let typing = active
@@ -467,9 +467,7 @@ impl App {
                 self.profiles();
                 return true;
             }
-            if self.grid_key(&raw, node) {
-                return true;
-            }
+            // Direction bindings are resolved before moving through the grid.
         }
         let pref = self.pref();
         if !element("episode-panel").hidden() && matches!(raw.as_str(), "ArrowUp" | "ArrowDown") {
@@ -494,8 +492,11 @@ impl App {
                 }
             }
         }
-        let binding = pref.bindings.get(&format!("{}:{raw}", pref.device));
-        let key = match binding.map(String::as_str) {
+        let binding = remote::custom(&pref, &token);
+        let key = match binding {
+            Some("") if !shown("modal") && !shown("source-dialog") && !shown("play-dialog") => {
+                return true
+            }
             Some("up") => "ArrowUp",
             Some("down") => "ArrowDown",
             Some("left") => "ArrowLeft",
@@ -514,12 +515,24 @@ impl App {
                 focus(".dock-item");
                 return true;
             }
-            Some(room) if MODES.contains(&room) || room == "home" => {
+            Some(room)
+                if (MODES.contains(&room) || room == "home")
+                    && !shown("modal")
+                    && !shown("source-dialog")
+                    && !shown("play-dialog")
+                    && !shown("detail-dialog")
+                    && !event.repeat() =>
+            {
                 self.click(room);
                 return true;
             }
             _ => &raw,
         };
+        if let Some(active) = active.as_ref() {
+            if self.grid_key(key, active) {
+                return true;
+            }
+        }
         let playing = shown("play-dialog")
             && !shown("media-dialog")
             && !shown("modal")
@@ -557,7 +570,7 @@ impl App {
             }
         }
         match key {
-            "Enter" if raw != "Enter" => {
+            "Enter" if raw != "Enter" || event.key() != "Enter" => {
                 if let Some(el) = active {
                     defer(move || el.unchecked_into::<HtmlElement>().click(), 0)
                 }
@@ -676,6 +689,10 @@ pub fn start() {
             if_idle(|a| {
                 a.media_change("volume");
             });
+            return;
+        }
+        if id == "region-search" {
+            regions::search();
             return;
         }
         if id == "category-search" {
@@ -808,11 +825,22 @@ pub fn start() {
             toggle_class(&element("play-dialog"), "quiet", false)
         })
     });
-    listen(&element("player"), "loadedmetadata", |_| if_idle(App::tick));
-    listen(&element("player"), "ended", |_| if_idle(App::ended));
-    listen(&element("player"), "pause", |_| {
-        if_idle(|a| a.checkpoint(false))
-    });
+    // Capture on the permanent container. Preview promotion replaces the video node.
+    for (name, action) in [
+        ("loadedmetadata", App::tick as fn(&mut App)),
+        ("ended", App::ended),
+        ("pause", |a: &mut App| a.checkpoint(false)),
+    ] {
+        let f = Closure::<dyn Fn(Event)>::new(move |e: Event| {
+            if target(&e).is_some_and(|el| el.id() == "player") {
+                if_idle(action)
+            }
+        });
+        element("play-dialog")
+            .add_event_listener_with_callback_and_bool(name, f.as_ref().unchecked_ref(), true)
+            .unwrap();
+        f.forget();
+    }
     let tick = Closure::<dyn Fn()>::new(|| if_idle(App::tick));
     window()
         .set_interval_with_callback_and_timeout_and_arguments_0(tick.as_ref().unchecked_ref(), 750)

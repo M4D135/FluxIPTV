@@ -38,6 +38,45 @@ pub fn slot_file(dir: &Path, slot: u8) -> PathBuf {
     dir.join(format!("catalogue-{slot}.dat"))
 }
 
+// Survives process death during a large restore or the first render. A manual
+// reopen/refresh from Sources is still available and removes the marker once
+// the catalogue has actually reached the screen.
+fn marker(dir: &Path, slot: u8) -> PathBuf {
+    dir.join(format!("restoring-{slot}"))
+}
+pub fn start_restore(dir: &Path, slot: u8) -> io::Result<()> {
+    if slot >= 8 {
+        return Err(invalid());
+    }
+    OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(marker(dir, slot))?
+        .sync_all()
+}
+pub fn finish_restore(dir: &Path, slot: u8) {
+    let _ = std::fs::remove_file(marker(dir, slot));
+}
+
+/// Never replace a readable snapshot by one too large for the next launch.
+struct Limit<W> {
+    target: W,
+    left: u64,
+}
+impl<W: Write> Write for Limit<W> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if bytes.len() as u64 > self.left {
+            return Err(invalid());
+        }
+        let n = self.target.write(bytes)?;
+        self.left -= n as u64;
+        Ok(n)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.target.flush()
+    }
+}
+
 pub struct Prepared {
     temporary: PathBuf,
     destination: PathBuf,
@@ -166,7 +205,7 @@ pub fn prepare(
     catalog: &Catalog,
     vault: &mut impl Vault,
 ) -> io::Result<Prepared> {
-    if catalog.items.is_empty() {
+    if slot >= 8 || catalog.items.is_empty() {
         return Err(invalid());
     }
     let mut secret = Zeroizing::new([0u8; 32]);
@@ -200,7 +239,13 @@ pub fn prepare(
     stream.seal(&mut out, &mut buf)?;
     let writer = Seal { stream, out, buf };
     let mut encoder = GzEncoder::new(writer, Compression::fast());
-    serde_json::to_writer(&mut encoder, catalog)?;
+    serde_json::to_writer(
+        Limit {
+            target: &mut encoder,
+            left: MAX_RAW - 1,
+        },
+        catalog,
+    )?;
     let mut writer = encoder.finish()?;
     writer.flush()?;
     writer.stream.seal(&mut writer.out, &mut writer.buf)?;

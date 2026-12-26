@@ -94,6 +94,7 @@ async fn fetch(url: &str, max: usize, outer: &AbortController) -> Reply {
     }
     let options = RequestInit::new();
     options.set_cache(RequestCache::NoStore);
+    options.set_referrer("");
     options.set_credentials(RequestCredentials::Omit);
     options.set_redirect(RequestRedirect::Error);
     let ctrl = outer.clone();
@@ -242,26 +243,55 @@ pub async fn catalogue(source: &Source, ctrl: &AbortController) -> Result<Catalo
         replies.remove(url).ok_or("Réponse manquante.")?
     })
 }
+pub async fn public_json(address: &str, c: &AbortController) -> Option<serde_json::Value> {
+    let u = url::Url::parse(address).ok()?;
+    if u.scheme() != "https"
+        || !matches!(
+            u.host_str()?,
+            "www.wikidata.org"
+                | "fr.wikipedia.org"
+                | "en.wikipedia.org"
+                | "api.tvmaze.com"
+                | "archive.org"
+                | "itunes.apple.com"
+                | "api.kinocheck.com"
+                | "api.themoviedb.org"
+                | "flux.estrasse.fr"
+        )
+    {
+        return None;
+    }
+    serde_json::from_slice(&fetch(address, MAX_DETAIL, c).await.ok()?.1).ok()
+}
 pub async fn series(
     source: &Source,
     it: &Item,
     ctrl: &AbortController,
-) -> Result<Vec<Item>, String> {
+) -> Result<(Vec<Item>, MovieInfo, crate::facts::Extra), String> {
     if !it.url.is_empty() {
-        return episodes_with(source, it, |_| Err(INVALID.into()));
+        return episodes_with(source, it, |_| Err(INVALID.into()))
+            .map(|items| (items, MovieInfo::default(), Default::default()));
     }
     let url = addresses(|get| episodes_with(source, it, get))?.remove(0);
     let mut data = Some(fetch(&url, MAX_LIST, ctrl).await?);
+    let (info, extra) = crate::facts::provider_sheet(&data.as_ref().unwrap().1);
     episodes_with(source, it, |_| data.take().ok_or(INVALID.into()))
+        .map(|items| (items, info, extra))
 }
 pub async fn movie(
     source: &Source,
     it: &Item,
     ctrl: &AbortController,
-) -> Result<MovieInfo, String> {
+) -> Result<(MovieInfo, crate::facts::Extra), String> {
     let url = addresses(|get| movie_info_with(source, it, get))?.remove(0);
     let mut data = Some(fetch(&url, MAX_DETAIL, ctrl).await?);
-    movie_info_with(source, it, |_| data.take().ok_or(INVALID.into()))
+    let (supplement, extra) = crate::facts::provider_sheet(&data.as_ref().unwrap().1);
+    let mut m = movie_info_with(source, it, |_| data.take().ok_or(INVALID.into()))?;
+    if supplement.trailer.is_some() {
+        m.trailer.clone_from(&supplement.trailer)
+    }
+    crate::facts::merge(&mut m, supplement);
+    Ok((m, extra))
 }
 pub async fn epg(
     source: &Source,

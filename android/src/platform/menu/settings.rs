@@ -4,6 +4,7 @@ pub(in crate::platform) enum Preference {
     Decoder,
     Cache,
     Autoplay,
+    PreviewDelay,
     Sync,
     Boost,
     Skip,
@@ -16,6 +17,9 @@ pub(in crate::platform) enum Preference {
     Quality,
     Glass,
     Horizontal,
+    RemoteProfile,
+    Bind(usize),
+    ResetKeys,
     Red,
     Visuals,
     DockVisible,
@@ -179,7 +183,11 @@ impl App {
                 m.row("Dock par défaut", Command::Pref(DockReset));
             }
             Page::Remote => {
-                m.head("Télécommande", "Maintenir OK ouvre les actions du titre.");
+                m.head(
+                    "Télécommande",
+                    "OK puis une touche pour l’associer ou la retirer. Retour annule.",
+                );
+                row(m, RemoteProfile, "Profil", s.remote.name().into());
                 row(
                     m,
                     Red,
@@ -198,6 +206,20 @@ impl App {
                 );
                 row(m, Skip, "Saut de lecture", format!("{} s", s.skip));
                 m.open("Toutes les touches", Page::About);
+                for (i, (name, _)) in remote::ACTIONS.iter().enumerate() {
+                    let labels = s.remote.labels(i);
+                    row(
+                        m,
+                        Bind(i),
+                        name,
+                        if labels.is_empty() {
+                            "Associer".into()
+                        } else {
+                            labels
+                        },
+                    );
+                }
+                m.row("Rétablir les touches du profil", Command::Pref(ResetKeys));
             }
             Page::Network => {
                 m.head(
@@ -254,6 +276,16 @@ impl App {
                     },
                 );
                 row(m, Speed, "Vitesse VLC", format!("{} %", s.speed));
+                row(
+                    m,
+                    PreviewDelay,
+                    "Aperçu muet des chaînes (VLC)",
+                    if s.preview_delay == 0 {
+                        "Désactivé".into()
+                    } else {
+                        format!("{} s", s.preview_delay)
+                    },
+                );
                 row(m, Autoplay, "Épisode suivant", on(s.autoplay).into());
                 row(m, Skip, "Saut de lecture", format!("{} s", s.skip));
                 row(m, Diagnose, "Statistiques", on(s.diagnose).into());
@@ -435,6 +467,16 @@ impl App {
             Quality => s.quality = (s.quality + 1) % 3,
             Glass => s.glass = !s.glass,
             Horizontal => s.horizontal = !s.horizontal,
+            RemoteProfile => s.remote.cycle(),
+            Bind(i) => {
+                self.bind_key = Some(i);
+                self.note = format!(
+                    "{} · Appuyez sur la touche à associer ou sur Retour",
+                    remote::ACTIONS[i].0
+                );
+                return Ok(());
+            }
+            ResetKeys => s.remote.reset(),
             Red => s.red = (s.red + 1) % 4,
             Visuals => s.visuals = !s.visuals,
             DockVisible => s.dock_visible = !s.dock_visible,
@@ -476,6 +518,7 @@ impl App {
             SubtitleMode => {
                 s.sub_mode = next(s.sub_mode.as_str(), &["auto", "off", "forced", "always"]).into()
             }
+            PreviewDelay => s.preview_delay = next(s.preview_delay, &[0, 1, 3, 5, 10]),
             Spdif => s.spdif = !s.spdif,
             Zoom => s.zoom = (s.zoom + 1) % 4,
             Reset => {

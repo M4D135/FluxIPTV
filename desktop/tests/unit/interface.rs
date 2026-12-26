@@ -326,3 +326,121 @@ fn separate_lists_and_resuming_a_favorite_uses_original_kind() {
     d.filter();
     assert!(d.results.is_empty());
 }
+#[test]
+fn export_preserves_zero_duration_channel_and_episode_position() {
+    let mut d = sample_home();
+    let source = d.source.clone().unwrap();
+    let series = format!("{}:series:7", source.id());
+    let channel = format!("{}:live:5", source.id());
+    let episode = format!("{series}:episode:900");
+    d.catalog.items.push(Item {
+        id: series.clone(),
+        kind: Kind::Series,
+        ..Default::default()
+    });
+    d.catalog.items.push(Item {
+        id: channel.clone(),
+        kind: Kind::Live,
+        ..Default::default()
+    });
+    d.desk.index(&d.catalog);
+    d.desk
+        .person
+        .episode_labels
+        .insert(episode.clone(), "S0·E3".into());
+    d.lib.record(&episode, 32000, 90000, 1700000000);
+    history::visit(&mut d.lib, &channel, 1700000001);
+    d.save_library();
+    let bytes = personal::export(&d.profiles, &d.desk.home, &source, &d.catalog).unwrap();
+    let data = dock_core::portable::preview(&bytes).unwrap();
+    let mut home = personal::Home::default();
+    let mut profiles = Profiles::default();
+    personal::restore(
+        &data,
+        &dock_core::portable::alias(&source),
+        &d.catalog,
+        &source,
+        &mut home,
+        &mut profiles,
+    )
+    .unwrap();
+    let l = profiles.get("Principal (2)").unwrap();
+    assert_eq!(l.history[&channel].length, 0);
+    assert_eq!(l.resume(&episode), 32000);
+    assert_eq!(
+        home.people["Principal (2)"].episode_labels[&episode],
+        "S0·E3"
+    );
+}
+#[test]
+fn season_remote_returns_to_same_episode_without_touching_the_network() {
+    let ctx = Context::default();
+    let mut d = Dock::default();
+    d.desk.transient = true;
+    d.catalog.items.push(Item {
+        id: "demo-series".into(),
+        kind: Kind::Series,
+        title: "Les saisons".into(),
+        ..Default::default()
+    });
+    d.select(&ctx, 0);
+    let frame = |d: &mut Dock, key: Key| {
+        d.remote.pending = Some(key);
+        let mut raw = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1440., 900.),
+            )),
+            ..Default::default()
+        };
+        d.remote.inject(&mut raw);
+        let _ = ctx.run(raw, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| d.series_page(ui, 0));
+        });
+    };
+    frame(&mut d, Key::ArrowRight);
+    frame(&mut d, Key::ArrowDown);
+    frame(&mut d, Key::ArrowRight);
+    assert_eq!(
+        d.desk.person.last_episode["demo-series"],
+        "demo-series:episode:17"
+    );
+    frame(&mut d, Key::Escape);
+    assert!(d.selected.is_none());
+    d.select(&ctx, 0);
+    frame(&mut d, Key::V);
+    assert!(d.lib.history.contains_key("demo-series:episode:17"));
+}
+#[test]
+fn folder_picture_and_nested_members_round_trip_without_access_details() {
+    let mut d = sample_home();
+    let parent = d
+        .desk
+        .new_shelf("Mes films", true, "", String::new())
+        .unwrap();
+    let child = d
+        .desk
+        .new_shelf("Classiques", true, "", "Mes films".into())
+        .unwrap();
+    d.desk.person.shelves[parent].symbol = "film.fill".into();
+    d.desk.person.shelves[child].toggle(&d.catalog.items[0].id);
+    d.save_library();
+    let source = d.source.as_ref().unwrap();
+    let bytes = personal::export(&d.profiles, &d.desk.home, source, &d.catalog).unwrap();
+    let data = dock_core::portable::preview(&bytes).unwrap();
+    let mut home = personal::Home::default();
+    let mut profiles = Profiles::default();
+    personal::restore(
+        &data,
+        &dock_core::portable::alias(source),
+        &d.catalog,
+        source,
+        &mut home,
+        &mut profiles,
+    )
+    .unwrap();
+    let folders = &home.people["Principal (2)"].shelves;
+    assert_eq!(folders[0].symbol, "film.fill");
+    assert_eq!(folders[1].parent, folders[0].title);
+    assert_eq!(folders[1].items, [d.catalog.items[0].id.clone()]);
+}

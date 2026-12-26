@@ -45,8 +45,10 @@ impl App {
                 return;
             }
             if let Some(el) = node.dyn_ref::<Element>() {
-                if let Some(s) = el.get_attribute("placeholder") {
-                    a.original_placeholders.push((el.clone(), s))
+                for name in ["placeholder", "title", "aria-label"] {
+                    if let Some(s) = el.get_attribute(name) {
+                        a.original_labels.push((el.clone(), name, s))
+                    }
                 }
             }
             let nodes = node.child_nodes();
@@ -62,17 +64,18 @@ impl App {
         let pref = self.pref();
         let user = &self.me().preferences;
         let body = doc().body().unwrap();
-        ENGLISH.set(pref.lang == "en");
+        let lang = self.language();
+        ENGLISH.set(lang == "en");
         if let Some(root) = doc().document_element() {
-            attr(&root, "lang", &pref.lang)
+            attr(&root, "lang", lang)
         }
         for (n, s) in &self.original_text {
             if n.is_connected() {
                 n.set_node_value(Some(&tr(s.trim())))
             }
         }
-        for (n, s) in &self.original_placeholders {
-            attr(n, "placeholder", &tr(s))
+        for (n, name, s) in &self.original_labels {
+            attr(n, name, &tr(s))
         }
         for (k, v) in [
             ("skin", &pref.theme),
@@ -132,6 +135,11 @@ impl App {
     }
     pub fn clear_selection(&mut self) {
         self.stop_preview();
+        self.clear_sheet();
+    }
+    fn clear_sheet(&mut self) {
+        self.close_clip();
+        cancel(&mut self.lookup_task);
         cancel(&mut self.detail_task);
         self.selected = None;
         self.season.clear();
@@ -152,7 +160,7 @@ impl App {
         self.page = 0;
     }
     pub fn filters(&mut self) {
-        let codes = val("locale");
+        let codes = self.saved_region();
         let shelf = val("shelf");
         let group = val("group");
         let p = self.me();
@@ -199,6 +207,21 @@ impl App {
         for code in regions {
             add_option("locale", code, &tr(code_name(code)))
         }
+        let valid = codes
+            .split(',')
+            .filter(|s| self.locales.contains(s))
+            .collect::<Vec<_>>()
+            .join(",");
+        let codes = valid;
+        self.region_option(&codes);
+        if let Some(value) = self
+            .family
+            .options
+            .get(&self.me().id)
+            .and_then(|o| o.orders.get(&self.room_key()))
+        {
+            set("sort", value)
+        }
         self.groups = names.into_iter().collect();
         self.groups.sort_by_cached_key(|v| natural_key(v));
         for g in &self.groups {
@@ -229,6 +252,11 @@ impl App {
         let shelf = val("shelf");
         let group = val("group");
         let locale = val("locale");
+        let regions = locale
+            .split(',')
+            .filter(|s| !s.is_empty())
+            .collect::<HashSet<_>>();
+        let by_region = !regions.is_empty() && shelf != "favorites" && !shelf.starts_with('f');
         let mut order = val("sort");
         let p = self.me();
         let mut query = self.query().normalized();
@@ -288,7 +316,7 @@ impl App {
             if !test_mode(self.active_kind(), it)
                 || !self.visible(i)
                 || !group.is_empty() && it.group != group
-                || !locale.is_empty() && self.locales[i] != locale
+                || by_region && !regions.contains(self.locales[i])
             {
                 continue;
             }
@@ -382,8 +410,18 @@ impl App {
         if !self.visible(i) {
             return;
         }
-        self.clear_selection();
+        if self.list.items[i].kind == Kind::Live {
+            self.clear_sheet()
+        } else {
+            self.clear_selection()
+        }
         self.selected = Some(i);
+        if matches!(self.mode.as_str(), "films" | "series" | "live") {
+            let (key, title) = (self.room_key(), self.ids[i].clone());
+            if self.family.options().remembered.insert(key, title.clone()) != Some(title) {
+                self.save();
+            }
+        }
         let it = self.list.items[i].clone();
         let h = self.head.as_ref().unwrap().clone();
         let it_kind = it.kind;
@@ -442,7 +480,17 @@ impl App {
                                 return;
                             }
                             match result {
-                                Ok(rows) => a.set_episodes(i, rows),
+                                Ok((mut rows, info, extra)) => {
+                                    if !a.extras.get(&i).is_some_and(|x| x.searched) {
+                                        a.set_details(i, info);
+                                        a.extras.insert(i, extra);
+                                    }
+                                    if let Some(extra) = a.extras.get(&i) {
+                                        facts::enrich_episodes(&mut rows, extra)
+                                    }
+                                    a.set_episodes(i, rows);
+                                    a.discover(i)
+                                }
                                 Err(e) => a.detail_note = e,
                             }
                             a.draw_detail();
@@ -467,12 +515,16 @@ impl App {
                         }
                         let focus = doc().active_element().map(|el| el.id());
                         match result {
-                            Ok(info) => a.set_details(i, info),
+                            Ok((info, extra)) => {
+                                a.set_details(i, info);
+                                a.extras.insert(i, extra);
+                            }
                             Err(_) => {
                                 a.detail_note =
                                     "Fiche indisponible. Lecture directe disponible.".into()
                             }
                         }
+                        a.discover(i);
                         a.draw_detail();
                         if shown("detail-dialog") {
                             if let Some(el) = focus.and_then(|id| doc().get_element_by_id(&id)) {
@@ -482,6 +534,7 @@ impl App {
                     });
                 });
             }
+            Kind::Movie => self.discover(i),
             _ => (),
         }
         self.draw_detail();

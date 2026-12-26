@@ -22,9 +22,9 @@ impl App {
     }
     pub fn episode_name(&self, n: usize) -> String {
         let e = &self.episodes[n];
-        if self.me().preferences.hide_spoilers {
+        if self.me().preferences.hide_spoilers || self.demo() {
             let (_, num) = episode_numbers(e);
-            format!("Épisode {}", num.unwrap_or(n as u32 + 1))
+            format!("{} {}", tr("Épisode"), num.unwrap_or(n as u32 + 1))
         } else {
             e.title.clone()
         }
@@ -57,7 +57,7 @@ impl App {
         append(
             &label,
             "small",
-            &format!("Épisode {}", number.unwrap_or(n as u32 + 1)),
+            &format!("{} {}", tr("Épisode"), number.unwrap_or(n as u32 + 1)),
         );
         append(&label, "strong", &title);
         if !panel {
@@ -105,7 +105,11 @@ impl App {
         let mut total = 0;
         for (n, count) in self.seasons() {
             let group = &self.episodes[n].group;
-            let b = button(&seasons, &format!("season-{n}"), season_label(group));
+            let b = button(
+                &seasons,
+                &format!("season-{n}"),
+                &tr(season_label(group)).replace("Saison", &tr("Saison")),
+            );
             let number = episode_numbers(&self.episodes[n]).0.unwrap_or_default();
             attr(&b, "data-season", &number.to_string());
             append(&b, "small", &count.to_string());
@@ -118,25 +122,29 @@ impl App {
         styled(&content, "span", "badge kind-series", &tr("Série"));
         append(&content, "h1", self.title(i));
         let trailers = styled(&content, "div", "film-action-slot series-trailer", "");
-        if let Some(url) = self
-            .details
-            .get(&i)
-            .and_then(|d| d.trailer.as_ref())
-            .filter(|u| provider::remote(u))
-        {
-            let link = styled(&trailers, "a", "sign-key trailer-key", "");
-            icon(&link, "playbox");
-            attr(&link, "href", url);
-            attr(&link, "target", "_blank");
-            attr(&link, "rel", "noopener noreferrer");
-            attr(&link, "aria-label", "Bande-annonce");
-        }
+        self.clip_button(&trailers, i, true);
+        let season = self.episodes.get(self.active_episode).and_then(|e| {
+            self.extras
+                .get(&i)?
+                .seasons
+                .get(&episode_numbers(e).0.unwrap_or(1))
+        });
         let line = styled(&content, "div", "series-count", "");
-        append(&line, "strong", season_label(&self.season));
+        let mut label = tr(season_label(&self.season)).replace("Saison", &tr("Saison"));
+        if let Some(s) = season {
+            for tag in [&s.name, &s.released].into_iter().filter(|v| !v.is_empty()) {
+                label.push_str(" · ");
+                label.push_str(tag)
+            }
+        }
+        append(&line, "strong", &label);
         append(
             &line,
             "span",
-            &format!("{total} épisode{}", if total == 1 { "" } else { "s" }),
+            &format!(
+                "{total} {}",
+                tr(if total == 1 { "épisode" } else { "épisodes" })
+            ),
         );
         let fresh = self
             .me()
@@ -149,7 +157,9 @@ impl App {
             "p",
             "series-season-note",
             &if fresh > 0 {
-                format!("{fresh} nouveaux épisodes")
+                format!("{fresh} {}", tr("nouveaux épisodes"))
+            } else if let Some(s) = season.filter(|_| !self.me().preferences.hide_spoilers) {
+                s.summary.clone()
             } else {
                 String::new()
             },
@@ -191,10 +201,22 @@ impl App {
             number.unwrap_or(n as u32 + 1)
         );
         let still = styled(&aside, "div", "series-still", "");
-        if !p.preferences.hide_spoilers && self.pref().logos && provider::remote(&item.logo) {
+        let art = if provider::remote(&item.logo) {
+            &item.logo
+        } else if let Some(x) = self.extras.get(&i) {
+            x.seasons
+                .get(&season.unwrap_or(1))
+                .map(|s| &s.image)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(&x.backdrop)
+        } else {
+            &item.logo
+        };
+        if !p.preferences.hide_spoilers && self.pref().logos && provider::remote(art) {
             let img = append(&still, "img", "");
             attr(&img, "alt", "");
-            attr(&img, "src", &item.logo);
+            attr(&img, "referrerpolicy", "no-referrer");
+            attr(&img, "src", art);
         }
         styled(&still, "span", "badge", &code);
         append(&aside, "h2", &self.episode_name(n));
@@ -272,7 +294,11 @@ impl App {
         let prev = sign(&head, "previous-season", "back", "Saison précédente");
         prev.set_hidden(seasons.len() == 1);
         prev.set_class_name("");
-        append(&head, "strong", season_label(group));
+        append(
+            &head,
+            "strong",
+            &tr(season_label(group)).replace("Saison", &tr("Saison")),
+        );
         let next = sign(&head, "next-season", "next", "Saison suivante");
         next.set_hidden(seasons.len() == 1);
         next.set_class_name("");

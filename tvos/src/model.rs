@@ -1,5 +1,7 @@
 //! Television navigation, per-profile settings and playback policy. No framework calls.
 pub mod backup;
+pub mod case_model;
+pub mod catalog_cache;
 pub mod quality;
 use dock_core::{Catalog, Item, Kind};
 use serde::{Deserialize, Serialize};
@@ -120,6 +122,7 @@ pub struct Options {
     pub preview: usize,
     pub preview_delay: usize,
     pub profile: usize,
+    pub catalog_frequency: catalog_cache::Frequency,
     pub cache: u32,
     pub timeout: u32,
     pub stall: u32,
@@ -171,6 +174,7 @@ impl Default for Options {
             preview: 0,
             preview_delay: 0,
             profile: 1,
+            catalog_frequency: Default::default(),
             cache: 1500,
             timeout: 20,
             stall: 20,
@@ -250,6 +254,7 @@ pub struct Personal {
     pub tracks: BTreeMap<String, [String; 2]>,
     pub last_episode: BTreeMap<String, String>,
     pub episode_pins: BTreeMap<String, String>,
+    pub episode_refs: BTreeMap<String, String>,
     pub group_filter: BTreeMap<String, String>,
 }
 impl Personal {
@@ -284,6 +289,8 @@ impl Personal {
         self.data.history.clear();
         self.last_episode.clear();
         self.watched.clear();
+        self.episode_refs
+            .retain(|id, _| self.episode_pins.values().any(|e| e == id));
     }
     pub fn toggle_pin(&mut self, id: String) {
         if let Some(n) = self.pinned.iter().position(|v| *v == id) {
@@ -668,6 +675,8 @@ mod tests;
 #[derive(Default)]
 pub struct Routes {
     queue: VecDeque<(String, bool)>,
+    active_vlc: Option<String>,
+    software: bool,
 }
 impl Routes {
     pub fn new(urls: &[String], vlc: bool, retries: usize) -> Self {
@@ -678,10 +687,26 @@ impl Routes {
                 queue.push_back((url.clone(), vlc ^ (round % 2 == 1)));
             }
         }
-        Self { queue }
+        Self {
+            queue,
+            ..Default::default()
+        }
     }
     pub fn pop(&mut self) -> Option<(String, bool)> {
-        self.queue.pop_front()
+        let (url, vlc) = self.queue.pop_front()?;
+        self.active_vlc = (vlc && !self.software).then(|| url.clone());
+        Some((url, vlc))
+    }
+    pub fn retry_software(&mut self) -> bool {
+        if let Some(url) = self.active_vlc.take() {
+            self.software = true;
+            self.queue.push_front((url, true));
+            return true;
+        }
+        false
+    }
+    pub fn software(&self) -> bool {
+        self.software
     }
     pub fn more(&self) -> bool {
         !self.queue.is_empty()
@@ -824,6 +849,9 @@ impl Library {
             }
             for (id, tracks) in std::mem::take(&mut p.tracks) {
                 p.tracks.insert(change(id), tracks);
+            }
+            for (id, reference) in std::mem::take(&mut p.episode_refs) {
+                p.episode_refs.insert(change(id), reference);
             }
             for list in [&mut p.last_episode, &mut p.episode_pins] {
                 for (id, episode) in std::mem::take(list) {

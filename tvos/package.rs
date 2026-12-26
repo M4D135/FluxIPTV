@@ -15,6 +15,8 @@ fn run(c: &mut Command) -> io::Result<()> {
 
 fn main() -> io::Result<()> {
     let sim = env::args().nth(1).as_deref() == Some("sim");
+    let isolated = sim && env::args().nth(2).as_deref() == Some("--isolated");
+    let test_id = "com.m4d135.FluxIPTV.RustTV.SuiteTest";
     let sdk = if sim { "appletvsimulator" } else { "appletvos" };
     let platform = if sim { "AppleTVSimulator" } else { "AppleTVOS" };
     let arch = if sim {
@@ -51,7 +53,7 @@ fn main() -> io::Result<()> {
     if !sim {
         cargo.arg("--release");
     }
-    run(cargo.args([
+    cargo.args([
         "--",
         "-C",
         &format!("link-arg=-F{}", vlc.display()),
@@ -59,7 +61,28 @@ fn main() -> io::Result<()> {
         "link-arg=-Wl,-needed_framework,VLCKit",
         "-C",
         "link-arg=-Wl,-rpath,@executable_path/Frameworks",
-    ]))?;
+    ]);
+    if isolated {
+        // Simulator Security.framework obtains Keychain access groups from
+        // the embedded plist, independent of production signing.
+        let plist = out.join("tests.plist");
+        fs::write(
+            &plist,
+            format!(
+                r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>application-identifier</key><string>LOCALTESTS.{test_id}</string>
+<key>keychain-access-groups</key><array><string>LOCALTESTS.{test_id}</string></array>
+</dict></plist>"#
+            ),
+        )?;
+        cargo.arg("-C").arg(format!(
+            "link-arg=-Wl,-sectcreate,__TEXT,__entitlements,{}",
+            plist.canonicalize()?.display()
+        ));
+    }
+    run(&mut cargo)?;
     fs::copy(
         target
             .join(arch)
@@ -117,6 +140,9 @@ fn main() -> io::Result<()> {
             .arg(&info))
     };
     edit(format!("Merge {}", icons.display()))?;
+    if isolated {
+        edit(format!("Set :CFBundleIdentifier {test_id}"))?;
+    }
     edit("Add :CFBundleSupportedPlatforms array".into())?;
     edit(format!(
         "Add :CFBundleSupportedPlatforms:0 string {platform}"

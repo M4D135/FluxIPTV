@@ -201,12 +201,13 @@ impl Tv {
         } else {
             if !matches!(
                 self.desk.screen,
-                Panel::Browse | Panel::Detail | Panel::Episodes | Panel::Settings
+                Panel::Browse | Panel::Detail | Panel::Episodes | Panel::Case | Panel::Settings
             ) {
                 self.header();
             }
             match self.desk.screen {
                 Panel::Browse => self.catalogue(),
+                Panel::Case => self.case_panel(),
                 Panel::Episodes => self.episode_panel(),
                 Panel::Detail => self.detail(),
                 Panel::Description => self.synopsis(),

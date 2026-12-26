@@ -7,6 +7,7 @@ pub struct Cinema {
     pub routes: Routes,
     pub resume: f64,
     pub waiting: bool,
+    resume_tick: bool,
     cuts: Vec<i64>,
     pub(super) channels: Channels,
     pub logos: artwork::Artwork,
@@ -16,14 +17,38 @@ pub struct Cinema {
     next: Option<usize>,
     test_step: u8,
 }
+pub extern "C" fn resume_tick(_: Obj, _: Obj, _: Obj) {
+    with_tv(|tv| {
+        tv.cinema.resume_tick = false;
+        if tv.cinema.waiting {
+            tv.open_route();
+        } else if tv.player.as_ref().is_some_and(Player::resuming) {
+            tv.playback_tick();
+        }
+        if tv.cinema.waiting || tv.player.as_ref().is_some_and(Player::resuming) {
+            tv.schedule_resume();
+        }
+    })
+}
 impl Tv {
+    pub fn schedule_resume(&mut self) {
+        if !self.cinema.resume_tick {
+            self.cinema.resume_tick = true;
+            v!(self.root,"performSelector:withObject:afterDelay:",Obj=>sel("resumeTick:\0"),Obj=>NIL,f64=>0.085);
+        }
+    }
     pub fn begin_test_video(&mut self) {
+        if arg("--test-software") {
+            self.library.settings.hardware = false;
+        }
         self.library.engine = if self.smoke_vlc { 2 } else { 1 };
         self.start_video(true);
     }
     pub fn start_video(&mut self, from_start: bool) {
         self.preview_target = None;
-        self.preview = None;
+        if let Some(view) = self.layout.case_scene.as_mut() {
+            view.stop();
+        }
         let item = self.item().clone();
         let live = item.kind == Kind::Live;
         let key = item_key(&self.source_id, &item);
@@ -79,6 +104,7 @@ impl Tv {
     pub fn open_route(&mut self) {
         if !o!(self.root, "presentedViewController").is_null() {
             self.cinema.waiting = true;
+            self.schedule_resume();
             return;
         }
         self.cinema.waiting = false;
@@ -89,6 +115,9 @@ impl Tv {
             .library
             .tracks_key(&self.source_id, &self.catalog.items[self.selection]);
         let mut settings = self.library.settings.clone();
+        if self.cinema.routes.software() {
+            settings.hardware = false;
+        }
         settings.cache = settings.effective_cache(&self.cinema.cuts, now(), live);
         let mut tracks = [
             CODES[settings.audio % CODES.len()].to_owned(),
@@ -109,7 +138,8 @@ impl Tv {
         }
         let profile = quality::Profile::new(
             is_hd(),
-            self.library.data.enhance || self.smoke && arg("--test-controls"),
+            !self.cinema.routes.software()
+                && (self.library.data.enhance || self.smoke && arg("--test-controls")),
             self.library.data.delay_ms,
         );
         while let Some((url, vlc)) = self.cinema.routes.pop() {
@@ -124,16 +154,21 @@ impl Tv {
                     requested: tracks.clone(),
                     resume: self.cinema.resume,
                     profile,
+                    preview: self.preview.take(),
                 },
             );
             if self.player.is_some() {
                 self.cinema.controls = Default::default();
+                if self.cinema.resume > 0. {
+                    self.schedule_resume();
+                }
                 if live {
                     self.banner(self.cinema.list);
                 }
                 return;
             }
         }
+        self.preview = None;
         self.desk.trailer = None;
         self.note = "Vidéo indisponible sur cet appareil.".into();
         self.draw(53)
@@ -226,7 +261,7 @@ impl Tv {
         let Some(p) = self.player.as_mut() else {
             return;
         };
-        if self.desk.trailer.is_some() || !p.ready {
+        if self.desk.trailer.is_some() || !p.presenting() {
             return;
         }
         p.refresh_tracks();
@@ -252,9 +287,12 @@ impl Tv {
                 self.library.recent.insert(0, id.clone());
             }
             if let Some(current) = self.episode.filter(|_| p.position > 0.) {
+                self.library
+                    .remember_episode(self.source.as_ref(), &self.episodes[current]);
                 let end = p.length > 0. && p.position + 5. >= p.length;
                 if end {
                     if let Some(next) = self.episodes.get(current + 1) {
+                        self.library.remember_episode(self.source.as_ref(), next);
                         self.library
                             .last_episode
                             .insert(id, item_key(&self.source_id, next));
@@ -274,6 +312,22 @@ impl Tv {
             return;
         };
         let state = p.tick(self.root);
+        if matches!(state, Status::Software) && self.cinema.routes.retry_software() {
+            self.cinema.resume = p.current_position();
+            if self.smoke {
+                eprintln!(
+                    "TRANSITION décodage logiciel à {:.3} s, affichées {}, pertes {}",
+                    p.position, p.shown, p.lost
+                );
+            }
+            self.save_video();
+            let player = self.player.take().unwrap();
+            player.dismiss();
+            drop(player);
+            self.cinema.waiting = true;
+            self.schedule_resume();
+            return;
+        }
         if self.cinema.list && matches!(state, Status::Active) {
             self.cinema.logos.tick();
         }
@@ -283,12 +337,13 @@ impl Tv {
             && arg("--test-controls")
             && p.position >= 2.
             && p.corrections == 0
+            && !self.cinema.routes.software()
         {
             p.command(4);
             p.command(0);
             p.command(1)
         }
-        if p.ready && arg("--test-engine") {
+        if p.presenting() && arg("--test-engine") {
             let stage = self.cinema.test_step;
             if stage == 0 && p.position > 2. {
                 self.cinema.test_step = 1;
@@ -322,7 +377,9 @@ impl Tv {
                 self.cinema.test_step = 5;
             }
         }
-        let length = if self.smoke && arg("--test-engine") {
+        let length = if self.smoke && arg("--test-long") {
+            16.
+        } else if self.smoke && arg("--test-engine") {
             11.
         } else if self.smoke && arg("--test-controls") {
             12.
@@ -330,12 +387,19 @@ impl Tv {
             5.
         };
         if self.smoke
-            && p.ready
+            && p.presenting()
             && p.position >= length
             && !self.recorded
             && (!arg("--test-engine") || self.cinema.test_step == 5)
         {
             self.recorded = true;
+            if p.vlc {
+                eprintln!(
+                    "DÉCODAGE logiciel {} repli {}",
+                    p.software,
+                    self.cinema.routes.software()
+                );
+            }
             eprintln!("PASS lecture {} temps {:.2} s, images VLC {}, pertes VLC {}, recalages {}, filtre suspendu {}",if p.vlc{"VLC"}else{"AVPlayer"},p.position,p.shown,p.lost,p.corrections,p.filter_suspended);
             p.dismiss()
         }
@@ -345,6 +409,16 @@ impl Tv {
             self.cinema.channels.locate(self.selection);
             self.cinema.logos.reset();
             v!(p.live_panel,"setHidden:",bool=>true);
+        }
+        if p.presenting() && p.position > 2. && arg("--test-preview") && self.cinema.test_step == 0
+        {
+            self.cinema.test_step = 1;
+            eprintln!(
+                "PASS lecture plein écran après aperçu à {:.2} s",
+                p.position
+            );
+            self.video_key(5);
+            return;
         }
         if p.ready && p.position >= 1. && arg("--test-zapping-list") && self.cinema.test_step == 0 {
             self.cinema.test_step = 1;
@@ -423,6 +497,7 @@ impl Tv {
                 self.cinema.cuts.push(at);
                 drop(p);
                 self.cinema.waiting = true;
+                self.schedule_resume();
                 return;
             }
         }

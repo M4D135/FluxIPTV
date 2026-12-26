@@ -147,9 +147,17 @@ pub enum Screen<'a> {
     Fan(usize, &'a str, &'a str, &'a [&'a str], usize),
     Order(&'a [&'a str], usize),
     Catalog,
+    Quick(usize, Option<(&'a [&'a str], usize)>),
     Preferences(&'a str, &'a [&'a str], usize),
     Settings(&'a str, &'a str, &'a [&'a str], usize, &'a str),
-    Details(&'a str, &'a str, &'a [&'a str], usize, &'a str),
+    Details(
+        &'a str,
+        &'a str,
+        &'a [&'a str],
+        usize,
+        &'a str,
+        Option<&'a dock_core::MovieInfo>,
+    ),
     Source(usize, usize),
     Typing(&'a str, &'a str, &'a Entry),
     Loading(&'a str),
@@ -209,7 +217,8 @@ impl UI<'_> {
         let m = self.member;
         let strength = dock::strength(m);
         let rooms = m.dock.rooms();
-        let count = if home {
+        let expanded = home || focus.is_some();
+        let count = if expanded {
             self.bar.tiles.len()
         } else {
             ROOMS.len()
@@ -225,9 +234,13 @@ impl UI<'_> {
         } else {
             "original"
         };
-        let mut value=format!("<footer id='desk-bar'><nav id='dock' data-skin='{skin}' class='{full}' style='--dock-fit:{size}' aria-label='Dock'>");
+        let mut value=format!("<footer id='desk-bar'><nav id='dock' data-skin='{skin}' class='{full}' style='--dock-fit:{size};--tv-count:{count}' aria-label='Dock'>");
         for i in 0..count {
-            let tile = if home { self.bar.tiles.get(i) } else { None };
+            let tile = if expanded {
+                self.bar.tiles.get(i)
+            } else {
+                None
+            };
             let mut art = String::new();
             let (room, label, glyph) =
                 if let Some(tile) = tile.filter(|d| !matches!(d.key, Key::Room(_))) {
@@ -286,6 +299,11 @@ impl UI<'_> {
         selected: usize,
     ) -> String {
         let mut out = self.home(index, source, clock, None);
+        out.push_str(&self.fan_items(index, rows, selected));
+        out
+    }
+    fn fan_items(&self, index: usize, rows: &[&str], selected: usize) -> String {
+        let mut out = String::new();
         let center = (index as f32 + 0.5) / self.bar.tiles.len().max(1) as f32;
         let distance = (0.5 - center).abs() * 0.8;
         let margin = 100. * (0.5 - distance);
@@ -659,7 +677,7 @@ impl UI<'_> {
             "Profils" => "Profils locaux et contrôle parental.",
             _ => "Compteurs de lecture et état du décodeur.",
         };
-        let _=write!(panel,"<small class='version'>Dock IPTV Rust 0.2</small></aside><section class='settings-panel glass'><header class='settings-heading'><h1>{}</h1><p>{line}</p></header>",escape(section));
+        let _=write!(panel,"<small class='version'>Dock IPTV Rust 0.2.1</small></aside><section class='settings-panel glass'><header class='settings-heading'><h1>{}</h1><p>{line}</p></header>",escape(section));
         if section == "Sources" {
             let items = &self.browser.catalog.items;
             if !items.is_empty() {
@@ -686,17 +704,22 @@ impl UI<'_> {
        Screen::Home(i,source,clock,shelf)=>("accueil","room-home",Some(i),self.home(i,source,clock,shelf)),
        Screen::Fan(i,source,clock,rows,sel)=>("accueil","room-home",Some(i),self.fan(i,source,clock,rows,sel)),
        Screen::Order(rows,sel)=>("reglages","",None,self.order(rows,sel)),
+       Screen::Quick(i,fan)=>{
+           let mut content=self.catalog();
+           if let Some((rows,sel))=fan {content.push_str(&self.fan_items(i,rows,sel));}
+           (if self.folder.is_some(){"favoris"}else{ROOMS[room(self.browser)].0},"",Some(i),content)
+       }
        Screen::Catalog=>(if self.folder.is_some(){"favoris"}else{ROOMS[room(self.browser)].0},"",None,self.catalog()),
        Screen::Preferences(source,rows,selected)=>("reglages","",None,self.preferences(source,rows,selected)),
        Screen::Settings(title,subtitle,rows,selected,hint)=>("reglages","",None,settings(title,subtitle,rows,selected,hint)),
-       Screen::Details(title,subtitle,rows,selected,hint)=>{
+       Screen::Details(title,subtitle,rows,selected,hint,metadata)=>{
           let mut panel=format!("<div id='details' data-layout='film'><div class='detail-top'><button class='sign-key'>{}</button><button class='sign-key'>{}</button><span class='badge orange'>{}</span></div><section class='detail-copy'><h1>{}</h1><div class='tags'>",icon("back"),icon("ellipsis"),ROOMS[room(self.browser)].2,escape(title));
           let sample=self.browser.current().is_some_and(|it|it.id.starts_with("demo-film-"));
           let tags=if sample{"2011 · 1 h 48 · Aventure · Drame"}else{subtitle};
           for tag in tags.split(['·','•']).filter(|x|!x.trim().is_empty()){let _=write!(panel,"<span class='badge'>{}</span>",escape(tag.trim()));}
           panel.push_str("</div><div class='inline film-actions'><div class='detail-primary-actions'>");
           for (n,row) in rows.iter().enumerate(){
-             let glyph=if row.contains("favori"){"star"}else if row.starts_with("Synopsis"){"list"}else if row.starts_with("Bande"){"playbox"}else if row.contains("vu"){"checked"}else if row.starts_with("Lire")||row.starts_with("Reprendre")||row.starts_with("Regarder"){"play"}else if row.ends_with("dock"){"layout"}else if row.starts_with("Ranger"){"folder"}else if row.starts_with("Masquer"){"eye"}else if row.starts_with("Corriger"){"pencil"}else if row.starts_with("Réglages"){"gear"}else if row.starts_with("Filtrer"){"search"}else{"ellipsis"};
+             let glyph=if row.contains("favori"){"star"}else if row.starts_with("Synopsis"){"list"}else if row.starts_with("Rechercher"){"search"}else if row.starts_with("Bande"){"playbox"}else if row.contains("vu"){"checked"}else if row.starts_with("Lire")||row.starts_with("Reprendre")||row.starts_with("Regarder"){"play"}else if row.ends_with("dock"){"layout"}else if row.starts_with("Ranger"){"folder"}else if row.starts_with("Masquer"){"eye"}else if row.starts_with("Corriger"){"pencil"}else if row.starts_with("Réglages"){"gear"}else if row.starts_with("Filtrer"){"search"}else{"ellipsis"};
              let cls=if n==selected{"tv-focus"}else if glyph=="star"{"favorite-control"}else{""};
              let _=write!(panel,"<button class='sign-key {cls}' aria-label='{}'>{}</button>",escape(row),icon(glyph));
           }
@@ -704,6 +727,17 @@ impl UI<'_> {
           let _=write!(panel,"</div></div><small class='tv-action-name'>{}</small><section class='film-synopsis'><h3 class='eyebrow'>Synopsis</h3><p>{}</p></section></section>",escape(chosen),escape(hint));
           if let Some(item)=self.browser.current(){let _=write!(panel,"<div class='detail-poster'>{}</div>",self.cover(item,false,""));}
           if sample{panel.push_str("<div class='tv-credits'><span>Réalisation    Alexandre Laurent</span>   ·   <span>Production    Marion Dumas</span>   ·   Camille Morel    ·    Gabriel Martin    ·    Louise Perrin</div>");}
+          if !sample{
+              if let Some(info)=metadata{
+                  panel.push_str("<section class='credits'>");
+                  for (label,text) in [("Titre original",&info.original_title),("Réalisation",&info.director),("Distribution",&info.cast)]{
+                      if !text.trim().is_empty() && text!=title{
+                          let _=write!(panel,"<p><span class='eyebrow'>{label}</span> {}</p>",escape(text));
+                      }
+                  }
+                  panel.push_str("</section>");
+              }
+          }
           panel.push_str("</div>");
           (ROOMS[room(self.browser)].0,"",None,panel)
        }
@@ -774,14 +808,16 @@ impl UI<'_> {
         } else {
             format!("<div class='pill tv-note'>{}</div>", escape(self.note))
         };
-        let dock = if home.is_empty() && !s.dock_visible {
+        let quick = home.is_empty() && focus.is_some();
+        let overlay = if quick { "remote-dock-open" } else { "" };
+        let dock = if home.is_empty() && !s.dock_visible && !quick {
             String::new()
         } else {
             self.dock(focus, !home.is_empty(), room)
         };
         let quality = ["quality", "balanced", "fluid"][s.quality.min(2) as usize];
         let glass = if s.glass { "on" } else { "off" };
-        let visible = if s.dock_visible { "on" } else { "off" };
+        let visible = if s.dock_visible || quick { "on" } else { "off" };
         let position = match s.dock_side {
             1 => "leading",
             2 => "trailing",
@@ -793,7 +829,7 @@ impl UI<'_> {
         let selection = COLORS[s.selection.min(7) as usize];
         let motion = if s.no_motion { "off" } else { "on" };
         let high = if s.contrast { "tv-high" } else { "" };
-        format!("<!doctype html><html lang='fr'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'><meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; style-src file: 'unsafe-inline'; img-src file: data:; form-action 'none'\"><link rel='stylesheet' href='style.css'><style>{}</style></head><body data-quality='{quality}' data-motion='{motion}' data-glass='{glass}' data-theme='{theme}' data-selection='{selection}' data-dock='{visible}' data-dock-position='{position}' data-magnify='{magnify}' data-focus-look='{look}' data-space='{room}' class='android-tv tv-remote {home} {pack} {high}' style='{style}'><div id='wall' aria-hidden='true'><img src='assets/{dir}/{wall}.jpg'></div><div id='shade' aria-hidden='true'></div><main id='main'>{content}</main>{dock}{note}</body></html>",include_str!("tv.css"))
+        format!("<!doctype html><html lang='fr'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'><meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; style-src file: 'unsafe-inline'; img-src file: data:; form-action 'none'\"><link rel='stylesheet' href='style.css'><style>{}</style></head><body data-quality='{quality}' data-motion='{motion}' data-glass='{glass}' data-theme='{theme}' data-selection='{selection}' data-dock='{visible}' data-dock-position='{position}' data-magnify='{magnify}' data-focus-look='{look}' data-space='{room}' class='android-tv tv-remote {home} {pack} {high} {overlay}' style='{style}'><div id='wall' aria-hidden='true'><img src='assets/{dir}/{wall}.jpg'></div><div id='shade' aria-hidden='true'></div><main id='main'>{content}</main>{dock}{note}</body></html>",include_str!("tv.css"))
     }
 }
 fn escape_url(s: &str) -> &str {
@@ -881,7 +917,7 @@ fn settings(title: &str, subtitle: &str, rows: &[&str], selected: usize, hint: &
             escape(row)
         );
     }
-    let _=write!(panel,"<small class='version'>Dock IPTV Rust 0.2</small></aside><section class='tv-choices glass'><h1>{}</h1><p class='eyebrow'>{}</p>{}<small>{}</small></section></section>",escape(title),escape(subtitle),buttons(rows,selected),escape(hint));
+    let _=write!(panel,"<small class='version'>Dock IPTV Rust 0.2.1</small></aside><section class='tv-choices glass'><h1>{}</h1><p class='eyebrow'>{}</p>{}<small>{}</small></section></section>",escape(title),escape(subtitle),buttons(rows,selected),escape(hint));
     panel
 }
 #[cfg(test)]

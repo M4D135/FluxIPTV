@@ -263,6 +263,12 @@ pub async fn save(
     Ok(())
 }
 pub async fn restore(slot: &str) -> Result<Option<(Header, Catalog)>> {
+    load(slot, false).await
+}
+pub async fn saved_alias(slot: &str) -> Option<String> {
+    load(slot, true).await.ok().flatten().map(|(h, _)| h.alias)
+}
+async fn load(slot: &str, header_only: bool) -> Result<Option<(Header, Catalog)>> {
     let record = entry(slot, None).await?;
     if record.is_undefined() {
         return Ok(None);
@@ -293,6 +299,9 @@ pub async fn restore(slot: &str) -> Result<Option<(Header, Catalog)>> {
         let bytes = Uint8Array::new(&raw).to_vec();
         if i == 0 {
             head = Some(serde_json::from_slice::<Header>(&bytes).map_err(|_| UNAVAILABLE)?);
+            if header_only {
+                break;
+            }
         } else {
             let mut rows: Vec<dock_core::Item> =
                 serde_json::from_slice(&bytes).map_err(|_| UNAVAILABLE)?;

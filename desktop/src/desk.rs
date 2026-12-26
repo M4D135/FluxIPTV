@@ -16,7 +16,7 @@ pub const NAMES: [&str; 10] = [
     "À reprendre",
     "Historique",
 ];
-const ICON: [&str; 7] = [
+pub const ICON: [&str; 7] = [
     "home",
     "live",
     "movie",
@@ -25,7 +25,7 @@ const ICON: [&str; 7] = [
     "favorites",
     "settings",
 ];
-const SCENE: [&str; 10] = [
+pub const SCENE: [&str; 10] = [
     "favoris-festival",
     "tv-1",
     "films-1",
@@ -56,8 +56,8 @@ pub const THEMES: [&str; 20] = [
     "Néon 90",
     "Verre nocturne",
     "Art déco",
-    "Ambre",
-    "Céramique",
+    "Verre ambré",
+    "Bleu céramique",
 ];
 pub const PACKS: [&str; 5] = [
     "neon-90",
@@ -103,6 +103,8 @@ pub struct Place {
 #[derive(Default)]
 pub struct Desk {
     pub home: Home,
+    pub rail: quick::Rail,
+    pub shelf_edit: Option<(usize, String)>,
     pub favorite_kind: usize,
     pub make_favorite: Option<usize>,
     pub map: bool,
@@ -171,12 +173,10 @@ pub struct Desk {
     pub subset: [usize; 3],
     pub preview_play: bool,
     pub flyout: usize,
-    pub show_season: String,
     pub keys: bool,
     pub updating: Option<String>,
     pub goto: Option<usize>,
     pub key_since: Option<Instant>,
-    pub seasons: String,
     pub transient: bool,
     pub failures: u32,
     pub blocked: Option<Instant>,
@@ -275,10 +275,20 @@ impl Desk {
         let mut ids: Vec<_> = l
             .history
             .iter()
-            .filter_map(|(id, b)| self.by_id.get(id).map(|i| (b.seen, *i)))
+            .filter_map(|(id, b)| {
+                self.by_id
+                    .get(id.split_once(":episode:").map_or(id.as_str(), |(s, _)| s))
+                    .map(|i| (b.seen, *i))
+            })
             .collect();
         ids.sort_unstable_by_key(|&(t, _)| std::cmp::Reverse(t));
-        self.recent = ids.into_iter().map(|(_, i)| i).take(16).collect();
+        let mut distinct = BTreeSet::new();
+        self.recent = ids
+            .into_iter()
+            .filter(|(_, i)| distinct.insert(*i))
+            .map(|(_, i)| i)
+            .take(16)
+            .collect();
     }
     pub fn new_shelf(
         &mut self,
@@ -294,6 +304,9 @@ impl Desk {
             || self.person.shelves.iter().any(|s| s.title == name)
         {
             return Err("Choisissez un nom de liste distinct de 1 à 60 caractères.".into());
+        }
+        if !self.person.valid_parent(name, &parent) {
+            return Err("Choisissez un parent valide, jusqu’à quatre niveaux.".into());
         }
         let n = self.person.shelves.len();
         self.person.shelves.push(Shelf {
@@ -324,6 +337,7 @@ impl Dock {
         self.desk.manage = None;
         self.loading_form = false;
         self.desk.map = false;
+        self.desk.rail.close();
         self.desk.home_focus = None;
         self.desk.zone = 0;
         self.desk.scope = 0;
@@ -441,7 +455,15 @@ impl Dock {
             self.playing_episode = None;
             self.play(ctx, self.catalog.items[i].clone())
         } else {
-            self.select(ctx, i)
+            self.select(ctx, i);
+            if self.catalog.items[i].kind == Kind::Series && (self.tab == 5 || self.desk.scope == 2)
+            {
+                if let Some(id) =
+                    history::History::from(&self.lib).progress(&self.catalog.items[i].id)
+                {
+                    self.series.target = Some((id.into(), false));
+                }
+            }
         }
     }
     pub fn wallpaper(&mut self, ctx: &Context) {
@@ -451,16 +473,6 @@ impl Dock {
         let region = ctx.screen_rect();
         let p = ctx.layer_painter(egui::LayerId::background());
         p.rect_filled(region, 0, INK);
-        let pick = self
-            .desk
-            .home
-            .scenes
-            .get(&space)
-            .copied()
-            .unwrap_or(self.desk.home.scene);
-        if pick == 1 || self.desk.person.contrast {
-            return;
-        }
         let section = if space == 0 {
             self.desk
                 .home
@@ -471,6 +483,12 @@ impl Dock {
         } else {
             space
         };
+        let pick = self
+            .cycle
+            .picture(ctx, &self.desk.home, space, section, self.desk.person.still);
+        if pick == 1 || self.desk.person.contrast {
+            return;
+        }
         let selected = self
             .results
             .get(self.desk.cursor)
@@ -520,13 +538,20 @@ impl Dock {
             self.desk.wall_selection = None;
         }
         if let Some(t) = self.desk.art.get(ctx, &key) {
-            let mut viewport = region;
-            let grid = has_art && self.selected.is_none();
-            if grid {
-                viewport.min.x += region.width() * 0.10;
-                viewport.max.y -= region.height() * 0.21;
+            let viewport = region;
+            if has_art && self.selected.is_none() {
+                if let Some(wall) = self.desk.art.backdrop(ctx, &key, self.desk.home.shade) {
+                    paint(&p, region, wall, true);
+                    if self.desk.home.liquid_glass {
+                        self.desk.frost = self.desk.art.frost(&key, region, t.1);
+                    }
+                }
+                return;
             }
             paint(&p, viewport, t, true);
+            if !has_art {
+                self.cycle.fade(ctx, &mut self.desk.art, &p, viewport);
+            }
             if self.desk.home.liquid_glass {
                 self.desk.frost = self.desk.art.frost(&key, viewport, t.1);
             }
@@ -545,34 +570,6 @@ impl Dock {
                     Color::from_black_alpha(112),
                     false,
                 );
-            } else if grid {
-                let base = Color::from_rgb(22, 26, 34);
-                let mut top = region;
-                top.min.y += region.height() * 0.073;
-                top.max.y = region.top() + region.height() * 0.19;
-                let mut footer = region;
-                footer.max.y = viewport.bottom();
-                footer.min.y = region.top() + region.height() * 0.33;
-                let mut side = region;
-                side.min.x = viewport.left();
-                side.max.x = region.left() + region.width() * 0.22;
-                let mut left = region;
-                left.max.x = viewport.left();
-                let mut header = region;
-                header.max.y = top.min.y;
-                let mut strip = region;
-                strip.min.y = viewport.bottom();
-                p.rect_filled(
-                    region,
-                    0,
-                    Color::from_black_alpha(if demo.is_some() { 46 } else { 108 }),
-                );
-                p.rect_filled(left, 0, base);
-                p.rect_filled(header, 0, base);
-                p.rect_filled(strip, 0, base);
-                chrome::gradient(&p, footer, Color::TRANSPARENT, base, false);
-                chrome::gradient(&p, top, base, Color::TRANSPARENT, false);
-                chrome::gradient(&p, side, base, Color::TRANSPARENT, true);
             } else if has_art {
                 p.rect_filled(
                     region,
@@ -585,6 +582,8 @@ impl Dock {
                     0,
                     Color::from_black_alpha(if space == 1 {
                         58
+                    } else if space == 5 {
+                        50
                     } else if space == 6 {
                         62
                     } else {
@@ -604,6 +603,9 @@ impl Dock {
         }
     }
     pub fn shortcuts(&mut self, ctx: &Context) {
+        if self.desk.rail.open() {
+            return;
+        }
         if ctx.input(|i| !i.keys_down.is_empty()) {
             self.desk.keys = true
         }
@@ -631,6 +633,41 @@ impl Dock {
         }
         if esc {
             ctx.request_repaint_after(Duration::from_millis(100));
+        }
+        if !ctx.wants_keyboard_input() {
+            if ctx.input(|i| i.key_pressed(Key::Home)) {
+                self.go(0);
+                return;
+            }
+            if ctx.input(|i| i.modifiers.command && i.key_pressed(Key::F)) {
+                if ctx.input(|i| i.modifiers.shift) {
+                    self.full = !self.full;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.full));
+                } else {
+                    self.go(4);
+                    self.desk.search_focus = true;
+                    self.desk.bar = false;
+                }
+                return;
+            }
+            if ctx.input(|i| i.key_pressed(Key::O)) {
+                let title = self.selected.or_else(|| {
+                    if self.desk.space == 0 {
+                        self.desk.home_focus
+                    } else {
+                        self.results.get(self.desk.cursor).copied()
+                    }
+                });
+                if let Some(i) = title.filter(|&i| {
+                    self.catalog
+                        .items
+                        .get(i)
+                        .is_some_and(|it| self.desk.person.permits(it))
+                }) {
+                    self.organise(i);
+                }
+                return;
+            }
         }
         if self.selected.is_some() {
             return;
@@ -687,10 +724,6 @@ impl Dock {
         if ctx.wants_keyboard_input() {
             return;
         }
-        if ctx.input(|i| i.key_pressed(Key::Home)) {
-            self.go(0);
-            return;
-        }
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Tab)) {
             self.desk.bar = !self.desk.bar;
             return;
@@ -699,7 +732,7 @@ impl Dock {
             (
                 i.key_pressed(Key::ArrowRight) as isize - i.key_pressed(Key::ArrowLeft) as isize,
                 i.key_pressed(Key::ArrowDown) as isize - i.key_pressed(Key::ArrowUp) as isize,
-                i.key_pressed(Key::Enter),
+                i.key_pressed(Key::Enter) || i.key_pressed(Key::Space),
             )
         });
         if self.desk.zone == 2 && !self.desk.bar {
@@ -744,7 +777,7 @@ impl Dock {
             }
         }
         if self.desk.bar || self.desk.space == 0 {
-            let len = self.desk.home.order.len();
+            let len = self.desk.home.order.len() + self.desk.rail.visible.len();
             if len == 0 {
                 return;
             }
@@ -754,7 +787,11 @@ impl Dock {
             }
             self.desk.focus = (self.desk.focus as isize + x + y).rem_euclid(len as isize) as usize;
             if activate {
-                self.go(self.desk.home.order[self.desk.focus]);
+                if let Some(&v) = self.desk.home.order.get(self.desk.focus) {
+                    self.go(v)
+                } else {
+                    self.desk.rail.chosen = Some(self.desk.focus - self.desk.home.order.len())
+                }
             }
         } else if !self.results.is_empty() && !matches!(self.desk.space, 6 | 7) {
             let cols = self.desk.columns.max(1) as isize;
@@ -801,21 +838,30 @@ impl Dock {
         };
         let hero = active == 0;
         let u = chrome::unit(ctx.screen_rect().size());
-        let extra = !self.desk.person.pinned.is_empty()
-            || self.desk.person.shelves.iter().any(|s| s.dock)
-            || !self.desk.recent.is_empty();
-        let k = if hero { 1.2 * u } else { u * 1.35 };
-        let width = if hero { 148. * k } else { 78. * k }.min((avail - 94.) / count.max(1) as f32);
+        let extra = self.desk.rail.visible.len();
+        let k0 = if hero { 1.2 * u } else { u * 1.35 };
+        let width = (if hero && extra > 0 {
+            110. * k0
+        } else if hero {
+            148. * k0
+        } else {
+            78. * k0
+        })
+        .min((avail - 94.) / (count + extra).max(1) as f32);
+        let k = if hero {
+            (width / 148.).max(k0 * 0.76)
+        } else {
+            k0.min(width / 72.)
+        };
         let size = if hero { 190. * k } else { 98. * k };
         let frame = egui::Frame::NONE;
         let mut go = None;
-        let mut pick = None;
-        let mut chosen = None;
+
         let mut show = |ui: &mut Ui| {
             let liquid = self.desk.home.liquid_glass;
-            let mut more = None;
+
             if liquid {
-                (go, more) = liquid::draw(&mut self.desk, ui, edge, extra);
+                go = liquid::draw(&mut self.desk, ui, edge, false).0;
             }
             let layout = if vertical {
                 egui::Layout::top_down(egui::Align::Center)
@@ -825,7 +871,7 @@ impl Dock {
             ui.with_layout(layout, |ui| {
                 ui.spacing_mut().item_spacing = Vec2::ZERO;
                 if !liquid {
-                    let length = width * count as f32 + if extra { 68. } else { 0. };
+                    let length = width * (count + extra) as f32;
                     let start = ((avail - length) * 0.5).max(0.);
                     ui.add_space(start);
                     let top = ui.cursor().min;
@@ -918,7 +964,9 @@ impl Dock {
                                 );
                             }
                         }
-                        if (15..=19).contains(&theme) {
+                        if (10..=14).contains(&theme) {
+                            retro::paint(&painter, tile, theme, dest, hover || active == dest);
+                        } else if (15..=19).contains(&theme) {
                             let key = format!("{}-{}", PACKS[theme - 15], ICON[dest]);
                             if let Some(t) = self.desk.art.get(ctx, &key) {
                                 paint(&painter, tile, t, false)
@@ -974,6 +1022,33 @@ impl Dock {
                             );
                         }
                     }
+                    for n in 0..extra {
+                        let space = if vertical {
+                            egui::vec2(size, width)
+                        } else {
+                            egui::vec2(width, size)
+                        };
+                        let (_, r) = ui.allocate_space(space);
+                        let mid = r.center() - egui::vec2(0., if hero { 23. * k } else { 9. * k });
+                        let tile = Rect::from_center_size(
+                            mid,
+                            Vec2::splat(if hero { 96. * k } else { 50. * k }),
+                        );
+                        let p = ui.painter().with_clip_rect(ctx.screen_rect());
+                        if n == 0 {
+                            let at = if vertical {
+                                r.center_top()
+                            } else {
+                                r.left_center() - egui::vec2(0., 20. * k)
+                            };
+                            let v = if vertical { Vec2::X } else { Vec2::Y } * tile.width() * 0.4;
+                            p.line_segment(
+                                [at - v, at + v],
+                                egui::Stroke::new(1., Color::from_white_alpha(48)),
+                            );
+                        }
+                        self.desk.draw_extra(ui, n, tile, theme, &p, hero, false);
+                    }
                     for (a, b) in slots {
                         if a < count && b < count {
                             self.desk.home.order.swap(a, b);
@@ -982,57 +1057,6 @@ impl Dock {
                     }
                     if ui.input(|i| i.pointer.any_released()) {
                         self.desk.drag = None
-                    }
-                }
-                if extra {
-                    let mut menu = |ui: &mut Ui| {
-                        ui.strong("Mon dock");
-                        for id in &self.desk.person.pinned {
-                            if let Some(&i) = self.desk.by_id.get(id) {
-                                let it = &self.catalog.items[i];
-                                if self.desk.person.permits(it) && ui.button(&it.title).clicked() {
-                                    pick = Some(i);
-                                    ui.close_menu()
-                                }
-                            }
-                        }
-                        for (n, s) in self
-                            .desk
-                            .person
-                            .shelves
-                            .iter()
-                            .enumerate()
-                            .filter(|(_, s)| s.dock)
-                        {
-                            if ui.button(format!("▸  {}", s.title)).clicked() {
-                                chosen = Some(n);
-                                ui.close_menu()
-                            }
-                        }
-                        if !self.desk.home.recent_off {
-                            ui.separator();
-                            ui.label("Récents");
-                            for &i in self.desk.recent.iter().take(3) {
-                                let it = &self.catalog.items[i];
-                                if self.desk.person.permits(it) && ui.button(&it.title).clicked() {
-                                    pick = Some(i);
-                                    ui.close_menu()
-                                }
-                            }
-                        }
-                    };
-                    if let Some(rect) = more {
-                        ui.scope_builder(
-                            egui::UiBuilder::new().max_rect(rect).layout(
-                                egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
-                            ),
-                            |ui| {
-                                ui.menu_button("•••", &mut menu);
-                            },
-                        );
-                    } else {
-                        ui.add_space(12.);
-                        ui.menu_button("•••", &mut menu);
                     }
                 }
             });
@@ -1062,12 +1086,6 @@ impl Dock {
         }
         if let Some(space) = go {
             self.go(space)
-        }
-        if let Some(i) = pick {
-            self.show_title(ctx, i)
-        }
-        if let Some(n) = chosen {
-            self.open_shelf(n)
         }
     }
     pub fn first_run(&mut self, ui: &mut Ui) {

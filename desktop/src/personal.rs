@@ -59,6 +59,7 @@ pub struct Shelf {
     pub min_year: u32,
     pub max_year: u32,
     pub custom_id: String,
+    pub symbol: String,
 }
 impl Shelf {
     pub fn toggle(&mut self, id: &str) {
@@ -120,6 +121,9 @@ pub struct Person {
     pub followed: BTreeMap<String, Vec<String>>,
     pub fresh: BTreeSet<String>,
     pub spoiler: bool,
+    pub autoplay: bool,
+    pub episode_labels: BTreeMap<String, String>,
+    pub last_episode: BTreeMap<String, String>,
     pub contrast: bool,
     pub still: bool,
     pub audio: String,
@@ -166,13 +170,16 @@ pub struct Home {
     pub themes: BTreeMap<usize, usize>,
     pub scene: usize,
     pub scenes: BTreeMap<usize, usize>,
+    pub shows: BTreeMap<usize, studio::Slides>,
     pub grid: bool,
     pub horizontal: bool,
     pub focus: usize,
     pub recent_off: bool,
+    pub remote: bool,
     pub accents: BTreeMap<usize, [u8; 3]>,
     pub cache: u32,
     pub selection: usize,
+    pub shade: crate::backdrop::Shade,
     pub back_mode: usize,
     pub sound_delay: i32,
     pub external: bool,
@@ -293,6 +300,9 @@ pub fn export(
                 if !sh.parent.is_empty() {
                     row["parentID"] = json!(opaque(&sh.parent))
                 }
+                if art::FOLDERS.iter().any(|(key, _)| *key == sh.symbol) {
+                    row["symbol"] = json!(sh.symbol);
+                }
                 dock.push(row);
             } else if !sh.kind.is_empty() {
                 row["kind"] = json!(sh.kind);
@@ -308,7 +318,26 @@ pub fn export(
         let mut history = Vec::new();
         for (id, b) in &l.history {
             let Some(r) = reference(id) else { continue };
-            history.push(json!({"id":r,"seconds":b.at as f64/1000.,"duration":b.length as f64/1000.,"completed":b.at>=b.length-b.length/50,"updated":stamp_iso(b.seen)}));
+            let mut row = json!({"id":r,"seconds":b.at as f64/1000.,"duration":b.length as f64/1000.,"completed":b.length>0&&b.at>=b.length-b.length/50,"updated":stamp_iso(b.seen)});
+            if let Some((parent, _)) = id.split_once(":episode:") {
+                if let Some(key) = reference(&parent.to_string()) {
+                    row["seriesID"] = json!(key);
+                }
+                if let Some((season, ep)) = p
+                    .episode_labels
+                    .get(id)
+                    .and_then(|b| b.strip_prefix('S'))
+                    .and_then(|s| s.split_once("·E"))
+                {
+                    if let (Ok(s @ 0..=10000), Ok(e @ 0..=100000)) =
+                        (season.parse::<u32>(), ep.parse::<u32>())
+                    {
+                        row["season"] = json!(s);
+                        row["episode"] = json!(e);
+                    }
+                }
+            }
+            history.push(row);
         }
         v["collections"] = json!(collections);
         v["smartShelves"] = json!(smart);
@@ -475,6 +504,7 @@ pub fn restore(
                             .cloned()
                             .unwrap_or_default(),
                         kind: text(&row["kind"]),
+                        symbol: text(&row["symbol"]),
                         query: text(&row["query"]["text"]),
                         watched: text(&row["query"]["watched"]),
                         min_year: row["query"]["minYear"].as_u64().unwrap_or_default() as u32,
@@ -502,7 +532,21 @@ pub fn restore(
                 .unwrap()
                 .timestamp()
                 .max(0) as u64;
-            l.record(&id, at, duration, seen);
+            if duration == 0
+                && catalog
+                    .items
+                    .iter()
+                    .any(|it| it.kind == Kind::Live && it.id == id)
+            {
+                history::visit(&mut l, &id, seen);
+            } else {
+                l.record(&id, at, duration, seen);
+            }
+            if id.contains(":episode:") {
+                if let (Some(s), Some(e)) = (row["season"].as_u64(), row["episode"].as_u64()) {
+                    p.episode_labels.insert(id.clone(), format!("S{s}·E{e}"));
+                }
+            }
             count += 1;
         }
         for row in raw["overrides"].as_array().unwrap() {
@@ -512,6 +556,9 @@ pub fn restore(
         }
         for row in raw["followedSeries"].as_array().unwrap() {
             if let Some(id) = map(&text(&row["id"])) {
+                if !ids(&row["newEpisodeIDs"]).is_empty() {
+                    p.fresh.insert(id.clone());
+                }
                 p.followed.insert(id, ids(&row["episodeIDs"]));
             }
         }

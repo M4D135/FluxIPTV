@@ -10,6 +10,8 @@ dock-playback = {path="../playback"}
 serde_json = "1"
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 sha2 = "0.10"
+ring = "0.17"
+flate2 = "1"
 url = "2"
 reqwest = {version = "0.12", default-features = false, features = ["blocking", "rustls-tls", "gzip"]}
 serde = {version = "1", features = ["derive"]}

@@ -373,6 +373,7 @@ impl Tv {
             }
             243 => s.hide_sidebar = !s.hide_sidebar,
             244 => s.liquid_glass = !s.liquid_glass,
+            245 => s.catalog_frequency = s.catalog_frequency.next(),
             250 => s.pointer = !s.pointer,
             251 => s.pointer_speed = (s.pointer_speed + 1) % 3,
             252 => s.pointer_size = (s.pointer_size + 1) % 3,
@@ -685,6 +686,24 @@ impl Tv {
                 true,
             );
             lines(c,rect(body+7.,y+296.,width-10.,46.),"Les identifiants restent sur cet appareil, dans le stockage choisi pour chaque source.",18.,0.05,MUTE,1);
+            let mode = self.library.settings.catalog_frequency;
+            self.line_choice(
+                rect(body, y + 360., width, 78.),
+                &format!("Actualisation     ·     {}", mode.label()),
+                245,
+                "clock.arrow.circlepath",
+                desktop::TEAL,
+                false,
+            );
+            lines(
+                c,
+                rect(body + 7., y + 448., width - 10., 60.),
+                &self.storage.caption(),
+                18.,
+                0.05,
+                MUTE,
+                2,
+            );
             return;
         }
         if section == 1 {

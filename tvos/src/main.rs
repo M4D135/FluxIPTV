@@ -3,6 +3,7 @@
 mod apple;
 mod actions;
 mod artwork;
+mod catalog_flow;
 mod catalogue;
 mod cinema;
 mod controls;
@@ -11,6 +12,7 @@ mod desk;
 mod desktop;
 mod detail;
 mod episodes;
+mod inspector;
 mod liquid;
 mod panels;
 mod player;
@@ -59,7 +61,11 @@ const ENGINES: [&str; 3] = ["Automatique", "Apple AVPlayer", "VLC"];
 const INK: u32 = 0xf1f6ff;
 const MUTE: u32 = 0xadbeda;
 const MINT: u32 = 0x68e4d3;
-type LoadedCatalog = (Catalog, Index, std::collections::HashMap<String, String>);
+type LoadedCatalog = (
+    catalog_cache::List,
+    Index,
+    std::collections::HashMap<String, String>,
+);
 enum Reply {
     Loaded(vault::Saved, String, Result<Box<LoadedCatalog>, String>),
     Guide(Result<Guide, String>),
@@ -95,6 +101,7 @@ struct Tv {
     source_name: String,
     save_source: bool,
     sources: vault::Directory,
+    storage: catalog_flow::Storage,
     guide_override: Option<String>,
     pending: Option<Receiver<Reply>>,
     fetch_info: Option<Receiver<Option<MovieInfo>>>,
@@ -153,6 +160,7 @@ impl Tv {
             source_id: String::new(),
             source_name: String::new(),
             save_source: true,
+            storage: Default::default(),
             sources: if testing() {
                 Default::default()
             } else {
@@ -220,6 +228,7 @@ impl Tv {
     }
 
     fn install(&mut self, c: Catalog, index: Index) {
+        self.storage.reset();
         self.desk = Desk::default();
         self.desk.cursor = Point { x: 960., y: 540. };
         self.desk.theme_space = 6;
@@ -247,60 +256,39 @@ impl Tv {
         self.cinema.logos.clear();
         self.home();
     }
-    fn load(&mut self, mut entry: vault::Saved) {
-        let source_id = entry.source.id();
-        if let Some(previous) = self
-            .sources
-            .entries
-            .iter()
-            .find(|r| r.source.id() == source_id)
-        {
-            entry.legacy = previous.legacy.clone();
-        }
-        let references = entry
-            .legacy
-            .as_ref()
-            .map(|_| self.library.references())
-            .unwrap_or_default();
-        self.busy(
-            "Chargement de la liste…",
-            task(move || {
-                let result = dock_core::load(&entry.source).map(|c| {
-                    let index = Index::from_catalog(&c, &source_id);
-                    let ids = entry
-                        .legacy
-                        .as_deref()
-                        .map(|scope| migrated_ids(scope, &source_id, &c.items, &references))
-                        .unwrap_or_default();
-                    Box::new((c, index, ids))
-                });
-                Reply::Loaded(entry, source_id, result)
-            }),
-        );
-    }
     fn result(&mut self, r: Reply) {
         self.note.clear();
         match r {
-            Reply::Loaded(entry, id, Ok(loaded)) if !loaded.0.items.is_empty() => {
-                let (catalog, index, ids) = *loaded;
+            Reply::Loaded(entry, id, Ok(loaded)) => {
+                let (list, index, ids) = *loaded;
                 self.legacy = entry.legacy.clone();
                 if let Some(old) = self.legacy.as_deref() {
                     if self.library.migrate(old, &id, &ids) {
                         self.persist()
                     }
                 }
-                if self.save_source
-                    && !self
+                let remember = self.save_source
+                    && self
                         .sources
-                        .upsert(entry.clone(), self.desk.source_edit.take())
-                {
+                        .upsert(entry.clone(), self.desk.source_edit.take());
+                if self.save_source && !remember {
                     self.note="Liste ouverte sans sauvegarde. Vérifiez le trousseau ou le nombre de sources.".into();
+                } else if list.origin == catalog_cache::Origin::Offline {
+                    self.note =
+                        "Serveur indisponible. Dernière liste conservée sur cette Apple TV.".into();
                 }
                 self.source_id = id;
                 self.source = Some(entry.source);
                 self.source_name = entry.name;
                 self.guide_override = entry.guide;
-                self.install(catalog, index);
+                self.install(list.catalog, index);
+                self.storage.update(list.origin, list.saved);
+                if remember && list.origin == catalog_cache::Origin::Provider {
+                    if let Some(cache) = self.sources.active().and_then(vault::Saved::cache) {
+                        self.storage
+                            .queue(self.source_id.clone(), cache, self.catalog.clone());
+                    }
+                }
             }
             Reply::Found(result, tag) => {
                 self.desk.result_counts = result.counts;
@@ -409,6 +397,7 @@ impl Tv {
         self.draw(100 + (n % PAGE) as isize);
     }
     fn tick(&mut self) {
+        self.cache_tick();
         if arg("--test-focus") {
             self.test_focus();
         }
@@ -420,6 +409,26 @@ impl Tv {
             self.switch(11);
             self.select(100);
             return;
+        }
+        if arg("--test-preview") && !self.recorded {
+            if self.desk.screen == Panel::Home {
+                self.library.engine = if arg("--vlc") { 2 } else { 1 };
+                self.library.settings.preview = 1;
+                self.switch(11);
+                return;
+            }
+            if let Some(preview) = self.preview.as_ref().filter(|v| v.ready()) {
+                self.recorded = true;
+                let old = preview.decoder;
+                self.focus_tag(11);
+                self.focus_tag(100);
+                assert!(self.preview.as_ref().is_some_and(|p| p.decoder == old));
+                eprintln!("PASS maintien de l’aperçu en quittant et retrouvant une chaîne");
+                self.select(100);
+                assert!(self.player.as_ref().is_some_and(|p| p.same_decoder(old)));
+                eprintln!("PASS transfert du même décodeur de l’aperçu au direct");
+                return;
+            }
         }
         if self.cinema.waiting {
             self.open_route();
@@ -449,7 +458,9 @@ impl Tv {
                 Ok(info) => {
                     self.fetch_info = None;
                     self.metadata = info;
-                    if self.player.is_none() && self.desk.screen == Panel::Detail {
+                    if self.player.is_none()
+                        && matches!(self.desk.screen, Panel::Detail | Panel::Case)
+                    {
                         self.draw(self.focused_tag)
                     }
                 }
@@ -466,7 +477,12 @@ impl Tv {
         if let Some((at, id, button)) = self.preview_target {
             if at.elapsed().as_secs() >= [1, 2, 4, 8][self.library.settings.preview_delay % 4] {
                 self.preview_target = None;
-                self.preview = player::Preview::start(&self.catalog.items[id], button);
+                self.preview = player::Preview::start(
+                    &self.catalog.items[id],
+                    button,
+                    &self.library.settings,
+                    self.library.engine,
+                );
             }
         }
     }
@@ -503,6 +519,17 @@ impl Tv {
             }
             if arg("--test-settings") {
                 self.switch(16)
+            }
+            if arg("--test-cache") {
+                self.test_cache();
+            }
+            #[cfg(target_abi = "sim")]
+            if arg("--test-backups") {
+                vault::check_backups(self);
+            }
+            #[cfg(target_abi = "sim")]
+            if arg("--test-cache-session") {
+                self.test_cache_session();
             }
             if arg("--test-guide") {
                 self.setup_guide()
@@ -542,6 +569,40 @@ impl Tv {
                 self.select(101)
             }
 
+            if arg("--test-case") {
+                self.switch(12);
+                self.select(101);
+                if arg("--vhs") {
+                    self.metadata = Some(MovieInfo {
+                        release_date: "1995".into(),
+                        ..Default::default()
+                    });
+                }
+                self.select(950);
+                assert_eq!(self.desk.screen, Panel::Case);
+                if arg("--collector") {
+                    self.select(958);
+                }
+                if arg("--verso") {
+                    self.select(951);
+                    assert!(self.desk.inspector.back);
+                }
+                if arg("--case-path") {
+                    self.select(951);
+                    self.select(955);
+                    assert!(self.library.data.favorites.contains(&self.catalog_key()));
+                    let prev = self.selection;
+                    self.select(957);
+                    assert_ne!(self.selection, prev);
+                    self.select(956);
+                    assert_eq!(self.selection, prev);
+                    self.back();
+                    assert_eq!(self.desk.screen, Panel::Detail);
+                    self.back();
+                    assert_eq!(self.desk.screen, Panel::Browse);
+                    eprintln!("PASS boîtier 3D, rotation, favori, voisin, retour");
+                }
+            }
             if arg("--test-path") {
                 self.test_path()
             }
@@ -688,6 +749,7 @@ fn main() {
                 ("selectItem:", select as *const (), "v@:@"),
                 ("back:", back as *const (), "v@:@"),
                 ("timer:", timer as *const (), "v@:@"),
+                ("resumeTick:", cinema::resume_tick as *const (), "v@:@"),
                 (
                     "shouldUpdateFocusInContext:",
                     remote::should_focus as *const (),
@@ -700,6 +762,8 @@ fn main() {
                     remote::focus as *const (),
                     "v@:@@",
                 ),
+                ("turnCase:", inspector::pan as *const (), "v@:@"),
+                ("stepCase:", inspector::step as *const (), "v@:@"),
                 ("playKey:", remote::play as *const (), "v@:@"),
                 ("holdPlay:", remote::hold_play as *const (), "v@:@"),
                 ("holdOK:", remote::hold_ok as *const (), "v@:@"),

@@ -504,10 +504,11 @@ impl Dock {
                     toggle(pins, &id);
                     update = true
                 }
-                if self.lib.history.contains_key(&id)
+                if history::History::from(&self.lib).has(&id)
                     && ui.button("Effacer la progression").clicked()
                 {
-                    self.lib.history.remove(&id);
+                    history::forget(&mut self.lib, &id);
+                    self.desk.person.last_episode.remove(&id);
                     update = true;
                 }
             });

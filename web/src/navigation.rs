@@ -211,3 +211,45 @@ pub fn hint(key: Option<Element>) {
     place(2. * left - offset.left(), 2. * top - offset.top());
     events::defer(move || tip.remove(), 2500)
 }
+
+impl App {
+    /// Restore by portable reference, never by row number, including after a refresh.
+    pub fn restore_grid(&mut self) {
+        if !matches!(self.mode.as_str(), "live" | "films" | "series") {
+            return;
+        }
+        let key = self.room_key();
+        let Some(id) = self
+            .family
+            .options
+            .get(&self.me().id)
+            .and_then(|o| o.remembered.get(&key))
+        else {
+            return;
+        };
+        let Some(n) = self.matches.iter().position(|&i| self.ids[i] == *id) else {
+            return;
+        };
+        let target = self.matches[n];
+        let list = element("list");
+        let data = list.get_attribute("data-grid").unwrap_or_default();
+        let parts: Vec<f64> = data.split(',').filter_map(|s| s.parse().ok()).collect();
+        if let [lanes, w, h, dx, dy] = parts[..] {
+            let horizontal =
+                list.get_attribute("data-scroll-axis").as_deref() == Some("horizontal");
+            let pos =
+                (n / (lanes as usize).max(1)) as f64 * if horizontal { w + dx } else { h + dy };
+            if horizontal {
+                list.set_scroll_left(pos as i32)
+            } else {
+                list.set_scroll_top(pos as i32)
+            }
+            self.grid_window();
+        }
+        if let Some(el) = doc().get_element_by_id(&format!("row-{target}")) {
+            self.focused = Some(target);
+            attr(&el, "aria-selected", "true");
+            self.banner(target);
+        }
+    }
+}

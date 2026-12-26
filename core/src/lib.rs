@@ -410,4 +410,7 @@ pub use guide::{load_guide, parse_xmltv, replay_url, Guide, Programme};
 
 mod locale;
 pub use locale::{country, country_name, language, language_name, locale_index, title_label};
+pub mod discovery;
 pub mod portable;
+
+pub mod versions;

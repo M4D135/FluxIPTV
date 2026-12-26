@@ -261,6 +261,7 @@ pub struct Surfaces {
     pub video: GlobalRef,
     pub sub: GlobalRef,
     pub root: GlobalRef,
+    pub texture: bool,
 }
 pub struct Player {
     player: GlobalRef,
@@ -269,6 +270,7 @@ pub struct Player {
     focus: Option<(GlobalRef, GlobalRef)>,
     dimensions: (i32, i32),
     pub active: bool,
+    pub texture: bool,
 }
 impl Player {
     pub fn open(
@@ -279,6 +281,7 @@ impl Player {
         play: &Play,
         member: &Member,
         engine: Engine,
+        closing: &mut Pending<()>,
     ) -> Result<Self> {
         let class = class(env, ctx, "MediaPlayer")?;
         let player = env.new_object(
@@ -301,10 +304,11 @@ impl Player {
             focus: None,
             dimensions: (0, 0),
             active: false,
+            texture: views.texture,
         };
         if let Err(e) = p.start(env, core, ctx, views, play, member, engine) {
             let _ = env.exception_clear();
-            p.close(env);
+            *closing = p.close(env);
             return Err(e);
         }
         Ok(p)
@@ -326,7 +330,11 @@ impl Player {
             env.call_method(
                 &self.out,
                 method,
-                "(Landroid/view/SurfaceView;)V",
+                if views.texture {
+                    "(Landroid/view/TextureView;)V"
+                } else {
+                    "(Landroid/view/SurfaceView;)V"
+                },
                 &[view.into()],
             )?;
         }
@@ -387,15 +395,38 @@ impl Player {
             "(Lorg/videolan/libvlc/interfaces/IMedia;)V",
             &[(&media).into()],
         )?;
-        let manager = audio(env, ctx)?;
-        let focus = request_focus(env, &manager)?;
-        self.focus = Some((manager, focus));
+        if views.texture {
+            self.mute(env)?;
+        } else {
+            self.acquire_audio(env, ctx)?;
+        }
         env.call_method(&self.player, "play", "()V", &[])?;
         Ok(())
     }
+    pub fn mute(&self, env: &mut JNIEnv) -> Result<()> {
+        if env
+            .call_method(&self.player, "setVolume", "(I)I", &[0i32.into()])?
+            .i()?
+            != 0
+        {
+            return Err(jni::errors::Error::NullPtr("Volume VLC"));
+        }
+        Ok(())
+    }
+    pub fn acquire_audio(&mut self, env: &mut JNIEnv, ctx: &JObject) -> Result<()> {
+        let manager = audio(env, ctx)?;
+        let focus = request_focus(env, &manager)?;
+        self.focus = Some((manager, focus));
+        Ok(())
+    }
     pub fn resize(&mut self, env: &mut JNIEnv, views: &Surfaces) -> Result<()> {
-        let w = env.call_method(&views.root, "getWidth", "()I", &[])?.i()?;
-        let h = env.call_method(&views.root, "getHeight", "()I", &[])?.i()?;
+        let area = if self.texture {
+            &views.video
+        } else {
+            &views.root
+        };
+        let w = env.call_method(area, "getWidth", "()I", &[])?.i()?;
+        let h = env.call_method(area, "getHeight", "()I", &[])?.i()?;
         if w > 0 && h > 0 && (w, h) != self.dimensions {
             self.dimensions = (w, h);
             env.call_method(&self.out, "setWindowSize", "(II)V", &[w.into(), h.into()])?;

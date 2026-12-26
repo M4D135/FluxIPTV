@@ -2,8 +2,6 @@
 //! remaining posters as soon as the user requests playback or leaves the app.
 use super::*;
 use base64::{engine::general_purpose::STANDARD, Engine};
-use reqwest::{blocking::Client, redirect::Policy, Url};
-use std::io::Read;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
@@ -28,33 +26,9 @@ impl Drop for Images {
         self.cancel();
     }
 }
-fn fetch(client: &Client, env: &mut JNIEnv, url: &str) -> Option<String> {
-    let url = Url::parse(url).ok()?;
-    if !matches!(url.scheme(), "http" | "https")
-        || !url.username().is_empty()
-        || url.password().is_some()
-    {
-        return None;
-    }
-    let body = client.get(url).send().ok()?.error_for_status().ok()?;
-    const MAX: u64 = 128 * 1024;
-    if body.content_length().is_some_and(|s| s > MAX) {
-        return None;
-    }
-    let mut bytes = Vec::new();
-    body.take(MAX + 1).read_to_end(&mut bytes).ok()?;
-    if bytes.len() > MAX as usize {
-        return None;
-    }
-    let mime = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-        "png"
-    } else if bytes.starts_with(&[255, 216, 255]) {
-        "jpeg"
-    } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
-        "webp"
-    } else {
-        return None;
-    };
+fn fetch(client: &network::Http, env: &mut JNIEnv, url: &str) -> Option<String> {
+    let (_, bytes) = client.fetch(url).ok()?;
+    let mime = network::image_format(&bytes)?;
     let size = env.with_local_frame(16, |env| -> Result<(i32, i32)> {
         let array = env.byte_array_from_slice(&bytes)?;
         let opts = env.new_object("android/graphics/BitmapFactory$Options", "()V", &[])?;
@@ -81,6 +55,63 @@ fn fetch(client: &Client, env: &mut JNIEnv, url: &str) -> Option<String> {
     };
     if w < 1 || h < 1 || w > 4096 || h > 4096 || i64::from(w) * i64::from(h) > 4000000 {
         return None;
+    }
+    // Inline images are shown in a local document. Never pass an 8 MiB
+    // provider image through JNI again on every navigation key.
+    if bytes.len() > 128 * 1024 || w.max(h) > 960 {
+        let thumb = env.with_local_frame(20, |env| -> Result<Vec<u8>> {
+            let array = env.byte_array_from_slice(&bytes)?;
+            let opts = env.new_object("android/graphics/BitmapFactory$Options", "()V", &[])?;
+            let mut sample = 1;
+            while w.max(h) / sample > 512 {
+                sample *= 2;
+            }
+            env.set_field(&opts, "inSampleSize", "I", sample.into())?;
+            let bitmap = env
+                .call_static_method(
+                    "android/graphics/BitmapFactory",
+                    "decodeByteArray",
+                    "([BIILandroid/graphics/BitmapFactory$Options;)Landroid/graphics/Bitmap;",
+                    &[
+                        (&array).into(),
+                        0.into(),
+                        (bytes.len() as i32).into(),
+                        (&opts).into(),
+                    ],
+                )?
+                .l()?;
+            if bitmap.is_null() {
+                return Ok(vec![]);
+            }
+            let codec = env
+                .get_static_field(
+                    "android/graphics/Bitmap$CompressFormat",
+                    "WEBP",
+                    "Landroid/graphics/Bitmap$CompressFormat;",
+                )?
+                .l()?;
+            let out = env.new_object("java/io/ByteArrayOutputStream", "()V", &[])?;
+            let ok = env
+                .call_method(
+                    &bitmap,
+                    "compress",
+                    "(Landroid/graphics/Bitmap$CompressFormat;ILjava/io/OutputStream;)Z",
+                    &[(&codec).into(), 78.into(), (&out).into()],
+                )?
+                .z()?;
+            env.call_method(&bitmap, "recycle", "()V", &[])?;
+            if !ok {
+                return Ok(vec![]);
+            }
+            let bytes = env.call_method(&out, "toByteArray", "()[B", &[])?.l()?;
+            env.convert_byte_array(jni::objects::JByteArray::from(bytes))
+        });
+        let Ok(bytes) = thumb else {
+            let _ = env.exception_clear();
+            return None;
+        };
+        return (!bytes.is_empty() && bytes.len() <= 128 * 1024)
+            .then(|| format!("data:image/webp;base64,{}", STANDARD.encode(bytes)));
     }
     Some(format!(
         "data:image/{mime};base64,{}",
@@ -128,7 +159,7 @@ impl App {
                     consider(&b.catalog.items[i]);
                 }
             }
-            Some((Page::Dock, slot)) => {
+            Some((Page::Dock | Page::Quick, slot)) => {
                 if let Some(tile) = self.bar.tiles.get(slot.saturating_sub(1)) {
                     for &i in tile.shelf(self.shelf).1 {
                         if let Some(it) = b.catalog.items.get(i) {
@@ -155,16 +186,12 @@ impl App {
         let vm = env.get_java_vm()?;
         let token = Arc::new(AtomicBool::new(false));
         self.images.stop = token.clone();
+        let origin = self.source.as_ref().and_then(network::origin);
         self.images.pending = worker(move || {
             let mut e = vm
                 .attach_current_thread()
                 .map_err(|_| "Images indisponibles.")?;
-            let client = Client::builder()
-                .user_agent("Dock IPTV")
-                .timeout(Duration::from_secs(3))
-                .redirect(Policy::none())
-                .build()
-                .map_err(|_| "Images indisponibles.")?;
+            let client = network::Http::auxiliary(origin, network::IMAGE);
             let mut entries = Vec::new();
             for (id, url) in batch {
                 if token.load(Ordering::Relaxed) {

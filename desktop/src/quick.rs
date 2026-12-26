@@ -1,0 +1,663 @@
+//! The pinned rail stores only catalogue identifiers. Every entry, including
+//! a shortcut to an episode, goes through the active profile before display.
+use super::*;
+use egui::{vec2, Align2, Rect, Sense, Stroke, StrokeKind};
+use personal::{Person, Shelf};
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Destination {
+    Title(usize),
+    Episode(usize, String),
+    Resume(usize, String),
+    Folder(usize),
+    List(usize),
+    More,
+    Up,
+    Page,
+}
+#[derive(Clone, Debug)]
+pub struct Entry {
+    dest: Destination,
+    title: String,
+    logo: String,
+    badge: String,
+    progress: f32,
+    symbol: Option<usize>,
+    pinned: Option<usize>,
+}
+impl Entry {
+    fn new(dest: Destination, title: &str) -> Self {
+        Self {
+            dest,
+            title: title.into(),
+            logo: String::new(),
+            badge: String::new(),
+            progress: 0.,
+            symbol: None,
+            pinned: None,
+        }
+    }
+    pub fn label(&self) -> &str {
+        &self.title
+    }
+    pub fn paint(&self, art: &mut art::Art, p: &egui::Painter, r: Rect, hover: bool, theme: usize) {
+        let round = r.width() * 0.26;
+        let folder = matches!(self.dest, Destination::Folder(_) | Destination::More);
+        let shade = if folder {
+            Color::from_rgb(118, 84, 21)
+        } else {
+            Color::from_rgb(28, 66, 79)
+        };
+        p.rect_filled(r, round, shade);
+        if let Some(idx) = self.symbol {
+            if let Some(tex) = art.symbol(p.ctx(), 43 + idx) {
+                art::paint(p, r.shrink(round * 0.68), tex, false);
+            } else {
+                let initials: String = art::FOLDERS[idx].1.chars().take(2).collect();
+                p.text(
+                    r.center(),
+                    Align2::CENTER_CENTER,
+                    initials,
+                    chrome::bold(r.width() * 0.32),
+                    Color::WHITE,
+                );
+            }
+        } else if folder && (10..=14).contains(&theme) {
+            retro::paint(p, r, theme, 7, hover)
+        } else if let Some((id, size)) = art.get(p.ctx(), &self.logo) {
+            let ratio = r.size() / size;
+            p.add(
+                egui::epaint::RectShape::filled(r, round, Color::WHITE).with_texture(
+                    id,
+                    Rect::from_center_size(egui::pos2(0.5, 0.5), ratio / ratio.max_elem()),
+                ),
+            );
+        } else if let Some(icon) = art.symbol(p.ctx(), if folder { 39 } else { 26 }) {
+            art::paint(p, r.shrink(round * 0.68), icon, false);
+        }
+        p.rect_stroke(
+            r,
+            round,
+            Stroke::new(
+                if hover { 2. } else { 1. },
+                if hover {
+                    Color::WHITE
+                } else {
+                    Color::from_white_alpha(21)
+                },
+            ),
+            StrokeKind::Inside,
+        );
+        if !self.badge.is_empty() {
+            let g = p.layout_no_wrap(
+                self.badge.clone(),
+                chrome::bold((r.width() * 0.21).max(10.)),
+                Color::BLACK,
+            );
+            let pill =
+                Rect::from_center_size(r.right_top() + vec2(-4., 4.), g.size() + vec2(8., 3.));
+            p.rect_filled(pill, round, Color::GOLD);
+            p.galley(pill.center() - g.size() * 0.5, g, Color::BLACK);
+        }
+        if self.progress > 0. {
+            let area = Rect::from_min_size(r.left_bottom() - vec2(0., 2.), vec2(r.width(), 4.));
+            p.rect_filled(area, 2., Color::from_black_alpha(155));
+            p.rect_filled(
+                Rect::from_min_size(area.min, vec2(area.width() * self.progress, 4.)),
+                2.,
+                Color::from_rgb(247, 131, 25),
+            );
+        }
+    }
+}
+#[derive(Default)]
+pub struct Rail {
+    pub visible: Vec<Entry>,
+    more: Vec<Entry>,
+    path: Vec<Destination>,
+    pages: Vec<usize>,
+    cursor: usize,
+    pub chosen: Option<usize>,
+    pub manage: Option<usize>,
+    opened: Option<Instant>,
+    drag: Option<usize>,
+}
+impl Rail {
+    pub fn open(&self) -> bool {
+        !self.path.is_empty()
+    }
+    pub fn close(&mut self) {
+        self.path.clear();
+        self.pages.clear();
+        self.cursor = 0;
+    }
+    fn up(&mut self) {
+        self.path.pop();
+        self.pages.pop();
+        self.cursor = 0;
+    }
+    fn enter(&mut self, d: Destination) {
+        if self.path.len() < 5 {
+            self.path.push(d);
+            self.pages.push(0);
+            self.opened = Some(Instant::now());
+            self.cursor = 0;
+        }
+    }
+    fn fill(
+        &mut self,
+        mut pins: Vec<Entry>,
+        mut recent: Vec<Entry>,
+        folders: Vec<Entry>,
+        capacity: usize,
+    ) {
+        self.more.clear();
+        let spare = capacity.saturating_sub(recent.len() + folders.len());
+        self.visible = if pins.len() + folders.len() + recent.len() <= capacity {
+            pins
+        } else {
+            let mut left = pins.split_off(spare.saturating_sub(1).min(pins.len()));
+            let remaining = capacity.saturating_sub(pins.len() + 1);
+            let keep = folders.len().min(remaining);
+            let mut folders = folders;
+            let lost = folders.split_off(keep);
+            left.extend(lost);
+            if recent.len() > remaining - keep {
+                left.extend(recent.split_off(remaining - keep))
+            }
+            let mut more = Entry::new(Destination::More, "Autres");
+            if let Some(first) = left.first() {
+                more.logo = first.logo.clone()
+            }
+            more.badge = left.len().to_string();
+            self.more = left;
+            pins.push(more);
+            pins.extend(recent);
+            pins.extend(folders);
+            self.visible = pins;
+            return;
+        };
+        self.visible.append(&mut recent);
+        self.visible.extend(folders);
+    }
+}
+impl Person {
+    pub fn valid_parent(&self, title: &str, parent: &str) -> bool {
+        let mut current = parent;
+        let mut depth = 1;
+        while !current.is_empty() {
+            if depth >= 4 || current == title {
+                return false;
+            }
+            let Some(s) = self.shelves.iter().find(|s| s.dock && s.title == current) else {
+                return false;
+            };
+            current = &s.parent;
+            depth += 1;
+        }
+        // Moving a folder moves its entire subtree.
+        for s in &self.shelves {
+            let mut from = &s.parent;
+            for height in 1..=4 {
+                if from.is_empty() {
+                    break;
+                }
+                if from == title {
+                    if depth + height > 4 {
+                        return false;
+                    }
+                    break;
+                }
+                let Some(next) = self.shelves.iter().find(|sh| sh.title == *from) else {
+                    break;
+                };
+                from = &next.parent;
+            }
+        }
+        true
+    }
+    pub fn move_shelf(&mut self, n: usize, parent: String) -> bool {
+        if !self
+            .shelves
+            .get(n)
+            .is_some_and(|s| self.valid_parent(&s.title, &parent))
+        {
+            return false;
+        }
+        self.shelves[n].parent = parent;
+        true
+    }
+    pub fn rename_shelf(&mut self, n: usize, title: &str) -> bool {
+        let title = title.trim();
+        if title.is_empty()
+            || title.chars().count() > 60
+            || title.contains("://")
+            || self.shelves.iter().any(|s| s.title == title)
+        {
+            return false;
+        }
+        let Some(s) = self.shelves.get_mut(n) else {
+            return false;
+        };
+        let old = std::mem::replace(&mut s.title, title.to_string());
+        for sub in &mut self.shelves {
+            if sub.parent == old {
+                sub.parent = title.into();
+            }
+        }
+        true
+    }
+}
+impl Dock {
+    fn title_entry(&self, id: &str, resume: bool) -> Option<Entry> {
+        let parent = id.split_once(":episode:").map_or(id, |(s, _)| s);
+        let i = *self.desk.by_id.get(parent)?;
+        let it = self.catalog.items.get(i)?;
+        if !self.desk.person.permits(it) {
+            return None;
+        }
+        let dest = if resume {
+            Destination::Resume(i, id.into())
+        } else if parent != id {
+            Destination::Episode(i, id.into())
+        } else {
+            Destination::Title(i)
+        };
+        let mut e = Entry::new(dest, self.desk.person.caption(it));
+        e.logo = it.logo.clone();
+        if parent != id {
+            e.badge = self
+                .desk
+                .person
+                .episode_labels
+                .get(id)
+                .cloned()
+                .unwrap_or_else(|| "Ép.".into());
+        }
+        if let Some(b) = self.lib.history.get(id).filter(|_| self.lib.resume(id) > 0) {
+            e.progress = b.at as f32 / b.length.max(1) as f32;
+        }
+        Some(e)
+    }
+    fn folder_entry(&self, i: usize, s: &Shelf) -> Entry {
+        let mut e = Entry::new(Destination::Folder(i), &s.title);
+        let children = self
+            .desk
+            .person
+            .shelves
+            .iter()
+            .filter(|sh| sh.dock && sh.parent == s.title)
+            .count();
+        let items = s.items.iter().filter_map(|id| self.title_entry(id, false));
+        let mut total = children;
+        for it in items {
+            if e.logo.is_empty() {
+                e.logo = it.logo;
+            }
+            total += 1;
+        }
+        e.symbol = art::FOLDERS.iter().position(|f| s.symbol == f.0);
+        e.badge = total.to_string();
+        e
+    }
+    pub fn refresh_rail(&mut self) {
+        let person = &self.desk.person;
+        let pins = person
+            .pinned
+            .iter()
+            .enumerate()
+            .filter_map(|(index, id)| {
+                let mut e = self.title_entry(id, false)?;
+                e.pinned = Some(index);
+                Some(e)
+            })
+            .collect();
+        let folders = person
+            .shelves
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| {
+                s.dock
+                    && (s.parent.is_empty()
+                        || !person.shelves.iter().any(|a| a.dock && a.title == s.parent))
+            })
+            .map(|(i, s)| self.folder_entry(i, s))
+            .collect();
+        let mut recent = vec![];
+        if !self.desk.home.recent_off {
+            let mut ids: Vec<_> = self
+                .lib
+                .history
+                .iter()
+                .map(|(id, b)| (id, b.seen))
+                .collect();
+            ids.sort_by_key(|(_, t)| std::cmp::Reverse(*t));
+            let mut resume = false;
+            for (id, _) in ids {
+                if person.pinned.contains(id) && self.lib.resume(id) == 0 {
+                    continue;
+                }
+                let live_resume = !resume && self.lib.resume(id) > 0;
+                if let Some(e) = self.title_entry(id, live_resume) {
+                    if live_resume {
+                        recent.insert(0, e);
+                        resume = true
+                    } else if recent.len() < 3 + resume as usize {
+                        recent.push(e);
+                    }
+                    if recent.len() == 4 {
+                        break;
+                    }
+                }
+            }
+        }
+        self.desk.rail.fill(pins, recent, folders, 6);
+    }
+    fn open_entry(&mut self, ctx: &Context, d: Destination) {
+        match d {
+            Destination::Folder(_) | Destination::More => {
+                self.desk.rail.enter(d);
+                return;
+            }
+            Destination::Up => {
+                self.desk.rail.up();
+                return;
+            }
+            Destination::Page => {
+                if let Some(page) = self.desk.rail.pages.last_mut() {
+                    *page += 1;
+                }
+                self.desk.rail.cursor = 0;
+                return;
+            }
+            _ => {}
+        }
+        let resume_action = matches!(d, Destination::Resume(_, _));
+        self.desk.rail.close();
+        match d {
+            Destination::Title(i) => self.show_title(ctx, i),
+            Destination::List(i) => self.open_shelf(i),
+            Destination::Episode(i, id) | Destination::Resume(i, id)
+                if id.contains(":episode:") =>
+            {
+                let resume = self.lib.resume(&id) > 0;
+                self.select(ctx, i);
+                self.series.target = Some((id, resume_action && resume));
+            }
+            Destination::Resume(i, id) => {
+                if let Some(it) = self
+                    .catalog
+                    .items
+                    .get(i)
+                    .filter(|it| it.id == id && self.desk.person.permits(it))
+                {
+                    self.watch(ctx, it.clone(), self.lib.resume(&id));
+                }
+            }
+            _ => {}
+        }
+    }
+    pub fn quick_actions(&mut self, ctx: &Context) {
+        if ctx.input(|i| i.pointer.any_released()) {
+            self.desk.rail.drag = None;
+        }
+        let opening = self.desk.rail.chosen.is_some();
+        if let Some(n) = self.desk.rail.chosen.take() {
+            if let Some(e) = self.desk.rail.visible.get(n) {
+                self.open_entry(ctx, e.dest.clone());
+            }
+        }
+        if let Some(n) = self.desk.rail.manage.take() {
+            if let Some(e) = self.desk.rail.visible.get(n) {
+                match &e.dest {
+                    Destination::Title(i) | Destination::Resume(i, _) => self.organise(*i),
+                    Destination::Episode(i, id) => {
+                        let id = id.clone();
+                        self.select(ctx, *i);
+                        self.series.target = Some((id, false));
+                    }
+                    Destination::Folder(_) => {
+                        self.go(6);
+                        self.desk.settings = 3;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let Some(parent) = self.desk.rail.path.last().cloned() else {
+            return;
+        };
+        let (name, mut rows) = match parent {
+            Destination::More => ("Autres".to_string(), self.desk.rail.more.clone()),
+            Destination::Folder(n) => {
+                let Some(s) = self.desk.person.shelves.get(n) else {
+                    self.desk.rail.close();
+                    return;
+                };
+                let mut entries: Vec<_> = self
+                    .desk
+                    .person
+                    .shelves
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, sh)| sh.dock && sh.parent == s.title)
+                    .map(|(i, sh)| self.folder_entry(i, sh))
+                    .collect();
+                entries.extend(s.items.iter().filter_map(|id| self.title_entry(id, false)));
+                entries.push(Entry::new(Destination::List(n), "Ouvrir la liste entière"));
+                (s.title.clone(), entries)
+            }
+            _ => return,
+        };
+        let rail = &mut self.desk.rail;
+        let page = rail.pages.last_mut().unwrap();
+        let pages = rows.len().div_ceil(6).max(1);
+        *page %= pages;
+        let start = (*page * 6).min(rows.len());
+        let mut entries: Vec<_> = rows.drain(start..).take(6).collect();
+        if rail.path.len() > 1 {
+            entries.insert(0, Entry::new(Destination::Up, "‹  Dossier précédent"))
+        }
+        if pages > 1 {
+            entries.push(Entry::new(
+                Destination::Page,
+                &format!("Page suivante   {} / {pages}", *page + 1),
+            ))
+        }
+        let k = chrome::unit(ctx.screen_rect().size());
+        let key = |key| !opening && ctx.input(|i| i.key_pressed(key));
+        if key(Key::Escape) || key(Key::ArrowLeft) {
+            rail.up();
+            return;
+        }
+        let dx = key(Key::ArrowDown) as isize - key(Key::ArrowUp) as isize;
+        rail.cursor =
+            (rail.cursor as isize + dx).rem_euclid(entries.len().max(1) as isize) as usize;
+        let mut action = None;
+        let age = rail.opened.map_or(1., |t| t.elapsed().as_secs_f32());
+        let popup = egui::Modal::new(egui::Id::new("dock-folder"))
+            .frame(egui::Frame::NONE)
+            .show(ctx, |ui| {
+                let width = 460. * k;
+                ui.set_width(width);
+                ui.horizontal(|ui| {
+                    if ui.button("‹ Retour").clicked() {
+                        action = Some(Destination::Up);
+                    }
+                    ui.heading(&name);
+                });
+                for (j, e) in entries.iter().enumerate() {
+                    let (id, r) = ui.allocate_space(vec2(width, 76. * k));
+                    let ratio = if self.desk.person.still {
+                        1.
+                    } else {
+                        ((age - j as f32 * 0.025) * 6.).clamp(0., 1.)
+                    };
+                    if ratio < 1. {
+                        ctx.request_repaint()
+                    }
+                    let r = r.translate(vec2(
+                        ((entries.len() - j) as f32 * 0.4).sin() * 32. * k,
+                        (1. - ratio) * 40. * k,
+                    ));
+                    let response = ui.interact(r, id, Sense::click());
+                    let on = response.hovered() || rail.cursor == j;
+                    let p = ui.painter();
+                    p.rect(
+                        r,
+                        17. * k,
+                        Color::from_black_alpha(220),
+                        Stroke::new(
+                            if on { 2. } else { 1. },
+                            if on {
+                                MINT
+                            } else {
+                                Color::from_white_alpha(12)
+                            },
+                        ),
+                        StrokeKind::Inside,
+                    );
+                    let tile = Rect::from_center_size(
+                        r.left_center() + vec2(39., 0.) * k,
+                        Vec2::splat(56. * k),
+                    );
+                    e.paint(&mut self.desk.art, p, tile, on, 0);
+                    let title = truncate(&e.title, 32);
+                    p.text(
+                        r.left_center() + vec2(83., 0.) * k,
+                        Align2::LEFT_CENTER,
+                        title,
+                        chrome::bold(21. * k),
+                        Color::WHITE,
+                    );
+                    if response.clicked()
+                        || (j == rail.cursor && (key(Key::Enter) || key(Key::ArrowRight)))
+                    {
+                        action = Some(e.dest.clone())
+                    }
+                }
+            });
+        if popup.should_close() {
+            rail.close()
+        }
+        if let Some(d) = action {
+            self.open_entry(ctx, d)
+        }
+    }
+}
+fn truncate(s: &str, n: usize) -> String {
+    if s.chars().count() > n {
+        format!("{}…", s.chars().take(n - 1).collect::<String>())
+    } else {
+        s.into()
+    }
+}
+impl desk::Desk {
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_extra(
+        &mut self,
+        ui: &mut Ui,
+        n: usize,
+        tile: Rect,
+        theme: usize,
+        p: &egui::Painter,
+        hero: bool,
+        liquid: bool,
+    ) {
+        let Some(e) = self.rail.visible.get(n) else {
+            return;
+        };
+        let idx = self.home.order.len() + n;
+        let r = tile.expand(tile.width() * 0.13);
+        let response = ui
+            .interact(r, ui.id().with(("rail", idx)), Sense::click_and_drag())
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        let hover = response.hovered() || self.keys && self.bar && self.focus == idx;
+        if response.clicked() {
+            self.rail.chosen = Some(n)
+        }
+        if response.secondary_clicked() {
+            self.rail.manage = Some(n)
+        }
+        if response.hovered() && !self.keys {
+            self.focus = idx;
+            self.bar = true;
+        }
+        if let Some(pin) = e.pinned.filter(|&pin| pin < self.person.pinned.len()) {
+            if response.drag_started() {
+                self.rail.drag = Some(pin)
+            }
+            if ui.input(|k| {
+                k.pointer.any_released() && k.pointer.hover_pos().is_some_and(|pos| r.contains(pos))
+            }) {
+                if let Some(from) = self
+                    .rail
+                    .drag
+                    .take()
+                    .filter(|&i| i < self.person.pinned.len())
+                {
+                    self.person.pinned.swap(from, pin);
+                    self.changed = true;
+                }
+            }
+        }
+        let tile = if !liquid && hover && !self.person.still {
+            tile.expand(tile.width() * 0.08)
+        } else {
+            tile
+        };
+        e.paint(&mut self.art, p, tile, hover, theme);
+        if !liquid {
+            p.text(
+                tile.center_bottom() + vec2(0., tile.height() * 0.26),
+                Align2::CENTER_CENTER,
+                truncate(&e.title, if hero { 10 } else { 9 }),
+                chrome::bold((tile.width() * if hero { 0.20 } else { 0.23 }).max(9.)),
+                Color::WHITE,
+            );
+        }
+        if response.hovered() {
+            response.on_hover_text(&e.title);
+        }
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn four_levels_allowed_cycles_and_fifth_rejected() {
+        let mut d = desk::Desk::default();
+        for (name, parent) in [("A", ""), ("B", "A"), ("C", "B"), ("D", "C"), ("E", "")] {
+            d.new_shelf(name, true, "", parent.into()).unwrap();
+        }
+        assert!(d.new_shelf("too deep", true, "", "D".into()).is_err());
+        assert!(!d.person.move_shelf(0, "B".into()));
+        assert!(!d.person.move_shelf(0, "E".into()));
+        assert!(d.person.move_shelf(1, "E".into()));
+        assert!(d.person.rename_shelf(4, "new parent"));
+        assert_eq!(d.person.shelves[1].parent, "new parent");
+        assert!(!d.person.rename_shelf(3, "B"));
+    }
+    #[test]
+    fn overflow_and_profile_limits() {
+        let mut d = Dock::default();
+        for n in 0..12 {
+            let id = format!("title-{n}");
+            d.desk.person.pinned.push(id.clone());
+            d.catalog.items.push(Item {
+                id,
+                ..Default::default()
+            });
+        }
+        d.desk.index(&d.catalog);
+        d.refresh_rail();
+        assert_eq!(d.desk.rail.visible.len(), 6);
+        assert_eq!(d.desk.rail.more.len(), 7);
+        d.desk.person.child = true;
+        d.desk.person.allowed.insert("title-3".into());
+        d.refresh_rail();
+        assert_eq!(d.desk.rail.visible.len(), 1);
+        assert!(d.desk.rail.more.is_empty());
+        assert!(d.title_entry("title-4:episode:3", false).is_none());
+        assert!(d.title_entry("title-3:episode:3", false).is_some());
+    }
+}

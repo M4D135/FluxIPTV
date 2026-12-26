@@ -305,6 +305,7 @@ impl Tv {
         );
         center(spine);
         v!(spine,"setTransform:",Scale=>Scale{a:0.,b:-1.,c:1.,d:0.,tx:0.,ty:0.});
+        self.hit(rect(1211., 69., 428., 600.), 950, "Examiner le boîtier 3D");
         self.desk.season_start = strip_first(index, 0, self.desk.seasons.len(), 8);
         self.glyph(
             rect(42., 703., 46., 47.),

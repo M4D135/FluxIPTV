@@ -381,3 +381,86 @@ fn glass_cells_never_collide_for_any_position_or_pin_count() {
         }
     }
 }
+#[test]
+fn software_retry_preserves_route_and_cannot_loop() {
+    let mut routes = Routes::new(&["a".into(), "b".into()], true, 3);
+    assert!(!routes.retry_software());
+    assert_eq!(routes.pop(), Some(("a".to_owned(), true)));
+    assert!(routes.retry_software());
+    assert!(routes.software());
+    assert_eq!(routes.pop(), Some(("a".to_owned(), true)));
+    assert!(!routes.retry_software());
+    assert_eq!(routes.pop(), Some(("a".to_owned(), false)));
+    assert_eq!(routes.pop(), Some(("b".to_owned(), true)));
+    assert!(!routes.retry_software());
+    assert_eq!(routes.pop(), Some(("b".to_owned(), false)));
+    assert!(!routes.more());
+}
+#[test]
+fn portable_preserves_a_series_shortcut_and_the_next_unplayed_episode() {
+    let source = dock_core::Source::Xtream {
+        server: "https://example.invalid".into(),
+        username: "demo".into(),
+        password: "local".into(),
+    };
+    let scope = source.id();
+    let series = Item {
+        kind: Kind::Series,
+        id: format!("{scope}:series:25"),
+        ..Default::default()
+    };
+    let catalog = Catalog {
+        items: vec![series.clone()],
+        guide_url: None,
+    };
+    let ep = |i| Item {
+        kind: Kind::Episode,
+        id: format!("{}:episode:{i}", series.id),
+        ..Default::default()
+    };
+    let index = Index::from_catalog(&catalog, &scope);
+    let series_id = &index.keys[0];
+    let mut lib = Library::default();
+    let pinned = item_key(&scope, &ep(14));
+    let next = item_key(&scope, &ep(33));
+    lib.remember_episode(Some(&source), &ep(14));
+    lib.remember_episode(Some(&source), &ep(33));
+    lib.toggle_pin(series_id.clone());
+    lib.episode_pins.insert(series_id.clone(), pinned.clone());
+    lib.last_episode.insert(series_id.clone(), next.clone());
+    lib.recent.push(series_id.clone());
+    lib.record(&pinned, 36., 500., 1700000000);
+    let raw = backup::export(&lib, Some(&source), &catalog, &scope, &index, 1700000000).unwrap();
+    assert!(raw.contains(":episode-25-14") && raw.contains(":episode-25-33"));
+    assert!(!raw.contains(".invalid") && !raw.contains("unresolved"));
+    let (mut second, skipped) =
+        backup::restore(raw.as_bytes(), Some(&source), &catalog, &scope, &index).unwrap();
+    assert_eq!(skipped, 0);
+    assert_eq!(second.episode_pins[series_id], pinned);
+    assert_eq!(second.last_episode[series_id], next);
+    assert_eq!(second.data.resume(&pinned), 36000);
+    assert_eq!(second.recent, std::slice::from_ref(series_id));
+    second.clear_history();
+    assert!(second.episode_refs.contains_key(&pinned));
+    assert!(!second.episode_refs.contains_key(&next));
+}
+#[test]
+fn compressed_snapshot_roundtrips_old_settings_and_rejects_bad_data() {
+    let mut lib = Library::default();
+    lib.settings.liquid_glass = true;
+    lib.settings.catalog_frequency = catalog_cache::Frequency::ThreeDays;
+    lib.record("m", 210., 400., 80);
+    let json = serde_json::to_string(&lib).unwrap();
+    let mut packed = backup::pack(&json).unwrap();
+    assert!(packed.len() < json.len());
+    let restored = Library::from_json(&backup::unpack(&packed).unwrap()).unwrap();
+    assert_eq!(restored.data.resume("m"), 210000);
+    assert!(restored.settings.liquid_glass);
+    assert_eq!(
+        restored.settings.catalog_frequency,
+        catalog_cache::Frequency::ThreeDays
+    );
+    packed.pop();
+    assert!(backup::unpack(&packed).is_none());
+    assert!(backup::pack(&"x".repeat(dock_core::portable::LIMIT + 1)).is_none());
+}

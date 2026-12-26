@@ -182,8 +182,8 @@ impl App {
                         let count = self.list.items.iter().filter(|it| it.kind == k).count();
                         if count > 0 {
                             line.push(format!(
-                                "{count} {label}{}",
-                                if count == 1 { "" } else { "s" }
+                                "{count} {}",
+                                tr(&format!("{label}{}", if count == 1 { "" } else { "s" }))
                             ))
                         }
                     }
@@ -256,7 +256,7 @@ impl App {
                     &screen,
                     "opt-lang",
                     "Langue de l’interface",
-                    &[("fr", "Français"), ("en", "English")],
+                    &[("system", "Système"), ("fr", "Français"), ("en", "English")],
                     &pref.lang,
                 );
                 dropdown(
@@ -314,6 +314,38 @@ impl App {
                 attr(&duration, "min", "0");
                 attr(&duration, "max", "1440");
                 button(&home, "home-edit", "Choisir et ordonner les rubriques");
+                if self.admin() {
+                    let ext = panel(&root, "Fiches et bandes-annonces");
+                    checkbox(
+                        &ext,
+                        "opt-online-facts",
+                        "Compléter les fiches et les épisodes en ligne",
+                        pref.online_facts,
+                    );
+                    checkbox(
+                        &ext,
+                        "opt-online-clips",
+                        "Chercher des bandes-annonces en ligne",
+                        pref.online_clips,
+                    );
+                    append(&ext,"small",&tr("Selon vos choix, le titre, l’année, les identifiants publics et la distribution peuvent être envoyés à Wikimédia, TVmaze, KinoCheck, iTunes Store, Internet Archive et, avec votre clé, TMDB. Les identifiants IPTV restent privés."));
+                    field(
+                        &ext,
+                        "tmdb-session",
+                        "Clé TMDB facultative pour cette session",
+                        "password",
+                        "",
+                    );
+                    button(
+                        &ext,
+                        "set-tmdb",
+                        if self.tmdb_session.is_empty() {
+                            "Activer TMDB"
+                        } else {
+                            "Remplacer la clé ou laisser vide pour effacer"
+                        },
+                    );
+                }
             }
             2 => {
                 let display = panel(&root, "Graphismes");
@@ -330,7 +362,7 @@ impl App {
                     ],
                     &pref.delay.to_string(),
                 );
-                append(&display,"small","Seule la chaîne sélectionnée est ouverte, puis la connexion se ferme dès que vous quittez la vignette.");
+                append(&display,"small",&tr("Seule la chaîne sélectionnée est ouverte, puis la connexion se ferme dès que vous quittez la vignette."));
                 checkbox(&display, "opt-fluid", "Mode fluide", pref.fluid);
                 checkbox(
                     &display,
@@ -424,15 +456,10 @@ impl App {
                     pref.remote,
                 );
                 for (action, title) in events::ACTIONS {
-                    let key = pref
-                        .bindings
-                        .iter()
-                        .find(|(k, v)| k.starts_with(&format!("{}:", pref.device)) && *v == action)
-                        .map(|(k, _)| k.split_once(':').unwrap().1)
-                        .unwrap_or("…");
+                    let key = remote::label(remote::effective(&pref, action));
                     let line = row(&remote);
                     append(&line, "span", &tr(title)).set_class_name("grow");
-                    button(&line, &format!("bind-{action}"), key);
+                    button(&line, &format!("bind-{action}"), &key);
                 }
                 button(&remote, "reset-bindings", "Réinitialiser les touches");
                 let help = panel(&root, "Raccourcis");
@@ -447,7 +474,7 @@ impl App {
                     "F · Plein écran     M · Muet",
                     "Échap · Retour",
                 ] {
-                    append(&help, "p", s);
+                    append(&help, "p", &tr(s));
                 }
             }
             5 => {
@@ -534,9 +561,9 @@ impl App {
                     ],
                     &pref.connection.live_minutes.to_string(),
                 );
-                append(&play,"small","Le retour en arrière dépend de la mémoire, du format et de la fenêtre disponible sur le serveur.");
+                append(&play,"small",&tr("Le retour en arrière dépend de la mémoire, du format et de la fenêtre disponible sur le serveur."));
                 checkbox(&play, "opt-next", "Enchaîner les épisodes", pref.auto_next);
-                append(&play,"small","Le format et les pistes disponibles dépendent du flux et du navigateur. Les filtres sont suspendus si trop d’images se perdent.");
+                append(&play,"small",&tr("Le format et les pistes disponibles dépendent du flux et du navigateur. Les filtres sont suspendus si trop d’images se perdent."));
             }
             7 => {
                 let play = panel(&root, "Pistes et volume");
@@ -577,7 +604,7 @@ impl App {
                     ],
                     &langs.subtitle_mode,
                 );
-                append(&play,"small","Ces préférences sont appliquées aux pistes que le navigateur ou le décodeur expose.");
+                append(&play,"small",&tr("Ces préférences sont appliquées aux pistes que le navigateur ou le décodeur expose."));
             }
             6 => {
                 let network = panel(&root, "Profils réseau");
@@ -666,9 +693,11 @@ impl App {
                         &account,
                         "p",
                         &format!(
-                            "{} titres · {} à {}",
+                            "{} {} · {} {} {}",
                             self.ids.len(),
+                            tr("titres"),
                             local_time(stamp, true),
+                            tr("à"),
                             local_time(stamp, false)
                         ),
                     );
@@ -707,6 +736,15 @@ impl App {
                     "Lire la dernière chaîne à l’ouverture",
                     pref.autoplay,
                 );
+                if self.admin() {
+                    checkbox(
+                        &account,
+                        "opt-online-logos",
+                        "Chercher les logos manquants sur tv-logos",
+                        pref.online_logos,
+                    );
+                    append(&account,"small",&tr("Seuls les noms publics des chaînes affichées et leur pays sont transmis à GitHub."));
+                }
                 checkbox(
                     &account,
                     "opt-logos",
@@ -720,7 +758,7 @@ impl App {
                 append(
                     &tools,
                     "p",
-                    &format!("{count} lectures enregistrées pour {}", user.name),
+                    &format!("{count} {} {}", tr("lectures enregistrées pour"), user.name),
                 );
                 let line = row(&tools);
                 for (id, name) in [
@@ -771,7 +809,7 @@ impl App {
                         "Importer une sauvegarde",
                         ".json,application/json",
                     );
-                    append(&profiles,"small","Sauvegarde personnelle v1. Aucune source, clé ou donnée de verrouillage n’est exportée.");
+                    append(&profiles,"small",&tr("Sauvegarde personnelle v1. Aucune source, clé ou donnée de verrouillage n’est exportée."));
                 }
                 let line = row(&profiles);
                 button(&line, "clear-history", "Effacer l’historique").set_class_name("danger");
@@ -781,7 +819,7 @@ impl App {
                 append(
                     &diagnosis,
                     "p",
-                    "WebAssembly · HTML5 · Media Source Extensions",
+                    &tr("WebAssembly · HTML5 · Media Source Extensions"),
                 );
                 append(
                     &diagnosis,
@@ -790,6 +828,19 @@ impl App {
                 );
                 button(&diagnosis, "diagnostic", "Diagnostic de lecture");
                 button(&diagnosis, "licenses", "Licences des décodeurs intégrés");
+                if self.admin() {
+                    button(&diagnosis, "versions-check", "Vérifier les mises à jour");
+                    with_id(
+                        &diagnosis,
+                        "p",
+                        "versions-status",
+                        &format!(
+                            "{} · {}",
+                            tr("Version Web de référence"),
+                            release::REFERENCE
+                        ),
+                    );
+                }
             }
         }
     }
@@ -811,6 +862,9 @@ impl App {
             "opt-wait" => pref.wait_play = checked,
             "opt-back" => pref.back_dock = s == "bar",
             "opt-preview" => pref.delay = s.parse().unwrap_or(0),
+            "opt-online-logos" if admin => pref.online_logos = checked,
+            "opt-online-facts" if admin => pref.online_facts = checked,
+            "opt-online-clips" if admin => pref.online_clips = checked,
             "opt-volume" => pref.volume = s.parse::<u8>().unwrap_or(80).min(100),
             "opt-wall" => pref.backdrop = s,
             "opt-device" => pref.device = s,
@@ -869,6 +923,12 @@ impl App {
                     .subtitle_mode = s
             }
             _ => return,
+        }
+        if matches!(
+            id,
+            "opt-online-facts" | "opt-online-clips" | "opt-lang" | "opt-logos"
+        ) {
+            self.reset_public()
         }
         self.save();
         self.apply_style();
@@ -1025,6 +1085,8 @@ impl App {
         self.clear_selection();
         self.pending = None;
         close();
+        self.tmdb_session.clear();
+        self.reset_public();
         self.family.active = i;
         self.save();
         self.apply_style();
@@ -1107,17 +1169,25 @@ impl App {
                         .map_err(|_| "Le fichier n’est pas un JSON en UTF-8.".to_owned())
                 })
                 .and_then(|s| Family::restore(&s).map_err(String::from));
+            let mut stored = Vec::new();
+            if result.is_ok() {
+                for slot in ["1", "2", "3", "4"] {
+                    if let Some(alias) = vault::saved_alias(slot).await {
+                        stored.push((slot, alias));
+                    }
+                }
+            }
             update(|a| {
                 if a.admin() && a.me().id == user {
                     match result {
-                        Ok(group) => a.preview(group),
+                        Ok(group) => a.preview(group, stored),
                         Err(e) => status(&e),
                     }
                 }
             });
         })
     }
-    pub fn preview(&mut self, group: Family) {
+    pub fn preview(&mut self, group: Family, stored: Vec<(&str, String)>) {
         let root = dialog("Aperçu de la sauvegarde");
         let children = group.profiles.iter().filter(|p| p.is_child).count();
         let total = group
@@ -1129,32 +1199,46 @@ impl App {
             &root,
             "p",
             &format!(
-                "{} profils · {children} enfants · {total} lectures",
-                group.profiles.len()
+                "{} {} · {children} {} · {total} {}",
+                group.profiles.len(),
+                tr(if group.profiles.len() > 1 {
+                    "profils"
+                } else {
+                    "profil"
+                }),
+                tr(if children == 1 { "enfant" } else { "enfants" }),
+                tr(if total == 1 { "lecture" } else { "lectures" })
             ),
         );
         append(
             &root,
             "p",
-            "Le remplacement efface les profils actuels. Le code parental local reste inchangé.",
+            &tr("Le remplacement efface les profils actuels. Le code parental local reste inchangé."),
         );
-        dropdown(
-            &root,
-            "associate",
-            "Rattacher au catalogue ouvert",
-            &[("", "Ne rien rattacher")],
-            "",
-        );
-        if self.head.is_some() {
-            for a in group.aliases() {
-                add_option("associate", &a, &a)
+        self.pending_sources.clear();
+        let aliases = group.aliases();
+        let active = self.alias().to_owned();
+        for (slot, source) in std::iter::once(("", active)).chain(stored) {
+            if source.is_empty() || self.pending_sources.contains(&source) {
+                continue;
             }
+            let label = if slot.is_empty() {
+                tr("Rattacher au catalogue ouvert")
+            } else {
+                format!("{} {slot}", tr("Rattacher à la source"))
+            };
+            let id = association_id(self.pending_sources.len());
+            dropdown(&root, &id, &label, &[("", "Ne rien rattacher")], "");
+            for a in &aliases {
+                add_option(&id, a, a);
+            }
+            self.pending_sources.push(source);
         }
         with_id(
             &root,
             "p",
             "association-info",
-            "Sans choix explicite, les titres de la source active restent détachés.",
+            &tr("Chaque source non associée reste détachée de son catalogue local."),
         );
         button(&root, "replace", "Remplacer les profils").set_class_name("danger");
         self.pending = Some(group)
@@ -1168,13 +1252,22 @@ impl App {
         let Some(group) = self.pending.clone() else {
             return;
         };
-        match group.paired(self.alias(), &val("associate")) {
+        let bindings = self
+            .pending_sources
+            .iter()
+            .enumerate()
+            .map(|(i, s)| (s.clone(), val(&association_id(i))))
+            .collect::<Vec<_>>();
+        match group.associate(&bindings) {
             Ok(next) => {
                 self.stop();
                 self.clear_selection();
                 let old = std::mem::replace(&mut self.family, next);
                 if self.save() {
                     self.pending = None;
+                    self.pending_sources.clear();
+                    self.tmdb_session.clear();
+                    self.reset_public();
                     close();
                     self.apply_style();
                     self.navigate("home");
@@ -1302,7 +1395,7 @@ impl App {
         };
         let key = val("api-key");
         set("api-key", "");
-        let lang = if self.pref().lang == "en" { "en" } else { "fr" };
+        let lang = self.language();
         let is_series = self.list.items[i].kind == Kind::Series;
         cancel(&mut self.detail_task);
         let c = ctrl();
@@ -1368,7 +1461,7 @@ impl App {
             );
         }
         if p.hidden.is_empty() && p.hidden_groups.is_empty() {
-            append(&root, "p", "Aucun titre masqué.");
+            append(&root, "p", &tr("Aucun titre masqué."));
         } else {
             button(&root, "show-all", "Tout afficher");
         }
@@ -1862,6 +1955,17 @@ impl App {
             }
             "edit" => self.edit(),
             "save-details" | "reset-details" => self.save_details(id == "reset-details"),
+            "set-tmdb" if self.admin() => {
+                let key = val("tmdb-session");
+                set("tmdb-session", "");
+                if key.is_empty() || key.len() == 32 && key.bytes().all(|b| b.is_ascii_hexdigit()) {
+                    self.tmdb_session = key;
+                    self.reset_public();
+                    self.settings();
+                } else {
+                    status("Clé TMDB invalide.")
+                }
+            }
             "tmdb" => self.tmdb(),
             "visibility" => self.visibility(),
             "show-all" if self.admin() => {
@@ -1982,5 +2086,12 @@ impl App {
                 }
             }
         }
+    }
+}
+fn association_id(n: usize) -> String {
+    if n == 0 {
+        "associate".into()
+    } else {
+        format!("associate-{n}")
     }
 }

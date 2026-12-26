@@ -38,7 +38,10 @@ pub extern "C" fn play(_: Obj, _: Obj, _: Obj) {
         if !tv.can_navigate() {
             return;
         }
-        if matches!(tv.desk.screen, Panel::Detail | Panel::Episodes) {
+        if matches!(
+            tv.desk.screen,
+            Panel::Detail | Panel::Episodes | Panel::Case
+        ) {
             tv.select(50);
             return;
         }
@@ -96,7 +99,10 @@ pub extern "C" fn hold_ok(_: Obj, _: Obj, g: Obj) {
             if let Some(&id) = tv.layout.list.get((tag - 700) as usize) {
                 tv.open_title(id, false)
             }
-        } else if matches!(tv.desk.screen, Panel::Detail | Panel::Episodes) {
+        } else if matches!(
+            tv.desk.screen,
+            Panel::Detail | Panel::Episodes | Panel::Case
+        ) {
             tv.select(23)
         } else if tag >= 500 {
             if let Some(&id) = tv.desk.quick.get((tag - 500) as usize) {
@@ -244,6 +250,13 @@ impl Tv {
 pub extern "C" fn should_focus(root: Obj, _: Obj, ctx: Obj) -> bool {
     let mut approve = true;
     with_tv(|tv| {
+        if tv.desk.screen == Panel::Case
+            && tv.focused_tag == 950
+            && matches!(send!(ctx,"focusHeading";usize), 4 | 8)
+        {
+            approve = false;
+            return;
+        }
         if !tv.can_navigate() || tv.desk.screen != Panel::Browse {
             return;
         }
@@ -295,9 +308,14 @@ impl Tv {
             .iter()
             .find(|v| v.1 == actual)
             .map_or(0, |v| v.0);
-        let plan = [
-            11, 12, 100, 101, 50, 101, 800, 801, 100, 50, 50, 901, 941, 50, 941,
-        ];
+        let case = arg("--case-focus");
+        let plan: &[isize] = if case {
+            &[11, 12, 100, 101, 50, 950, 950, 951, 958, 953, 950, 101]
+        } else {
+            &[
+                11, 12, 100, 101, 50, 101, 800, 801, 100, 50, 50, 901, 941, 50, 941,
+            ]
+        };
         let stage = self.desk.test_step;
         self.desk.test_step += 1;
         if stage == 0 {
@@ -317,6 +335,23 @@ impl Tv {
             1 => self.select(12),
             2 => self.focus_tag(101),
             3 => self.select(101),
+            4 if case => self.focus_tag(950),
+            5 if case => self.select(950),
+            6 if case => {
+                self.desk.inspector.begin();
+                self.desk.inspector.drag(118., 0.);
+                self.rotate_box(false);
+                assert!(self.desk.inspector.back);
+                self.focus_tag(951)
+            }
+            7 if case => self.focus_tag(958),
+            8 if case => self.focus_tag(953),
+            9 if case => self.select(953),
+            10 if case => self.back(),
+            11 if case => {
+                self.recorded = true;
+                eprintln!("PASS focus natif film, boîtier 3D, rotation, commandes, retour à l’affiche et à la sélection");
+            }
             4 => self.back(),
             5 => self.switch(16),
             6 => self.focus_tag(801),

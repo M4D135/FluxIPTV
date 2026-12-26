@@ -115,6 +115,9 @@ impl Tv {
         }
         if self.desk.assign_dock && self.episode.is_some() {
             let id = item_key(&self.source_id, self.item());
+            if let Some(row) = self.episode.and_then(|n| self.episodes.get(n)) {
+                self.library.remember_episode(self.source.as_ref(), row);
+            }
             self.library.episode_pins.insert(key.clone(), id);
         } else {
             self.library.episode_pins.remove(&key);
@@ -267,8 +270,20 @@ impl Tv {
             283 if !self.library.child => return self.restore_portable(),
             274 if !self.library.child => {
                 if let Some(lib) = vault::defaults("snapshot.v1") {
+                    if lib
+                        .others
+                        .values()
+                        .chain(std::iter::once(&lib.current))
+                        .any(|p| p.child)
+                        && !vault::pin_set()
+                    {
+                        return self
+                            .notice("Créez un code parental avant de restaurer un profil enfant.");
+                    }
+                    if testing() || !lib.save() {
+                        return self.notice("Espace insuffisant. Les profils restent inchangés.");
+                    }
                     self.library = lib;
-                    self.persist();
                     return self.reset_profile();
                 }
                 return self.notice("Aucune sauvegarde valide sur cette Apple TV.");
@@ -281,8 +296,12 @@ impl Tv {
                     self.sources.entries.get(idx).is_some_and(|e| {
                         Some(e.source.id()) == self.source.as_ref().map(Source::id)
                     });
+                let removed = self.sources.entries.get(idx).map(|row| row.source.id());
                 if !self.sources.forget(idx) {
                     return self.notice("Impossible de modifier le trousseau.");
+                }
+                if let Some(id) = removed {
+                    self.storage.cancel(&id);
                 }
                 if active {
                     self.source = None;
@@ -423,7 +442,7 @@ impl Tv {
         }
         self.note.clear();
         if self.library.child
-            && matches!(tag,1..=4|17|60|61|270..=274|280|282|283|290|296|297|362|379)
+            && matches!(tag,1..=4|17|60|61|245|270..=274|280|282|283|290|296|297|362|379)
         {
             self.notice("Passez à un profil adulte pour cette action.");
             return;
@@ -512,6 +531,7 @@ impl Tv {
                 self.draw(53);
             }
             54 => self.guide_request(),
+            950..=959 => self.box_action(tag),
             900..=944 if self.desk.screen == Panel::Episodes => self.clip_action(tag),
             55 | 56 => {
                 let idx = self.desk.clip;
@@ -538,11 +558,22 @@ impl Tv {
             60 => {
                 self.desk.source_edit = None;
                 if let Some(source) = self.source.clone() {
-                    self.load(vault::Saved::new(
-                        self.source_name.clone(),
-                        source,
-                        self.guide_override.clone(),
-                    ))
+                    let entry = self
+                        .sources
+                        .active()
+                        .filter(|v| {
+                            self.save_source
+                                && prior_namespace(&v.source) == prior_namespace(&source)
+                        })
+                        .cloned()
+                        .unwrap_or_else(|| {
+                            vault::Saved::new(
+                                self.source_name.clone(),
+                                source,
+                                self.guide_override.clone(),
+                            )
+                        });
+                    self.refresh(entry)
                 } else {
                     self.demo()
                 }

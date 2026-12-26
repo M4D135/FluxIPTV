@@ -32,7 +32,7 @@ web-sys = {version = "0.3",features = [
     "IdbFactory","IdbDatabase","IdbOpenDbRequest","IdbObjectStore","IdbRequest","IdbTransaction","IdbTransactionMode",
     "ReadableStream","ReadableStreamDefaultReader","HtmlMediaElement","TimeRanges",
     "Storage", "File", "FileList", "Blob", "Response", "Headers", "Request", "RequestInit",
-    "RequestCredentials", "ReferrerPolicy", "HtmlCanvasElement", "CanvasRenderingContext2d"
+    "RequestCredentials", "ReferrerPolicy", "HtmlCanvasElement", "CanvasRenderingContext2d","ImageData","Range"
 ]}
 
 [profile.release]

@@ -64,6 +64,7 @@ pub(super) enum Confirm {
 #[derive(Clone, Copy)]
 pub(super) enum Page {
     Dock,
+    Quick,
     Home,
     Add,
     Sources,
@@ -116,6 +117,7 @@ pub(super) enum Command {
     StartIndex(usize),
     Guide,
     Trailer,
+    SearchFilm,
     Favorite,
     Pin,
     Jump(usize),
@@ -235,7 +237,7 @@ impl App {
         let catalog = !self.root().catalog.items.is_empty();
         use Command::*;
         match page {
-            Page::Dock => {
+            Page::Dock | Page::Quick => {
                 m.head("Dock IPTV", "Menu   Accueil et profils");
                 m.row(
                     if catalog {
@@ -250,7 +252,17 @@ impl App {
                     m.row(&tile.label, tile_action(tile, catalog));
                 }
                 if catalog {
-                    m.selected = self.bar.index(p.dock.focus.as_ref()) + 1;
+                    m.selected = if matches!(page, Page::Quick) {
+                        m.head("Dock", "Retour   Reprendre le catalogue");
+                        let room = if matches!(self.selection.deck, Deck::Folder(_)) {
+                            4
+                        } else {
+                            crate::scene::room(&self.browser)
+                        };
+                        self.bar.index(Some(&Key::Room(room))) + 1
+                    } else {
+                        self.bar.index(p.dock.focus.as_ref()) + 1
+                    };
                 }
             }
             Page::Order => {
@@ -550,14 +562,10 @@ impl App {
                     );
                     m.subtitle = it.group.clone();
                     if let Some(x) = info {
-                        let score = x
-                            .rating
-                            .map(|n| format!("★  {n:.1} / 10"))
-                            .unwrap_or_default();
-                        m.subtitle = format!(
-                            "{}    {}    {}    {}",
-                            x.genre, x.release_date, score, x.director
-                        );
+                        let tags = crate::film::tags(x);
+                        if !tags.is_empty() {
+                            m.subtitle = tags
+                        }
                     }
                     if matches!(page, Page::Text) {
                         let mut content = if spoiler {
@@ -631,6 +639,15 @@ impl App {
                         }
                         if info.is_some_and(|x| x.trailer.is_some()) && adult {
                             m.row("Bande-annonce", Trailer);
+                        } else if adult
+                            && it.kind == Kind::Movie
+                            && !p.settings.private
+                            && self.source.is_some()
+                        {
+                            m.row(
+                                "Rechercher la bande-annonce et la fiche sur Apple",
+                                SearchFilm,
+                            );
                         }
                         if !description.is_empty() || info.is_some() {
                             m.open("Synopsis et distribution", Page::Text);
@@ -880,7 +897,7 @@ impl App {
             }
             Page::About => {
                 m.head(
-                    "Dock IPTV Rust 0.2",
+                    "Dock IPTV Rust 0.2.1",
                     "Décodeur VLC pour ARM sous LGPL. Notices dans assets/licences.",
                 );
                 for s in [
@@ -931,6 +948,9 @@ impl App {
     }
     fn back(&mut self, env: &mut JNIEnv) -> Result<()> {
         if let Some(m) = self.menu.pop() {
+            if matches!(m.page, Page::Quick) {
+                return Ok(());
+            }
             if matches!(m.page, Page::Dock) {
                 self.save();
                 env.call_method(&self.view.activity, "finish", "()V", &[])?;
@@ -1286,6 +1306,7 @@ impl App {
             StartIndex(i) => self.switch_item(env, i)?,
             Guide => self.guide(),
             Trailer => self.trailer(env)?,
+            SearchFilm => self.search_film(),
             Favorite | Pin | Follow | Hide | HideGroup | See | Grant(_) | Save(_) => {
                 if let Some(item) = self.browser.current() {
                     let p = &mut self.house.current;
@@ -1463,6 +1484,12 @@ impl App {
         let Some(m) = self.menu.last_mut() else {
             return Ok(());
         };
+        let key = if matches!(m.page, Page::Quick) {
+            let settings = &self.house.current.settings;
+            remote::in_bar(settings.dock_side, settings.dock_top, key)
+        } else {
+            key
+        };
         let index = m.selected.saturating_sub(1);
         let Some(tile) = self.bar.tiles.get(index) else {
             return Ok(());
@@ -1558,6 +1585,34 @@ impl App {
         }
         true
     }
+    pub(super) fn button(&mut self, env: &mut JNIEnv, code: i32, fresh: bool) -> Result<()> {
+        if let Some(action) = self.bind_key {
+            if !fresh {
+                return Ok(());
+            }
+            if matches!(code, 4 | 111) {
+                self.bind_key = None;
+                self.note.clear();
+            } else if self.house.current.settings.remote.bind(code, action) {
+                self.bind_key = None;
+                self.note = "Télécommande mémorisée".into();
+                self.save();
+                self.rebuild();
+            } else {
+                self.note = "Touche réservée ou six touches déjà associées".into();
+            }
+            return self.draw(env);
+        }
+        let key = if self.entry.is_some() && code != 111 {
+            code
+        } else {
+            self.house.current.settings.remote.map(code)
+        };
+        if !fresh && !matches!(key, 19..=22 | 67 | 89 | 90 | 92 | 93) {
+            return Ok(());
+        }
+        self.key(env, key, fresh)
+    }
     pub(super) fn key(&mut self, env: &mut JNIEnv, key: i32, fresh: bool) -> Result<()> {
         self.note.clear();
         let key = if self.house.current.settings.horizontal
@@ -1593,6 +1648,44 @@ impl App {
             }
             return self.draw(env);
         }
+        if self.entry.is_none() && self.play.is_none() {
+            if matches!(key, remote::HOME..=remote::SETTINGS) {
+                if self.browser.catalog.items.is_empty()
+                    && !matches!(key, remote::HOME | remote::SETTINGS)
+                {
+                    self.push(Page::Add);
+                } else {
+                    match key {
+                        remote::HOME => self.home(),
+                        remote::SETTINGS => self.push(Page::Settings),
+                        n => self.reset((n - remote::LIVE + 1) as usize, Deck::All),
+                    }
+                }
+                return self.draw(env);
+            }
+            if self.menu.is_empty() && !self.browser.episodes {
+                let s = &self.house.current.settings;
+                let b = &self.browser;
+                let at_edge = fresh
+                    && remote::edge(
+                        s.dock_side,
+                        s.dock_top,
+                        key,
+                        b.selected,
+                        b.matches.len(),
+                        crate::scene::lanes(b),
+                    );
+                if key == remote::DOCK || at_edge {
+                    self.shelf = None;
+                    self.push(Page::Quick);
+                    return self.draw(env);
+                }
+                if key == remote::ZONES {
+                    self.push(Page::Facet(0));
+                    return self.draw(env);
+                }
+            }
+        }
         if let Some(editor) = self.entry.as_mut() {
             match editor.remote(key) {
                 EditAction::Continue => {}
@@ -1616,7 +1709,7 @@ impl App {
         } else if self
             .menu
             .last()
-            .is_some_and(|m| matches!(m.page, Page::Dock))
+            .is_some_and(|m| matches!(m.page, Page::Dock | Page::Quick))
         {
             self.dock_key(env, key, fresh)?;
         } else if self.order_key(key) {

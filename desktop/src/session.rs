@@ -32,6 +32,7 @@ pub struct Session {
     pub paused: bool,
     pub message: String,
     pub attempts: u8,
+    pub alternates: Vec<String>,
     pub dragging: Option<u64>,
     pub show_stats: bool,
     pub enhanced: bool,
@@ -80,6 +81,7 @@ impl Session {
             paused: false,
             message: String::new(),
             attempts: 0,
+            alternates: vec![],
             dragging: None,
             show_stats: false,
             enhanced: lib.enhance,
@@ -145,6 +147,9 @@ impl Session {
         self.stats = (0, 0, 0);
         self.enhanced = false;
         self.player.stop();
+        if !self.live() && !self.alternates.is_empty() {
+            self.item.url = self.alternates.remove(0);
+        }
         let cache = if self.live() { 3000 } else { 5000 };
         match Player::open(
             &self.item.url,
@@ -164,7 +169,15 @@ impl Session {
         }
     }
     pub fn record(&self, lib: &mut Library) {
-        if !self.live() && self.resume == 0 && self.first.is_some() {
+        if self.live() && self.first.is_some() {
+            crate::history::visit(lib, &self.item.id, now());
+            return;
+        }
+        if !self.live()
+            && !self.item.id.starts_with("trailer-")
+            && self.resume == 0
+            && self.first.is_some()
+        {
             lib.record(&self.item.id, self.position, self.duration, now());
         }
     }

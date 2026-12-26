@@ -57,6 +57,15 @@ impl Inspector {
             });
         }
     }
+    pub fn show_back(&mut self) {
+        let target = self.settle.unwrap_or(self.pose);
+        if target.yaw.to_radians().cos() >= 0. {
+            self.flip()
+        }
+    }
+    pub fn back(&self) -> bool {
+        self.settle.unwrap_or(self.pose).yaw.to_radians().cos() < 0.
+    }
     pub fn flip(&mut self) {
         let now = self.settle.unwrap_or(self.pose);
         self.settle = Some(Pose {
@@ -65,12 +74,11 @@ impl Inspector {
         });
     }
     pub fn interact(&mut self, ui: &mut Ui, still: bool) {
+        self.interact_in(ui, still, area(ui.ctx().screen_rect()))
+    }
+    pub fn interact_in(&mut self, ui: &mut Ui, still: bool, rect: Rect) {
         let r = ui
-            .interact(
-                area(ui.ctx().screen_rect()),
-                ui.id().with("sleeve"),
-                egui::Sense::click_and_drag(),
-            )
+            .interact(rect, ui.id().with("sleeve"), egui::Sense::click_and_drag())
             .on_hover_cursor(egui::CursorIcon::Grab)
             .on_hover_text("Cliquer pour retourner · Glisser pour tourner · R pour retourner");
         if r.drag_started() {
@@ -104,7 +112,9 @@ impl Inspector {
         }
     }
     pub fn paint(&self, p: &egui::Painter, print: Artwork<'_>, screen: Rect) {
-        let area = area(screen);
+        self.paint_in(p, print, area(screen));
+    }
+    pub fn paint_in(&self, p: &egui::Painter, print: Artwork<'_>, area: Rect) {
         let tape = vhs(print.release);
         let x = if tape { 0.93 } else { 1.07 };
         let z = if tape { 0.22 } else { 0.11 };
@@ -159,7 +169,7 @@ impl Inspector {
             ));
             if is_back {
                 face.rect(0.03, 0.02, 0.97, 0.98, Color::from_rgb(28, 38, 53));
-                if let Some((id, size)) = print.image {
+                if let Some((id, size)) = print.motion.or(print.image) {
                     face.photo(id, size, 0.055, 0.065, 0.945, 0.399);
                 }
                 face.label(
@@ -236,6 +246,7 @@ pub struct Artwork<'a> {
     pub release: &'a str,
     pub summary: &'a str,
     pub image: Option<(TextureId, Vec2)>,
+    pub motion: Option<(TextureId, Vec2)>,
 }
 fn visible(q: &[Pos2; 4]) -> bool {
     let a = q[1] - q[0];

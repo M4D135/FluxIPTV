@@ -11,6 +11,15 @@ impl App {
             return Ok(());
         }
         self.images.cancel();
+        let same = item.kind == Kind::Live
+            && self
+                .browser
+                .current()
+                .is_some_and(|it| it.id == item.id && it.url == item.url);
+        let transfer = self.preview.take(same.then_some(self.browser.selected));
+        if transfer == Take::Release {
+            self.release(env)?;
+        }
         let continuation = self.play.is_some();
         if continuation {
             self.save();
@@ -51,7 +60,15 @@ impl App {
         self.sample = None;
         self.play = Some(Play::new(item, at, self.clock));
         self.suspended = false;
-        self.open(env)?;
+        if transfer == Take::Promote && self.player.is_some() {
+            if self.promote_preview(env).is_err() {
+                env.exception_clear()?;
+                self.release(env)?;
+                self.open(env)?;
+            }
+        } else {
+            self.open(env)?;
+        }
         self.timer_mode();
         self.draw(env)
     }
@@ -66,6 +83,14 @@ impl App {
         self.opening = true;
         if self.closing.is_some() {
             return Ok(());
+        }
+        match network::permit(&mut self.permit, &p.item.url, self.source.as_ref()) {
+            None => return Ok(()),
+            Some(false) => {
+                self.note = "Adresse vidéo inaccessible ou privée en dehors du fournisseur.".into();
+                return self.stop(env);
+            }
+            Some(true) => {}
         }
         self.opening = false;
         p.paused = false;
@@ -113,6 +138,7 @@ impl App {
                     p,
                     &self.house.current,
                     self.engine,
+                    &mut self.closing,
                 )
             };
             let mut start = start;
@@ -130,10 +156,15 @@ impl App {
             }
         }
         self.engine = Engine::Android;
+        if self.closing.is_some() {
+            self.opening = true;
+            return Ok(());
+        }
         self.view.show_video(env, p)
     }
     pub(super) fn release(&mut self, env: &mut JNIEnv) -> Result<()> {
         self.opening = false;
+        self.permit = None;
         self.sample = None;
         self.recent_zap = None;
         if let Some(player) = self.player.take() {
@@ -146,6 +177,8 @@ impl App {
             &self.view.video,
             &self.view.surfaces.video,
             &self.view.surfaces.sub,
+            &self.view.floating.video,
+            &self.view.floating.sub,
         ] {
             int(env, view, "setVisibility", 8)?;
         }
@@ -170,6 +203,7 @@ impl App {
         self.release(env)?;
         self.suspended = false;
         self.play = None;
+        self.preview = Preview::Blocked(self.browser.selected);
         self.sleep = None;
         self.timer_mode();
         if !self.browser.episodes {
@@ -438,7 +472,14 @@ impl App {
         let mut error = false;
         let live = p.item.kind == Kind::Live;
         let (playing, pos, duration) = if let Some(player) = self.player.as_mut() {
-            player.resize(env, &self.view.surfaces)?;
+            player.resize(
+                env,
+                if player.texture {
+                    &self.view.floating
+                } else {
+                    &self.view.surfaces
+                },
+            )?;
             let (sample, state) =
                 player.sample(env, self.clock.elapsed().as_millis() as u64, live)?;
             if sample.playing && !player.active {

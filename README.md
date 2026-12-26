@@ -20,7 +20,18 @@ Dans **Réglages → Dock → Style du dock**, sélectionner **Liquid Glass**. R
 
 En direct, l’aperçu apparaît dans la vignette après une seconde sur un profil neuf. Réglages → Vidéo permet de l’arrêter ou de choisir un autre délai. L’ouverture du même flux reprend la session VLC de la vignette. Le test `--verify-playback` vérifie le changement de position et le passage de la vignette au lecteur sur une mire locale.
 
-Sur la fiche d’un film, cliquer sur le boîtier ou appuyer sur R le retourne. Le glisser horizontalement le fait pivoter et le glisser verticalement l’incline. Les titres antérieurs à 2000 utilisent un boîtier VHS quand une année est connue. Le verso reprend le titre et le résumé. La vidéo incrustée au dos et les étuis de collection du moteur 3D d’origine restent à porter.
+Sur la fiche d’un film, cliquer sur le boîtier ou appuyer sur R le retourne. Le glisser horizontalement le fait pivoter et le glisser verticalement l’incline. Les titres antérieurs à 2000 utilisent un boîtier VHS quand une année est connue. Le verso reprend le titre et le résumé. Le bouton « Aperçu au verso » lit une bande-annonce directe sur le boîtier. La retourner suspend la vidéo. « Voir la bande-annonce » agrandit la même session, sans enregistrer le clip dans la progression du film. Pour les profils adultes, la recherche facultative transmet le titre nettoyé à l’iTunes Store et vérifie les résultats avec l’année disponible. Les étuis de collection restent à compléter.
+
+## Nouveautés du bureau 0.2.1
+
+- **Séries**. Les flèches verticales passent des saisons aux épisodes. Les flèches horizontales déplacent la sélection. S cherche dans toutes les saisons, V change le statut vu, F modifie les favoris et Entrée lance l’épisode. Les options permettent de suivre la série, masquer les révélations, enchaîner les épisodes et placer une saison ou un épisode dans le dock.
+- **Raccourcis**. O ouvre les listes du titre sélectionné ou les options du lecteur. « Autres » contient les raccourcis en excès. Dans Réglages → Bibliothèque, un dossier peut être renommé, associé à un pictogramme ou rangé dans un autre dossier jusqu’à quatre niveaux. Les 26 symboles sont fournis par macOS. Les autres systèmes utilisent les initiales correspondantes.
+- **Studio**. Ouvrir Réglages → Apparence → Studio d’apparence. Le pointeur ou les flèches permettent d’essayer un fond ou un thème. Espace ouvre l’aperçu plein écran, Entrée ou un clic garde le choix pour l’écran indiqué. Dans Fonds, « Composer un diaporama » donne accès à l’ordre des images, au mélange, au fondu et à la durée. L’option de mouvement réduit arrête leur défilement.
+- **Fond du catalogue**. Réglages → Graphismes → Assombrissement. Les quatre niveaux d’origine tiennent compte de la luminosité du haut et de la gauche du fond. Les jaquettes verticales sont réduites à leurs couleurs. Le traitement se fait sur une copie de l’image, sans seconde requête.
+- **Versions**. Réglages → Diagnostic permet de consulter à la demande le manifeste public de la version d’origine. Ce contrôle compare les versions à la référence 0.9.92, build 136. Le port Rust conserve son canal de test séparé et doit être mis à jour manuellement.
+- **Télécommande à l’écran**. Activer le panneau flottant dans Apparence ou Clavier. Ses boutons utilisent le même parcours que le clavier physique. Le panneau se déplace avec son en-tête.
+- **Lecture**. Après un incident, le lecteur peut réessayer les autres adresses déclarées pour le même identifiant de film. Les autres encodages d’un titre daté sont présentés au choix. Le rapprochement heuristique ne constitue pas une confirmation de l’identité d’un film.
+- **Historique**. Une chaîne rejoint l’historique après affichage d’une image et enregistrement de la session. La rubrique de reprise regroupe les épisodes par série et garde une position distincte pour chaque épisode.
 
 ## Compiler et contrôler
 
@@ -47,11 +58,18 @@ rustc --edition 2021 desktop/package.rs -o build/package-mac
 build/package-mac build/Dock-IPTV-Rust.zip
 ```
 
-Windows x64 cherche libVLC 3 dans le répertoire de l’application ou dans Program Files/VideoLAN/VLC. Linux x64 cherche libvlc.so.5 sur le système ou dans ../lib. Installer les modules VLC correspondants. Les exécutables compilés sur un autre système nécessitent des essais sur le système cible.
+Windows x64 cherche libVLC 3 dans le répertoire de l’application ou dans Program Files/VideoLAN/VLC. Linux x64 cherche libvlc.so.5 sur le système ou dans ../lib. Installer les modules VLC correspondants. Les exécutables compilés sur un autre système nécessitent des essais sur le système cible. Le DEB amd64 utilise le dossier séparé `/opt/dock-iptv-rust` et déclare les dépendances vidéo et de coffre. Les ZIP ne contiennent pas le décodeur.
+
+Pour assembler les ZIP et le DEB sur Mac, placer les exécutables x64 liés sous les noms `Dock-IPTV-Windows-x64.exe` et `Dock-IPTV-Linux-x64` dans le même dossier de sortie. Utiliser les outils système tar et zip.
+
+```sh
+rustc --edition 2021 desktop/distribute.rs -o build/dist
+build/dist chemin-du-dossier-de-sortie
+```
 
 ## Comparer les interfaces
 
-Les captures Mac sont rendues par l’application Rust sur les données du banc de test historique. Les identifiants des écrans vont de 0 à 6 dans l’ordre du dock. Ajouter `detail`, `back`, `live` ou `play` pour ouvrir la fiche, le dos du boîtier, l’aperçu direct ou la mire. `glass-1` place la loupe du dock Liquid Glass sur la deuxième icône. La commande de comparaison exige les mêmes dimensions et conserve tous les pixels, y compris les horloges. Elle calcule l’écart moyen absolu et quadratique RVB.
+Les captures Mac sont rendues par l’application Rust sur les données du banc de test historique. Les identifiants des écrans vont de 0 à 6 dans l’ordre du dock. Ajouter `detail`, `back`, `live` ou `play` pour ouvrir la fiche, le dos du boîtier, l’aperçu direct ou la mire. `glass-1` place la loupe du dock Liquid Glass sur la deuxième icône. Les scénarios de démonstration complémentaires utilisent `0 dock`, `0 fan`, `0 glass-dock`, `0 remote`, `3 detail`, `6 studio`, `6 fonds` et `2 trailer`. Ce dernier projette la mire locale au verso du boîtier. La commande de comparaison exige les mêmes dimensions et conserve tous les pixels, y compris les horloges. Elle calcule l’écart moyen absolu et quadratique RVB.
 
 ```sh
 build/cargo/release/dock-iptv --preview build/accueil.png 0

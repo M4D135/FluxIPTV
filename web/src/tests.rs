@@ -376,3 +376,115 @@ fn network_policy_honors_bitrate_and_retries() {
     p.vod = false;
     assert!(!p.retry(false, 0));
 }
+
+#[test]
+fn portable_binding_multiple_sources_is_atomic_and_declined_aliases_stay_distinct() {
+    let mut f = Family::restore(LEGACY).unwrap();
+    let a = f.aliases().into_iter().next().unwrap();
+    let b = "88996733-5888-4411-a567-86ba7abc1234".to_owned();
+    f.me_mut().portable_state.favorite_lists[0]
+        .ids
+        .insert(format!("{b}:movie-2"));
+    let invalid = f
+        .clone()
+        .associate(&[(a.clone(), a.clone()), (b.clone(), a.clone())]);
+    assert!(invalid.is_err());
+    let untouched = f
+        .clone()
+        .associate(&[(a.clone(), String::new()), (b.clone(), String::new())])
+        .unwrap();
+    assert_eq!(untouched.aliases().len(), 2);
+    assert!(!untouched.aliases().contains(&a) && !untouched.aliases().contains(&b));
+    assert!(untouched.backup(1_700_000_000_000).is_ok());
+    let switched = f
+        .associate(&[(a.clone(), b.clone()), (b.clone(), a.clone())])
+        .unwrap();
+    assert!(switched.me().fav(&format!("{b}:movie-1")));
+    assert!(switched.me().fav(&format!("{a}:movie-2")));
+    assert_eq!(switched.me().resume(&format!("{b}:movie-1")), 52.);
+    let out = switched.backup(1_700_000_000_000).unwrap();
+    assert_eq!(
+        Family::restore(&out).unwrap().aliases(),
+        BTreeSet::from([a, b])
+    );
+}
+#[test]
+fn system_language_follows_supported_browser_priority() {
+    assert_eq!(resolve_language("en-AU", || unreachable!()), "en");
+    assert_eq!(resolve_language("fr", || unreachable!()), "fr");
+    assert_eq!(
+        resolve_language("system", || vec![
+            "ar".to_string(),
+            "fr_CA".to_string(),
+            "en".to_string()
+        ]),
+        "fr"
+    );
+    assert_eq!(resolve_language("es", || vec!["de-CH".to_string()]), "en");
+}
+
+#[test]
+fn hbbtv_keys_and_reserved_bindings_match_hardware() {
+    use remote::*;
+    for (code, name) in [
+        (461, "BrowserBack"),
+        (403, "ColorF0Red"),
+        (415, "MediaPlay"),
+        (19, "MediaPause"),
+        (413, "MediaStop"),
+        (417, "MediaFastForward"),
+    ] {
+        assert_eq!(token("Unidentified", code).as_deref(), Some(name));
+        assert_eq!(token(name, 0).as_deref(), Some(name));
+    }
+    for key in [
+        "F5",
+        "F11",
+        "F12",
+        "VolumeUp",
+        "Power",
+        "BrowserHome",
+        "AudioVolumeUp",
+        "AudioVolumeMute",
+        "Tab",
+        "Dead",
+        "Process",
+    ] {
+        assert_eq!(token(key, 0), None);
+    }
+    for code in [0, 175, 229] {
+        assert_eq!(token("Unidentified", code), None);
+    }
+    assert_eq!(token("GoBack", 0).as_deref(), Some("BrowserBack"));
+    assert_eq!(token("NumpadEnter", 0).as_deref(), Some("Enter"));
+    assert_eq!(token("Unidentified", 9999).as_deref(), Some("Code:9999"));
+    assert_eq!(token("m", 0).as_deref(), Some("Letter:m"));
+    assert_eq!(label("Letter:m"), "M");
+    assert_eq!(label("Character:/"), "/")
+}
+#[test]
+fn profiles_are_independent_conflicts_disable_only_the_preceding_action() {
+    use remote::*;
+    let mut p = Appearance {
+        device: "keyboard".into(),
+        ..Default::default()
+    };
+    assert_eq!(effective(&p, "films"), "Letter:f");
+    assert!(conflict(&p, "ArrowDown", "films"));
+    assert_eq!(custom(&p, "ArrowDown"), None);
+    assert!(assign(&mut p, "films", "ArrowDown"));
+    assert_eq!(custom(&p, "ArrowDown"), Some("films"));
+    assert_eq!(custom(&p, "Letter:f"), Some(""));
+    assert!(!assign(&mut p, "films", "Escape"));
+    assert!(!assign(&mut p, "films", "Power"));
+    assert!(!assign(&mut p, "pointer", "Letter:p"));
+    p.device = "android-basic".into();
+    assert_eq!(custom(&p, "ArrowDown"), None);
+    assert!(assign(&mut p, "films", "ColorF0Red"));
+    let mut p: Appearance = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
+    assert_eq!(custom(&p, "ColorF0Red"), Some("films"));
+    p.device = "keyboard".into();
+    assert_eq!(custom(&p, "ArrowDown"), Some("films"));
+    assert!(assign(&mut p, "films", "Letter:m"));
+    assert_eq!(custom(&p, "ArrowDown"), None);
+}

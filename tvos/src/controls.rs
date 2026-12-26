@@ -81,12 +81,13 @@ impl Tv {
         self.cinema.resume = if item.kind == Kind::Live {
             0.
         } else {
-            p.position.max(0.)
+            p.current_position().max(0.)
         };
         self.cinema.routes = Routes::new(&urls, !p.vlc, self.library.settings.retries.max(1));
         p.dismiss();
         drop(p);
         self.cinema.waiting = true;
+        self.schedule_resume();
     }
     fn draw_controls(&mut self) {
         let Some(p) = &self.player else { return };

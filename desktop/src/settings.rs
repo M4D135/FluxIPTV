@@ -127,10 +127,10 @@ impl Dock {
                 };
                 let (r,_)=ui.allocate_exact_size(egui::vec2(ui.available_width(),120.*u),egui::Sense::hover());
                 let p=ui.painter();
-                chrome::gradient(p,r,Color::from_rgba_unmultiplied(134,117,166,63),Color::from_rgba_unmultiplied(105,96,132,17),true);
+                chrome::gradient(p,r,Color::from_rgba_unmultiplied(134,117,166,23),Color::from_rgba_unmultiplied(105,96,132,8),true);
                 p.line_segment([r.left_bottom(),r.right_bottom()],egui::Stroke::new(1.,Color::from_white_alpha(110)));
                 let glyph=egui::Rect::from_center_size(r.left_center()+egui::vec2(68.*u,0.),Vec2::splat(67.*u));
-                p.rect_filled(glyph,13,Color::from_white_alpha(34));
+                p.rect_filled(glyph,13,Color::from_white_alpha(7));
                 if let Some(t)=self.desk.art.symbol(ui.ctx(),icon){art::paint(p,glyph.shrink(15.*u),t,false)}
                 p.text(r.left_top()+egui::vec2(121.,22.)*u,egui::Align2::LEFT_TOP,self.desk.t(title),chrome::bold(39.*u),Color::WHITE);
                 p.text(r.left_top()+egui::vec2(121.,78.)*u,egui::Align2::LEFT_TOP,sub,egui::FontId::proportional(22.*u),Color::LIGHT_GRAY);
@@ -168,10 +168,19 @@ impl Dock {
                             7=>{
                                 ui.checkbox(&mut self.desk.person.contrast,"Contraste élevé");ui.checkbox(&mut self.desk.person.still,"Réduire les animations");
                                 ui.checkbox(&mut self.desk.home.grid,"Afficher les jaquettes en grille");
+                                let home = &mut self.desk.home;
+                                ui.add_space(12.);
+                                ui.heading(if home.english {"Backdrop shading"}else{"Assombrissement"});
+                                ui.horizontal_wrapped(|ui|{
+                                    for (level,fr,en) in backdrop::Shade::LEVELS {
+                                        persist|=ui.selectable_value(&mut home.shade,level,if home.english{en}else{fr}).changed();
+                                    }
+                                });
+                                ui.label(if home.english {"Applies to movie and series backgrounds."}else{"Pour le fond des films et des séries du catalogue."});
                                 ui.checkbox(&mut self.desk.show_titles,"Titres sous les jaquettes");
                             }
                             8=>{
-                                ui.heading("Retour");
+                                ui.checkbox(&mut self.desk.home.remote,"Télécommande à l’écran");ui.heading("Retour");
                                 ui.horizontal_wrapped(|ui|{ui.selectable_value(&mut self.desk.home.back_mode,0,"Remonter à la barre");ui.selectable_value(&mut self.desk.home.back_mode,1,"Quitter l’écran");ui.selectable_value(&mut self.desk.home.back_mode,2,"Montrer le plan");});
                                 ui.label("Tab et Maj+Tab parcourent les zones. Commande et les flèches vont à la recherche, à la barre, à la colonne et au contenu.");
                                 ui.label("Maintenir Échap ramène à l’accueil.");
@@ -196,6 +205,7 @@ impl Dock {
                                 if ui.button("Tester avec une mire").clicked(){
                                     if let Ok(url)=fixture(){self.watch(ui.ctx(),Item{title:"Mire locale".into(),id:"local-mire".into(),kind:Kind::Movie,url,..Default::default()},0)}
                                 }
+                                self.release.panel(ui,self.desk.home.english);
                             }
                         }
                     });
@@ -323,7 +333,7 @@ impl Dock {
                 .inner_margin((23. * u) as i8)
                 .corner_radius(25. * u)
                 .fill(Color::from_black_alpha(81))
-                .stroke(egui::Stroke::new(1., Color::from_white_alpha(31)));
+                .stroke(egui::Stroke::new(1., Color::from_white_alpha(5)));
             let caption = |ui: &mut Ui, title: &str, help: &str| {
                 ui.set_width(ui.available_width());
                 ui.spacing_mut().item_spacing = egui::vec2(12., 9.) * u;
@@ -388,7 +398,7 @@ impl Dock {
                         let (r,resp)=ui.allocate_exact_size(egui::vec2(124.,105.)*u,egui::Sense::click());
                         let p=ui.painter();
                         let selected=h.selection==n;
-                        p.rect_filled(r,17.*u,Color::from_white_alpha(if resp.hovered()||selected{37}else{15}));
+                        p.rect_filled(r,17.*u,Color::from_white_alpha(if resp.hovered()||selected{9}else{3}));
                         let sample=egui::Rect::from_center_size(r.center_top()+egui::vec2(0.,36.)*u,egui::vec2(83.,48.)*u);
                         p.rect_stroke(sample,9.*u,egui::Stroke::new(5.*u,c),egui::StrokeKind::Inside);
                         p.text(r.center_bottom()-egui::vec2(0.,24.*u),egui::Align2::CENTER_CENTER,if selected{format!("{name} ✓")}else{name.into()},chrome::bold(19.*u),Color::WHITE);
@@ -403,11 +413,10 @@ impl Dock {
                     "Thème",
                     "L’apparence du dock et des fenêtres, sur tous les écrans ou écran par écran.",
                 );
-                if choice(ui, "Essayer en plein écran", false) {
-                    self.full = !self.full;
-                    ui.ctx()
-                        .send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.full));
+                if choice(ui, "Studio d’apparence  ›", false) {
+                    self.studio.begin(h, true);
                 }
+                ui.checkbox(&mut h.remote, "Télécommande à l’écran");
                 ui.label(RichText::new("Le thème habille").size(23. * u));
                 ui.horizontal_wrapped(|ui| {
                     for (idx, name) in [
@@ -463,9 +472,11 @@ impl Dock {
                         if ui.selectable_value(&mut scene, n, label(n)).changed() {
                             if let Some(k) = scope {
                                 h.scenes.insert(*k, scene);
+                                h.shows.remove(k);
                             } else {
                                 h.scene = scene;
                                 h.scenes.clear();
+                                h.shows.clear();
                             }
                         }
                     }
@@ -481,6 +492,7 @@ impl Dock {
                         h.accents.remove(k);
                         h.themes.remove(k);
                         h.scenes.remove(k);
+                        h.shows.remove(k);
                     }
                 });
             }
@@ -754,6 +766,15 @@ impl Dock {
         let mut open = None;
         let mut move_to = None;
         let mut remove = None;
+        let mut change_parent = None;
+        let parents: Vec<_> = self
+            .desk
+            .person
+            .shelves
+            .iter()
+            .filter(|s| s.dock)
+            .map(|s| s.title.clone())
+            .collect();
         for (n, s) in self.desk.person.shelves.iter_mut().enumerate() {
             ui.push_id(n, |ui| {
                 ui.horizontal_wrapped(|ui| {
@@ -761,6 +782,49 @@ impl Dock {
                         open = Some(n)
                     }
                     self.desk.changed |= ui.checkbox(&mut s.dock, "Dock").changed();
+                    if ui.button("Renommer").clicked() {
+                        self.desk.shelf_edit = Some((n, s.title.clone()))
+                    }
+                    if s.dock {
+                        let label = art::FOLDERS
+                            .iter()
+                            .find(|f| f.0 == s.symbol)
+                            .map_or("Aperçu des titres", |f| f.1);
+                        egui::ComboBox::from_id_salt(("symbol", n))
+                            .selected_text(label)
+                            .show_ui(ui, |ui| {
+                                self.desk.changed |= ui
+                                    .selectable_value(
+                                        &mut s.symbol,
+                                        String::new(),
+                                        "Aperçu des titres",
+                                    )
+                                    .changed();
+                                for (symbol, name) in art::FOLDERS {
+                                    self.desk.changed |= ui
+                                        .selectable_value(&mut s.symbol, symbol.into(), name)
+                                        .changed();
+                                }
+                            });
+                        egui::ComboBox::from_id_salt(("parent", n))
+                            .selected_text(if s.parent.is_empty() {
+                                "Au premier niveau"
+                            } else {
+                                &s.parent
+                            })
+                            .show_ui(ui, |ui| {
+                                if ui.button("Au premier niveau").clicked() {
+                                    change_parent = Some((n, String::new()));
+                                    ui.close_menu();
+                                }
+                                for p in &parents {
+                                    if p != &s.title && ui.button(p).clicked() {
+                                        change_parent = Some((n, p.clone()));
+                                        ui.close_menu();
+                                    }
+                                }
+                            });
+                    }
                     if n > 0 && ui.button("↑").clicked() {
                         move_to = Some(n)
                     }
@@ -817,6 +881,31 @@ impl Dock {
                     }
                 });
             });
+        }
+        if let Some((n, parent)) = change_parent {
+            if self.desk.person.move_shelf(n, parent) {
+                self.desk.changed = true
+            } else {
+                self.notice = "Dossier parent non valide ou plus de quatre niveaux.".into()
+            }
+        }
+        if let Some((n, mut title)) = self.desk.shelf_edit.take() {
+            let mut finished = false;
+            ui.horizontal(|ui| {
+                ui.text_edit_singleline(&mut title);
+                if ui.button("Valider le nom").clicked() {
+                    if self.desk.person.rename_shelf(n, &title) {
+                        self.desk.changed = true;
+                        finished = true
+                    } else {
+                        self.notice = "Choisissez un nom de liste distinct.".into()
+                    }
+                }
+                finished |= ui.button("Annuler").clicked();
+            });
+            if !finished && remove.is_none() && move_to.is_none() {
+                self.desk.shelf_edit = Some((n, title));
+            }
         }
         if let Some(n) = open {
             self.open_shelf(n)

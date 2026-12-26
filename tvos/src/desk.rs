@@ -8,6 +8,7 @@ pub enum Panel {
     Groups,
     Facets,
     Detail,
+    Case,
     Episodes,
     Guide,
     Programme,
@@ -37,6 +38,7 @@ pub enum Panel {
 #[derive(Default)]
 pub struct Desk {
     pub screen: Panel,
+    pub inspector: case_model::Inspector,
     pub seasons: Vec<std::ops::Range<usize>>,
     pub clip: usize,
     pub season_start: usize,

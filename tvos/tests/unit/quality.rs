@@ -82,3 +82,21 @@ fn frozen_clock_below_threshold_and_startup_drops_are_ignored() {
         }
     }
 }
+#[test]
+fn software_retry_requires_persistent_loss_and_a_safe_size() {
+    let mut g = FilterGuard::default();
+    for i in 0..6 {
+        assert!(!g.hardware_starved(true, i * 500, i * 500, i * 6, i * 2));
+    }
+    assert!(g.hardware_starved(true, 3000, 3000, 36, 12));
+    assert!(!g.hardware_starved(false, 3500, 3500, 42, 14));
+    for n in 8..=24 {
+        assert!(!g.hardware_starved(true, n * 500, n * 500, n * 6, 14));
+    }
+    assert!(software_candidate(160., 90., true));
+    assert!(software_candidate(720., 1280., true));
+    assert!(!software_candidate(1920., 1080., true));
+    assert!(software_candidate(1920., 1080., false));
+    assert!(!software_candidate(3840., 2160., false));
+    assert!(!software_candidate(0., 0., false));
+}

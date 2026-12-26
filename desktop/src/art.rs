@@ -7,6 +7,8 @@ const LIMIT: u64 = 5 * 1024 * 1024;
 type Fetch = (String, Receiver<Result<ColorImage, String>>);
 #[derive(Default)]
 pub struct Art {
+    sources: HashMap<String, std::sync::Arc<ColorImage>>,
+    wall: backdrop::Wall,
     bank: HashMap<String, TextureHandle>,
     frosts: HashMap<String, TextureHandle>,
     recent: VecDeque<String>,
@@ -69,6 +71,13 @@ impl Art {
                         self.frosts
                             .insert(key.clone(), liquid::frosted(ctx, &image));
                     }
+                    if key.starts_with("demo-landscape-")
+                        || key.starts_with("https://")
+                        || key.starts_with("http://")
+                    {
+                        self.sources
+                            .insert(key.clone(), std::sync::Arc::new(image.clone()));
+                    }
                     self.bank.insert(
                         key.clone(),
                         ctx.load_texture("visuel", image, egui::TextureOptions::LINEAR),
@@ -76,6 +85,7 @@ impl Art {
                     self.recent.push_back(key);
                     if self.recent.len() > 84 {
                         let key = self.recent.pop_front().unwrap();
+                        self.sources.remove(&key);
                         self.frosts.remove(&key);
                         self.bank.remove(&key);
                     }
@@ -88,6 +98,14 @@ impl Art {
                 }
             }
         }
+    }
+    pub fn backdrop(
+        &mut self,
+        ctx: &Context,
+        key: &str,
+        shade: backdrop::Shade,
+    ) -> Option<(TextureId, Vec2)> {
+        self.wall.show(ctx, key, shade, self.sources.get(key)?)
     }
     pub fn frost(
         &self,
@@ -189,6 +207,34 @@ fn system_icon(name: &str) -> Option<ColorImage> {
         Some(image)
     }
 }
+pub const FOLDERS: [(&str, &str); 26] = [
+    ("folder.fill", "Dossier"),
+    ("star.fill", "Étoile"),
+    ("heart.fill", "Cœur"),
+    ("film.fill", "Film"),
+    ("tv.fill", "Télévision"),
+    ("popcorn.fill", "Pop-corn"),
+    ("theatermasks.fill", "Théâtre"),
+    ("sparkles", "Étincelles"),
+    ("flame.fill", "Flamme"),
+    ("bolt.fill", "Éclair"),
+    ("moon.stars.fill", "Nuit"),
+    ("sun.max.fill", "Soleil"),
+    ("face.smiling.fill", "Sourire"),
+    ("figure.and.child.holdinghands", "Enfants"),
+    ("gamecontroller.fill", "Jeux"),
+    ("music.note", "Musique"),
+    ("sportscourt.fill", "Sport"),
+    ("trophy.fill", "Trophée"),
+    ("globe.europe.africa.fill", "Monde"),
+    ("newspaper.fill", "Actualités"),
+    ("leaf.fill", "Nature"),
+    ("pawprint.fill", "Animaux"),
+    ("car.fill", "Voitures"),
+    ("airplane", "Voyages"),
+    ("book.fill", "Livres"),
+    ("crown.fill", "Couronne"),
+];
 impl Art {
     pub fn symbol(&mut self, ctx: &Context, n: usize) -> Option<(TextureId, Vec2)> {
         let key = [
@@ -236,13 +282,15 @@ impl Art {
             "calendar",
             "clock",
         ]
-        .get(n)?;
-        if let Some(t) = self.bank.get(*key) {
+        .get(n)
+        .copied()
+        .or_else(|| FOLDERS.get(n.checked_sub(43)?).map(|p| p.0))?;
+        if let Some(t) = self.bank.get(key) {
             return Some((t.id(), t.size_vec2()));
         }
         #[cfg(target_os = "macos")]
         if !cfg!(test) {
-            let t = ctx.load_texture(*key, system_icon(key)?, egui::TextureOptions::LINEAR);
+            let t = ctx.load_texture(key, system_icon(key)?, egui::TextureOptions::LINEAR);
             let tex = (t.id(), t.size_vec2());
             self.bank.insert(key.to_string(), t);
             return Some(tex);

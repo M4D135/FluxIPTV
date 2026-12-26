@@ -308,6 +308,9 @@ impl Tv {
         );
         center(side);
         v!(side,"setTransform:",Scale=>Scale{a:0.,b:-1.,c:1.,d:0.,tx:0.,ty:0.});
+        if item.kind != Kind::Live {
+            self.hit(rect(1054., 65., 502., 710.), 950, "Examiner le boîtier 3D");
+        }
         let note = lines(c, rect(150., 996., 1620., 50.), "", 21., 0.04, 0xcacdd3, 1);
         center(note);
         self.layout.summary = Some(note);

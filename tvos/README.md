@@ -1,6 +1,6 @@
 # Dock IPTV Rust pour tvOS
 
-Le code applicatif et l’outil d’assemblage sont en Rust. UIKit, AVKit, AVFoundation, Security et le décodeur tiers VLCKit sont appelés avec leur ABI native arm64. La version d’essai utilise son propre identifiant `com.m4d135.FluxIPTV.RustTV`. Elle ne lit pas le trousseau de la version historique.
+Le code applicatif et l’outil d’assemblage sont en Rust. UIKit, SceneKit, AVKit, AVFoundation, Security et le décodeur tiers VLCKit sont appelés avec leur ABI native arm64. La version d’essai utilise son propre identifiant `com.m4d135.FluxIPTV.RustTV`. Elle ne lit pas le trousseau de la version historique.
 
 ## Construire
 
@@ -24,7 +24,8 @@ Le simulateur reçoit une app signée ad hoc. L’archive pour matériel réel e
 Choisir un simulateur tvOS de test et définir `SIM_TV` avec son UDID. Utiliser un simulateur sans installation existante de ce prototype. La mire et les données de démonstration sont locales.
 
 ```sh
-app=com.m4d135.FluxIPTV.RustTV
+../build/tvos/package sim --isolated
+app=com.m4d135.FluxIPTV.RustTV.SuiteTest
 xcrun simctl boot "$SIM_TV"
 xcrun simctl bootstatus "$SIM_TV" -b
 xcrun simctl install "$SIM_TV" ../build/tvos/appletvsimulator/Payload/DockTV.app
@@ -42,6 +43,14 @@ Les autres scénarios utilisent les mêmes vues et les mêmes lecteurs que le cl
 |---|---|
 | `--test-path` | Favoris, épinglage, navigation par saison, guide et apparence |
 | `--test-focus` | Contrôle du véritable élément focalisé par UIKit, de l’accueil à la fiche, aux réglages, aux saisons et aux épisodes |
+| `--test-preview` avec ou sans `--vlc` | L’aperçu traverse le focus du dock et passe au plein écran avec le même décodeur |
+| `--test-focus --case-focus` | Vérification du focus du film au boîtier 3D, rotation et retour à l’affiche |
+| `--test-case`, avec `--verso`, `--vhs --collector` ou `--case-path` | DVD, verso animé, cassette collector ou parcours avec changements de titre |
+| `--test-cache` | Réouverture locale, panne et choix d’actualisation |
+| `--test-cache-session` en quatre lancements isolés | Ajouter successivement `--seed`, aucun argument supplémentaire, `--outage`, puis `--forget`. Écriture chiffrée, relance à froid, panne, oubli du catalogue |
+| `--test-backups` en deux lancements isolés | Premier lancement avec `--seed`, second sans cet argument. Vérification des deux copies et de leurs positions de lecture |
+| `--test-video --vlc --simulate-hd --test-long` | Mesure prolongée des pertes et du repli éventuel du décodeur |
+| `--test-video --vlc --simulate-hd --test-software` | Lecture logicielle forcée. Ajouter `--test-controls` pour les réglages et le filtre |
 | `--test-zap` | Ouverture de la liste, choix de catégorie, changement de chaîne et retour |
 | `--test-zapping-list` | Affichage de la liste superposée à la lecture de la mire locale |
 | `--test-video --test-engine --simulate-hd` | Passage d’AVPlayer à VLC puis retour à AVPlayer, avec mesure du temps repris |
@@ -64,19 +73,36 @@ rustc --edition 2021 --test src/quality.rs -o ../build/tvos/quality
 ## Utiliser l’application
 
 - Entrer l’URL M3U ou le serveur Xtream avec les identifiants. Préférer HTTPS. L’accès HTTP reste autorisé pour les fournisseurs qui l’imposent. Le trousseau local accepte seize sources et leurs guides. Le compte Xtream garde le même identifiant stable quand le mot de passe change. Les anciennes références locales sont migrées au chargement du catalogue puis des épisodes.
+- Dans **Réglages → Sources → Actualisation**, choisir chaque démarrage, chaque jour, tous les trois jours ou sur demande. Le réglage initial est quotidien. Le bouton d’actualisation force une demande. Avec une source mémorisée, la liste est compressée puis chiffrée par AES-256-GCM. La clé aléatoire reste dans le trousseau avec la source. Une panne peut laisser la précédente liste disponible pour la navigation. Les flux restent tributaires du réseau. Les listes sont conservées dans le dossier Caches que tvOS peut purger. Oublier la source retire le fichier et sa clé. Un changement des identifiants invalide la copie précédente. Une liste de plus de 192 Mio en JSON ou de plus de 32 Mio après compression et chiffrement reste consultable en mémoire sans nouvelle copie disque.
 - L’accueil présente les titres de la destination sélectionnée. Maintenir OK sur une destination pour la déplacer. Dans le catalogue, Lecture/Pause fait le tour des zones. Maintenir Lecture/Pause active le pointeur. Le studio permet de choisir le thème, le décor et l’emplacement du dock.
 - Dans **Réglages → Dock**, activer **Liquid Glass** pour retrouver la barre translucide, les icônes sombres à pictogramme coloré, le point de la destination active et la bulle au-dessus de la sélection. La loupe agrandit les voisins et atteint 1,75× au réglage maximal. La désactivation rétablit l’habillage choisi. Le réglage est propre à chaque profil et inactif par défaut.
 - Le mode utilise une seule surface de verre native si le système la propose, avec un flou de remplacement sur les anciens systèmes. Sur Apple TV HD la barre est teintée sans flou et la loupe est atténuée sans animation. Les options d’accessibilité de tvOS pour réduire les animations ou la transparence désactivent respectivement les déplacements et le verre translucide.
 - Les profils séparent favoris, listes, réglages, historique et positions. Le profil enfant ne peut ouvrir que les titres autorisés par un adulte et la sortie requiert le code parental du trousseau.
 - Dans Profils, « Sauvegarder » conserve une copie locale complète des préférences. « Sauvegarde portable v1 » conserve une deuxième copie validée selon le format commun, sans adresse de flux. Ces deux copies restent dans les préférences de cette Apple TV. Le client ne propose pas encore de transfert de fichier entre appareils. Une restauration v1 est refusée lorsque des titres ne correspondent pas à la source ouverte.
+- Les instantanés sont compressés. Les anciennes copies en texte simple restent lisibles. Quand une série Xtream est lue ou épinglée, les nouvelles sauvegardes v1 gardent les références d’épisodes correspondantes, y compris le prochain épisode non commencé. Dans les deux formats, la restauration vérifie les contraintes locales avant de remplacer les profils.
+- Dans la fiche d’un film, d’une série ou d’un épisode, sélectionner la jaquette puis OK pour examiner les faces du boîtier. Le pavé tactile et les flèches permettent de pivoter. Deux pressions dans le même sens changent de film dans la sélection. Le format VHS est utilisé avant 2000, sinon DVD. Le verso peut lire une bande-annonce directe compatible AVPlayer en sourdine. La vidéo est suspendue de face et avant le lancement du film. Le choix de l’étui collector est temporaire.
 - Filtrer le catalogue par type, groupe ou mots. Sur la fiche d’une série, ouvrir les saisons. Le déplacement dans une rangée affiche la saison et le résumé de l’épisode visé. OK ouvre la fiche, Lecture/Pause lance la vidéo. Le bouton d’enchaînement commande la lecture automatique du prochain épisode. Sur une chaîne, le guide demande d’abord la grille Xtream de la chaîne, puis utilise XMLTV si nécessaire. Le replay dépend des droits et des dates annoncées par la source.
 - Le mode automatique privilégie VLC pour plusieurs conteneurs dont MKV et TS. Le délai de démarrage et le nombre de tentatives de reprise se règlent dans Réseau. Le lecteur essaie aussi les formats alternatifs proposés pour ce titre. Les coupures rapprochées augmentent temporairement la mémoire tampon.
 - AVPlayer conserve ses commandes système pour la vidéo à la demande. Maintenir Lecture/Pause ouvre le bandeau commun aux deux moteurs. Sous VLC et en direct, OK ouvre aussi ce bandeau. Réglages permet de changer de moteur en cours de lecture en conservant la position, même lorsque l’historique est désactivé.
 - Sous VLC, Lecture/Pause suspend la lecture et les flèches horizontales déplacent de la durée choisie. Hors du direct, Haut change de piste audio et Bas de sous-titres. En direct, Haut et Bas zappent, Gauche ouvre la liste. Dans cette liste, Haut et Bas sélectionnent une chaîne, Gauche et Droite changent de catégorie. OK lance la chaîne et conserve le volet. Menu ferme le volet ou revient à l’écran précédent. Les réglages VLC proposent un décalage sonore de ±3 secondes par pas de 50 ms et une légère hausse du contraste et de la saturation, désactivée par défaut.
 - Si le filtre est actif, VLC le suspend pour la lecture en cours après deux périodes consécutives de deux secondes avec au moins six images perdues et 20 % de pertes chacune. Le contrôle laisse trois secondes de stabilisation après le démarrage, une pause, un déplacement ou une remise à zéro des compteurs. La préférence reste disponible pour la vidéo suivante. Seul le réglage de l’utilisateur définit un éventuel décalage audio.
-- Le contrôle automatique de la vidéo à la demande cible l’Apple TV HD. AVPlayer compare les horodatages des images au temps du lecteur. VLC mesure les images présentées et perdues et l’activité audio. Ce dernier contrôle détecte surtout les gels. Une image erronée dotée d’un horodatage plausible peut lui échapper. L’Apple TV 4K conserve la lecture ordinaire. Le drapeau de simulation ne change pas la puissance du matériel.
+- En VOD VLC avec reconnexion activée, deux fenêtres consécutives de 900 ms avec au moins trois images perdues et 20 % de pertes peuvent déclencher un unique nouvel essai logiciel. Il faut une vidéo navigable, plus de cinq secondes restantes et aucun filtre actif. Le plafond est de 720p sur HD et de 1080p sur les autres modèles. Le décodage matériel désactivé manuellement impose également le décodeur logiciel. Le changement de moteur masque l’ouverture et rétablit le son à la reprise.
+- La surveillance supplémentaire de la vidéo à la demande cible l’Apple TV HD. AVPlayer compare les horodatages des images au temps du lecteur. VLC mesure les images présentées et perdues et l’activité audio. Ce dernier contrôle détecte surtout les gels. Une image erronée dotée d’un horodatage plausible peut lui échapper. L’Apple TV 4K conserve sa politique normale de contrôle des horloges. Le drapeau de simulation ne change pas la puissance du matériel.
 
 La mire silencieuse vérifie le rendu vidéo et la navigation. Elle ne permet pas de mesurer la synchro son/image, le décodage 4K ni les performances du boîtier Chambre. Les sources réelles, les pistes multilingues et les commandes de la télécommande physique restent à tester. Les noms et les numéros de chaîne dépendent des données du catalogue. Le numéro affiché dans cette version correspond au rang dans la sélection active. Les rangées de saisons suivent l’ordre des épisodes transmis par le fournisseur. Les captures originales et Rust présentent des écarts. La série dispose de commandes supplémentaires et de rangées paginées. Le lecteur AVKit conserve ses commandes système et le lecteur VLC utilise un bandeau commun. Le guide, les profils, les listes et les dialogues de réglage secondaires utilisent une présentation simplifiée. La version Rust reste en français. L’ancrage des éléments, les effets de focus et les gestes tactiles diffèrent selon les vues. Les parcours du banc Swift ne sont pas tous transposés. Ce prototype ne garantit pas la parité avec l’ancienne interface et ses intégrations.
+
+## Vérifier la cadence et les pistes
+
+Les enregistrements de la mire locale peuvent être comparés au fichier de référence avec AVFoundation sur Mac. Les séquences enregistrées doivent montrer le compteur incrusté de la mire. La reconnaissance par luminance perd en fiabilité avec un filtre accentué, des contrôles superposés ou un recadrage.
+
+```sh
+rustc --edition 2021 -O checks/cadence.rs -o ../build/tvos/cadence
+../build/tvos/cadence mire.mp4 /chemin/lecture.mov
+../build/tvos/cadence --tracks /chemin/lecture.mov
+../build/tvos/cadence --pulse /chemin/nouvelle-mire-sonore.mov
+```
+
+La commande `--pulse` crée un fichier distinct de neuf secondes et vérifie ses huit marqueurs visuels et sonores sans ouvrir de périphérique audio. Choisir un nom qui n’existe pas. Cette vérification porte sur le fichier source. Les enregistrements de `simctl io recordVideo` lors des essais ne contenaient aucune piste audio. La synchronisation réelle reste à vérifier avec un appareil et une chaîne de capture adaptés.
 
 ## Comparer les captures sur macOS
 

@@ -34,18 +34,41 @@ pub fn gradient(p: &egui::Painter, r: Rect, a: Color, b: Color, horizontal: bool
     m.add_triangle(1, 2, 3);
     p.add(m);
 }
+pub fn shade(p: &egui::Painter, r: Rect, horizontal: bool, stops: &[(f32, u8)]) {
+    for pair in stops.windows(2) {
+        let [(a, alpha), (b, beta)] = [pair[0], pair[1]];
+        let mut region = r;
+        let axis = usize::from(!horizontal);
+        region.min[axis] += a * r.size()[axis];
+        region.max[axis] = r.min[axis] + b * r.size()[axis];
+        gradient(
+            p,
+            region,
+            Color::from_black_alpha(alpha),
+            Color::from_black_alpha(beta),
+            horizontal,
+        );
+    }
+}
 pub fn glass(p: &egui::Painter, r: Rect, radius: f32, theme: usize) {
     if theme == 4 {
         return;
     }
-    let radius = radius as u8;
+    let radius = if (10..=14).contains(&theme) {
+        0
+    } else {
+        radius as u8
+    };
     let base = match theme {
         2 | 3 => Color::from_rgba_unmultiplied(10, 11, 19, 216),
         5 => Color::from_rgba_unmultiplied(96, 103, 116, 214),
         7 => Color::from_rgba_unmultiplied(157, 181, 201, 175),
         8 | 9 => Color::from_rgb(53, 76, 111),
-        10..=12 => Color::from_rgb(92, 93, 105),
-        13 | 14 => Color::from_rgb(14, 48, 36),
+        10 => Color::from_gray(191),
+        11 => Color::from_gray(171),
+        12 => Color::from_rgb(0, 84, 171),
+        13 => Color::from_rgb(0, 148, 0),
+        14 => Color::BLACK,
         17 => Color::from_rgb(25, 27, 34),
         18 => Color::from_rgb(60, 39, 13),
         19 => Color::from_rgb(198, 196, 186),
@@ -239,8 +262,41 @@ impl Dock {
             _ => "Sources, interface, dock et lecture".into(),
         };
         let row = match dest {
-            1..=3 => self.desk.home_rows[dest].clone(),
-            4 => self.desk.recent.clone(),
+            1..=3 => {
+                let mut row: Vec<_> = self
+                    .desk
+                    .recent
+                    .iter()
+                    .copied()
+                    .filter(|&i| {
+                        self.catalog.items.get(i).is_some_and(|it| {
+                            self.desk.person.permits(it)
+                                && matches!(
+                                    (it.kind, dest),
+                                    (Kind::Live, 1) | (Kind::Movie, 2) | (Kind::Series, 3)
+                                )
+                        })
+                    })
+                    .collect();
+                for &i in &self.desk.home_rows[dest] {
+                    if !row.contains(&i) {
+                        row.push(i)
+                    }
+                }
+                row
+            }
+            4 => self
+                .desk
+                .recent
+                .iter()
+                .copied()
+                .filter(|&i| {
+                    self.catalog
+                        .items
+                        .get(i)
+                        .is_some_and(|v| self.desk.person.permits(v))
+                })
+                .collect(),
             5 => self
                 .lib
                 .favorites
@@ -275,7 +331,12 @@ impl Dock {
             return;
         }
         let cover = (r.height() - 765. * u).clamp(190. * u, 430. * u);
-        let top = 196. * u + ((r.height() - 1195. * u) * 0.4).max(0.);
+        let top = (if self.desk.rail.visible.is_empty() {
+            196.
+        } else {
+            226.
+        }) * u
+            + ((r.height() - 1195. * u) * 0.4).max(0.);
         p.text(
             pos(x, top),
             Align2::LEFT_TOP,
@@ -291,6 +352,7 @@ impl Dock {
             Color::from_white_alpha(223),
         );
         let heading = match dest {
+            1 if !self.desk.recent.is_empty() => "Vos chaînes",
             1 => "En direct",
             4 => "Historique",
             5 => "Favoris",

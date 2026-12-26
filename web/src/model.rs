@@ -633,6 +633,9 @@ pub struct Appearance {
     pub selection: String,
     pub subtitles: String,
     pub lang: String,
+    pub online_facts: bool,
+    pub online_clips: bool,
+    pub online_logos: bool,
     pub quality: String,
     pub cache: u32,
     pub engine: String,
@@ -655,6 +658,10 @@ pub struct Appearance {
     pub device: String,
     pub fluid: bool,
     pub versions: BTreeMap<String, String>,
+    pub tracks: BTreeMap<String, String>,
+    pub regions: BTreeMap<String, String>,
+    pub remembered: BTreeMap<String, String>,
+    pub orders: BTreeMap<String, String>,
     pub step: u32,
 }
 impl Default for Appearance {
@@ -674,7 +681,10 @@ impl Default for Appearance {
             last_room: "home".into(),
             selection: "#ff3338".into(),
             subtitles: "auto".into(),
-            lang: "fr".into(),
+            lang: "system".into(),
+            online_facts: false,
+            online_clips: false,
+            online_logos: false,
             quality: "auto".into(),
             cache: 18,
             engine: "auto".into(),
@@ -697,6 +707,10 @@ impl Default for Appearance {
             device: "keyboard".into(),
             fluid: false,
             versions: BTreeMap::new(),
+            tracks: BTreeMap::new(),
+            regions: BTreeMap::new(),
+            remembered: BTreeMap::new(),
+            orders: BTreeMap::new(),
             step: 15,
         }
     }
@@ -867,18 +881,62 @@ impl Family {
         });
         result
     }
-    pub fn paired(mut self, source: &str, selected: &str) -> Result<Self, &'static str> {
-        if !selected.is_empty() && (source.is_empty() || !self.aliases().contains(selected)) {
-            return Err("Choix de source invalide.");
+    #[cfg(any(test, feature = "smoke"))]
+    pub fn paired(self, source: &str, selected: &str) -> Result<Self, &'static str> {
+        self.associate(&[(source.to_owned(), selected.to_owned())])
+    }
+    /// Pair simultaneously, so A→B and B→A cannot cross or overwrite references.
+    pub fn associate(mut self, pairs: &[(String, String)]) -> Result<Self, &'static str> {
+        let aliases = self.aliases();
+        let mut map = BTreeMap::new();
+        let mut reserved = BTreeSet::new();
+        for (local, selected) in pairs {
+            let local = local.to_ascii_lowercase();
+            if local.is_empty() || !reserved.insert(local) {
+                return Err("Choix de source invalide.");
+            }
+            if selected.is_empty() {
+                continue;
+            }
+            if !aliases.contains(selected) {
+                return Err("Choix de source invalide.");
+            }
+        }
+        for (local, selected) in pairs.iter().filter(|(_, selected)| !selected.is_empty()) {
+            if map
+                .insert(selected.to_ascii_lowercase(), local.clone())
+                .is_some()
+            {
+                return Err("Chaque source de la sauvegarde doit être associée une seule fois.");
+            }
+        }
+        // Never bind via an accidental UUID match. Retain the distinct identities of
+        // detached catalogues so they can be explicitly associated on a later import.
+        for alias in aliases {
+            let norm = alias.to_ascii_lowercase();
+            if reserved.contains(&norm) && !map.contains_key(&norm) {
+                let digest = format!(
+                    "{:x}",
+                    Sha256::digest(format!("dock-iptv-detached-source-v1:{norm}").as_bytes())
+                );
+                let detached = format!(
+                    "{}-{}-{}-{}-{}",
+                    &digest[..8],
+                    &digest[8..12],
+                    &digest[12..16],
+                    &digest[16..20],
+                    &digest[20..32]
+                );
+                if reserved.contains(&detached) {
+                    return Err("Conflit entre des références de la sauvegarde.");
+                }
+                map.insert(norm, detached);
+            }
         }
         self.remap(|a| {
-            if a.eq_ignore_ascii_case(selected) {
-                source.into()
-            } else if a.eq_ignore_ascii_case(source) {
-                INERT.into()
-            } else {
-                a.into()
-            }
+            map.get(&a.to_ascii_lowercase())
+                .cloned()
+                .unwrap_or_else(|| a.into())
         });
         if !self.valid() {
             return Err("Conflit entre des références de la sauvegarde.");
@@ -1093,4 +1151,21 @@ pub fn level(label: &str) -> u32 {
     } else {
         0
     }
+}
+pub fn resolve_language(preference: &str, browser: impl FnOnce() -> Vec<String>) -> &'static str {
+    fn shipped(locale: &str) -> Option<&'static str> {
+        match locale
+            .split(['-', '_'])
+            .next()?
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "fr" => Some("fr"),
+            "en" => Some("en"),
+            _ => None,
+        }
+    }
+    shipped(preference)
+        .or_else(|| browser().iter().find_map(|s| shipped(s)))
+        .unwrap_or("en")
 }
