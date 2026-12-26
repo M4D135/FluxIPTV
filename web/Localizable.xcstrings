@@ -1,6 +1,118 @@
 {
  "sourceLanguage": "fr",
  "strings": {
+  "Image d’origine": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Image d’origine"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Original picture"
+     }
+    }
+   }
+  },
+  "Active": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Active"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "On"
+     }
+    }
+   }
+  },
+  "Amélioration de l’image": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Amélioration de l’image"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Picture enhancement"
+     }
+    }
+   }
+  },
+  "Recaler l’image et le son": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Recaler l’image et le son"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Resync picture and sound"
+     }
+    }
+   }
+  },
+  "Recalages vidéo": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Recalages vidéo"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Video resync attempts"
+     }
+    }
+   }
+  },
+  "Sur les vidéos SDR compatibles, le lecteur Apple agrandit et accentue les détails. VLC ajuste le contraste et les couleurs. L’effet se coupe si la lecture ralentit.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Sur les vidéos SDR compatibles, le lecteur Apple agrandit et accentue les détails. VLC ajuste le contraste et les couleurs. L’effet se coupe si la lecture ralentit."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "For compatible SDR videos, the Apple player upscales and sharpens the picture. VLC adjusts contrast and color. The effect turns off if playback slows down."
+     }
+    }
+   }
+  },
+  "Améliorer les films et séries en basse définition": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Améliorer les films et séries en basse définition"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Enhance low-resolution movies and series"
+     }
+    }
+   }
+  },
   "Chercher les bandes-annonces en ligne": {
    "localizations": {
     "fr": {

@@ -68,6 +68,8 @@ public struct PlaybackReport: Codable, Equatable, Sendable {
     public var observedBitrate: Int?
     public var displayedFrames: Int?
     public var droppedFrames: Int?
+    public var videoResyncs: Int?
+    public var videoEnhanced: Bool?
     /// Pictures a second of the stream, and refreshes a second of the screen.
     public var frameRate: Double?
     public var screenRate: Int?

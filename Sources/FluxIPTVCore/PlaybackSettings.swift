@@ -24,6 +24,12 @@ public struct PlaybackSettings: Codable, Equatable, Sendable {
     public var retries = 2
     public var hardware = true
     public var nativeWait = true
+    // Older preferences and new installations keep the original picture.
+    private var savedEnhanceVideo: Bool?
+    public var enhanceVideo: Bool {
+        get { savedEnhanceVideo == true }
+        set { savedEnhanceVideo = newValue ? true : nil }
+    }
     public var skipSeconds = 15
     /// Older installations have no saved limit. Zero keeps history while storage is available.
     private var savedLiveBufferMinutes: Int?
@@ -69,6 +75,17 @@ public struct PlaybackSettings: Codable, Equatable, Sendable {
 /// defauts du flux ou bug temporaires » (David, 10/12). Pure: the player of
 /// Apple and its tests share these choices.
 public enum StreamPolicy {
+    /// Only small SDR films leave room for extra processing. Keep the aspect
+    /// ratio, never more than double the dimensions, and leave HD masters alone.
+    public static func enhancementScale(width: Double, height: Double, fps: Double,
+                                        standardRange: Bool, device: FluxDeviceClass) -> Double? {
+        guard standardRange, width > 0, height > 0, width <= 1280, height <= 720,
+              fps > 0, fps <= 30.1 else { return nil }
+        let limit = device.modest ? (1280.0, 720.0) : (1920.0, 1080.0)
+        let scale = min(2, limit.0 / width, limit.1 / height)
+        return scale > 1 ? scale : nil
+    }
+
     /// The buffer of a stream grows after repeated cuts and comes back once
     /// it holds: two cuts in ten minutes raise it one step, each two more
     /// another; a cut older than ten minutes is forgotten.

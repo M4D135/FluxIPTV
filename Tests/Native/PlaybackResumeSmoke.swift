@@ -287,8 +287,15 @@ enum PlaybackResumeSmoke {
             guard output.hasNewPixelBuffer(forItemTime: time) else { return false }
             var stamp = CMTime.invalid
             guard let frame = output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: &stamp) else { return false }
+            #if os(tvOS)
+            if let size = item.videoComposition?.renderSize {
+                guard CVPixelBufferGetWidth(frame) == Int(size.width),
+                      CVPixelBufferGetHeight(frame) == Int(size.height) else { return false }
+            }
+            #endif
             lastFrameTime = stamp.seconds
-            guard stamp.seconds >= expected - 1, stamp.seconds <= expected + 10,
+            guard abs(stamp.seconds - time.seconds) < 0.5,
+                  stamp.seconds >= expected - 1, stamp.seconds <= expected + 10,
                   controller.pictureLayer?.isReadyForDisplay == true else { return false }
             let image = CIImage(cvPixelBuffer: frame)
             let sample = image.transformed(by: CGAffineTransform(scaleX: 16 / image.extent.width, y: 12 / image.extent.height))
@@ -445,6 +452,7 @@ enum PlaybackResumeSmoke {
             let playback = PlaybackController()
             var settings = playback.settings
             settings.engine = engine
+            settings.enhanceVideo = true
             playback.saveSettings(settings, restart: false)
             window.mountPlayback(playback)
             defer { playback.stop(); window.unmountPlayback() }
@@ -478,6 +486,11 @@ enum PlaybackResumeSmoke {
                 print("FULLHD VLC size=\(decoder.videoSize) seconds=\((decoder.time.value?.doubleValue ?? 0) / 1000) "
                       + "decoded=\(stats.decodedVideo) displayed=\(stats.displayedPictures) lost=\(stats.lostPictures) "
                       + "decodedAudio=\(stats.decodedAudio) playedAudio=\(stats.playedAudioBuffers) lostAudio=\(stats.lostAudioBuffers)")
+            }
+            let report = playback.diagnosticReport()
+            print("FULLHD freezes=\(report.freezes ?? 0) resyncs=\(report.videoResyncs ?? 0)")
+            guard report.videoResyncs ?? 0 == 0, report.videoEnhanced == false else {
+                throw SmokeFailure("Unexpected resync or SD processing of Full HD video")
             }
         }
         print("PASS: Full HD 1080p50 with sound (AVPlayer + VLC)")
@@ -827,6 +840,7 @@ enum PlaybackResumeSmoke {
 
     @MainActor static func run(engines: [PlaybackSettings.Engine], mediaURL: URL, transport: URL, window: SmokeWindow) async throws {
         let scope = engines.map(\.title).joined(separator: " + ")
+        let filtersOnly = ProcessInfo.processInfo.arguments.contains("--filters-only")
         print("Playback resume and recovery scope: \(scope)")
         try checkLiveTimeline()
         if engines.contains(.vlc) { try checkRetention(transport) }
@@ -844,7 +858,7 @@ enum PlaybackResumeSmoke {
                 VLCLibrary.shared().loggers = [VideoOutputDiagnostics()]
             }
             #endif
-            for kind in [IPTVMediaKind.movie, .series] {
+            for kind in [IPTVMediaKind.movie, .series] where !filtersOnly || kind == .movie {
                 let id = "smoke-\(engine.rawValue)-\(kind.rawValue)"
                 let item = IPTVItem(id: id, sourceID: UUID(), name: id, group: "Integration", logoURL: nil,
                                     kind: kind, directURL: mediaURL, xtreamStreamID: nil, fileExtension: "mov", isSeriesCollection: false,
@@ -857,6 +871,9 @@ enum PlaybackResumeSmoke {
                 playback.setVolume(0)
                 var settings = playback.settings
                 settings.engine = engine
+                #if os(tvOS)
+                settings.enhanceVideo = kind == .movie && (filtersOnly || ProcessInfo.processInfo.arguments.contains("--enhance-video"))
+                #endif
                 playback.saveSettings(settings, restart: false)
                 window.mountPlayback(playback)
                 defer { playback.stop() }
@@ -870,6 +887,41 @@ enum PlaybackResumeSmoke {
                     if engine == .native { try await checkAV(playback, expected: fromBeginning ? 0 : 64) }
                     else { try await checkVLC(playback, expected: fromBeginning ? 0 : 64) }
                     #if os(tvOS)
+                    if kind == .movie && !fromBeginning {
+                        guard playback.canResyncVideo == (FluxDeviceClass.current == .appleTVHD) else {
+                            throw SmokeFailure("Unexpected availability of manual resync")
+                        }
+                        if playback.canResyncVideo {
+                            playback.resyncVideo()
+                            if engine == .native { try await checkAV(playback, expected: 64) }
+                            else { try await checkVLC(playback, expected: 64) }
+                            guard playback.diagnosticReport().videoResyncs == 1,
+                                  playback.diagnosticReport().videoEnhanced != true else {
+                                throw SmokeFailure("Manual resync did not restore the original video")
+                            }
+                            print("PASS: resync at the bookmark on " + engine.rawValue)
+                        }
+                    }
+                    if settings.enhanceVideo {
+                        let report = playback.diagnosticReport()
+                        print("SD \(engine.rawValue) thermal=\(ProcessInfo.processInfo.thermalState.rawValue) active=\(report.videoEnhanced == true) presentation=\(playback.player.currentItem?.presentationSize ?? .zero) resyncs=\(report.videoResyncs ?? 0)")
+                    }
+                    if settings.enhanceVideo && fromBeginning {
+                        if engine == .native {
+                            guard playback.player.currentItem?.videoComposition?.renderSize == CGSize(width: 320, height: 180)
+                            else { throw SmokeFailure("The SD test movie was not scaled 2×") }
+                        } else {
+                            try await wait("VLC did not enable the SD filter", seconds: 12, playback: playback) {
+                                vlcDecoder(playback)?.adjustFilter.isEnabled == true
+                            }
+                            try await checkVLC(playback, expected: 5)
+                        }
+                        guard playback.diagnosticReport().videoEnhanced == true,
+                              playback.diagnosticReport().videoResyncs ?? 0 == 0 else {
+                            throw SmokeFailure("Unexpected recovery while filtering healthy video")
+                        }
+                        print("PASS: enhancement on " + engine.rawValue)
+                    }
                     if engine == .vlc && kind == .movie && fromBeginning &&
                         ProcessInfo.processInfo.arguments.contains("--subtitle-capture") {
                         try await showSubtitleFixture(playback)
@@ -878,8 +930,9 @@ enum PlaybackResumeSmoke {
                     playback.stop()
                 }
             }
-            try await checkSessionRecovery(engine, mediaURL: mediaURL, window: window)
+            if !filtersOnly { try await checkSessionRecovery(engine, mediaURL: mediaURL, window: window) }
         }
+        if filtersOnly { print("PASS: movie filters and resume (\(scope))"); return }
         print("PASS: playback resume and recovery (\(scope))")
     }
 }

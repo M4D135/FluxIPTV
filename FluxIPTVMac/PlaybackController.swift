@@ -1,5 +1,8 @@
 import AVKit
 import CoreImage
+#if os(tvOS)
+import os
+#endif
 #if os(macOS)
 import AppKit
 typealias PlatformVideoView = NSView
@@ -976,6 +979,10 @@ final class PlaybackController: ObservableObject {
         sessionStarted = ProcessInfo.processInfo.systemUptime
         sessionOpened = Date()
         firstPictureMS = nil
+        #if os(tvOS)
+        videoResyncs = 0
+        disabledEnhancement = false
+        #endif
         lastReport = PlaybackReport()
         stops = Standstill(least: 0.6); earlier = (0, 0, 0)
         playingItem = item
@@ -1274,13 +1281,14 @@ final class PlaybackController: ObservableObject {
             // Release the previous connection before starting another one.
             try? await Task.sleep(nanoseconds: pause)
             guard let self, !Task.isCancelled, self.generation == token else { return }
+            // The opening timeout includes any asynchronous video metadata loads.
+            self.startMonitor(token: token)
             #if os(macOS) && !FLUX_MAC_VLC
-            self.startNative(attempt.url, token: token)
+            await self.startNative(attempt.url, token: token)
             #else
-            if attempt.engine == .native { self.startNative(attempt.url, token: token) }
+            if attempt.engine == .native { await self.startNative(attempt.url, token: token) }
             else { self.pendingVLCURL = attempt.url; self.startVLCIfReady() }
             #endif
-            self.startMonitor(token: token)
         }
     }
 
@@ -1314,11 +1322,132 @@ final class PlaybackController: ObservableObject {
     }
     #endif
 
-    private func startNative(_ url: URL, token: UUID) {
-        configureNative(AVPlayerItem(url: url), url: url, token: token)
+    private func startNative(_ url: URL, token: UUID) async {
+        let media = AVPlayerItem(url: url)
+        #if os(tvOS)
+        if wantsEnhancement, ProcessInfo.processInfo.thermalState.rawValue < ProcessInfo.ThermalState.serious.rawValue,
+           ["mov", "mp4", "m4v"].contains(url.pathExtension.lowercased()) {
+            let filter = OSAllocatedUnfairLock(initialState: true)
+            let composition = try? await Self.enhancedVideo(media.asset, filter: filter)
+            guard !Task.isCancelled, generation == token else { return }
+            media.videoComposition = composition
+            enhanced = composition != nil
+            nativeFilter = enhanced ? filter : nil
+        }
+        #endif
+        configureNative(media, url: url, token: token)
     }
 
     #if os(tvOS)
+    private var videoResyncs = 0
+    private var enhanced = false
+    private var nativeFilter: OSAllocatedUnfairLock<Bool>?
+    private var disabledEnhancement = false
+    private var wantsEnhancement: Bool {
+        !playsLive && activeSettings.enhanceVideo && !disabledEnhancement
+    }
+
+    /// Keep the source timeline and sound. Only scale small, progressive SDR files.
+    private static func enhancedVideo(_ asset: AVAsset, filter: OSAllocatedUnfairLock<Bool>) async throws -> AVVideoComposition? {
+        guard let track = try await asset.loadTracks(withMediaType: .video).first,
+              try await track.load(.preferredTransform) == .identity,
+              let format = try await track.load(.formatDescriptions).first,
+              CMFormatDescriptionGetMediaSubType(format) == kCMVideoCodecType_H264,
+              CMFormatDescriptionGetExtension(format, extensionKey: kCMFormatDescriptionExtension_FieldCount) as? Int != 2,
+              try await !track.load(.mediaCharacteristics).contains(.containsHDRVideo) else { return nil }
+        let size = try await track.load(.naturalSize)
+        let fps = try await track.load(.nominalFrameRate)
+        guard let scale = StreamPolicy.enhancementScale(width: size.width, height: size.height, fps: Double(fps),
+                                                        standardRange: true, device: .current) else { return nil }
+        let output = CGSize(width: (size.width * scale / 2).rounded() * 2, height: (size.height * scale / 2).rounded() * 2)
+        let composition = try await AVMutableVideoComposition.videoComposition(with: asset, applyingCIFiltersWithHandler: { request in
+            let source = request.sourceImage
+            // Removing a running composition changes the output dimensions
+            // during the seek. Keep its format and bypass both expensive filters.
+            if !filter.withLock({ $0 }) {
+                let fit = CGAffineTransform(scaleX: output.width / source.extent.width, y: output.height / source.extent.height)
+                request.finish(with: source.transformed(by: fit), context: nil)
+                return
+            }
+            let enlarged = source.applyingFilter("CILanczosScaleTransform", parameters: [
+                kCIInputScaleKey: output.height / source.extent.height,
+                kCIInputAspectRatioKey: output.width * source.extent.height / (output.height * source.extent.width)
+            ])
+            let image = enlarged.applyingFilter("CISharpenLuminance", parameters: [kCIInputSharpnessKey: 0.22])
+            request.finish(with: image.cropped(to: CGRect(origin: .zero, size: output)), context: nil)
+        })
+        composition.renderSize = output
+        return composition
+    }
+
+    /// VLC draws directly, so use its own adjustable filter without reading back pixels.
+    private func enhanceVLCIfPossible() {
+        guard wantsEnhancement, !enhanced, let decoder = vlcPlayer, let track = decoder.videoTracks.first,
+              track.codec != 0, let fps = streamRate, fps > 0, decoder.videoSize.height > 0 else { return }
+        guard StreamPolicy.enhancementScale(width: decoder.videoSize.width,
+                height: decoder.videoSize.height, fps: fps,
+                standardRange: StreamPolicy.isStandardRange(codec: track.codec, profile: Int(track.profile)),
+                device: .current) != nil else { disabledEnhancement = true; return }
+        decoder.adjustFilter.contrast.value = NSNumber(value: Float(1.035))
+        decoder.adjustFilter.saturation.value = NSNumber(value: Float(1.04))
+        enhanced = decoder.adjustFilter.isEnabled
+    }
+
+    private func dropEnhancement() {
+        disabledEnhancement = true
+        guard enhanced else { return }
+        if engine == .vlc { vlcPlayer?.adjustFilter.isEnabled = false }
+        else { nativeFilter?.withLock { $0 = false } }
+        enhanced = false
+    }
+
+    private var watchesMovie: Bool {
+        guard let item = playingItem else { return false }
+        return OnDemandPictureWatch.applies(to: .current, kind: item.kind)
+    }
+
+    var canResyncVideo: Bool {
+        watchesMovie && seekable && !opening && playbackError == nil && endedItemID == nil
+    }
+
+    /// Also available to the viewer when the wrong pictures arrive with valid
+    /// timestamps. Flush both queues at the decoder's own time, never an estimate.
+    func resyncVideo() {
+        guard canResyncVideo else { return }
+        if engine == .native {
+            let time = player.currentTime()
+            guard time.seconds.isFinite, !player.isExternalPlaybackActive else { return }
+            dropEnhancement()
+            player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero)
+        } else {
+            guard vlcActive, let decoder = vlcPlayer, decoder.isSeekable else { return }
+            let time = decoder.time
+            guard let milliseconds = time.value, milliseconds.doubleValue >= 0 else { return }
+            dropEnhancement()
+            decoder.time = time
+        }
+        videoResyncs += 1
+        soughtAt = ProcessInfo.processInfo.systemUptime
+    }
+
+    private func checkNativeTime(_ watch: inout OnDemandPictureWatch, at now: TimeInterval) {
+        guard let output = nativeResumeOutput, !player.isExternalPlaybackActive, pictureShown,
+              seekable, !OnDemandRecovery.ends(at: currentSeconds, of: durationSeconds) else {
+            watch.interrupt()
+            return
+        }
+        let time = player.currentTime()
+        var stamp = CMTime.invalid
+        guard output.hasNewPixelBuffer(forItemTime: time),
+              output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: &stamp) != nil else {
+            watch.interrupt()
+            return
+        }
+        if watch.needsSeek(position: time.seconds, displayed: stamp.seconds, at: now) {
+            resyncVideo()
+        }
+    }
+
     /// « exploiter tout le flux niveau qualité image et son » (David, 10/12).
     /// An Apple TV whose owner asked tvOS to match the content (Réglages ›
     /// Vidéo et audio › Adapter au contenu) is told what a film is: its
@@ -1466,7 +1595,11 @@ final class PlaybackController: ObservableObject {
                     self.fail(token: token, reason: "\(variant) : \(description)", transient: OnDemandRecovery.isTransient(error, httpStatus: self.player.currentItem?.errorLog()?.events.last?.errorStatusCode))
                 }
             }
-        if pendingResume != nil {
+        var sampleVideo = pendingResume != nil
+        #if os(tvOS)
+        sampleVideo = sampleVideo || watchesMovie
+        #endif
+        if sampleVideo {
             let output = AVPlayerItemVideoOutput(pixelBufferAttributes: nil)
             media.add(output)
             nativeResumeOutput = output
@@ -1564,6 +1697,13 @@ final class PlaybackController: ObservableObject {
         if softwareVideoRetry || software { decoderSettings.hardware = false }
         if !decoderSettings.hardware { media.addOption(":codec=avcodec,all") }
         for option in decoderSettings.vlcOptions { media.addOption(option) }
+        #if os(tvOS)
+        if watchesMovie {
+            // Let the A8 discard overdue pictures and skip decoding when it falls behind.
+            media.addOption(":drop-late-frames")
+            media.addOption(":skip-frames")
+        }
+        #endif
         #if os(macOS)
         // Of its own accord, VLCKit for Mac pauses on the last picture: a film read to its end would
         // never be told finished, and the next episode would never follow.
@@ -1687,6 +1827,10 @@ final class PlaybackController: ObservableObject {
             var alone = SoundAlone(), held = SoundAlone(), seenHere = 0
             var steadySince: Date?
             var vlcEnded = false, nearEnd = false, vlcSince: Date?, clock = DecoderClock()
+            #if os(tvOS)
+            var moviePicture = OnDemandPictureWatch()
+            var filteredLosses: Int?
+            #endif
             var toldAtRest = false
             var picture = Standstill(), stream = Standstill()
             while !Task.isCancelled {
@@ -1739,8 +1883,24 @@ final class PlaybackController: ObservableObject {
                         var current = (vlcPlayer.time.value?.doubleValue ?? .nan) / 1000
                         let total = (vlcPlayer.media?.length.value?.doubleValue ?? 0) / 1000
                         if !self.playsLive {
-                            let shown = Int(vlcPlayer.media?.statistics.displayedPictures ?? 0)
-                            current = clock.read(current, pictures: shown, rate: Double(vlcPlayer.rate), playing: playing, at: ProcessInfo.processInfo.systemUptime)
+                            let stats = vlcPlayer.media?.statistics
+                            let shown = Int(stats?.displayedPictures ?? 0)
+                            let now = ProcessInfo.processInfo.systemUptime
+                            #if os(tvOS)
+                            if self.watchesMovie {
+                                if let stats, playing, !self.opening, !self.userPaused, self.visible, self.surface?.window != nil,
+                                   vlcPlayer.hasVideoOut, vlcPlayer.isSeekable, vlcPlayer.rate == 1, now - self.soughtAt > 4,
+                                   current + 5 < total, !OnDemandRecovery.ends(at: current, of: total) {
+                                    if moviePicture.needsSeek(position: current, audio: Int(stats.playedAudioBuffers),
+                                                              shown: shown, late: Int(stats.latePictures),
+                                                              lost: Int(stats.lostPictures), at: now) {
+                                        self.resyncVideo()
+                                        clock = DecoderClock()
+                                    }
+                                } else { moviePicture.interrupt() }
+                            }
+                            #endif
+                            current = clock.read(current, pictures: shown, rate: Double(vlcPlayer.rate), playing: playing, at: now)
                             if total > 0, current > total { current = total }
                         }
                         self.updateTime(current: current, total: total, canSeek: vlcPlayer.isSeekable, playing: playing)
@@ -1887,6 +2047,21 @@ final class PlaybackController: ObservableObject {
                 // are read once a minute, and the rate of the screen now and then.
                 let calm = steadySince.map { Date().timeIntervalSince($0) >= Self.steadyTime } ?? false
                 #if os(tvOS)
+                if self.engine == .native, self.watchesMovie {
+                    if !runs || !playing || !self.visible || uptime - self.soughtAt < 4 { moviePicture.interrupt() }
+                    else if round % 3 == 0 { self.checkNativeTime(&moviePicture, at: uptime) }
+                }
+                if self.wantsEnhancement, runs, playing, self.visible, uptime - self.soughtAt > 4 {
+                    if still || ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue {
+                        self.dropEnhancement()
+                    } else if round % 5 == 0 {
+                        let lost = self.engine == .vlc ? Int(self.vlcPlayer?.media?.statistics.lostPictures ?? 0)
+                            : self.player.currentItem?.accessLog()?.events.last?.numberOfDroppedVideoFrames ?? 0
+                        if let previous = filteredLosses, lost - previous >= 3 { self.dropEnhancement() }
+                        else if self.engine == .vlc, playedRounds >= 12 { self.enhanceVLCIfPossible() }
+                        filteredLosses = lost
+                    }
+                }
                 let matched = self.displayRate != nil && self.displayRate?.hertz == self.rateSeen?.hertz
                 if playing, !self.opening, !(matched || calm) || playedRounds % 5 == 0 { self.matchPlayedDisplay() }
                 if playing, playedRounds % (calm ? 150 : 12) == 10 { self.screenBeat.read() }
@@ -2248,7 +2423,7 @@ final class PlaybackController: ObservableObject {
                 player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero)
             } else {
                 #if !os(macOS) || FLUX_MAC_VLC
-                vlcPlayer?.position = .init(target / durationSeconds)
+                seekVLC(to: target, fraction: target / durationSeconds)
                 #endif
             }
             return
@@ -2258,7 +2433,11 @@ final class PlaybackController: ObservableObject {
         pictureDeadline = nil
         // The item releases its output on replacement. Removing it while
         // video is rendering makes AVFoundation rebuild the active compositor.
+        #if os(tvOS)
+        if !watchesMovie { nativeResumeOutput = nil }
+        #else
         nativeResumeOutput = nil
+        #endif
         opening = false
     }
 
@@ -2540,6 +2719,20 @@ final class PlaybackController: ObservableObject {
         if progress.seekPreview != nil { progress.seekPreview = nil }
     }
 
+    #if !os(macOS) || FLUX_MAC_VLC
+    private func seekVLC(to seconds: Double, fraction: Double) {
+        #if os(tvOS)
+        // A provider's estimate of the file duration can change after opening.
+        // Keep a bookmark in milliseconds on the HD, even with a bad duration.
+        if watchesMovie, seconds >= 0, seconds * 1000 <= Double(Int32.max), durationSeconds > 0 {
+            vlcPlayer?.time = VLCTime(number: NSNumber(value: (seconds * 1000).rounded()))
+            return
+        }
+        #endif
+        vlcPlayer?.position = .init(fraction)
+    }
+    #endif
+
     func seek(_ fraction: Double) {
         guard seekable, !opening, fraction.isFinite else { return }
         if playingItem?.kind == .live {
@@ -2568,7 +2761,7 @@ final class PlaybackController: ObservableObject {
                 startAttempt()
             } else {
                 vlcSought = (f * durationSeconds, ProcessInfo.processInfo.systemUptime + 4)
-                vlcPlayer?.position = .init(f)
+                seekVLC(to: f * durationSeconds, fraction: f)
             }
         }
         #endif
@@ -2654,6 +2847,10 @@ final class PlaybackController: ObservableObject {
             report.openSeconds = Self.measured(ProcessInfo.processInfo.systemUptime - sessionStarted)
         }
         report.reconnects = reconnectCount
+        #if os(tvOS)
+        if watchesMovie { report.videoResyncs = videoResyncs }
+        if !playsLive && activeSettings.enhanceVideo { report.videoEnhanced = enhanced }
+        #endif
         report.freezes = stops.count
         report.frozenMS = Self.measured(stops.total * 1000)
         report.firstPictureMS = firstPictureMS
@@ -2803,6 +3000,10 @@ final class PlaybackController: ObservableObject {
     }
 
     private func cancelEngine() {
+        #if os(tvOS)
+        enhanced = false
+        nativeFilter = nil
+        #endif
         // Another engine, or the same one again, publishes its tracks anew:
         // it is given what was chosen before, the choice of a moment ago included.
         audioMemoryApplied = false; subtitleMemoryApplied = false

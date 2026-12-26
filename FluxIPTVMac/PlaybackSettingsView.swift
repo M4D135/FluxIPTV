@@ -684,6 +684,10 @@ struct PlaybackSettingsView: View {
                     DeskToggle(title: "Proposer de reprendre les films et les épisodes", isOn: Binding(get: { playback.resumeEnabled }, set: { playback.setResumeEnabled($0) }))
                     DeskToggle(title: "Enchaîner les épisodes", isOn: Binding(get: { playback.nextEpisodeEnabled }, set: { playback.setNextEpisodeEnabled($0) }))
                     #if os(tvOS)
+                    DeskToggle(title: "Améliorer les films et séries en basse définition", isOn: $draft.enhanceVideo)
+                        .accessibilityIdentifier("settings-enhance-video")
+                    Text("Sur les vidéos SDR compatibles, le lecteur Apple agrandit et accentue les détails. VLC ajuste le contraste et les couleurs. L’effet se coupe si la lecture ralentit.")
+                        .font(Desk.font(.caption)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     DeskToggle(title: "Adapter l’écran à la vidéo", isOn: $draft.displayMatching)
                     Text("Quand « Adapter au contenu » est activé dans les réglages de l’Apple TV, l’écran prend la cadence de la chaîne, du film ou de l’épisode, et la plage dynamique (HDR, Dolby Vision) de ceux que lit le lecteur Apple.")
                         .font(Desk.font(.caption)).foregroundStyle(.secondary)
@@ -715,6 +719,7 @@ struct PlaybackSettingsView: View {
                             draft.reconnectOnDemand = old.reconnectOnDemand
                             draft.languagePolicy = old.languagePolicy
                             draft.displayMatching = old.displayMatching
+                            draft.enhanceVideo = old.enhanceVideo
                         }
                         Button(action: apply) { Label(LocalizedStringKey(profile.title), systemImage: "slider.horizontal.3") }
                             .deskKey()
@@ -813,6 +818,12 @@ struct PlaybackSettingsView: View {
                         settingsKey(InterfaceLanguage.format("Essayer %@", option.name), symbol: "play.rectangle") { playback.playFallback(option.id); close() }
                     }
                     if playback.playingItem != nil {
+                        #if os(tvOS)
+                        if playback.canResyncVideo {
+                            settingsKey("Recaler l’image et le son", symbol: "arrow.triangle.2.circlepath") { playback.resyncVideo(); close() }
+                                .accessibilityIdentifier("settings-diagnostic-video-resync")
+                        }
+                        #endif
                         settingsKey("Réessayer le flux", symbol: "arrow.clockwise") { playback.retry(); close() }
                         if let other = playback.otherEngine {
                             settingsKey(other == .vlc ? "Pas d’image ? Essayer avec VLC" : "Essayer avec le lecteur Apple", symbol: "arrow.triangle.2.circlepath") { playback.tryOtherEngine(); close() }
@@ -970,6 +981,10 @@ struct PlaybackSettingsView: View {
         var rows: [(String, String)] = []
         if let time = report.firstPictureMS { rows.append(("Première image", decimal(Double(time) / 1000, digits: 1) + " s")) }
         #if os(tvOS)
+        if let count = report.videoResyncs { rows.append(("Recalages vidéo", String(count))) }
+        if let enhanced = report.videoEnhanced {
+            rows.append(("Amélioration de l’image", InterfaceLanguage.text(enhanced ? "Active" : "Image d’origine")))
+        }
         if let width = report.width, let height = report.height {
             rows.append(("Résolution de la vidéo", "\(width) × \(height)"))
             // The report may be from an earlier session. Label the screen as current.

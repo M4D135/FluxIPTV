@@ -75,6 +75,70 @@ public struct DecoderClock: Sendable {
     }
 }
 
+/// VLC exposes output counters, not a timestamp for the last displayed image.
+/// A movie can keep playing sound while the picture freezes or falls behind.
+public struct OnDemandPictureWatch: Sendable {
+    public static func applies(to device: FluxDeviceClass, kind: IPTVMediaKind) -> Bool {
+        device == .appleTVHD && kind != .live
+    }
+
+    private struct Sample: Sendable {
+        let at, position: Double
+        let audio, shown, late, lost: Int
+    }
+    private var samples: [Sample] = []
+    private var wrongFrames = 0
+    private var retryAfter = -Double.infinity
+    private var corrections = 0
+
+    public init() {}
+
+    /// Pause, seek, background or loss of the video surface breaks the observation.
+    public mutating func interrupt() {
+        samples.removeAll(keepingCapacity: true)
+        wrongFrames = 0
+    }
+
+    /// AVPlayer supplies the presentation time itself. A wrong scene can be
+    /// ahead of the sound as well as behind it, even with no dropped frames.
+    public mutating func needsSeek(position: Double, displayed: Double, at now: TimeInterval) -> Bool {
+        guard corrections < 2, now >= retryAfter, position.isFinite, displayed.isFinite,
+              abs(position - displayed) > 1.5 else { wrongFrames = 0; return false }
+        wrongFrames += 1
+        return wrongFrames >= 3 && correct(at: now)
+    }
+
+    public mutating func needsSeek(position: Double, audio: Int, shown: Int, late: Int, lost: Int,
+                                   at now: TimeInterval) -> Bool {
+        guard corrections < 2, now >= retryAfter, position.isFinite, position > 0, shown > 0, audio > 0 else {
+            interrupt()
+            return false
+        }
+        if let last = samples.last, now <= last.at || now - last.at > 1.5 || position < last.position
+            || position - last.position > 2 || audio < last.audio || shown < last.shown || late < last.late || lost < last.lost {
+            interrupt()
+        }
+        samples.append(Sample(at: now, position: position, audio: audio, shown: shown, late: late, lost: lost))
+        // Require two seconds of both real time and playback. A short frame drop,
+        // a slow network or a player reporting the same position is not a desync.
+        guard let start = samples.last(where: { now - $0.at >= 2 }) else { return false }
+        samples.removeAll { $0.at < start.at }
+        guard position - start.position >= 2, audio > start.audio else { return false }
+        let pictures = shown - start.shown, delayed = late - start.late, dropped = lost - start.lost
+        let struggling = pictures < 20 && (delayed >= 6 || dropped >= 6)
+        let continuallyLate = delayed >= 20 && delayed * 2 >= pictures && dropped >= 4
+        guard pictures == 0 || struggling || continuallyLate else { return false }
+        return correct(at: now)
+    }
+
+    private mutating func correct(at now: TimeInterval) -> Bool {
+        interrupt()
+        corrections += 1
+        retryAfter = now + 60
+        return true
+    }
+}
+
 /// A picture that stands still with its sound stopped: the stream no longer
 /// comes in time. Its viewer is told, rather than left before a fixed picture.
 public struct Standstill: Sendable {

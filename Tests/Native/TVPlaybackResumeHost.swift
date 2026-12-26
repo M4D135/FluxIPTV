@@ -33,16 +33,16 @@ private final class PlaybackScene: UIResponder, UIWindowSceneDelegate {
     }
 
     private func exercise(_ window: UIWindow) async throws {
+        #if targetEnvironment(simulator)
+        // Recent runtimes no longer offer an Apple TV HD. Exercise its policy
+        // before the model is cached, including for movies and episodes.
+        if ProcessInfo.processInfo.arguments.contains("--simulate-hd") {
+            setenv("SIMULATOR_MODEL_IDENTIFIER", "AppleTV5,3", 1)
+            guard FluxDeviceClass.current == .appleTVHD else { throw CocoaError(.featureUnsupported) }
+        }
+        #endif
         #if FLUX_HLS_SMOKE
         if ProcessInfo.processInfo.arguments.contains("--quality-hls") {
-            #if targetEnvironment(simulator)
-            // Recent simulator runtimes no longer offer an Apple TV HD. Exercise
-            // its model policy on the 1080p simulator before the class is cached.
-            if ProcessInfo.processInfo.arguments.contains("--simulate-hd") {
-                setenv("SIMULATOR_MODEL_IDENTIFIER", "AppleTV5,3", 1)
-                guard FluxDeviceClass.current == .appleTVHD else { throw CocoaError(.featureUnsupported) }
-            }
-            #endif
             let files = ["m3u8", "ts"].flatMap { Bundle.main.urls(forResourcesWithExtension: $0, subdirectory: nil) ?? [] }
                 .filter { $0.lastPathComponent.hasPrefix("hls-") }
             let server = try FixtureHTTP(resources: Dictionary(uniqueKeysWithValues: files.map { ("/" + $0.lastPathComponent, $0) }))
@@ -152,7 +152,8 @@ private final class FixtureHTTP {
         }
         guard request.count == 3 else { send("400 Bad Request"); return }
         guard request[0] == "GET" || request[0] == "HEAD" else { send("405 Method Not Allowed"); return }
-        let path = String(request[1])
+        // The replay fixture appends ?utc=… to the same movie.
+        let path = String(request[1].prefix { $0 != "?" })
         guard let file = files[path] else { send("404 Not Found"); return }
         let type: String
         switch (path as NSString).pathExtension {

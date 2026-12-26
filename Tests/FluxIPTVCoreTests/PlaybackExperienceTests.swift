@@ -2,6 +2,69 @@ import XCTest
 @testable import FluxIPTVCore
 
 final class PlaybackExperienceTests: XCTestCase {
+    func testOnlyAppleTVHDWatchesMoviesAndEpisodesForLatePictures() {
+        for device in FluxDeviceClass.allCases {
+            for kind in IPTVMediaKind.allCases {
+                XCTAssertEqual(OnDemandPictureWatch.applies(to: device, kind: kind),
+                               device == .appleTVHD && (kind == .movie || kind == .series))
+            }
+        }
+    }
+
+    func testSoundContinuesButVideoStopsOrKeepsShowingLatePictures() {
+        for (shown, late, lost) in [(0, 0, 0), (3, 2, 0), (12, 9, 2)] {
+            var watch = OnDemandPictureWatch()
+            var seeks = [Int]()
+            for i in 0...400 {
+                let time = Double(i) / 2
+                if watch.needsSeek(position: 600 + time, audio: 100 + i * 20, shown: 100 + shown * i,
+                                   late: late * i, lost: lost * i, at: time) { seeks.append(i) }
+            }
+            XCTAssertEqual(seeks, [4, 128], "no repeated seeking if the decoder cannot keep up")
+        }
+    }
+
+    func testNativePictureFromAnotherSceneInEitherDirection() {
+        for offset in [-600.0, 600.0] {
+            var watch = OnDemandPictureWatch()
+            for i in 0...8 {
+                let position = Double(i) + 1000
+                if i == 2 { watch.interrupt() }
+                let gap = i == 4 ? 0.04 : offset
+                XCTAssertEqual(watch.needsSeek(position: position, displayed: position + gap, at: Double(i)), i == 7)
+            }
+        }
+    }
+
+    func testBatchedAudioStatisticsAndCounterReset() {
+        var watch = OnDemandPictureWatch()
+        for i in 0...12 {
+            let time = Double(i) / 2
+            let shown = i < 3 ? 100 : 10
+            XCTAssertEqual(watch.needsSeek(position: 100 + time, audio: 100 + (i / 2) * 40,
+                                           shown: shown, late: 0, lost: 0, at: time), i == 7)
+        }
+    }
+
+    func testShortGlitchesNetworkStallsAndSeeksDoNotResynchronise() {
+        var watch = OnDemandPictureWatch()
+        for i in 0...100 {
+            // A second of stillness, followed by normal playback with occasional dropped frames.
+            XCTAssertFalse(watch.needsSeek(position: 100 + Double(i) / 2, audio: 100 + i * 20,
+                                           shown: 100 + max(0, i - 2) * 12, late: i, lost: i / 3, at: Double(i) / 2))
+        }
+        for i in 0...20 {
+            let time = 60 + Double(i) / 2
+            XCTAssertFalse(watch.needsSeek(position: time, audio: 500, shown: 300, late: 0, lost: 0, at: time))
+        }
+        for i in 0...12 {
+            if i == 3 { watch.interrupt() }
+            let position = i < 6 ? 100 : i < 9 ? 300 : 40
+            XCTAssertFalse(watch.needsSeek(position: Double(position) + Double(i) / 2, audio: 600 + i * 20,
+                                           shown: 300, late: 0, lost: 0, at: 71 + Double(i) / 2))
+        }
+    }
+
     func testRecoveryNeverReplaysTheEndOrAPauseAndIsBounded() {
         XCTAssertEqual(OnDemandRecovery.delay(attempt: 0, position: 100, duration: 600, paused: false), 1.5)
         XCTAssertNil(OnDemandRecovery.delay(attempt: 3, position: 100, duration: 600, paused: false))

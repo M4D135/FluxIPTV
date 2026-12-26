@@ -1,6 +1,27 @@
 import XCTest
 @testable import FluxIPTVCore
 final class PlaybackSettingsTests: XCTestCase {
+    func testEnhancementIsOptionalAndLimitedToSmallSDRMovies() throws {
+        var settings = PlaybackSettings()
+        let legacy = try JSONEncoder().encode(settings)
+        XCTAssertFalse(try JSONDecoder().decode(PlaybackSettings.self, from: legacy).enhanceVideo)
+        settings.enhanceVideo = true
+        let saved = try JSONEncoder().encode(settings)
+        XCTAssertTrue(try JSONDecoder().decode(PlaybackSettings.self, from: saved).enhanceVideo)
+        settings.enhanceVideo = false
+        XCTAssertEqual(settings, PlaybackSettings())
+        func scale(_ w: Double, _ h: Double, _ fps: Double = 25, sdr: Bool = true, device: FluxDeviceClass = .appleTVHD) -> Double? {
+            StreamPolicy.enhancementScale(width: w, height: h, fps: fps, standardRange: sdr, device: device)
+        }
+        XCTAssertEqual(scale(768, 576), 1.25)
+        XCTAssertEqual(scale(320, 180), 2)
+        XCTAssertEqual(scale(1280, 720, device: .appleTV4KFirst), 1.5)
+        XCTAssertNil(scale(1280, 720))
+        XCTAssertNil(scale(1920, 1080, device: .appleTV4K))
+        XCTAssertNil(scale(768, 576, 50))
+        XCTAssertNil(scale(768, 576, 0))
+        XCTAssertNil(scale(768, 576, sdr: false))
+    }
     func testProfilesAndOptions() {
         XCTAssertEqual(PlaybackSettings.Profile.fast.settings.cacheMS, 700)
         XCTAssertEqual(PlaybackSettings.Profile.stable.settings.nativeBufferSeconds, 5)
