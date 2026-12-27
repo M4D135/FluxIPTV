@@ -193,24 +193,28 @@ impl Tv {
                 if item.kind == Kind::Live {
                     "tv"
                 } else {
-                    "ticket.fill"
+                    "film.fill"
                 },
                 GOLD,
             ),
             true,
         );
-        lines(
-            c,
-            rect(157., 66., 620., 55.),
-            &item.group.to_uppercase(),
-            19.,
-            0.46,
-            0xd7d8df,
-            1,
+        typography(
+            literal_lines(
+                c,
+                rect(157., 68., 620., 55.),
+                &item.group.to_uppercase(),
+                19.,
+                0.36,
+                0xd7d8df,
+                1,
+            ),
+            1.3,
+            0.,
         );
         literal_lines(
             c,
-            rect(42., 132., 927., 54.),
+            rect(42., 133., 927., 54.),
             &item.title,
             32.,
             0.43,
@@ -343,16 +347,16 @@ impl Tv {
         };
         let l = literal_lines(
             c,
-            rect(42., y + 109., 679., 277.),
+            rect(42., y + 110., 676., 277.),
             &synopsis,
-            24.,
+            23.8,
             0.,
             0xf3f3f3,
             8,
         );
         v!(l,"setAdjustsFontSizeToFitWidth:",bool=>false);
         if !synopsis.is_empty() {
-            typography(l, 0., 5.);
+            typography(l, 0., 5.1);
         }
         v!(l, "sizeToFit");
         if !info.director.is_empty() {
@@ -454,7 +458,7 @@ impl Tv {
             });
         }
         if !self.inline_video() {
-            self.sheet_cover(&item, &info.release_date, 1302., 64., 716.);
+            self.sheet_cover(&item, &info.release_date, 1302., 63., 716.);
         }
         let note = lines(c, rect(150., 1000., 1620., 50.), "", 20., 0.04, 0xb7b7b7, 1);
         center(note);

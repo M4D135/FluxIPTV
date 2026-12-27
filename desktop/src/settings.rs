@@ -43,6 +43,9 @@ fn reset_appearance(h: &mut personal::Home) {
     h.case_format = 0;
     h.collector = false;
     h.grid = true;
+    h.display = 0;
+    h.spacing = 0;
+    h.show_titles = false;
     h.horizontal = false;
     h.hide_artwork = false;
     h.no_trailer_search = false;
@@ -208,8 +211,9 @@ impl Dock {
                     ui.set_width(ui.available_width().max(120.));
                     if n==1&&!child{
                         ui.horizontal_top(|ui|{
-                            ui.add_space(34.*u);
+                            ui.add_space(32.*u);
                             ui.vertical(|ui|{
+                                ui.add_space(2.*u);
                                 ui.set_width((ui.available_width()-143.*u).max(280.*u));
                                 self.appearance(ui);
                             });
@@ -245,7 +249,7 @@ impl Dock {
                                     }
                                 });
                                 ui.label(if home.english {"Applies to movie and series backgrounds."}else{"Pour le fond des films et des séries du catalogue."});
-                                ui.checkbox(&mut self.desk.show_titles,desk::translated(self.desk.home.english,"Titres sous les jaquettes"));
+                                persist |= ui.checkbox(&mut home.show_titles,desk::translated(home.english,"Titres sous les jaquettes")).changed();
                             }
                             8=>{
                                 ui.checkbox(&mut self.desk.home.remote,desk::translated(self.desk.home.english,"Télécommande à l’écran"));ui.heading(desk::translated(self.desk.home.english,"Retour"));
@@ -719,7 +723,7 @@ impl Dock {
                     });
                 }
                 ui.checkbox(&mut h.grid,tx("Affichage en grille"));
-                ui.checkbox(&mut self.desk.show_titles,tx("Titres sous les jaquettes"));
+                ui.checkbox(&mut h.show_titles,tx("Titres sous les jaquettes"));
                 ui.horizontal_wrapped(|ui|{
                     for (n,t) in ["Automatique","DVD","VHS"].iter().enumerate(){
                         if choice(ui,t,n==h.case_format,false){h.case_format=n;}
@@ -753,7 +757,6 @@ impl Dock {
                 );
                 if choice(ui, "Apparence par défaut", false, false) {
                     reset_appearance(h);
-                    self.desk.show_titles = false;
                     self.cycle = Default::default();
                 }
             });
@@ -1501,6 +1504,9 @@ mod tests {
             scene: 7,
             theme: 11,
             collector: true,
+            display: 2,
+            spacing: 2,
+            show_titles: true,
             hide_artwork: true,
             ..Default::default()
         };
@@ -1510,6 +1516,10 @@ mod tests {
         reset_appearance(&mut h);
         assert!(h.english && h.people.contains_key("parent"));
         assert_eq!(h.order[0], 4);
+        assert_eq!(
+            (h.grid, h.display, h.spacing, h.show_titles),
+            (true, 0, 0, false)
+        );
         assert_eq!(h.focus, 1);
         assert_eq!((h.selection, h.theme, h.scene), (0, 0, 0));
         assert!(

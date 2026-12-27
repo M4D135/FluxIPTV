@@ -1264,6 +1264,18 @@ impl App {
             ..Default::default()
         });
         shut("detail-dialog");
+        // Resolve the accessible name and header height before the dialog
+        // places initial focus and computes the Return key's tooltip.
+        text(
+            "playing",
+            &media
+                .episode
+                .map(|n| self.episode_name(n))
+                .unwrap_or_else(|| self.title(media.index).to_owned()),
+        );
+        if media.replay {
+            text("playing", &media.item.title)
+        }
         popup("play-dialog");
         show("episode-panel", false);
         show("next-episode", false);
@@ -1280,16 +1292,6 @@ impl App {
         } else {
             self.me().resume(&media.key)
         };
-        text(
-            "playing",
-            &media
-                .episode
-                .map(|n| self.episode_name(n))
-                .unwrap_or_else(|| self.title(media.index).to_owned()),
-        );
-        if media.replay {
-            text("playing", &media.item.title)
-        }
         set("speed", "1");
         text("stats", "");
         attr(&doc().body().unwrap(), "data-effect", &pref.effect);
@@ -1441,17 +1443,9 @@ impl App {
             .transport
             .pending
             .filter(|p| p.pending(ms, v.current_time(), v.seeking()));
+        let span = self.time_range();
         let Some(p) = &mut self.decoder else { return };
         let live = p.media.live();
-        let span = if live {
-            p.timeline.range()
-        } else {
-            let ranges = v.seekable();
-            ranges
-                .length()
-                .checked_sub(1)
-                .and_then(|last| Some((ranges.start(0).ok()?, ranges.end(last).ok()?)))
-        };
         let Some((a, b)) = span
             .or_else(|| pending.map(|s| s.range))
             .filter(|(a, b)| a.is_finite() && b.is_finite() && b > a)
@@ -1472,6 +1466,7 @@ impl App {
         p.frame_mark = ms;
         p.drift = 0;
         p.last_drift = ms;
+        Self::write_position((a, b), target, live, true);
         if preview && !live {
             self.last_preview = ms;
             show("thumbnail", true);
@@ -1493,6 +1488,15 @@ impl App {
         self.scrub_range = None;
         self.last_preview = 0;
         show("thumbnail", false);
+        element("thumbnail").set_text_content(None);
+        if let Some(range) = self.time_range() {
+            Self::write_position(
+                range,
+                video().current_time(),
+                self.decoder.as_ref().is_some_and(|p| p.media.live()),
+                true,
+            );
+        }
     }
     pub fn exit_theatre(&self) {
         toggle_class(&doc().body().unwrap(), "theatre", false)
@@ -1667,6 +1671,26 @@ impl App {
         }
         true
     }
+    fn select_track(&mut self, id: &str, choice: i32) {
+        if let Some(p) = &mut self.decoder {
+            let key = p.track_key(id);
+            let value = p.track_value(id, choice);
+            p.select(id, choice);
+            let saved = &mut self.family.options().tracks;
+            match value {
+                Some(v) => {
+                    saved.insert(key, v);
+                }
+                None => {
+                    saved.remove(&key);
+                }
+            }
+            while saved.len() > 240 {
+                saved.pop_first();
+            }
+            self.save();
+        }
+    }
     pub fn media_change(&mut self, id: &str) -> bool {
         match id {
             "scrub" => self.scrub(true),
@@ -1696,27 +1720,7 @@ impl App {
                 self.apply_style();
                 self.save();
             }
-            "quality" | "audio" | "subs" => {
-                if let Some(p) = &mut self.decoder {
-                    let choice = val(id).parse().unwrap_or(-2);
-                    let key = p.track_key(id);
-                    let value = p.track_value(id, choice);
-                    p.select(id, choice);
-                    let saved = &mut self.family.options().tracks;
-                    match value {
-                        Some(v) => {
-                            saved.insert(key, v);
-                        }
-                        None => {
-                            saved.remove(&key);
-                        }
-                    }
-                    while saved.len() > 240 {
-                        saved.pop_first();
-                    }
-                    self.save();
-                }
-            }
+            "quality" | "audio" | "subs" => self.select_track(id, val(id).parse().unwrap_or(-2)),
             "sleep" => {
                 let s = val(id).parse::<i64>().unwrap_or_default();
                 self.sleep_at = if s > 0 { now() + s * 60000 } else { 0 }
@@ -1985,6 +1989,41 @@ impl App {
             None
         }
     }
+    /// Keep the range and its spoken value synchronized during a drag, a
+    /// decoder seek and normal playback. The live endpoints show buffer and lag.
+    fn write_position((a, b): broadcast::Span, at: f64, live: bool, update_thumb: bool) {
+        let span = b - a;
+        if span <= 0. {
+            return;
+        }
+        let at = at.clamp(a, b);
+        if update_thumb {
+            set("scrub", &format!("{:.0}", 1000. * (at - a) / span));
+        }
+        let length = elapsed(span);
+        let label = if live {
+            let lag = b - at;
+            let direct = tr("Direct");
+            let delay = elapsed(lag);
+            text("position", &format!("−{length}"));
+            text(
+                "duration",
+                &if lag > 2. {
+                    format!("−{delay} · {direct}")
+                } else {
+                    direct.clone()
+                },
+            );
+            pressed("live-now", lag <= 2.);
+            format!("{direct} · −{delay} · {} {length}", tr("Réserve"))
+        } else {
+            let pos = elapsed(at - a);
+            text("position", &pos);
+            text("duration", &length);
+            format!("{pos} / {length}")
+        };
+        attr(&element("scrub"), "aria-valuetext", &label);
+    }
     pub fn scrub(&mut self, finish: bool) {
         let Some((a, b)) = self.scrub_range.or_else(|| self.time_range()) else {
             self.scrubbing = false;
@@ -2000,32 +2039,14 @@ impl App {
                     .clamp(0., 1000.)
                 / 1000.;
         self.wake_player();
-        text("position", &elapsed(pos - a));
-        if finish {
-            self.seek_to(pos, false);
-            self.scrubbing = false;
+        let live = self.decoder.as_ref().is_some_and(|p| p.media.live());
+        Self::write_position((a, b), pos, live, false);
+        if finish || live {
             show("thumbnail", false);
-            return;
-        }
-        attr(
-            &element("scrub"),
-            "aria-valuetext",
-            &format!("{} / {}", elapsed(pos - a), elapsed(b - a)),
-        );
-        if self.decoder.as_ref().is_some_and(|p| p.media.live()) {
-            attr(
-                &element("scrub"),
-                "aria-valuetext",
-                &format!(
-                    "{} · −{} · {} {}",
-                    tr("Direct"),
-                    elapsed(b - pos),
-                    tr("Réserve"),
-                    elapsed(b - a)
-                ),
-            );
-            text("duration", &format!("−{}", elapsed(b - pos)));
-            show("thumbnail", false);
+            element("thumbnail").set_text_content(None);
+            if finish {
+                self.seek_to(pos, false)
+            }
             return;
         }
         let t = now();
@@ -2042,7 +2063,15 @@ impl App {
         let v = video();
         let live = p.media.live();
         let episode = p.media.episode;
-        let can_seek = self.time_range();
+        let pending = self
+            .transport
+            .pending
+            .filter(|s| s.pending(now(), v.current_time(), v.seeking()));
+        let can_seek = self
+            .scrub_range
+            .or_else(|| self.time_range())
+            .or_else(|| pending.map(|s| s.range));
+        let _ = element("scrub").toggle_attribute_with_force("disabled", can_seek.is_none());
         show("timeline", !live || can_seek.is_some());
         show("backward", !live || can_seek.is_some());
         show("forward", !live || can_seek.is_some());
@@ -2071,63 +2100,24 @@ impl App {
         for (k, direction) in [("backward", "−"), ("forward", "+")] {
             transport::caption(k, &format!("{direction}{step} s"));
             if let Some(label) = element(k).query_selector(".skip-seconds").ok().flatten() {
-                label.set_text_content(Some(&step.to_string()));
+                let digits = step.to_string();
+                if label.text_content().as_ref() != Some(&digits) {
+                    label.set_text_content(Some(&digits));
+                }
             }
         }
-        if let Some((a, b)) = can_seek.filter(|(a, b)| b > a) {
+        if let Some(range) = can_seek {
             if !self.scrubbing {
-                set(
-                    "scrub",
-                    &format!(
-                        "{:.0}",
-                        1000. * ((v.current_time() - a) / (b - a)).clamp(0., 1.)
-                    ),
-                );
-                text("position", &elapsed((v.current_time() - a).max(0.)));
-            }
-            if live {
-                let lag = p.timeline.lag(v.current_time());
-                if !self.scrubbing {
-                    text(
-                        "duration",
-                        &if lag > 2. {
-                            format!("−{}", elapsed(lag))
-                        } else {
-                            tr("Direct")
-                        },
-                    )
-                }
-                pressed("live-now", lag <= 2.);
-                if !self.scrubbing {
-                    attr(
-                        &element("scrub"),
-                        "aria-valuetext",
-                        &format!(
-                            "{} · −{} · {} {}",
-                            tr("Direct"),
-                            elapsed(lag),
-                            tr("Réserve"),
-                            elapsed(b - a)
-                        ),
-                    );
-                }
-            } else {
-                if !self.scrubbing {
-                    attr(
-                        &element("scrub"),
-                        "aria-valuetext",
-                        &format!(
-                            "{} / {}",
-                            elapsed((v.current_time() - a).max(0.)),
-                            elapsed(b - a)
-                        ),
-                    );
-                }
-                text("duration", &elapsed(b - a))
+                Self::write_position(
+                    range,
+                    pending.map_or(v.current_time(), |s| s.time),
+                    live,
+                    true,
+                )
             }
         } else {
             let _ = element("scrub").remove_attribute("aria-valuetext");
-            text("duration", "Direct");
+            text("duration", &tr("Direct"));
             text("position", "0:00")
         }
         let paused = v.paused();
@@ -2333,6 +2323,124 @@ impl App {
         }
         button(&root, "export-report", "Exporter le diagnostic");
     }
+    /// Holding the star is an idempotent add. Its short press opens all
+    /// available lists. A repeated long press must never remove a favorite.
+    pub fn quick_favorite(&mut self) {
+        let Some(i) = self.decoder.as_ref().map(|p| p.media.index) else {
+            return;
+        };
+        if !self.visible(i) {
+            return;
+        }
+        let key = &self.ids[i];
+        let saved = if self.me().fav(key) {
+            true
+        } else {
+            self.family
+                .me_mut()
+                .favorite(kind(self.list.items[i].kind), key);
+            self.save()
+        };
+        pressed("player-fav", true);
+        if let Some(note) = doc().get_element_by_id("quick-favorite-status") {
+            note.remove()
+        }
+        let note = styled(
+            &element("play-dialog"),
+            "div",
+            "favorite-feedback",
+            &tr(if saved {
+                "Ajouté aux favoris"
+            } else {
+                "Impossible d’enregistrer sur cet appareil."
+            }),
+        );
+        note.set_id("quick-favorite-status");
+        attr(&note, "role", "status");
+        events::defer(move || note.remove(), 1500)
+    }
+    fn track_menu(&self) {
+        let Some(p) = &self.decoder else { return };
+        let (obj, hls) = p.source();
+        let body = dialog("Langues et sous-titres");
+        let mut focus = None;
+        for (field, title, track_set, active) in [
+            ("audio", "Audio", "audioTracks", "audioTrack"),
+            (
+                "subs",
+                "Sous-titres",
+                if hls { "subtitleTracks" } else { "textTracks" },
+                "subtitleTrack",
+            ),
+        ] {
+            let rows = tracks(&obj, track_set);
+            if rows.is_empty() {
+                continue;
+            }
+            styled(&body, "h3", "eyebrow", &tr(title));
+            let selected = if hls {
+                get(&obj, active).as_f64().map(|n| n as i32)
+            } else {
+                rows.iter().position(|r| r.selected).map(|n| n as i32)
+            }
+            .unwrap_or(-1);
+            let first = if field == "subs" { -1 } else { 0 };
+            for n in first..rows.len() as i32 {
+                let key = format!("track-choice-{field}-{n}");
+                let (name, signature) = if n < 0 {
+                    (tr("Désactivés"), "off".into())
+                } else {
+                    let row = &rows[n as usize];
+                    (row.label.clone(), track_signature(row))
+                };
+                let b = button(&body, &key, "");
+                b.set_class_name("assign-row");
+                attr(&b, "data-track", &signature);
+                pressed(&key, n == selected);
+                if n == selected {
+                    icon(&b, "check");
+                }
+                append(&b, "span", &name);
+                if focus.is_none() {
+                    focus = Some(b)
+                }
+            }
+        }
+        if let Some(el) = focus {
+            let _ = el.focus();
+        } else {
+            append(
+                &body,
+                "p",
+                &tr("Le flux ne fournit pas de pistes supplémentaires."),
+            );
+        }
+    }
+    fn track_choice(&mut self, id: &str) {
+        let Some((field, n)) = id
+            .strip_prefix("track-choice-")
+            .and_then(|s| s.split_once('-'))
+        else {
+            return;
+        };
+        let Ok(value) = n.parse::<i32>() else { return };
+        if !matches!(field, "audio" | "subs") {
+            return;
+        }
+        let Some(p) = self.decoder.as_mut() else {
+            close();
+            return;
+        };
+        // Do not select a different track if a playlist changed under the menu.
+        if p.track_value(field, value) != element(id).get_attribute("data-track") {
+            self.track_menu();
+            return;
+        }
+        self.select_track(field, value);
+        set(field, n);
+        close();
+        self.wake_player();
+    }
     pub fn media_action(&mut self, id: &str) -> bool {
         match id {
             "timer" => self.timer_dialog(),
@@ -2345,9 +2453,12 @@ impl App {
                     }
                 }
             }
-            "languages" => {
-                popup("media-dialog");
-                let _ = element("audio").focus();
+            "languages" => self.track_menu(),
+            id if id.starts_with("track-choice-") => self.track_choice(id),
+            "player-default-favorite" => {
+                self.library_action("star");
+                self.sync_tray();
+                self.library_action("organize");
             }
             "mute" => {
                 let v = video();

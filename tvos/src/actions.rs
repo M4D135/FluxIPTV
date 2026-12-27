@@ -445,6 +445,7 @@ impl Tv {
             2 => {
                 self.save_source = !self.save_source;
                 v!(self.control(2),"setTitle:forState:",Obj=>ui(self.memory_text()),usize=>0);
+                v!(self.control(2),"setAccessibilityLabel:",Obj=>ui(self.memory_text()));
             }
             3 => {
                 self.desk.source_edit = None;
@@ -872,7 +873,7 @@ impl Tv {
                     self.open_title(id, true)
                 }
             }
-            840..=863 if self.desk.screen == Panel::Settings && self.desk.section == 1 => {
+            840..=869 if self.desk.screen == Panel::Settings && self.desk.section == 1 => {
                 self.appearance_action(tag)
             }
             800..=809 => self.settings_section((tag - 800) as usize),

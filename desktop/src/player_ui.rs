@@ -256,11 +256,7 @@ pub fn channels(
                     }
                     let active = pos == playing;
                     let focused = n == c.cursor;
-                    let k = if focused && !desk.person.still {
-                        1.045 * u
-                    } else {
-                        u
-                    };
+                    let k = if focused { 1.045 * u } else { u };
                     let face = Rect::from_center_size(r.center(), vec2(width / u - 48.6, 83.2) * k);
                     let p = ui.painter();
                     let ink = Color::from_rgb(0, 218, 250);
@@ -700,12 +696,14 @@ pub fn title_line(s: &Session, info: Option<&MovieInfo>, channel: usize) -> Stri
         );
     }
     let duration = time(s.duration);
+    let catalog_year = catalog_ui::release_year(it).map(|v| v.to_string());
     let year = info
         .and_then(|m| {
             m.release_date
                 .split(|ch: char| !ch.is_ascii_digit())
                 .find(|s| s.len() == 4)
         })
+        .or(catalog_year.as_deref())
         .unwrap_or_default();
     let length = info
         .map(|m| m.duration.trim())

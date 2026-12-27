@@ -181,7 +181,7 @@ pub fn poster(host: Obj, item: &Item, r: Rect) {
         } else {
             "JAQUETTE LOCALE · 2024"
         },
-        r.h * if live { 0.03 } else { 0.019 },
+        r.h * if live { 0.053 } else { 0.025 },
         0.25,
         0xffffff,
     );

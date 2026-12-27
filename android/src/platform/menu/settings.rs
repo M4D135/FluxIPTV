@@ -10,6 +10,8 @@ pub(in crate::platform) enum Preference {
     LiveBuffer,
     Muted,
     PreviewDelay,
+    PreviewToggle,
+    PreviewInterval,
     Sync,
     Boost,
     Skip,
@@ -113,8 +115,12 @@ impl App {
                     m,
                     Quality,
                     "Qualité",
-                    ["Qualité", "Équilibré", "Fluide", "Automatique"][s.quality.min(3) as usize]
-                        .into(),
+                    if s.custom_graphics() {
+                        "Personnalisé".into()
+                    } else {
+                        ["Qualité", "Équilibré", "Fluide", "Automatique"][s.quality.min(3) as usize]
+                            .into()
+                    },
                 );
                 row(m, Glass, "Verre", on(s.glass).into());
                 row(
@@ -125,13 +131,15 @@ impl App {
                 );
                 row(
                     m,
-                    PreviewDelay,
+                    PreviewToggle,
+                    "Aperçu TV automatique",
+                    on(s.preview_delay != 0).into(),
+                );
+                row(
+                    m,
+                    PreviewInterval,
                     "Délai avant l’aperçu TV",
-                    if s.preview_delay == 0 {
-                        "Désactivé".into()
-                    } else {
-                        format!("{} s", s.preview_delay)
-                    },
+                    format!("{} s", s.interval()),
                 );
                 row(
                     m,
@@ -569,7 +577,7 @@ impl App {
             }
             Timeout => s.timeout = next(s.timeout, &crate::quality::TIMEOUTS),
             Quality => s.preset(next(s.quality, &[3, 2, 1, 0])),
-            Glass => s.glass = !s.glass,
+            Glass => s.toggle_glass(),
             Horizontal => s.horizontal = !s.horizontal,
             RemoteProfile => s.remote.cycle(),
             Bind(i) => {
@@ -593,7 +601,7 @@ impl App {
                 }
                 _ => s.dock_top = true,
             },
-            DockLook => s.dock_look = next(s.dock_look, &[0, 1, 2]),
+            DockLook => s.dock_look = next(s.dock_look, &[1, 0, 2]),
             DockResume => s.dock_resume = !s.dock_resume,
             DockRecent => s.dock_recent = next(s.dock_recent, &[0, 3, 5, 8, 12]),
             DockReset => {
@@ -617,7 +625,7 @@ impl App {
             Magnify => s.magnify = (s.magnify + 1) % 5,
             Size => s.size = next(s.size, &[100, 110, 120, 130, 140, 150, 160]),
             Contrast => s.contrast = !s.contrast,
-            Motion => s.no_motion = !s.no_motion,
+            Motion => s.toggle_motion(),
             Private => s.private = !s.private,
             Spoilers => s.spoilers = !s.spoilers,
             Time => s.minutes = next(s.minutes, &[0, 15, 30, 45, 60, 90, 120, 180]),
@@ -626,7 +634,16 @@ impl App {
             SubtitleMode => {
                 s.sub_mode = next(s.sub_mode.as_str(), &["auto", "off", "forced", "always"]).into()
             }
-            PreviewDelay => s.preview_delay = next(s.preview_delay, &[0, 1, 3, 5, 10]),
+            PreviewToggle => s.enable_preview(s.preview_delay == 0),
+            PreviewInterval => s.cycle_interval(),
+            PreviewDelay => match s.preview_delay {
+                0 => {
+                    s.preview_interval = 1;
+                    s.enable_preview(true);
+                }
+                10 => s.enable_preview(false),
+                _ => s.cycle_interval(),
+            },
             Spdif => s.spdif = !s.spdif,
             Zoom => s.zoom = (s.zoom + 1) % 4,
             Reset => {

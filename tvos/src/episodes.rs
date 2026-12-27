@@ -139,7 +139,7 @@ impl Tv {
         image(
             c,
             rect(112., 90., 22., 22.),
-            symbol("square.3.layers.3d", 0xc5afff),
+            symbol("square.3.layers.3d.down.right", 0xc5afff),
             true,
         );
         typography(
@@ -149,9 +149,9 @@ impl Tv {
         );
         literal_lines(
             c,
-            rect(42., 141., 1104., 83.),
+            rect(42., 142., 1104., 83.),
             &series.title,
-            52.,
+            51.5,
             0.42,
             0xffffff,
             1,
@@ -265,14 +265,14 @@ impl Tv {
                 0xd1d2d7,
                 1,
             ),
-            1.3,
+            1.5,
             0.,
         );
         let own = episode_name(&item.title, number);
-        literal_lines(c, rect(42., 395., 900., 44.), &own, 29., 0.38, 0xffffff, 1);
+        literal_lines(c, rect(42., 394., 900., 44.), &own, 29., 0.33, 0xffffff, 1);
         let synopsis = literal_lines(
             c,
-            rect(42., 445., 1080., 133.),
+            rect(42., 444., 1080., 133.),
             &item.description,
             22.,
             0.09,
@@ -283,7 +283,7 @@ impl Tv {
         v!(synopsis, "sizeToFit");
         let text_bounds = send!(synopsis,"bounds";Rect);
         v!(synopsis,"setFrame:",Rect=>rect(limit.x,limit.y,limit.w,limit.h.min(text_bounds.h)));
-        self.sheet_cover(&series, "", 1422., 69., 605.);
+        self.sheet_cover(&series, "", 1423., 68., 605.);
         // SwiftUI centres a selection when possible and clamps the ends of
         // the scroll view. Keep the same spacing and show adjacent slivers.
         let season_count = self.desk.seasons.len();
@@ -301,7 +301,7 @@ impl Tv {
         // Keep nine tabs reachable. A cover and a two-digit season each
         // get their own space, without shrinking names on short tabs.
         let tab_width =
-            |n: usize| 174. + if has_cover(n) { 35. } else { 0. } + if n >= 9 { 12. } else { 0. };
+            |n: usize| 172. + if has_cover(n) { 35. } else { 0. } + if n >= 9 { 12. } else { 0. };
         let run: f64 = (first_season..first_season + tabs.len())
             .map(|n| tab_width(n) + 10.)
             .sum();
@@ -417,13 +417,13 @@ impl Tv {
                 .map(|b| (b.at as f64 / b.length as f64).clamp(0., 1.));
             let watched = self.library.watched.contains(&id);
             let x = origin + (n as f64 - first as f64) * 354.;
-            let r = rect(x, 772., 336., 259.);
+            let r = rect(x, 773., 336., 257.);
             let b = if (first..first + 5).contains(&n) {
                 self.hit(r, 940 + (n - first) as isize, &title)
             } else {
                 panel(c, r, 0, 0., 0.)
             };
-            let base = panel(b, rect(0., 0., 336., 259.), 0x0b0c10, 0.92, 16.);
+            let base = panel(b, rect(0., 0., 336., 257.), 0x0b0c10, 0.92, 16.);
             stroke(base, INK, 0.15, 1.);
             let clip = panel(base, rect(0., 0., 336., 189.), 0x232531, 1., 16.);
             v!(clip,"setClipsToBounds:",bool=>true);

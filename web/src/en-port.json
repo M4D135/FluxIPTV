@@ -1,4 +1,8 @@
 {
+  "active pour cette session": "active for this session",
+  "Clé retirée.": "Key removed.",
+  "Clé activée pour cette session.": "Key enabled for this session.",
+  "Cette clé facultative ajoute les bandes-annonces de TMDB. Elle reste en mémoire pour cette session. Sans elle, les autres sources suffisent le plus souvent.": "This optional key enables trailers from TMDB. It stays in memory for this session. Other sources usually suffice without it.",
   "Échelle du guide": "Guide time scale",
   "Plein écran indisponible.": "Fullscreen is unavailable.",
   "Quitter l’incrustation": "Exit picture-in-picture",

@@ -252,3 +252,47 @@ fn old_profiles_keep_playback_and_can_turn_resume_off_without_erasing_history() 
     member.settings.offer_resume = true;
     assert_eq!(member.resume(&it.id), 20_000);
 }
+
+#[test]
+fn preview_toggle_and_graphics_presets_retain_the_selected_interval() {
+    let mut profile: Settings = serde_json::from_str(r#"{"preview_delay":5}"#).unwrap();
+    assert_eq!(profile.interval(), 5);
+    profile.enable_preview(false);
+    assert_eq!(profile.preview_delay, 0);
+    profile.cycle_interval();
+    assert_eq!((profile.interval(), profile.preview_delay), (10, 0));
+    let mut restored: Settings =
+        serde_json::from_str(&serde_json::to_string(&profile).unwrap()).unwrap();
+    restored.enable_preview(true);
+    assert_eq!(restored.preview_delay, 10);
+    restored.preset(2);
+    assert_eq!((restored.interval(), restored.preview_delay), (10, 0));
+    restored.preset(1);
+    assert_eq!(restored.preview_delay, 10);
+    for value in [1, 3, 5, 10] {
+        restored.cycle_interval();
+        assert_eq!(restored.preview_delay, value);
+    }
+}
+
+#[test]
+fn manual_motion_or_glass_leaves_auto_but_tv_preview_does_not() {
+    let mut profile = Settings::default();
+    profile.preset(3);
+    let automatic = profile.level();
+    profile.enable_preview(profile.preview_delay == 0);
+    assert_eq!(profile.quality, 3);
+    assert!(!profile.custom_graphics());
+    profile.toggle_motion();
+    assert_eq!(profile.quality, automatic);
+    assert!(profile.custom_graphics());
+    profile.toggle_motion();
+    assert!(!profile.custom_graphics());
+    profile.preset(3);
+    profile.toggle_glass();
+    assert_eq!(profile.quality, automatic);
+    assert!(profile.custom_graphics());
+    profile.preset(2);
+    assert!(!profile.custom_graphics());
+    assert_eq!(profile.preview_delay, 0);
+}

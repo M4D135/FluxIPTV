@@ -186,12 +186,8 @@ impl App {
             }
             "player-options" => popup("media-dialog"),
             "media-close" => shut("media-dialog"),
-            "player-epg" => {
-                self.draw_detail();
-                popup("detail-dialog")
-            }
             "player-next" => self.skip(true),
-            "player-fav" => self.library_action("star"),
+            "player-fav" => self.library_action("organize"),
             "advanced" | "layout" => {
                 show("smart", self.admin());
                 show("epg-advanced", self.active_kind() == "live");
@@ -1128,6 +1124,7 @@ pub fn start() {
         }),
         ("loadstart", |a: &mut App| {
             a.transport.pending = None;
+            a.cancel_scrub();
         }),
         ("ended", App::ended),
         ("pause", |a: &mut App| a.checkpoint(false)),

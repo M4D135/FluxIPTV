@@ -1,6 +1,5 @@
 use super::*;
 use desktop::{tile, GOLD, TEAL};
-use presentation::destination;
 
 struct Grid {
     columns: usize,
@@ -41,27 +40,13 @@ impl Tv {
         let bottom = if edge == 0 { 890. } else { 1050. };
         let x = left + if opt.hide_sidebar { 86. } else { 345. };
         let live = self.desk.tab == 1 || self.desk.tab == 0 && self.search_scope() == 1;
-        let columns = if live {
-            if opt.hide_sidebar {
-                6
-            } else {
-                5
-            }
-        } else if edge == 0 {
-            9
+        let (columns, rows) = if live {
+            (
+                if opt.hide_sidebar { 6 } else { 5 },
+                if matches!(edge, 0 | 1) { 3 } else { 4 },
+            )
         } else {
-            7
-        };
-        let rows = if live {
-            if edge == 0 || edge == 1 {
-                3
-            } else {
-                4
-            }
-        } else if opt.expanded {
-            1
-        } else {
-            2
+            opt.look.grid(edge, opt.expanded)
         };
         Grid {
             columns,
@@ -109,7 +94,7 @@ impl Tv {
             image(
                 b,
                 rect(14., y, 20., 20.),
-                symbol(icon, if matches!(tag, 14 | 461) { GOLD } else { tint }),
+                symbol(icon, if tag == 14 { GOLD } else { tint }),
                 true,
             );
         }
@@ -177,33 +162,42 @@ impl Tv {
         if small {
             return;
         }
-        lines(
+        let heading = lines(
             self.canvas,
-            rect(left + 92., top, 167., 39.),
+            rect(left + 92., top, 173., 39.),
             &TABS[tab].to_uppercase(),
             21.,
             0.46,
             GOLD,
             1,
         );
+        typography(heading, 1.3, 0.);
         let mut y = top + 49.;
         if tab == 0 {
-            label(
+            let scope = label(
                 self.canvas,
-                rect(left + 11., y, 290., 30.),
+                rect(left + 11., y + 3., 290., 30.),
                 "CHERCHER DANS",
                 16.,
                 0.46,
                 GOLD,
             );
-            y += 36.;
+            typography(scope, 1.3, 0.);
+            panel(
+                self.canvas,
+                rect(left + 181., y + 18., 110., 1.),
+                GOLD,
+                0.60,
+                0.,
+            );
+            y += 38.;
             for (n, title) in ["Chaînes", "Films", "Séries"].iter().enumerate() {
                 let count = self.desk.result_counts[n];
                 let row = self.line_choice(
                     rect(left, y, 304., 50.),
                     title,
                     460 + n as isize,
-                    destination(11 + n as isize).1,
+                    ["tv.fill", "film.fill", "square.stack.3d.up.fill"][n],
                     TEAL,
                     self.search_scope() == n + 1,
                 );
@@ -378,14 +372,15 @@ impl Tv {
             v!(number,"setTextAlignment:",isize=>2);
             y += 55.;
         }
-        label(
+        let section = label(
             self.canvas,
             rect(left + 13., y + 5., 212., 33.),
             "CATÉGORIES",
             16.,
-            0.58,
+            0.36,
             GOLD,
         );
+        typography(section, 1.2, 0.);
         panel(
             self.canvas,
             rect(left + 137., y + 21., 154., 1.),
@@ -435,7 +430,7 @@ impl Tv {
         let n = self.matches.len();
         let tab = self.desk.tab;
         let title = if tab == 2 { "Cinéma" } else { TABS[tab] };
-        let y = g.top - 7.;
+        let y = g.top - if tab == 0 { 3. } else { 7. };
         let category = if tab == 0 { self.search_scope() } else { tab };
         let prefix = match category {
             1 => "chaîne",
@@ -449,7 +444,15 @@ impl Tv {
             self.source_name
         );
         let x = g.x;
-        lines(self.canvas, rect(x, y, 338., 40.), title, 27., 0.44, INK, 1);
+        lines(
+            self.canvas,
+            rect(x, y + 2., 338., 40.),
+            title,
+            27.,
+            0.44,
+            INK,
+            1,
+        );
         lines(
             self.canvas,
             rect(x, y + 38., 340., 30.),
@@ -459,17 +462,32 @@ impl Tv {
             0xbcc0c5,
             1,
         );
-        let start = x + if g.live { 373. } else { 345. };
-        panel(
+        let start = x + if tab == 0 {
+            330.
+        } else if g.live {
+            371.
+        } else {
+            340.
+        };
+        let field_w = if tab == 0 { 492. } else { 597. };
+        let lane = panel(
             self.canvas,
-            rect(start - 8., y + 10., 597., 52.),
-            0x081321,
-            0.48,
+            rect(start, y + 10., field_w, 52.),
+            0x0b121d,
+            0.54,
             24.,
         );
+        stroke(lane, 0x93d4ff, 0.25, 1.5);
+        let facets = matches!(tab, 2 | 3)
+            && (self.desk.facet.is_none() || self.library.settings.hide_sidebar);
         self.input(
             0,
-            rect(start + 40., y + 10., 486., 52.),
+            rect(
+                start + 58.,
+                y + 11.,
+                field_w - if facets { 119. } else { 78. },
+                50.,
+            ),
             match tab {
                 1 => "Rechercher une chaîne",
                 2 => "Rechercher un film",
@@ -480,41 +498,151 @@ impl Tv {
             false,
             29,
         );
-        v!(self.fields[0],"setFont:",Obj=>font(20.,0.06));
-        self.glyph(
-            rect(start - 5., y + 14., 44., 44.),
-            30,
-            "Rechercher",
-            "magnifyingglass",
+        let field = self.fields[0];
+        v!(field,"setFont:",Obj=>font(20.,0.06));
+        v!(field,"setTextColor:",Obj=>color(INK));
+        let lens = self.hit(rect(start + 3., y + 14., 44., 44.), 30, "Rechercher");
+        image(
+            lens,
+            rect(12., 12., 20., 20.),
+            symbol("magnifyingglass", 0xd3d2db),
+            true,
         );
-        if matches!(tab, 2 | 3) {
-            self.glyph(
-                rect(start + 540., y + 14., 44., 44.),
+        if facets {
+            let globe = self.hit(
+                rect(start + field_w - 49., y + 14., 44., 44.),
                 33,
                 "Langues",
-                "globe",
+            );
+            image(
+                globe,
+                rect(12., 12., 20., 20.),
+                symbol("globe", 0xc6c6d0),
+                true,
             );
         }
-        let (right, margin) = (g.right, 72.);
-        let mut x = right;
-        for (tag, title, sys) in [
-            (466, "Zones", "playpause.fill"),
-            (464, "Sens du défilement", "rectangle.split.2x1"),
-            (60, "Actualiser", "arrow.clockwise"),
-            (34, "Trier", "arrow.up.arrow.down"),
+        let right = g.right;
+        let zones = panel(
+            self.canvas,
+            rect(right - 114., y + 17., 111., 38.),
+            0x222533,
+            0.28,
+            19.,
+        );
+        stroke(zones, 0xadcae5, 0.28, 1.);
+        for (x, w, tag, title, icon) in [
+            (
+                right - 113.,
+                65.,
+                464,
+                "Sens du défilement",
+                if self.library.settings.layout.is_multiple_of(2) {
+                    "rectangle.bottomthird.inset.filled"
+                } else {
+                    "rectangle.leadingthird.inset.filled"
+                },
+            ),
+            (right - 47., 44., 466, "Zones", "playpause.fill"),
         ] {
-            x -= margin;
-            self.glyph(rect(x, y + 14., 52., 44.), tag, title, sys);
+            let button = self.hit(rect(x, y + 17., w, 38.), tag, title);
+            let plate = panel(button, rect(5., 6., w - 10., 26.), 0, 0.33, 6.);
+            stroke(plate, INK, 0.46, 1.);
+            image(button, rect(7., 10., w - 14., 18.), symbol(icon, INK), true);
         }
-        if !g.live && (g.right - x + 600.) < (g.right - start - 60.) {
-            self.glyph(
-                rect(x - 72., y + 14., 52., 44.),
-                465,
-                "Lire tout le résumé",
-                "text.alignleft",
-            );
+        for (dx, tag, title, sys) in [
+            (165., 60, "Actualiser", "arrow.clockwise"),
+            (237., 34, "Trier", "arrow.up.arrow.down"),
+        ] {
+            self.glyph(rect(right - dx - 26., y + 14., 52., 44.), tag, title, sys);
+        }
+        if !g.live {
+            let area = if tab == 0 {
+                rect(start + field_w + 10., y + 3., 98., 65.)
+            } else {
+                rect(right - 330., y + 14., 52., 44.)
+            };
+            self.glyph(area, 465, "Lire tout le résumé", "text.alignleft");
         }
     }
+
+    fn media_card(&mut self, button: Obj, item: &Item, area: Rect, caption: f64) {
+        let (w, h) = (area.w, area.h);
+        let ring = panel(button, rect(-4., -4., w + 8., h + caption + 8.), 0, 0., 15.);
+        v!(ring,"setTag:",isize=>-121);
+        let look = self.library.settings.look;
+        let (x, y) = match look {
+            CatalogLook::Sleeves | CatalogLook::Large => {
+                tile(button, item, area, &mut self.art);
+                if caption > 0. {
+                    center(literal_lines(
+                        button,
+                        rect(1., h, w - 2., caption),
+                        &item.title,
+                        17.,
+                        0.23,
+                        INK,
+                        1,
+                    ));
+                }
+                return;
+            }
+            CatalogLook::Wide => {
+                let landscape = panel(button, area, 0x151b26, 1., 15.);
+                v!(landscape,"setClipsToBounds:",bool=>true);
+                if !self.art.hide_posters {
+                    if item.url == "demo" || item.id == "demo_series" {
+                        let scene = panel(landscape, rect(0., 0., 1920., 1080.), 0, 0., 0.);
+                        demo::scenery(scene, usize::from(item.kind == Kind::Movie));
+                        scale(scene, w / 1920.);
+                        v!(scene,"setCenter:",Point=>Point{x:w/2.,y:h/2.});
+                    } else if !item.logo.is_empty() {
+                        self.art
+                            .show(image(landscape, area, NIL, false), &item.logo);
+                    }
+                }
+                gradient(landscape, area, &[(0, 0.), (0, 0.12), (0, 0.93)], false);
+                (14., h - 69.)
+            }
+            CatalogLook::List => {
+                let card = panel(button, area, 0x151b26, 0.8, 15.);
+                let sleeve = (h - 14.) / 1.5;
+                tile(card, item, rect(7., 7., sleeve, h - 14.), &mut self.art);
+                (sleeve + 25., h / 2. - 32.)
+            }
+        };
+        let mut facts = Vec::new();
+        if let Some(year) = item.year {
+            facts.push(year.to_string());
+        }
+        if !item.group.is_empty() {
+            facts.push(item.group.clone());
+        }
+        if let Some(score) = item.rating_milli {
+            facts.push(format!("★ {:.1}", f64::from(score) / 1000.));
+        }
+        let facts = facts.join("   ·   ");
+        let width = w - x - 39.;
+        literal_lines(
+            button,
+            rect(x, y, width, 34.),
+            &item.title,
+            23.,
+            0.42,
+            INK,
+            1,
+        );
+        literal_lines(
+            button,
+            rect(x, y + 35., width, 24.),
+            &facts,
+            17.,
+            0.14,
+            0xd1d3d9,
+            1,
+        );
+        v!(button,"setAccessibilityLabel:",Obj=>string(&format!("{}, {}",item.title,facts)));
+    }
+
     pub fn catalogue(&mut self) {
         self.layout.custom = true;
         let c = self.canvas;
@@ -523,7 +651,13 @@ impl Tv {
         let x = g.x;
         let width = g.right - x;
         let spread = self.library.settings.spacing % 3;
-        let gap = if g.live { [2., 4., 10.] } else { [4., 8., 15.] }[spread];
+        let look = self.library.settings.look;
+        let expanded = self.library.settings.expanded;
+        let gap = if g.live {
+            [2., 5., 10.][spread]
+        } else {
+            look.gap(spread)
+        };
         let demo = self.source_id == "demo";
         let search = self.desk.tab == 0;
         if !g.live {
@@ -548,37 +682,38 @@ impl Tv {
                 self.layout.ink.update(art, &[], true);
             }
             if let Some(&id) = self.matches.get(self.desk.page * slots) {
-                let y = g.top + if search { 82. } else { 72. };
+                let y = g.top + if search { 82. } else { 73. };
+                let extra_line = search || self.library.settings.edge % 5 == 4;
                 for (offset, h, size, weight, lines_n) in [
                     (0., 32., 18., 0.46, 1),
-                    (32., 52., 39., 0.42, 1),
+                    (30., 52., 39., 0.42, 1),
                     (86., 34., 22., 0.23, 1),
                     (
                         122.,
-                        if g.rows == 1 {
+                        if expanded {
                             264.
-                        } else if search {
-                            110.
+                        } else if extra_line {
+                            111.
                         } else {
                             86.
                         },
                         22.,
                         0.,
-                        if g.rows == 1 {
+                        if expanded {
                             9
-                        } else if search {
+                        } else if extra_line {
                             4
                         } else {
                             3
                         },
                     ),
                     (
-                        if g.rows == 1 {
+                        if expanded {
                             390.
-                        } else if search {
-                            235.
+                        } else if extra_line {
+                            234.
                         } else {
-                            209.
+                            207.
                         },
                         31.,
                         19.,
@@ -595,7 +730,7 @@ impl Tv {
                         INK,
                         lines_n,
                     );
-                    if offset == 32. {
+                    if offset == 30. {
                         v!(l,"setMinimumScaleFactor:",f64=>0.55);
                     }
                     if lines_n > 1 {
@@ -636,30 +771,30 @@ impl Tv {
                 } else {
                     112.
                 }
-            } else if g.rows == 1 {
+            } else if expanded {
                 504.
             } else if search {
-                378.
+                383.
             } else if self.library.settings.edge % 5 == 4 {
-                361.
+                363.
             } else {
-                334.
+                335.
             };
-        let height = g.bottom - top - 7.;
+        let height = g.bottom - top + if g.live { 3. } else { -7. };
         let has_next = (self.desk.page + 1) * slots < self.matches.len();
         let paging = self.desk.page > 0 || has_next;
-        let pitch = (height - if paging && !g.live { 57. } else { 0. }) / g.rows as f64;
-        let w = (width - if g.live { 28. } else { 15. } - gap * (g.columns - 1) as f64)
+        let free = height - if paging && !g.live { 57. } else { 0. };
+        let pitch = free / g.rows as f64;
+        let column = (width - if g.live { 32. } else { 15. } - gap * (g.columns - 1) as f64)
             / g.columns as f64;
-        let h = if g.live {
-            (pitch - 63.).min(w * 9. / 16.)
+        let (w, h, caption) = if g.live {
+            (column, (pitch - 63.).min(column * 9. / 16.), 44.75)
         } else {
-            (w * 1.50).min(pitch - 7.)
-        };
-        let w = if search && !g.live {
-            w.min(h * 2. / 3.)
-        } else {
-            w
+            look.size(
+                column,
+                pitch - if search { 7. } else { 0. },
+                self.library.settings.sleeve_names,
+            )
         };
         let first = self.desk.page * slots;
         let ids = self
@@ -691,12 +826,17 @@ impl Tv {
                     x + if g.live { 15. } else { 8. } + col as f64 * (w + gap),
                     top + row as f64 * pitch,
                     w,
-                    h + if g.live { 44.75 } else { 0. },
+                    h + caption,
                 ),
                 100 + n as isize,
                 &item.title,
             );
-            tile(b, &item, rect(0., 0., w, h), &mut self.art);
+            let area = rect(0., 0., w, h);
+            if g.live {
+                tile(b, &item, area, &mut self.art);
+            } else {
+                self.media_card(b, &item, area, caption);
+            }
             let key = &self.index.keys[id];
             let favorite = self.library.data.favorites.contains(key);
             if g.live {

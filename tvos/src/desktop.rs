@@ -109,10 +109,26 @@ impl Tv {
             rect(0., 0., r.w, r.h),
             0xffffff,
             if detail { 0.04 } else { 0.10 },
-            if detail { 12. } else { r.h * 0.46 },
+            if detail {
+                14.
+            } else if matches!(tag, 34 | 60) {
+                16.
+            } else {
+                r.h * 0.46
+            },
         );
         stroke(plate, 0xffffff, 0.16, 1.3);
-        let side = if detail { 29. } else { r.h * 0.51 };
+        let side = if detail {
+            if tag == 8 {
+                21.
+            } else if tag == 50 {
+                25.
+            } else {
+                28.
+            }
+        } else {
+            r.h * 0.51
+        };
         image(
             b,
             rect((r.w - side) / 2., (r.h - side) / 2., side, side),
@@ -125,6 +141,7 @@ impl Tv {
         self.layout.custom = true;
         let c = self.canvas;
         let title = label(c, rect(79., 62., 173., 42.), "DOCK IPTV", 24., 0.62, INK);
+        typography(title, 1.7, 0.);
         shadow(title);
         panel(c, rect(240., 73., 1., 20.), 0xffffff, 0.4, 0.);
         let source = self.hit(rect(253., 58., 694., 50.), 17, "Sources");
@@ -142,8 +159,8 @@ impl Tv {
         v!(clock,"setTextAlignment:",isize=>2);
         self.layout.clock = Some(clock);
         self.tick_clock();
-        self.banner = lines(c, rect(78., 173., 1760., 88.), "", 56., 0.46, INK, 1);
-        self.subhead = lines(c, rect(79., 256., 1670., 42.), "", 23., 0.12, 0xe8e8ec, 1);
+        self.banner = lines(c, rect(78., 178., 1760., 88.), "", 56., 0.43, INK, 1);
+        self.subhead = lines(c, rect(79., 258., 1670., 42.), "", 23., 0.12, 0xe8e8ec, 1);
         shadow(self.banner);
         shadow(self.subhead);
         self.dock(true);
@@ -562,7 +579,7 @@ impl Tv {
                     1. + zoom
                         * if delta == 0 {
                             if home {
-                                0.52
+                                0.55
                             } else {
                                 0.40
                             }
@@ -577,8 +594,8 @@ impl Tv {
                         },
                 );
             }
-            let unit = (r.w - if home { 56. } else { 18. }) / weights.iter().sum::<f64>();
-            let mut x = r.x + if home { 25. } else { 9. };
+            let unit = (r.w - if home { 27. } else { 18. }) / weights.iter().sum::<f64>();
+            let mut x = r.x + if home { 11. } else { 9. };
             for (i, &(t, b, surface, l)) in self.layout.dock.iter().enumerate() {
                 let z = weights[i];
                 let side = if home { 117. } else { 68. };
@@ -594,7 +611,7 @@ impl Tv {
                 let mut surface_center = Point {
                     x: if home { 83. } else { 50. },
                     y: if home {
-                        72. - side * 1.04 * (z - 1.)
+                        72. - side * 0.95 * (z - 1.)
                     } else {
                         40. - side * 0.53 * (z - 1.)
                     },
@@ -619,8 +636,8 @@ impl Tv {
                 } else {
                     stroke(surface, INK, 0.31, 1.);
                 }
-                v!(l,"setCenter:",Point=>Point{x:surface_center.x,y:if home{159.-27.*(z-1.)}else{89.}});
-                let font_size = if home { 19.5 + (z - 1.) * 13. } else { 18. };
+                v!(l,"setCenter:",Point=>Point{x:surface_center.x,y:if home{157.-24.*(z-1.)}else{89.}});
+                let font_size = if home { 19.5 + (z - 1.) * 10. } else { 18. };
                 v!(l,"setFont:",Obj=>font(font_size,if selected{0.54}else{0.25}));
                 let focused_alpha = if selected && s.focus % 3 == 1 {
                     0.42
@@ -640,6 +657,7 @@ impl Tv {
             if self.desk.screen == Panel::Connect && (291..=295).contains(&t) {
                 // UIKit supplies the light field fill on focus.
                 v!(o!(b,"layer"),"setCornerRadius:",f64=>36.5);
+                v!(b,"setTransform:",Scale=>Scale{a:if focused{1.008}else{1.},b:0.,c:0.,d:if focused{1.09}else{1.},tx:0.,ty:if focused{-1.}else{0.}});
                 continue;
             }
             let is_card = (100..140).contains(&t) || (700..710).contains(&t);
@@ -651,7 +669,7 @@ impl Tv {
             let l = o!(b, "layer");
             v!(l,"setZPosition:",f64=>if focused{7.}else{0.});
             v!(l,"setCornerRadius:",f64=>if is_card{if live{18.}else{13.}}else{14.});
-            let frame = if channel {
+            let frame = if is_card {
                 o!(b,"viewWithTag:",isize=>-121)
             } else {
                 NIL
@@ -673,9 +691,9 @@ impl Tv {
             if t != 950 && matches!(self.desk.screen, Panel::Detail | Panel::Episodes) {
                 paint(
                     b,
-                    if focused { 0xd60918 } else { 0x151724 },
-                    if focused { 0.91 } else { 0.28 },
-                    12.,
+                    if focused { 0xd60918 } else { 0x050505 },
+                    if focused { 0.91 } else { 0.45 },
+                    14.,
                 );
             }
             if is_card {
@@ -684,8 +702,12 @@ impl Tv {
                     if focused {
                         if live {
                             1.08
+                        } else if s.sleeve_names && s.look == CatalogLook::Sleeves {
+                            1.06
+                        } else if s.look == CatalogLook::Sleeves && s.edge % 5 == 4 {
+                            1.15
                         } else {
-                            1.18
+                            s.look.scale()
                         }
                     } else {
                         1.

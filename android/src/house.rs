@@ -53,7 +53,9 @@ pub struct Settings {
     pub sub_mode: String,
     pub spdif: bool,
     pub relay: bool,
+    /// Zero still means off in profiles saved by earlier versions.
     pub preview_delay: u8,
+    pub preview_interval: u8,
     pub quality: u8,
     pub language: u8,
     pub timeout: u8,
@@ -100,12 +102,45 @@ impl Settings {
             self.quality
         }
     }
+    pub fn custom_graphics(&self) -> bool {
+        let fluid = self.level() == 2;
+        self.glass == fluid || self.no_motion != fluid
+    }
+    pub fn toggle_glass(&mut self) {
+        self.quality = self.level();
+        self.glass = !self.glass;
+    }
+    pub fn toggle_motion(&mut self) {
+        self.quality = self.level();
+        self.no_motion = !self.no_motion;
+    }
+    pub fn interval(&self) -> u8 {
+        match (self.preview_delay, self.preview_interval) {
+            (0, n @ (1 | 3 | 5 | 10)) | (n @ (1 | 3 | 5 | 10), _) => n,
+            _ => 1,
+        }
+    }
+    pub fn enable_preview(&mut self, enabled: bool) {
+        self.preview_interval = self.interval();
+        self.preview_delay = if enabled { self.preview_interval } else { 0 };
+    }
+    pub fn cycle_interval(&mut self) {
+        self.preview_interval = match self.interval() {
+            1 => 3,
+            3 => 5,
+            5 => 10,
+            _ => 1,
+        };
+        if self.preview_delay != 0 {
+            self.preview_delay = self.preview_interval;
+        }
+    }
     pub fn preset(&mut self, quality: u8) {
         self.quality = quality;
         let fluid = self.level() == 2;
         self.glass = !fluid;
         self.no_motion = fluid;
-        self.preview_delay = if fluid { 0 } else { self.preview_delay.max(1) };
+        self.enable_preview(!fluid);
     }
 }
 impl Default for Settings {
@@ -125,6 +160,7 @@ impl Default for Settings {
             } else {
                 1
             },
+            preview_interval: 1,
             quality: 3,
             language: 0,
             timeout: 20,

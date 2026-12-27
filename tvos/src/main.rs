@@ -652,6 +652,53 @@ impl Tv {
                     eprintln!("PASS Studio choix de thème par écran et retour au thème global");
                 }
             }
+            #[cfg(target_abi = "sim")]
+            if arg("--test-cards") {
+                self.switch(16);
+                self.desk.section = 1;
+                self.draw(801);
+                let (tag, look) = if arg("--large") {
+                    (865, CatalogLook::Large)
+                } else if arg("--wide") {
+                    (866, CatalogLook::Wide)
+                } else if arg("--list") {
+                    (867, CatalogLook::List)
+                } else {
+                    (864, CatalogLook::Sleeves)
+                };
+                for choice in [tag, 869] {
+                    self.focus_tag(choice);
+                    assert_eq!(self.focused_tag, choice);
+                    self.select(choice);
+                }
+                assert_eq!(self.library.settings.look, look);
+                assert!(self.library.settings.sleeve_names);
+                self.switch(12);
+                if self.matches.len() > self.slots() {
+                    assert!(!self.control(42).is_null());
+                    self.select(42);
+                    assert_eq!(self.desk.page, 1);
+                    assert!(!self.control(41).is_null());
+                    self.select(41);
+                    assert_eq!(self.desk.page, 0);
+                    eprintln!("PASS pages du catalogue {look:?}");
+                }
+                self.focus_tag(101);
+                let cell = send!(self.control(101),"frame";Rect);
+                assert!(cell.w > 0. && cell.h > 0.);
+                match look {
+                    CatalogLook::List => assert!(cell.w > cell.h * 3.),
+                    CatalogLook::Wide => assert!((cell.w / cell.h - 16. / 9.).abs() < 0.02),
+                    CatalogLook::Large | CatalogLook::Sleeves => assert!(cell.h > cell.w * 1.50),
+                }
+                self.select(101);
+                assert_eq!(self.desk.screen, Panel::Detail);
+                self.back();
+                assert_eq!(self.desk.screen, Panel::Browse);
+                self.focus_tag(101);
+                assert_eq!(self.focused_tag, 101);
+                eprintln!("PASS catalogue {look:?}, réglages, fiche et retour");
+            }
             if arg("--test-appearance") {
                 self.switch(16);
                 self.desk.section = 1;

@@ -744,3 +744,58 @@ fn same_movie_picker_and_single_playback_recovery_use_personal_dialog() {
     let invalid = ui.render(Screen::Versions(&["<script>bad()</script>"], 0, true));
     assert!(!invalid.contains("<script>bad()"));
 }
+
+#[test]
+fn graphics_and_dock_match_original_control_order_and_profile_selection() {
+    let mut s = crate::house::Settings::default();
+    fn card(s: &crate::house::Settings, title: &str, focus: Option<usize>) -> String {
+        let mut html = String::new();
+        assert!(preferences::cards(&mut html, title, s, focus));
+        html
+    }
+    let dock = card(&s, "Dock", None);
+    assert!(dock.contains("aria-pressed='false'>Contour</button><button aria-pressed='true'>Halo"));
+    s.dock_look = 1;
+    assert!(card(&s, "Dock", None).contains("aria-pressed='true'>Contour"));
+    s.preset(1);
+    s.cycle_interval();
+    s.enable_preview(false);
+    let options = card(&s, "Graphismes", Some(4));
+    assert!(options.contains("prefs-choice tv-focus'><legend>Délai avant l’aperçu TV"));
+    assert!(options.contains("aria-pressed='true'>3 s"));
+    assert!(!options.contains("role='switch' checked></label><fieldset"));
+    for focus in 0..6 {
+        assert_eq!(
+            card(&s, "Graphismes", Some(focus))
+                .matches("tv-focus")
+                .count(),
+            1
+        );
+    }
+    s.toggle_glass();
+    let manual = card(&s, "Graphismes", None);
+    assert!(manual.contains("Personnalisé"));
+    assert!(!manual.contains("data-quality-choice='balanced' aria-pressed='true'"));
+}
+
+#[test]
+fn studio_previews_the_original_for_every_wall_without_changing_the_tv_asset() {
+    let mut s = crate::house::Settings::default();
+    for (id, name) in WALLS.iter().enumerate().skip(1) {
+        s.art = id as u8;
+        let wall = format!("assets/walls/{name}.jpg");
+        let preview = studio::Studio::new(&s, false).render(&s);
+        assert!(preview.contains(&format!("url({wall})")));
+        let tv = studio::image_path(id as u8);
+        for path in [wall, tv] {
+            assert!(
+                std::path::Path::new("../web").join(&path).is_file(),
+                "{path}"
+            );
+        }
+    }
+    s.art = 27;
+    assert!(studio::Studio::new(&s, false)
+        .render(&s)
+        .contains("background-image:none"));
+}

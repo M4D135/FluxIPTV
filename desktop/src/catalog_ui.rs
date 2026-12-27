@@ -575,6 +575,293 @@ fn toggle(list: &mut Vec<String>, id: &str) {
     }
 }
 
+pub(super) fn wall_offset(
+    cursor: usize,
+    span: usize,
+    visible: usize,
+    stacks: usize,
+    pitch: f32,
+) -> f32 {
+    (cursor / span)
+        .saturating_sub((visible - 1) / 2)
+        .min(stacks.saturating_sub(visible)) as f32
+        * pitch
+}
+
+#[test]
+fn keyboard_keeps_the_whole_selection_inside_the_viewport_on_both_axes() {
+    for count in [1_usize, 5, 14, 15, 58_093] {
+        for (span, visible) in [(7, 2), (2, 7), (4, 1), (3, 3)] {
+            let stacks = count.div_ceil(span);
+            for cursor in 0..count {
+                let first = wall_offset(cursor, span, visible, stacks, 81.5) / 81.5;
+                assert_eq!(first.fract(), 0.);
+                assert!((first as usize..first as usize + visible).contains(&(cursor / span)));
+                assert!(first as usize <= stacks.saturating_sub(visible));
+            }
+        }
+    }
+}
+
+// CatalogCells from the original client. Count full rows before mounting the
+// visible items. Captions consume vertical space even if their text is short.
+pub(super) struct Grid {
+    pub columns: usize,
+    pub gap: f32,
+    pub row_gap: f32,
+    pub height: f32,
+    pub width: f32,
+    pub caption: f32,
+}
+
+impl Grid {
+    pub fn media(size: Vec2, u: f32, home: &personal::Home) -> Self {
+        let list = !home.grid;
+        let wide = !list && home.display == 2;
+        let large = !list && home.display == 1;
+        let caption = if !list && !wide && home.show_titles {
+            70. * u
+        } else {
+            0.
+        };
+        let (x, y) = match (list || wide, home.spacing) {
+            (true, 1) => (24., 24.),
+            (true, 2) => (44., 40.),
+            (true, _) => (14., 14.),
+            (_, 1) => (18., 22.),
+            (_, 2) => (42., 44.),
+            _ => (2., 6.),
+        };
+        let gap = (x + 2.) * u;
+        let row_gap = (y + 4.) * u;
+        let ratio = if wide { 9. / 16. } else { 1.5 };
+        let aim = if list {
+            620.
+        } else if wide {
+            440.
+        } else if large {
+            340.
+        } else {
+            240.
+        } * u;
+        let estimate = ((size.x + gap) / (aim + gap) + 0.02).floor();
+        let rows = if large { 1. } else { 2. };
+        let max_width = ((size.y - row_gap * (rows - 1.)) / rows - caption) / ratio;
+        let needed = ((size.x + gap) / (max_width.max(60. * u) + gap)).ceil();
+        let columns = if list {
+            estimate.max(1.)
+        } else {
+            estimate.max(needed).max(2.)
+        };
+        let columns = columns.min(10.) as usize;
+        let width = ((size.x + gap) / columns as f32 - gap).max(1.);
+        let height = if list { 108. * u } else { width * ratio };
+        Self {
+            columns,
+            gap,
+            row_gap,
+            width,
+            height,
+            caption,
+        }
+    }
+}
+
+#[test]
+fn media_grid_keeps_whole_rows_and_restores_the_saved_look() {
+    let mut pref = personal::Home {
+        grid: true,
+        ..Default::default()
+    };
+    let room = egui::vec2(1127., 486.);
+    let regular = Grid::media(room, 0.75, &pref);
+    assert_eq!(regular.columns, 7);
+    for display in 0..3 {
+        for spacing in 0..3 {
+            for titles in [false, true] {
+                pref.display = display;
+                pref.spacing = spacing;
+                pref.show_titles = titles;
+                let saved = serde_json::to_vec(&pref).unwrap();
+                let restored: personal::Home = serde_json::from_slice(&saved).unwrap();
+                assert_eq!(
+                    (restored.display, restored.spacing, restored.show_titles),
+                    (display, spacing, titles)
+                );
+                let g = Grid::media(room, 0.75, &restored);
+                let n = g.columns as f32;
+                assert!((n * g.width + (n - 1.) * g.gap - room.x).abs() < 0.01);
+                let rows = if display == 1 { 1. } else { 2. };
+                assert!(rows * (g.height + g.caption) + (rows - 1.) * g.row_gap <= room.y + 0.01);
+                assert_eq!(g.caption > 0., titles && display != 2);
+            }
+        }
+    }
+    pref.grid = false;
+    let list = Grid::media(room, 0.75, &pref);
+    assert_eq!(list.height, 81.);
+    assert_eq!(list.caption, 0.);
+}
+
+impl Dock {
+    // The title card has the same actions, profile restrictions and keyboard
+    // target as the sleeve, even in a two-column list.
+    pub(super) fn title_card(&mut self, ui: &Ui, i: usize, r: Rect, active: bool, wide: bool) {
+        let u = chrome::unit(ui.ctx().screen_rect().size());
+        let p = ui.painter_at(r);
+        let margin = 8. * u;
+        let inner = r.shrink(margin);
+        let item = &self.catalog.items[i];
+        let h = &self.desk.home;
+        let tint = Color::WHITE.gamma_multiply(0.74);
+        let mut facts = Vec::new();
+        if let Some(year) = release_year(item) {
+            facts.push(year.to_string());
+        }
+        if let Some(ms) = home::duration(item, &self.lib) {
+            facts.push(chrome::title_duration(&(ms / 60_000).to_string()));
+        }
+        if let Some(rating) = item.rating_milli.filter(|n| *n > 0) {
+            let label = if h.english { "Rating" } else { "Note" };
+            facts.push(format!("{label} {:.1}", f32::from(rating) / 1000.));
+        }
+        if facts.is_empty() {
+            facts.push(item.group.clone());
+        }
+        let title = self.desk.person.caption(item);
+        let progress = self.lib.history.get(&item.id);
+        let seen = progress.is_some() && self.lib.resume(&item.id) == 0;
+        let star = self.lib.favorites.contains(&item.id);
+        p.rect_filled(
+            r,
+            12. * u,
+            Color::from_black_alpha(if active { 158 } else { 117 }),
+        );
+        let scene = if wide && !h.hide_artwork && !self.desk.person.contrast {
+            item.logo
+                .strip_prefix("demo-film-")
+                .and_then(|s| s.parse::<usize>().ok())
+                .and_then(|n| {
+                    self.desk
+                        .art
+                        .get(ui.ctx(), &format!("demo-landscape-{}", n % 3))
+                })
+        } else {
+            None
+        };
+        let text = if let Some(texture) = scene {
+            art::paint(&p, r, texture, true);
+            chrome::shade(&p, r, false, &[(0.30, 0), (1., 224)]);
+            r.shrink2(egui::vec2(14., if progress.is_some() { 18. } else { 12. }) * u)
+        } else {
+            let paper = Rect::from_min_size(
+                inner.min,
+                egui::vec2(
+                    (inner.height() / 1.5).min(inner.width() * 0.44),
+                    inner.height(),
+                ),
+            );
+            if let Some(texture) = (!h.hide_artwork)
+                .then(|| self.desk.art.get(ui.ctx(), &item.logo))
+                .flatten()
+            {
+                p.rect_filled(paper, 2, Color::BLACK);
+                art::paint(&p, paper.shrink(1.), texture, false);
+            } else {
+                sleeve_print(&mut self.desk.art, &p, paper, title, item);
+            }
+            Rect::from_min_max(
+                paper.right_top() + egui::vec2(14. * u, 0.),
+                inner.max - egui::vec2(if wide { 0. } else { 44. * u }, 0.),
+            )
+        };
+        if text.is_positive() {
+            let layout = |s: &str, font: FontId, color: Color, lines| {
+                let mut job =
+                    egui::text::LayoutJob::simple(s.to_owned(), font, color, text.width());
+                job.wrap.max_rows = lines;
+                p.layout_job(job)
+            };
+            let name = layout(
+                title,
+                chrome::bold(20. * u),
+                Color::WHITE,
+                if wide && scene.is_none() { 3 } else { 2 },
+            );
+            let info = layout(&facts.join(" · "), FontId::proportional(17. * u), tint, 1);
+            let mut lines = vec![name, info];
+            let gap = if scene.is_some() {
+                3.
+            } else if wide {
+                7.
+            } else {
+                4.
+            } * u;
+            let mut height = lines[0].size().y + lines[1].size().y + gap;
+            if wide && scene.is_none() && !self.desk.person.spoiler && !item.description.is_empty()
+            {
+                let room = ((text.height() - height - gap) / (21. * u)).floor() as usize;
+                if room > 0 {
+                    let story = layout(
+                        &item.description,
+                        FontId::proportional(17. * u),
+                        tint,
+                        room.min(4),
+                    );
+                    height += gap + story.size().y;
+                    lines.push(story);
+                }
+            }
+            let mut at = if scene.is_some() {
+                text.left_bottom() - egui::vec2(0., height)
+            } else {
+                text.left_center() - egui::vec2(0., height * 0.5)
+            };
+            at.y = at.y.max(text.top());
+            let labels = p.with_clip_rect(p.clip_rect().intersect(text));
+            for line in lines {
+                let step = line.size().y + gap;
+                labels.galley(at, line, Color::WHITE);
+                at.y += step;
+            }
+        }
+        if star {
+            p.text(
+                inner.right_top(),
+                Align2::RIGHT_TOP,
+                "★",
+                chrome::bold(21. * u),
+                Color::GOLD,
+            );
+        }
+        if seen {
+            let at = inner.min + Vec2::splat(13. * u);
+            p.circle_filled(at, 12. * u, Color::from_rgb(45, 163, 76));
+            p.text(
+                at,
+                Align2::CENTER_CENTER,
+                "✓",
+                chrome::bold(18. * u),
+                Color::WHITE,
+            );
+        } else if let Some(pos) = progress.filter(|b| b.length > 0) {
+            let at = inner.left_bottom();
+            let end = at
+                + egui::vec2(
+                    inner.width() * pos.at.min(pos.length) as f32 / pos.length as f32,
+                    0.,
+                );
+            p.line_segment([at, end], Stroke::new(4. * u, self.desk.accent()));
+        }
+        let stroke = if active {
+            Stroke::new(3. * u, chrome::selection(h.selection))
+        } else {
+            Stroke::new(1., Color::WHITE.gamma_multiply(0.10))
+        };
+        p.rect_stroke(r, 12. * u, stroke, StrokeKind::Inside);
+    }
+}
+
 // CatalogSleeveArtwork / TitleFacts.printed: the provider's language prefix
 // and final year are separate from the title used for the printer's ink.
 pub(super) fn printed_name(name: &str) -> (&str, Option<&str>) {
@@ -607,6 +894,28 @@ pub(super) fn printed_name(name: &str) -> (&str, Option<&str>) {
     (name, None)
 }
 
+// Keep the provider's date when a profile has renamed a title. The original
+// name still carries the release year on playlists without a separate field.
+pub(super) fn release_year(item: &Item) -> Option<u16> {
+    item.year
+        .filter(|n| (1800..2200).contains(n))
+        .or_else(|| printed_name(&item.title).1?.parse().ok())
+}
+
+#[test]
+fn sleeve_year_survives_rename_and_missing_provider_data() {
+    let mut film = Item {
+        title: "Film (2005)".into(),
+        year: Some(1999),
+        ..Default::default()
+    };
+    assert_eq!(release_year(&film), Some(1999));
+    film.year = Some(0);
+    assert_eq!(release_year(&film), Some(2005));
+    film.title = "1984".into();
+    assert_eq!(release_year(&film), None);
+}
+
 fn ink(title: &str) -> usize {
     title
         .to_lowercase()
@@ -621,7 +930,7 @@ pub(super) fn sleeve_print(
     p: &egui::Painter,
     rect: Rect,
     name: &str,
-    series: bool,
+    item: &Item,
 ) {
     const INKS: [(Color, Color); 8] = [
         (Color::from_rgb(41, 107, 120), Color::from_rgb(13, 41, 51)),
@@ -633,7 +942,9 @@ pub(super) fn sleeve_print(
         (Color::from_rgb(140, 51, 56), Color::from_rgb(54, 15, 20)),
         (Color::from_rgb(84, 92, 107), Color::from_rgb(26, 28, 36)),
     ];
-    let (title, year) = printed_name(name);
+    let (title, _) = printed_name(name);
+    let year = release_year(item);
+    let series = item.kind == Kind::Series;
     let (a, b) = INKS[ink(title)];
     let p = p.with_clip_rect(rect.intersect(p.clip_rect()));
     let w = rect.width();
@@ -660,7 +971,7 @@ pub(super) fn sleeve_print(
     let foot = rect.left_bottom() + egui::vec2(w * 0.09, -w * 0.09);
     let year = year.map(|s| {
         p.layout_no_wrap(
-            s.into(),
+            s.to_string(),
             FontId::proportional((w * 0.075).max(9.)),
             Color::WHITE.gamma_multiply(0.74),
         )

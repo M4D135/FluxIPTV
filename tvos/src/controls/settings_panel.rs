@@ -204,29 +204,40 @@ impl Tv {
         let p = self.player.as_ref().unwrap();
         let c = p.tray;
         let color = settings::COLORS[self.library.settings.color % 8].1;
-        panel(c, rect(0., 0., 1920., 1080.), 0, 0.44, 0.);
-        let menu = glass(
+        panel(
+            c,
+            rect(0., 0., 1920., 1080.),
+            0,
+            if is_hd() { 0.44 } else { 0.36 },
+            0.,
+        );
+        let menu = chrome(
             c,
             rect(196., 108., 327., 884.),
             0x151217,
-            0.52,
+            if is_hd() { 0.86 } else { 0.15 },
             31.,
             !is_hd(),
         );
         stroke(menu, INK, 0.12, 1.);
-        label(
-            menu,
-            rect(21., 10., 245., 42.),
-            "RÉGLAGES",
-            21.,
-            0.50,
-            desktop::GOLD,
+        typography(
+            label(
+                menu,
+                rect(21., 10., 245., 42.),
+                "RÉGLAGES",
+                20.,
+                0.36,
+                desktop::GOLD,
+            ),
+            1.3,
+            0.,
         );
+        panel(menu, rect(27., 353., 273., 1.), INK, 0.12, 0.);
         let back = panel(menu, rect(275., 13., 38., 38.), INK, 0.14, 19.);
         image(back, rect(10., 10., 18., 18.), symbol("xmark", INK), true);
         for (i, &section) in TABS.iter().enumerate() {
             let (name, icon, _) = settings::SECTIONS[section];
-            let y = 75. + i as f64 * 56. + if i >= 5 { 4. } else { 0. };
+            let y = 75. + i as f64 * 56. + if i >= 5 { 7. } else { 0. };
             let selected = hud.section == i;
             let tint = if i < 2 { 0xccbafa } else { CYAN };
             let b = panel(
@@ -262,16 +273,16 @@ impl Tv {
         label(
             menu,
             rect(26., 839., 282., 32.),
-            &format!("Dock IPTV {} · build 13", env!("CARGO_PKG_VERSION")),
+            &format!("Dock IPTV {} · build 14", env!("CARGO_PKG_VERSION")),
             17.,
             0.07,
             MUTE,
         );
-        let main = glass(
+        let main = chrome(
             c,
             rect(551., 108., 1173., 884.),
             0x151117,
-            0.52,
+            if is_hd() { 0.86 } else { 0.15 },
             33.,
             !is_hd(),
         );
@@ -286,8 +297,16 @@ impl Tv {
         let mark = panel(main, rect(35., 34., 68., 68.), CYAN, 0.14, 16.);
         stroke(mark, CYAN, 0.53, 1.);
         image(mark, rect(17., 17., 34., 34.), symbol(icon, CYAN), true);
-        label(main, rect(121., 24., 1000., 53.), title, 41., 0.55, INK);
-        lines(main, rect(121., 77., 1000., 34.), hint, 21., 0.13, INK, 1);
+        label(main, rect(121., 25., 1000., 53.), title, 41., 0.42, INK);
+        lines(
+            main,
+            rect(121., 77., 1000., 34.),
+            hint,
+            21.,
+            0.04,
+            0xd7d5d9,
+            1,
+        );
         panel(main, rect(0., 121., 1173., 1.), INK, 0.18, 0.);
         let options = self.playback_options();
         let video = hud.section == VIDEO;
@@ -330,9 +349,9 @@ impl Tv {
     fn video_choices(&self, main: Obj, color: u32) {
         let hud = &self.cinema.controls;
         let section = |y, h, heading: &str, subtitle: &str| {
-            let card = panel(main, rect(35., y, 1103., h), 0, 0.32, 25.);
+            let card = panel(main, rect(33., y, 1105., h), 0, 0.36, 25.);
             stroke(card, INK, 0.14, 1.);
-            label(card, rect(25., 15., 1053., 45.), heading, 30., 0.5, INK);
+            label(card, rect(25., 18., 1053., 45.), heading, 30., 0.40, INK);
             lines(
                 card,
                 rect(25., 57., 1053., 39.),
@@ -347,7 +366,7 @@ impl Tv {
         };
         let chip = |host, area: Rect, text: &str, on: bool, focused: bool| {
             let tint = if on { CYAN } else { INK };
-            let b = panel(host, area, tint, if on { 0.28 } else { 0.09 }, area.h / 2.);
+            let b = panel(host, area, tint, if on { 0.37 } else { 0.09 }, area.h / 2.);
             if focused {
                 stroke(b, color, 1., 4.);
             } else {
@@ -372,7 +391,7 @@ impl Tv {
         } else {
             "La durée continue en pause. L’arrêt par épisodes suit la série en cours.".into()
         };
-        let top = section(136., 366., "Minuterie", &details);
+        let top = section(138., 364., "Minuterie", &details);
         label(top, rect(25., 119., 950., 39.), "Durée", 21., 0.2, 0xd1d2d7);
         let mut x = 25.;
         for (i, minutes) in sleep::MINUTES.iter().enumerate() {
@@ -389,12 +408,12 @@ impl Tv {
             let chosen = i == hud.minutes;
             chip(
                 top,
-                rect(x, if i == 9 { 219. } else { 162. }, w, 48.),
+                rect(x, if i == 9 { 220. } else { 163. }, w, 48.),
                 &format!("{minutes} min"),
                 chosen,
                 chosen && active(0),
             );
-            x += w + 10.;
+            x += w + 11.4;
         }
         let button = panel(top, rect(25., 286., 331., 54.), INK, 0.055, 15.);
         let dial = panel(button, rect(0., 0., 67., 54.), INK, 0.09, 15.);
@@ -410,7 +429,7 @@ impl Tv {
             1,
         );
         let bottom = section(
-            527.,
+            526.,
             365.,
             "Lecture et décodage",
             "Choisissez le moteur, le décodage et les déplacements dans la vidéo.",
@@ -425,7 +444,7 @@ impl Tv {
         );
         x = 25.;
         for (i, title) in ENGINES.iter().enumerate() {
-            let w = [164., 179., 72.][i];
+            let w = [165., 180., 74.][i];
             let chosen = i == self.library.engine % 3;
             chip(
                 bottom,

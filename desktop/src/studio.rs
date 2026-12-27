@@ -774,7 +774,7 @@ impl Dock {
         let art = &mut self.desk.art;
         let region = ctx.screen_rect();
         let k = (region.width() / 1440.).min(region.height() / 900.);
-        let offset = region.center() - vec2(720., 450.) * k;
+        let offset = region.center() - vec2(720., 449.5) * k;
         let point = |x, y| offset + vec2(x, y) * k;
         let rect = |x, y, w, h| Rect::from_min_size(point(x, y), vec2(w, h) * k);
         let key = |key| ctx.input(|i| i.key_pressed(key));

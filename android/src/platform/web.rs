@@ -349,7 +349,7 @@ impl App {
                     Screen::Focused(&m.title, m.selected)
                 }
                 Page::DockPreferences if m.selected < 4 => Screen::Focused(&m.title, m.selected),
-                Page::Graphics if m.selected < 3 => Screen::Focused(&m.title, m.selected),
+                Page::Graphics if m.selected < 6 => Screen::Focused(&m.title, m.selected),
                 Page::Network if m.selected == 0 => Screen::Focused(&m.title, m.selected),
                 Page::Image if m.selected < 5 => Screen::Focused(&m.title, m.selected),
                 Page::Versions | Page::RecoverVersion => {

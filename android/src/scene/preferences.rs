@@ -56,8 +56,8 @@ pub(super) fn cards(
             ));
             out.push_str(&choice(
                 "Icône sélectionnée",
-                &["Halo", "Contour", "Soulevé"],
-                s.dock_look as usize,
+                &["Contour", "Halo", "Soulevé"],
+                [1, 0, 2][s.dock_look.min(2) as usize],
                 3,
             ));
             out.push_str("</section>");
@@ -107,7 +107,7 @@ pub(super) fn cards(
             if selected.is_some_and(|n| n >= 4) {
                 out.clear();
             }
-            out.push_str("<section class='prefs-card'><h2>Fiches</h2><p>La recherche à la demande transmet le titre, son année et ses identifiants publics à Wikidata, Wikipédia, TMDB si configuré, KinoCheck, iTunes ou Internet Archive. TVmaze reçoit le titre de la série ou le nom des acteurs. Les résultats complètent les données du fournisseur.</p><hr>");
+            out.push_str("<section class='prefs-card'><h2>Fiches</h2><p>Les bandes-annonces sont cherchées dans la langue de l’application, sinon dans la version originale : d’abord celle du fournisseur, puis Wikidata, TMDB avec votre clé, KinoCheck, le magasin iTunes et Internet Archive. Le nom et l’année du titre leur sont envoyés, l’identifiant d’une vidéo à YouTube, le nom d’un acteur à TVmaze pour son portrait et le numéro public du film à KinoCheck. Le film lui-même n’est jamais lu à leur place. À votre demande, ces recherches complètent les données du fournisseur. Wikipédia peut fournir un résumé dans la langue de l’interface via Wikidata. TVmaze reçoit le titre de la série pour retrouver les images et les résumés des épisodes. Avec votre clé TMDB, vous pouvez également retrouver l’affiche, le fond et le résumé.</p><hr>");
             out.push_str(&checkbox(
                 "Chercher les bandes-annonces en ligne",
                 s.trailers,
@@ -124,6 +124,7 @@ pub(super) fn cards(
         "Graphismes" => {
             let _=write!(out,"<section class='prefs-card'><h2>Qualité graphique</h2><p>Comme dans un jeu : un préréglage règle d’un coup le verre, les mouvements, le repère du panneau actif, les fonds et l’aperçu des chaînes. Automatique suit l’appareil.</p><hr><div class='quality-presets {}'>",focus(0));
             let recommended = crate::quality::automatic();
+            let custom = s.custom_graphics();
             let auto = format!(
                 "Suit l’appareil : {} sur celui-ci.",
                 ["Qualité", "Équilibré", "Fluide"][recommended as usize]
@@ -133,13 +134,38 @@ pub(super) fn cards(
                 ("fluid","bolt",2,"Fluide","Ni verre, ni mouvement, ni reflet : le plus léger. Un fond fixe par écran, sans aperçu automatique des chaînes."),
                 ("balanced","dial",1,"Équilibré","Tout, sauf le reflet qui traverse un panneau quand la télécommande y entre."),
                 ("quality","sparkle",0,"Qualité","Tout : verre, mouvements et inclinaison de la sélection, reflet du panneau, fonds et aperçus.") ] {
-                let _=write!(out,"<button class='quality-preset' data-quality-choice='{code}' aria-pressed='{}'>{}<strong>{label}</strong><small>{detail}</small>{}</button>",s.quality==n,icon(glyph),if n==recommended{"<span class='quality-badge'>CONSEILLÉ</span>"}else{""});
+                let _=write!(out,"<button class='quality-preset' data-quality-choice='{code}' aria-pressed='{}'>{}<strong>{label}</strong><small>{detail}</small>{}</button>",!custom && s.quality==n,icon(glyph),if n==recommended{"<span class='quality-badge'>CONSEILLÉ</span>"}else{""});
             }
-            out.push_str("</div></section><section class='prefs-card'><h2>Réglages détaillés</h2><p>Chacun se change à part ; en changer un quitte Automatique.</p><hr>");
+            out.push_str("</div>");
+            if custom {
+                out.push_str("<p class='secondary-text'>Personnalisé : les réglages plus bas ne suivent aucun préréglage.</p>");
+            }
+            if selected.is_some_and(|n| n >= 2) {
+                out.clear();
+            } else {
+                out.push_str("</section>");
+            }
+            out.push_str("<section class='prefs-card'><h2>Réglages détaillés</h2><p>Chacun se change à part ; en changer un quitte Automatique.</p><hr>");
             out.push_str(&checkbox("Liquid Glass", s.glass, 1));
             out.push_str(&checkbox("Mouvements de la sélection", !s.no_motion, 2));
-            out.push_str("</section><section class='prefs-card'><h2>Aperçu des chaînes TV</h2><p>La chaîne sélectionnée s’anime dans son écran après un délai.</p><hr>");
+            if selected.is_some_and(|n| n >= 3) {
+                out.clear();
+            } else {
+                out.push_str("</section>");
+            }
+            out.push_str("<section class='prefs-card'><h2>Aperçu des chaînes TV</h2><p>La chaîne sélectionnée s’anime dans son écran après un délai.</p><hr>");
             out.push_str(&checkbox("Aperçu TV automatique", s.preview_delay != 0, 3));
+            out.push_str(&choice(
+                "Délai avant l’aperçu TV",
+                &["1 s", "3 s", "5 s", "10 s"],
+                [1, 3, 5, 10]
+                    .iter()
+                    .position(|&n| n == s.interval())
+                    .unwrap_or_default(),
+                4,
+            ));
+            out.push_str("</section><section class='prefs-card'>");
+            out.push_str(&checkbox("Affiches et logos du fournisseur", s.visuals, 5));
             out.push_str("</section>");
         }
         "Vidéo" => {

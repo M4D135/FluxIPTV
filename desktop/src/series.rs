@@ -264,6 +264,13 @@ impl Dock {
             }
         }
         chrome::detail_shade(&p, screen);
+        let year = catalog_ui::release_year(item).map(|v| v.to_string());
+        let release = self
+            .metadata
+            .as_ref()
+            .map(|m| m.release_date.trim())
+            .filter(|s| !s.is_empty())
+            .or(year.as_deref());
         let body = Rect::from_min_size(pos2(w * 0.741 - 205. * k, 31. * k), vec2(410., 573.) * k);
         if available {
             self.desk
@@ -278,7 +285,7 @@ impl Dock {
                 motion: None,
                 title,
                 summary: if hide { "" } else { &item.description },
-                release: if demo { "2014" } else { title },
+                release: release.unwrap_or(&item.title),
                 image: if self.desk.home.hide_artwork {
                     None
                 } else {
@@ -377,14 +384,16 @@ impl Dock {
                             0.75 * k,
                         );
                     }
-                    if let Some(info) = &self.metadata {
+                    if let Some(date) = release {
                         chrome::fact_chip(
                             ui,
                             &mut self.desk.art,
-                            &chrome::release_label(&info.release_date, self.desk.home.english),
+                            &chrome::release_label(date, self.desk.home.english),
                             Some(41),
                             0.75 * k,
                         );
+                    }
+                    if let Some(info) = &self.metadata {
                         chrome::fact_chip(ui, &mut self.desk.art, &info.genre, None, 0.75 * k);
                     } else {
                         chrome::fact_chip(ui, &mut self.desk.art, &item.group, None, 0.75 * k);
@@ -642,7 +651,7 @@ impl Dock {
         let shown = (((w / k - 26.) / 265.).floor() as usize).max(1);
         let start = group.start.max((current + 1).saturating_sub(shown));
         for (col, j) in (start..group.end).enumerate() {
-            let x = 26. + 265. * col as f32;
+            let x = 26. + 265.5 * col as f32;
             if x * k >= w {
                 break;
             }
@@ -659,7 +668,10 @@ impl Dock {
                 .on_hover_cursor(egui::CursorIcon::PointingHand);
             p.rect_filled(r, 12. * k, TILE);
             let logo = if hide && !seen { &item.logo } else { &e.logo };
-            if let Some((id, size)) = self.desk.art.get(&ctx, logo) {
+            if let Some((id, size)) = (!self.desk.home.hide_artwork)
+                .then(|| self.desk.art.get(&ctx, logo))
+                .flatten()
+            {
                 let crop = egui::Image::from_texture((id, size)).corner_radius(12. * k);
                 let ratio = (size.x / size.y) / (r.width() / r.height());
                 let uv = Rect::from_center_size(

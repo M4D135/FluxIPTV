@@ -492,6 +492,8 @@ impl Tv {
             usize::from(s.artwork),
             s.layout % 2,
             s.spacing % 3,
+            s.look as usize,
+            usize::from(s.sleeve_names),
         ];
         let swatches = [
             (
@@ -514,12 +516,24 @@ impl Tv {
                 &["Compact", "Normal", "Large"][..],
                 861,
             ),
+            (
+                1519.,
+                "Présentation du catalogue",
+                &["Jaquettes", "Grandes jaquettes", "Cartes larges", "Liste"][..],
+                864,
+            ),
+            (
+                1613.,
+                "Noms sous les jaquettes",
+                &["Masqués", "Affichés"][..],
+                868,
+            ),
         ];
         for (y, h, title) in [
             (833., 140., "Fonds"),
             (996., 158., "Image du titre"),
-            (1177., 348., "Fiches et jaquettes"),
-            (1548., 124., "Apparence par défaut"),
+            (1177., 536., "Fiches et jaquettes"),
+            (1736., 124., "Apparence par défaut"),
         ] {
             let card = panel(c, rect(x, y, w, h), 0, 0.36, 26.);
             stroke(card, INK, 0.13, 1.);
@@ -588,7 +602,7 @@ impl Tv {
                 "Essayer en plein écran",
                 "arrow.up.left.and.arrow.down.right",
             ),
-            (1604., 842, "Apparence par défaut", "arrow.uturn.backward"),
+            (1792., 842, "Apparence par défaut", "arrow.uturn.backward"),
         ] {
             let button = self.hit(rect(x + 23., y, 330., 54.), tag, caption);
             if tag == 841 {
@@ -621,6 +635,8 @@ impl Tv {
             857 | 858 => s.artwork = tag == 858,
             859 | 860 => s.layout = (tag - 859) as usize,
             861..=863 => s.spacing = (tag - 861) as usize,
+            864..=867 => s.look = CatalogLook::ALL[(tag - 864) as usize],
+            868 | 869 => s.sleeve_names = tag == 869,
             _ => return,
         }
         self.persist();
@@ -700,27 +716,26 @@ impl Tv {
             0xc6deff, 0xcde3ff,
         ];
         for (i, (name, icon, _)) in SECTIONS.iter().enumerate() {
-            let y =
-                top + 74. + i as f64 * 56. + (i > 0) as u8 as f64 * 2. + (i > 4) as u8 as f64 * 5.;
-            let b = self.hit(rect(left + 21., y, 286., 45.), 800 + i as isize, name);
+            let y = top + 72. + i as f64 * 56.5 + f64::from(i > 4);
+            let b = self.hit(rect(left + 19., y, 290., 49.), 800 + i as isize, name);
             let col = tint[i];
             if i == section {
-                panel(b, rect(0., 0., 286., 45.), col, 0.15, 10.);
+                panel(b, rect(0., 0., 290., 49.), col, 0.15, 10.);
                 image(
                     b,
-                    rect(261., 13., 15., 20.),
+                    rect(264., 15., 15., 20.),
                     symbol("chevron.right", col),
                     true,
                 );
             }
-            panel(b, rect(6., 7., 31., 31.), col, 0.16, 8.);
-            image(b, rect(11., 12., 21., 21.), symbol(icon, col), true);
+            panel(b, rect(8., 9., 31., 31.), col, 0.16, 8.);
+            image(b, rect(13., 14., 21., 21.), symbol(icon, col), true);
             lines(
                 b,
-                rect(47., 0., 211., 45.),
+                rect(49., 0., 211., 49.),
                 name,
                 19.,
-                if i == section { 0.52 } else { 0.09 },
+                if i == section { 0.38 } else { 0.04 },
                 INK,
                 1,
             );
@@ -728,16 +743,16 @@ impl Tv {
         for dy in [352., 522.] {
             panel(c, rect(left + 31., top + dy, 265., 1.), INK, 0.16, 0.);
         }
-        let info = format!("Dock IPTV {} · build 13", env!("CARGO_PKG_VERSION"));
+        let info = format!("Dock IPTV {} · build 14", env!("CARGO_PKG_VERSION"));
         label(
             c,
             rect(left + 26., top + height - 44., 282., 32.),
             &info,
             17.,
             0.07,
-            MUTE,
+            0xb0abb0,
         );
-        let panel_title = chrome(c, rect(x, top, w, height), 0x170e0e, 0.27, 32., !is_hd());
+        let panel_title = chrome(c, rect(x, top, w, height), 0x1d1011, 0.27, 32., !is_hd());
         gradient(
             panel_title,
             rect(0., 0., w, 120.),
@@ -760,7 +775,7 @@ impl Tv {
         );
         lines(
             c,
-            rect(x + 122., top + 17., w - 324., 65.),
+            rect(x + 122., top + 19., w - 324., 65.),
             SECTIONS[section].0,
             42.,
             0.44,
@@ -821,7 +836,7 @@ impl Tv {
             );
             let title = literal_lines(
                 b,
-                rect(121., 17., width - 425., 39.),
+                rect(121., 16., width - 425., 39.),
                 name,
                 26.,
                 0.35,
@@ -849,11 +864,11 @@ impl Tv {
             }
             lines(
                 b,
-                rect(120., 57., width - 325., 31.),
+                rect(120., 56., width - 325., 31.),
                 &info,
                 21.,
                 0.07,
-                MUTE,
+                0xb0abb0,
                 1,
             );
             lines(
@@ -862,7 +877,7 @@ impl Tv {
                 "Gérer les abonnements",
                 20.,
                 0.07,
-                MUTE,
+                0xb0abb0,
                 1,
             );
             self.glyph(
@@ -898,7 +913,7 @@ impl Tv {
                     &self.storage.caption(),
                     20.,
                     0.07,
-                    MUTE,
+                    0xb0abb0,
                     1,
                 );
                 panel(update, rect(23., 96., width - 46., 1.), INK, 0.17, 0.);
@@ -974,12 +989,23 @@ impl Tv {
             };
             let b = self.hit(rect(body, y + 161., width, 121.), 290, "Ajouter une source");
             let card = panel(b, rect(0., 0., width, 121.), 0xffffff, 0.057, 25.);
-            stroke(card, INK, 0.20, 1.);
+            let contour = o!(class("UIBezierPath"),"bezierPathWithRoundedRect:cornerRadius:",Rect=>rect(0.,0.,width,121.),f64=>25.);
+            let border = o!(class("CAShapeLayer"), "layer");
+            v!(border,"setPath:",Obj=>o!(contour,"CGPath"));
+            v!(border,"setFillColor:",Obj=>NIL);
+            v!(border,"setStrokeColor:",Obj=>o!(opacity(INK,0.27),"CGColor"));
+            v!(border,"setLineWidth:",f64=>1.5);
+            let dashes = o!(class("NSMutableArray"), "array");
+            for length in [7., 6.] {
+                v!(dashes,"addObject:",Obj=>o!(class("NSNumber"),"numberWithDouble:",f64=>length));
+            }
+            v!(border,"setLineDashPattern:",Obj=>dashes);
+            v!(o!(card,"layer"),"addSublayer:",Obj=>border);
             panel(b, rect(21., 22., 78., 78.), 0x53cff6, 0.18, 20.);
             image(b, rect(42., 43., 36., 36.), symbol("plus", 0x31eaff), true);
             label(
                 b,
-                rect(121., 26., 760., 41.),
+                rect(121., 23., 760., 41.),
                 "Ajouter une source",
                 26.,
                 0.48,
@@ -987,25 +1013,25 @@ impl Tv {
             );
             label(
                 b,
-                rect(121., 68., 804., 32.),
+                rect(121., 63., 804., 32.),
                 "Xtream Codes ou URL M3U",
                 21.,
                 0.08,
-                MUTE,
+                0xb0abb0,
             );
             image(
                 b,
                 rect(width - 41., 48., 22., 22.),
-                symbol("chevron.right", MUTE),
+                symbol("chevron.right", 0xb0abb0),
                 true,
             );
             image(
                 c,
-                rect(body + 2., y + 306., 20., 22.),
-                symbol("lock.shield", MUTE),
+                rect(body + 1., y + 305., 20., 22.),
+                symbol("lock.shield", 0xb0abb0),
                 true,
             );
-            lines(c,rect(body+37.,y+296.,width-40.,46.),"Les identifiants restent sur cet appareil, dans le stockage choisi pour chaque source.",18.,0.05,MUTE,1);
+            lines(c,rect(body+37.,y+295.,width-40.,46.),"Les identifiants restent sur cet appareil, dans le stockage choisi pour chaque source.",18.,0.05,0xb0abb0,1);
             return;
         }
         if section == 1 {
@@ -1015,7 +1041,7 @@ impl Tv {
                 "UIScrollView",
                 rect(body - 12., y - 10., width + 24., top + height - y + 10.),
             );
-            v!(c,"setContentSize:",Point=>Point{x:width+24.,y:1688.});
+            v!(c,"setContentSize:",Point=>Point{x:width+24.,y:1876.});
             v!(c,"setShowsVerticalScrollIndicator:",bool=>false);
             v!(c,"setContentInsetAdjustmentBehavior:",isize=>2);
             // The UIScrollView owns the cards so the native focus engine
@@ -1027,7 +1053,7 @@ impl Tv {
             stroke(top_card, INK, 0.13, 1.);
             label(
                 top_card,
-                rect(23., 20., 610., 44.),
+                rect(23., 19., 610., 44.),
                 "Langue",
                 29.,
                 0.42,
@@ -1044,9 +1070,9 @@ impl Tv {
             panel(top_card, rect(23., 108., width - 46., 1.), INK, 0.18, 0.);
             let mut dx = body + 23.;
             for (i, (text, width)) in [
-                ("Langue de l’appareil", 205.),
-                ("English", 96.),
-                ("Français", 109.),
+                ("Langue de l’appareil", 203.),
+                ("English", 93.),
+                ("Français", 107.),
             ]
             .into_iter()
             .enumerate()
@@ -1087,13 +1113,13 @@ impl Tv {
             panel(surface, rect(23., 109., width - 46., 1.), INK, 0.18, 0.);
             label(
                 c,
-                rect(body + 23., y + 21., 650., 42.),
+                rect(body + 23., y + 20., 650., 42.),
                 "Couleur de la sélection",
                 29.,
                 0.42,
                 INK,
             );
-            label(c,rect(body+23.,y+58.,width-46.,38.),"Le cadre de la chaîne, de la jaquette ou du bouton sélectionné, sur tous les écrans.",21.,0.04,0xd7d5d9);
+            label(c,rect(body+23.,y+59.,width-46.,38.),"Le cadre de la chaîne, de la jaquette ou du bouton sélectionné, sur tous les écrans.",21.,0.04,0xd7d5d9);
             let pitch = ((width - 46.) / 8.).min(135.);
             for (i, (name, col)) in COLORS.iter().enumerate() {
                 let b = self.hit(
@@ -1113,14 +1139,14 @@ impl Tv {
                     16.,
                 );
                 stroke(
-                    panel(b, rect(21., 12., pitch - 52., 48.), 0, 0.58, 9.),
+                    panel(b, rect(21., 12., pitch - 52., 49.), 0, 0.58, 9.),
                     *col,
                     1.,
                     5.,
                 );
                 center(lines(
                     b,
-                    rect(0., 66., pitch - 10., 28.),
+                    rect(0., 67., pitch - 10., 28.),
                     &format!(
                         "{}{}",
                         language::text(name),
@@ -1142,7 +1168,7 @@ impl Tv {
             panel(backdrop, rect(23., 109., width - 46., 1.), INK, 0.18, 0.);
             label(
                 c,
-                rect(body + 23., y + 267., 650., 42.),
+                rect(body + 23., y + 266., 650., 42.),
                 "Thème",
                 29.,
                 0.42,
@@ -1157,7 +1183,7 @@ impl Tv {
                 0xd7d5d9,
             );
             let title = "Essayer en plein écran";
-            let preview = self.hit(rect(body + 24., y + 374., 314., 54.), 840, title);
+            let preview = self.hit(rect(body + 24., y + 375., 314., 54.), 840, title);
             panel(preview, rect(0., 0., 314., 54.), 0, 0.27, 19.);
             stroke(preview, INK, 0.18, 1.);
             panel(preview, rect(0., 0., 67., 54.), 0x34bfd2, 0.42, 18.);

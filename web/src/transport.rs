@@ -6,6 +6,7 @@ use web_sys::PointerEvent;
 
 const HOLD_MS: i32 = 450;
 const REPEAT_MS: i32 = 250;
+const FAVORITE_MS: i32 = 650;
 const FLASH_MS: i32 = 1200;
 
 #[derive(Clone, Copy)]
@@ -47,8 +48,9 @@ impl Seek {
     }
 }
 
-fn seek_button(el: &Element) -> Option<&'static str> {
+fn hold_button(el: &Element) -> Option<&'static str> {
     match el.closest("button").ok()??.id().as_str() {
+        "player-fav" => Some("player-fav"),
         "backward" => Some("backward"),
         "forward" => Some("forward"),
         _ => None,
@@ -148,8 +150,12 @@ fn repeat(serial: u32, delay: i32) {
                 press.repeated = true;
                 let id = press.id;
                 a.wake_player();
-                a.player_control(id);
-                repeat(serial, REPEAT_MS)
+                if id == "player-fav" {
+                    a.quick_favorite();
+                } else {
+                    a.player_control(id);
+                    repeat(serial, REPEAT_MS)
+                }
             })
         },
         delay,
@@ -169,6 +175,9 @@ impl App {
         t.pending = None;
         self.cancel_scrub();
         show("play-feedback", false);
+        if let Some(note) = doc().get_element_by_id("quick-favorite-status") {
+            note.remove()
+        }
     }
     fn flash(&mut self, msg: &str) {
         self.transport.feedback = self.transport.feedback.wrapping_add(1);
@@ -203,7 +212,7 @@ impl App {
         self.media_change("volume");
         self.sound_feedback();
     }
-    fn start_seek(&mut self, id: &'static str, input: Input) {
+    fn start_hold(&mut self, id: &'static str, input: Input) {
         self.wake_player();
         let t = &mut self.transport;
         t.serial = t.serial.wrapping_add(1);
@@ -213,7 +222,14 @@ impl App {
             input,
             repeated: false,
         });
-        repeat(t.serial, HOLD_MS)
+        repeat(
+            t.serial,
+            if id == "player-fav" {
+                FAVORITE_MS
+            } else {
+                HOLD_MS
+            },
+        )
     }
     pub fn held_click(&mut self, id: &str) -> bool {
         self.transport.suppress.take() == Some(id)
@@ -267,9 +283,9 @@ impl App {
             return false;
         }
         if select {
-            if let Some(id) = seek_button(&active) {
+            if let Some(id) = hold_button(&active) {
                 if !event.repeat() {
-                    self.start_seek(id, Input::Key)
+                    self.start_hold(id, Input::Key)
                 }
                 return true;
             }
@@ -284,7 +300,8 @@ impl App {
             }
             "L" => {
                 if !event.repeat() {
-                    self.media_action("languages");
+                    popup("media-dialog");
+                    let _ = element("audio").focus();
                 }
             }
             "M" | "m" => {
@@ -324,11 +341,25 @@ pub fn install() {
         else {
             return;
         };
-        let Some(id) = target(&e).and_then(|el| seek_button(&el)) else {
+        let Some(id) = target(&e).and_then(|el| hold_button(&el)) else {
             return;
         };
-        let _ = element(id).set_pointer_capture(p.pointer_id());
-        if_idle(|a| a.start_seek(id, Input::Pointer(p.pointer_id())));
+        if id != "player-fav" {
+            let _ = element(id).set_pointer_capture(p.pointer_id());
+        }
+        if_idle(|a| a.start_hold(id, Input::Pointer(p.pointer_id())));
+    });
+    listen(&element("player-fav"), "pointerleave", |_| {
+        if_idle(|a| {
+            if a.transport.hold.is_some_and(|h| {
+                h.id == "player-fav" && matches!(h.input, Input::Pointer(_)) && !h.repeated
+            }) {
+                a.transport.hold = None;
+            }
+        });
+    });
+    listen(&element("player-fav"), "contextmenu", |e| {
+        e.prevent_default()
     });
     for name in ["pointerup", "pointercancel", "lostpointercapture"] {
         listen(&dialog, name, move |e| {
@@ -372,14 +403,14 @@ pub fn install() {
                     a.transport.hold = None;
                     key.prevent_default();
                     if !h.repeated && visible() {
-                        a.player_control(h.id);
+                        a.click(h.id);
                     }
                 }
             })
         }
     });
     listen(&dialog, "focusout", |e| {
-        if let Some(id) = target(&e).and_then(|el| seek_button(&el)) {
+        if let Some(id) = target(&e).and_then(|el| hold_button(&el)) {
             if_idle(|a| {
                 if a.transport.hold.is_some_and(|h| h.id == id) {
                     a.transport.hold = None

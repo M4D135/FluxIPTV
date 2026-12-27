@@ -137,8 +137,8 @@ impl Inspector {
         // Keep the soft shadow fitted to the box, including when it turns edge on.
         let bounds = shell.calc_bounds();
         let shadow = egui::epaint::Shadow {
-            offset: [0, (scale * 0.015).round() as i8],
-            blur: (scale * 0.16).clamp(1., 255.) as u8,
+            offset: [(scale * 0.057).round() as i8, (scale * 0.067).round() as i8],
+            blur: (scale * 0.134).clamp(1., 255.) as u8,
             spread: 0,
             color: Color::from_black_alpha(135),
         };
@@ -152,8 +152,10 @@ impl Inspector {
                 projected(a, height, c),
             ]
         };
-        let width = x - body.bevel - 0.007;
-        let height = y - body.bevel - 0.007;
+        // The cover continues over the rounded lip of the shell. Its
+        // physical dimensions must not depend on the current viewing angle.
+        let width = x - body.bevel * 0.25;
+        let height = y - body.bevel * 0.25;
         let front = quad(-width, width, z, z, height);
         let back = quad(width, -width, -z, -z, height);
         let side = z - body.bevel;
@@ -164,7 +166,7 @@ impl Inspector {
             if visible(&q) {
                 let band = Surface { q, p };
                 band.label(0.5, 0.08, if tape { "VHS" } else { "DVD" }, 0.038);
-                band.spine(print.title, true);
+                band.spine(print.title, None);
                 for v in [0.86, 0.87, 0.88, 0.89, 0.90] {
                     band.rect(0.12, v, 0.88, v + 0.004, Color::from_gray(135));
                 }
@@ -179,12 +181,12 @@ impl Inspector {
             p.add(Shape::convex_polygon(
                 q.to_vec(),
                 dark,
-                Stroke::new(1.2, Color::from_gray(128)),
+                Stroke::new(1.2, Color::WHITE.gamma_multiply(0.40)),
             ));
             if is_back {
                 face.rect(0.03, 0.02, 0.97, 0.98, Color::from_rgb(28, 38, 53));
                 if let Some((id, size)) = print.motion.or(print.image) {
-                    face.photo(id, size, 0.055, 0.065, 0.945, 0.399);
+                    face.photo(id, size, [0.055, 0.065, 0.945, 0.399], width / height, true);
                 }
                 face.label(
                     0.5,
@@ -206,19 +208,35 @@ impl Inspector {
                 face.rect(0.06, 0.89, 0.94, 0.893, Color::from_gray(130));
                 face.label(0.5, 0.933, "DOCK IPTV", 0.028);
             } else {
-                for i in 0_i32..14 {
-                    face.rect(
-                        i as f32 * 0.005,
-                        0.,
-                        (i + 1) as f32 * 0.005,
-                        1.,
-                        Color::from_gray(20 + ((7 - i).abs() * 5) as u8),
-                    );
-                }
+                let spine = if tape { 0.115 } else { 0.075 };
+                let pad = if tape { 4. } else { 6. };
+                // The spine has its own continuous light, independent of the
+                // cover image. All texture positions follow the projected face.
+                face.band(0., spine / 2., Color::BLACK, Color::from_gray(51));
+                face.band(
+                    spine / 2.,
+                    spine,
+                    Color::from_gray(51),
+                    Color::from_gray(19),
+                );
+                face.rect(
+                    spine - 0.002,
+                    0.,
+                    spine,
+                    1.,
+                    Color::WHITE.gamma_multiply(0.26),
+                );
+                let px = (pad / (2. * width * scale)).min(0.1);
+                let py = (pad / (2. * height * scale)).min(0.1);
+                face.rect(spine, py, 1. - px, 1. - py, Color::BLACK);
                 if let Some((id, size)) = print.image {
-                    // The mould already provides the margins. Only the hinge
-                    // sits inside the flat printable area.
-                    face.photo(id, size, 0.056, 0., 1., 1.)
+                    face.photo(
+                        id,
+                        size,
+                        [spine, py, 1. - px, 1. - py],
+                        width / height,
+                        false,
+                    );
                 } else {
                     face.label(
                         0.52,
@@ -227,7 +245,8 @@ impl Inspector {
                         0.047,
                     );
                 }
-                face.spine(print.title, false);
+                face.spine(print.title, Some(spine));
+                face.gloss();
             }
         }
     }
@@ -309,12 +328,7 @@ fn area(r: Rect) -> Rect {
 }
 
 fn vhs(release: &str) -> bool {
-    release
-        .split(|c: char| !c.is_ascii_digit())
-        .filter(|s| s.len() == 4)
-        .filter_map(|s| s.parse::<u16>().ok())
-        .find(|n| (1800..2200).contains(n))
-        .is_some_and(|n| n < 2000)
+    dock_core::discovery::year(release).is_some_and(|year| year < 2000)
 }
 
 impl Pose {
@@ -339,6 +353,37 @@ fn visible(q: &[Pos2; 4]) -> bool {
     let b = q[3] - q[0];
     a.x * b.y - a.y * b.x > 0.01
 }
+// Only the moving picture on the back is cropped. A poster must fit
+// intact even on a narrow VHS case or with a landscape provider image.
+fn fitted_uv(dims: Vec2, aspect: f32, cover: bool) -> (Vec2, Vec2) {
+    let relative = (dims.x.max(1.) / dims.y.max(1.)) / aspect.max(0.001);
+    if cover {
+        (
+            Vec2::splat(1.),
+            vec2((1. / relative).min(1.), relative.min(1.)),
+        )
+    } else {
+        (
+            vec2(relative.min(1.), (1. / relative).min(1.)),
+            Vec2::splat(1.),
+        )
+    }
+}
+#[test]
+fn poster_is_fitted_and_trailer_cropped_without_stretching() {
+    for aspect in [0.62, 0.71, 1.78] {
+        for dims in [vec2(400., 600.), vec2(1920., 1080.), vec2(900., 900.)] {
+            for cover in [true, false] {
+                let (frame, uv) = fitted_uv(dims, aspect, cover);
+                assert_eq!(if cover { frame } else { uv }, Vec2::splat(1.));
+                assert!(
+                    (frame.x / frame.y * aspect - dims.x * uv.x / (dims.y * uv.y)).abs() < 0.00001
+                );
+            }
+        }
+    }
+}
+
 struct Surface<'a> {
     q: [Pos2; 4],
     p: &'a egui::Painter,
@@ -356,11 +401,33 @@ impl Surface<'_> {
             Stroke::NONE,
         ));
     }
-    fn photo(&self, id: TextureId, dims: Vec2, a: f32, b: f32, c: f32, d: f32) {
+    fn band(&self, a: f32, b: f32, start: Color, end: Color) {
+        let mut mesh = Mesh::default();
+        for (u, color) in [(a, start), (b, end)] {
+            mesh.colored_vertex(self.at(u, 0.), color);
+            mesh.colored_vertex(self.at(u, 1.), color);
+        }
+        mesh.add_triangle(0, 1, 2);
+        mesh.add_triangle(2, 1, 3);
+        self.p.add(mesh);
+    }
+    fn gloss(&self) {
+        let mut mesh = Mesh::default();
+        for (at, length, alpha) in [(0., 0.32, 0.16), (1., -0.36, 0.045)] {
+            let i = mesh.vertices.len() as u32;
+            mesh.colored_vertex(self.at(at, at), Color::WHITE.gamma_multiply(alpha));
+            mesh.colored_vertex(self.at(at + length, at), Color::TRANSPARENT);
+            mesh.colored_vertex(self.at(at, at + length), Color::TRANSPARENT);
+            mesh.add_triangle(i, i + 1, i + 2);
+        }
+        self.p.add(mesh);
+    }
+    fn photo(&self, id: TextureId, dims: Vec2, [a, b, c, d]: [f32; 4], aspect: f32, cover: bool) {
         let mut mesh = Mesh::with_texture(id);
-        let ratio = (c - a) * 0.7 / (d - b);
-        let crop = (dims.x / dims.y) / ratio;
-        let size = vec2((1. / crop).min(1.), crop.min(1.));
+        let (frame, size) = fitted_uv(dims, (c - a) * aspect / (d - b), cover);
+        let dx = (c - a) * (1. - frame.x) * 0.5;
+        let dy = (d - b) * (1. - frame.y) * 0.5;
+        let (a, b, c, d) = (a + dx, b + dy, c - dx, d - dy);
         const N: u32 = 8;
         for j in 0..=N {
             for i in 0..=N {
@@ -412,7 +479,7 @@ impl Surface<'_> {
             )
         });
     }
-    fn spine(&self, title: &str, side: bool) {
+    fn spine(&self, title: &str, width: Option<f32>) {
         let galley = self.p.layout_no_wrap(
             title.chars().take(80).collect(),
             chrome::bold(15.),
@@ -421,10 +488,10 @@ impl Surface<'_> {
         let size = galley.size();
         self.text(galley, |p| {
             self.at(
-                if side {
-                    0.5 + (p.y - size.y * 0.5) / 50.
+                if let Some(width) = width {
+                    width * 0.5 + (p.y - size.y * 0.5) / 410.
                 } else {
-                    0.023 + (p.y - size.y * 0.5) / 410.
+                    0.5 + (p.y - size.y * 0.5) / 50.
                 },
                 0.5 - (p.x - size.x * 0.5) / size.x.max(544.) * 0.94,
             )

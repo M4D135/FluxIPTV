@@ -1,5 +1,5 @@
-//! Package only the shared declarative artwork and CSS. Avoid the desktop
-//! 4K artwork when the original has a TV-sized alternative.
+//! Package the shared declarative artwork and CSS. The Studio uses the full
+//! wallpaper for the preview. Other views choose a TV or fluid derivative.
 use std::{
     fs, io,
     path::{Path, PathBuf},
@@ -30,9 +30,6 @@ pub fn stage(pkg: &Path) -> io::Result<PathBuf> {
                 item.path().extension().and_then(|s| s.to_str()),
                 Some("jpg" | "png")
             ) {
-                continue;
-            }
-            if dir == "walls" && root.join("assets/walls-tv").join(&file).exists() {
                 continue;
             }
             fs::copy(item.path(), output.join(file))?;

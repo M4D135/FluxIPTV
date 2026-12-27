@@ -2,6 +2,8 @@
 pub mod backup;
 pub mod case_model;
 pub mod catalog_cache;
+pub mod catalog_cards;
+pub use catalog_cards::CatalogLook;
 pub mod cinema_info;
 pub mod editions;
 pub mod epg;
@@ -217,6 +219,8 @@ pub struct Options {
     pub hide_sidebar: bool,
     pub layout: usize,
     pub spacing: usize,
+    pub look: CatalogLook,
+    pub sleeve_names: bool,
     pub overscan: usize,
     pub play_key: usize,
     pub live_format: usize,
@@ -273,6 +277,8 @@ impl Default for Options {
             hide_sidebar: false,
             layout: 0,
             spacing: 1,
+            look: CatalogLook::default(),
+            sleeve_names: false,
             overscan: 0,
             play_key: 0,
             live_format: 0,
@@ -304,6 +310,8 @@ impl Options {
         self.skin_scope = defaults.skin_scope;
         self.layout = defaults.layout;
         self.spacing = defaults.spacing;
+        self.look = defaults.look;
+        self.sleeve_names = defaults.sleeve_names;
         self.custom_themes.clear();
         self.custom_backdrops.clear();
         self.slides.clear();

@@ -357,6 +357,20 @@ impl Dock {
                     d.desk.home.edge = edge;
                     d.desk.home.hide_bar = false;
                 }
+                match std::env::args().nth(4).as_deref() {
+                    Some("wide") => d.desk.home.display = 2,
+                    Some("list") => d.desk.home.grid = false,
+                    Some("large") => d.desk.home.display = 1,
+                    Some("airy") => {
+                        d.desk.home.spacing = 1;
+                        d.desk.home.show_titles = true;
+                    }
+                    Some("horizontal") => {
+                        d.desk.home.spacing = 2;
+                        d.desk.home.horizontal = true;
+                    }
+                    _ => {}
+                }
                 d.desk.settings = match std::env::args().nth(4).as_deref() {
                     Some("dock-settings") => 2,
                     Some("live-settings") => 9,
@@ -1156,6 +1170,14 @@ impl Dock {
         let w = region.width();
         let h = region.height();
         let fullscreen = item.kind != Kind::Live;
+        let year = catalog_ui::release_year(item).map(|y| y.to_string());
+        let date = self
+            .metadata
+            .as_ref()
+            .map(|m| m.release_date.as_str())
+            .filter(|s| !s.is_empty())
+            .or(year.as_deref());
+        let release = date.unwrap_or(&item.title);
         let mut frame = egui::Window::new("Fiche")
             .id(egui::Id::new(("detail", i, self.year)))
             .collapsible(false)
@@ -1189,26 +1211,6 @@ impl Dock {
                 }
             }
             chrome::detail_shade(&p, region);
-            let release = self
-                .metadata
-                .as_ref()
-                .map(|m| m.release_date.as_str())
-                .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| {
-                    if let Some(n) = item
-                        .id
-                        .strip_prefix("demo-movie-")
-                        .and_then(|v| v.parse::<usize>().ok())
-                    {
-                        if n % 4 == 1 {
-                            "1994"
-                        } else {
-                            "2011"
-                        }
-                    } else {
-                        &item.title
-                    }
-                });
             let summary = if self.desk.person.spoiler {
                 ""
             } else {
@@ -1319,15 +1321,11 @@ impl Dock {
                 )
                 .truncate(),
             );
-            if let Some(n) = item
-                .id
-                .strip_prefix("demo-movie-")
-                .and_then(|v| v.parse::<usize>().ok())
-            {
+            if item.logo.starts_with("demo-film-") && item.id.starts_with("demo-movie-") {
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing.x = 11. * u;
                     for (s, symbol) in [
-                        (if n % 4 == 1 { "1994" } else { "2011" }, Some(41)),
+                        (release, Some(41)),
                         ("1 h 48", Some(42)),
                         ("Aventure", None),
                         ("Drame", None),
@@ -1341,7 +1339,7 @@ impl Dock {
                     chrome::fact_chip(
                         ui,
                         &mut self.desk.art,
-                        &chrome::release_label(&info.release_date, self.desk.home.english),
+                        &chrome::release_label(date.unwrap_or_default(), self.desk.home.english),
                         Some(41),
                         u,
                     );
@@ -1370,8 +1368,15 @@ impl Dock {
                         chrome::fact_chip(ui, &mut self.desk.art, genre, None, u)
                     }
                 });
-            } else if !item.group.is_empty() {
-                chrome::fact_chip(ui, &mut self.desk.art, &item.group, None, u);
+            } else if date.is_some() || !item.group.is_empty() {
+                ui.horizontal_wrapped(|ui| {
+                    if let Some(year) = date {
+                        chrome::fact_chip(ui, &mut self.desk.art, year, Some(41), u);
+                    }
+                    if !item.group.is_empty() {
+                        chrome::fact_chip(ui, &mut self.desk.art, &item.group, None, u);
+                    }
+                });
             }
             let urls = self
                 .metadata
@@ -1658,8 +1663,10 @@ impl Dock {
                         .rows
                         .len();
                     let origin = area.min
-                        + egui::vec2(index as f32 * 166., if role_lines == 1 { 10. } else { 0. })
-                            * u;
+                        + egui::vec2(
+                            index as f32 * 166.,
+                            if role_lines == 1 { 10. } else { -10. },
+                        ) * u;
                     let r = egui::Rect::from_min_size(origin, Vec2::splat(108. * u));
                     p.circle_filled(r.center(), 54. * u, Color::WHITE.gamma_multiply(0.13));
                     let headshot = if demo && index == 0 {

@@ -49,7 +49,6 @@ body.contrast #shade{background:#000c}
 #play-dialog:not(:has(.play-tray:focus-within)) #play-state{bottom:22%;font-size:.87em}
 #play-dialog .play-actions{overflow-x:auto;scrollbar-width:thin}
 #play-dialog .play-actions button[aria-pressed=true]{color:var(--star)}
-#play-dialog .play-actions button .skip-seconds{font-size:.67em}
 #details .series-preview .inline .key-caption{white-space:nowrap}
 #details .episode-list button:focus, #details[data-layout="film"] #play:focus {
   outline:var(--selection-line) solid var(--selection);

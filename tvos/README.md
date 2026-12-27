@@ -1,8 +1,14 @@
 # Dock IPTV Rust pour tvOS
 
-Version de travail 0.2.10, build 13, pour tvOS 17 ou supérieur.
+Version de travail 0.2.11, build 14, pour tvOS 17 ou supérieur.
 
 Le code applicatif et l’outil d’assemblage sont en Rust. UIKit, SceneKit, AVKit, AVFoundation, Security et le décodeur tiers VLCKit sont appelés avec leur ABI native arm64. La version d’essai utilise son propre identifiant `com.m4d135.FluxIPTV.RustTV`. Elle ne lit pas le trousseau de la version historique.
+
+## Changements de la 0.2.11
+
+**Films et séries.** Dans Réglages, puis Apparence, faire défiler jusqu’à Fiches et jaquettes. Le profil conserve le choix entre Jaquettes, Grandes jaquettes, Cartes larges et Liste. Noms sous les jaquettes ajoute un titre aux deux formats verticaux. Cartes larges et Liste intègrent le titre et les informations du catalogue. Apparence par défaut revient aux jaquettes sans légende. La télévision en direct conserve sa grille dédiée.
+
+**Accueil et lecture.** L’assombrissement de l’accueil, les barres de recherche, les cadres de sélection et les panneaux des réglages reprennent la disposition des écrans d’origine. La barre du direct et la liste de zapping affichent le numéro fourni par la chaîne quand il existe. La télécommande conserve les commandes de lecture et les raccourcis.
 
 ## Changements de la 0.2.10
 

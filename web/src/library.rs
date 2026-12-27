@@ -166,7 +166,7 @@ impl App {
             &nav,
             "small",
             "version",
-            concat!("Dock IPTV ", env!("CARGO_PKG_VERSION"), " (13)"),
+            concat!("Dock IPTV ", env!("CARGO_PKG_VERSION"), " (14)"),
         );
         let (name, _, subtitle) = tabs[self.settings_tab];
         let header = styled(&root, "header", "settings-heading", "");
@@ -270,22 +270,44 @@ impl App {
                         "Compléter les fiches avec des sources extérieures",
                         pref.online_facts,
                     );
-                    field(
-                        &ext,
-                        "tmdb-session",
-                        "Clé TMDB facultative pour cette session",
-                        "password",
-                        "",
+                    let row = styled(&ext, "div", "setting-row tmdb-key", "");
+                    let key = tr("Clé TMDB");
+                    let state = tr(if self.tmdb_session.is_empty() {
+                        "aucune"
+                    } else {
+                        "active pour cette session"
+                    });
+                    append(&row, "span", &format!("{key} · {state}"));
+                    let field = with_id(&row, "input", "tmdb-session", "");
+                    for (key, value) in [
+                        ("type", "password"),
+                        ("autocomplete", "off"),
+                        ("autocapitalize", "off"),
+                        ("spellcheck", "false"),
+                        ("maxlength", "64"),
+                        ("aria-describedby", "tmdb-help tmdb-note"),
+                    ] {
+                        attr(&field, key, value)
+                    }
+                    attr(&field, "aria-label", &key);
+                    attr(
+                        &field,
+                        "placeholder",
+                        &tr("Clé de l’API TMDB (32 caractères)"),
                     );
-                    button(
-                        &ext,
-                        "set-tmdb",
-                        if self.tmdb_session.is_empty() {
-                            "Activer TMDB"
-                        } else {
-                            "Remplacer la clé ou laisser vide pour effacer"
-                        },
-                    );
+                    for (id, label, image) in [
+                        ("set-tmdb", "Enregistrer", "check"),
+                        ("clear-tmdb", "Retirer la clé", "trash"),
+                    ] {
+                        let action = button(&row, id, "");
+                        icon(&action, image);
+                        append(&action, "span", &tr(label));
+                        action.set_hidden(id == "clear-tmdb" && self.tmdb_session.is_empty());
+                    }
+                    let note = styled(&ext, "small", "secondary-text", "");
+                    note.set_id("tmdb-note");
+                    attr(&note, "role", "status");
+                    styled(&ext,"p","secondary-text",&tr("Cette clé facultative ajoute les bandes-annonces de TMDB. Elle reste en mémoire pour cette session. Sans elle, les autres sources suffisent le plus souvent.")).set_id("tmdb-help");
                 }
                 let screen = panel(&root, "Affichage");
                 dropdown(
@@ -1526,6 +1548,13 @@ impl App {
         let p = self.me();
         let id = &self.ids[i];
         append(&root, "p", self.title(i));
+        if shown("play-dialog") {
+            let b = button(&root, "player-default-favorite", "Favoris");
+            icon(&b, if p.fav(id) { "check" } else { "star" });
+            b.set_class_name("assign-row");
+            pressed(&b.id(), p.fav(id));
+            let _ = b.focus();
+        }
         let pinned = p
             .portable_state
             .dock_sections
@@ -2053,16 +2082,33 @@ impl App {
             }
             "edit" => self.edit(),
             "save-details" | "reset-details" => self.save_details(id == "reset-details"),
-            "set-tmdb" if self.admin() => {
-                let key = val("tmdb-session");
+            "set-tmdb" | "clear-tmdb" if self.admin() => {
+                let clear = id == "clear-tmdb";
+                let key = if clear {
+                    String::new()
+                } else {
+                    val("tmdb-session").trim().to_ascii_lowercase()
+                };
                 set("tmdb-session", "");
-                if key.is_empty() || key.len() == 32 && key.bytes().all(|b| b.is_ascii_hexdigit()) {
+                if clear || key.len() == 32 && key.bytes().all(|b| b.is_ascii_hexdigit()) {
                     self.tmdb_session = key;
                     self.reset_public();
                     self.settings();
+                    text(
+                        "tmdb-note",
+                        &tr(if clear {
+                            "Clé retirée."
+                        } else {
+                            "Clé activée pour cette session."
+                        }),
+                    );
                 } else {
-                    status("Clé TMDB invalide.")
+                    text(
+                        "tmdb-note",
+                        &tr("Une clé TMDB fait 32 caractères, chiffres et lettres de a à f."),
+                    );
                 }
+                let _ = element("tmdb-session").focus();
             }
             "tmdb" => self.tmdb(),
             "visibility" => self.visibility(),

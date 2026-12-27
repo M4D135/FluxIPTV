@@ -17,6 +17,17 @@ impl Tv {
         }
         if list {
             v!(pane,"setFrame:",Rect=>rect(71.,83.,620.,933.));
+            // The reusable host survives zapping. Recreate only its contents
+            // so the backing material follows each panel size.
+            paint(pane, 0, 0., 33.);
+            let pane = chrome(
+                pane,
+                rect(0., 0., 620., 933.),
+                0x190f11,
+                if is_hd() { 0.88 } else { 0.27 },
+                33.,
+                !is_hd(),
+            );
             let channels = &self.cinema.channels;
             let ids = channels.ids();
             let title = lines(
@@ -49,15 +60,19 @@ impl Tv {
                 let w = if selected { 578. } else { 540. };
                 let row = panel(
                     pane,
-                    rect((620. - w) / 2., 89. + (index - start) as f64 * 91., w, 83.),
-                    if selected { 0x155963 } else { 0x030611 },
-                    if selected { 0.95 } else { 0.36 },
+                    rect((620. - w) / 2., 90. + (index - start) as f64 * 91.7, w, 83.),
+                    if selected { 0x155963 } else { 0 },
+                    if selected { 0.95 } else { 0.39 },
                     19.,
                 );
                 stroke(
                     row,
-                    if selected { 0xd60918 } else { 0xffffff },
-                    if selected { 0.85 } else { 0.14 },
+                    if selected {
+                        settings::COLORS[self.library.settings.color % 8].1
+                    } else {
+                        0xffffff
+                    },
+                    if selected { 0.85 } else { 0.11 },
                     1.6,
                 );
                 panel(row, rect(14., 11., 60., 60.), 0xffffff, 0.10, 13.);
@@ -72,16 +87,16 @@ impl Tv {
                 }
                 let days = item.catchup.as_ref().map_or(0, |v| v.days);
                 let width = w - if active || days > 0 { 199. } else { 145. };
-                lines(
+                literal_lines(
                     row,
                     rect(88., 10., width, 33.),
                     &item.title,
                     if selected { 24. } else { 20. },
-                    0.38,
+                    0.30,
                     INK,
                     1,
                 );
-                lines(
+                literal_lines(
                     row,
                     rect(88., 42., width, 29.),
                     &item.group,
@@ -130,6 +145,7 @@ impl Tv {
             }
             center(lines(pane,rect(24.,867.,572.,56.),"Haut, bas · choisir    ·    OK · regarder\nGauche, droite · catégorie    ·    Retour · fermer",18.,0.12,MUTE,2));
         } else {
+            paint(pane, 0x0d111a, 0.84, 33.);
             self.cinema.channels.locate(self.selection);
             let live = &self.catalog.items[self.selection];
             v!(pane,"setFrame:",Rect=>rect(104.,800.,1712.,188.));

@@ -45,21 +45,25 @@ impl Frames {
     pub fn show(&self, pos: f64) {
         let target = element("thumbnail");
         target.set_text_content(None);
-        if let Some((at, frame)) = self
+        let frame = self
             .0
             .iter()
             .rev()
             .filter(|(t, _)| *t <= pos + 1. && pos - t <= 10.)
-            .min_by(|a, b| (pos - a.0).abs().total_cmp(&(pos - b.0).abs()))
-        {
+            .min_by(|a, b| (pos - a.0).abs().total_cmp(&(pos - b.0).abs()));
+        let mut label = elapsed(pos);
+        if let Some((at, frame)) = frame {
             attr(
                 frame,
                 "aria-label",
                 &tr("Aperçu à %@").replace("%@", &elapsed(*at)),
             );
             let _ = target.append_child(frame);
+        } else {
+            label.push_str(" · ");
+            label.push_str(&tr("Aperçu indisponible"));
         }
-        append(&target, "span", &elapsed(pos));
+        append(&target, "span", &label);
     }
 }
 impl App {

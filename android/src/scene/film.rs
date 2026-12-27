@@ -54,6 +54,7 @@ impl UI<'_> {
             "</div><div class='inline film-actions'><div class='detail-primary-actions'>",
         );
         let mut trailer = false;
+        let mut primary = true;
         for (n, &row) in rows.iter().enumerate() {
             let (glyph, kind) = if row.contains("favori") {
                 ("star", "favorite-control")
@@ -75,6 +76,10 @@ impl UI<'_> {
             } else {
                 ("ellipsis", "")
             };
+            if primary && !matches!(glyph, "play" | "star") {
+                panel.push_str("</div>");
+                primary = false;
+            }
             let active = if n == selected { "tv-focus" } else { "" };
             let label = if row == "Lire" && item.is_some_and(|it| it.kind == Kind::Movie) {
                 "Voir le film"
@@ -88,7 +93,9 @@ impl UI<'_> {
                 icon(glyph)
             );
         }
-        panel.push_str("</div>");
+        if primary {
+            panel.push_str("</div>");
+        }
         if !trailer && item.is_some_and(|it| it.kind == Kind::Movie) {
             let _=write!(panel,"<div class='film-action-slot'><div class='preview-actions'><button disabled class='sign-key trailer-key'>{}</button><span class='preview-note'>{}</span></div></div>", icon("playbox"), self.t("Pas de bande-annonce"));
         }

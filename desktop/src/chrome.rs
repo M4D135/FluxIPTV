@@ -341,7 +341,7 @@ impl Dock {
             .get(self.desk.focus)
             .copied()
             .unwrap_or(1);
-        let x = 72. * u;
+        let x = 70. * u;
         let y = 58. * u;
         let pos = |x: f32, y: f32| r.left_top() + egui::vec2(x, y);
         clock(
@@ -470,7 +470,10 @@ impl Dock {
 
         let mut open = None;
         let mut highlight = None;
-        let shelf = Rect::from_min_max(pos(x, top + 127. * u), r.right_bottom());
+        let shelf = Rect::from_min_max(
+            pos(x, top + (if dest == 1 { 127. } else { 125. }) * u),
+            r.right_bottom(),
+        );
         ui.scope_builder(
             egui::UiBuilder::new()
                 .max_rect(shelf)
@@ -559,8 +562,15 @@ impl Dock {
         } else {
             r
         };
-        let radius = if live { 10. * u } else { 4. * u };
         let catalog = self.desk.space != 0;
+        let tape = !live && catalog_ui::release_year(item).is_some_and(|year| year < 2000);
+        let radius = if live {
+            10. * u
+        } else if tape {
+            6.
+        } else {
+            4.
+        };
         if live && !catalog {
             tile_gradient(
                 &p,
@@ -598,21 +608,27 @@ impl Dock {
         } else if catalog {
             let spine = (image.width() * 0.008).max(1.);
             let edge = Rect::from_min_size(image.min, egui::vec2(spine, image.height()));
+            let light = Color::WHITE.gamma_multiply(0.20);
             gradient(
                 &p,
-                edge,
+                Rect::from_min_max(edge.min, edge.center_bottom()),
                 Color::BLACK,
-                Color::WHITE.gamma_multiply(0.20),
+                light,
                 true,
             );
-            let pad = if catalog_ui::printed_name(title)
-                .1
-                .is_some_and(|s| s < "2000")
-            {
-                3.
-            } else {
-                2.
-            };
+            gradient(
+                &p,
+                Rect::from_min_max(edge.center_top(), edge.max),
+                light,
+                Color::from_black_alpha(235),
+                true,
+            );
+            p.rect_filled(
+                Rect::from_min_max(edge.right_top() - egui::vec2(0.7, 0.), edge.max),
+                0,
+                Color::WHITE.gamma_multiply(0.22),
+            );
+            let pad = if tape { 3. } else { 2. };
             Rect::from_min_max(
                 image.min + egui::vec2(spine, pad),
                 image.max - egui::vec2(2., pad),
@@ -620,19 +636,16 @@ impl Dock {
         } else {
             image.shrink(1.)
         };
+        if catalog && !live {
+            p.rect_filled(paper, 2, Color::from_black_alpha(184));
+        }
         if let Some(t) = (live || !self.desk.home.hide_artwork)
             .then(|| self.desk.art.get(ui.ctx(), &item.logo))
             .flatten()
         {
             art::paint(&p, paper, t, !catalog && !live);
         } else if !live {
-            catalog_ui::sleeve_print(
-                &mut self.desk.art,
-                &p,
-                paper,
-                title,
-                item.kind == Kind::Series,
-            );
+            catalog_ui::sleeve_print(&mut self.desk.art, &p, paper, title, item);
         } else {
             let text = p.layout(
                 title.to_string(),
@@ -645,6 +658,25 @@ impl Dock {
                 text,
                 Color::WHITE,
             );
+        }
+        if !live {
+            // The two stops of CatalogSleeveArtwork leave the centre clear.
+            let mut gloss = egui::Mesh::default();
+            let inner = image.shrink(1.);
+            for (at, span, alpha) in [(inner.min, 0.52, 0.12), (inner.max, -0.40, 0.045)] {
+                let i = gloss.vertices.len() as u32;
+                gloss.colored_vertex(at, Color::WHITE.gamma_multiply(alpha));
+                gloss.colored_vertex(
+                    at + egui::vec2(span * inner.width(), 0.),
+                    Color::TRANSPARENT,
+                );
+                gloss.colored_vertex(
+                    at + egui::vec2(0., span * inner.height()),
+                    Color::TRANSPARENT,
+                );
+                gloss.add_triangle(i, i + 1, i + 2);
+            }
+            p.add(gloss);
         }
         if live
             && num.is_some()
@@ -688,7 +720,7 @@ impl Dock {
                 image,
                 radius as u8,
                 Stroke::new(
-                    1.,
+                    if live { 1. } else { 0.8 },
                     Color::WHITE.gamma_multiply(if live { 0.09 } else { 0.26 }),
                 ),
                 StrokeKind::Inside,
@@ -858,7 +890,6 @@ impl Dock {
     }
     fn toggle_layout(&mut self) {
         self.desk.home.grid = !self.desk.home.grid;
-        self.desk.display = if self.desk.home.grid { 0 } else { 3 };
         self.desk.jump = true;
         self.desk.changed = true;
     }
@@ -901,9 +932,6 @@ impl Dock {
         if resp.clicked() {
             self.desk.home.horizontal = !horizontal;
             self.desk.home.grid = true;
-            if self.desk.display == 3 {
-                self.desk.display = 0;
-            }
             self.desk.jump = true;
             self.desk.changed = true;
         }
@@ -1370,21 +1398,69 @@ impl Dock {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         Self::layout_menu(ui, u, |ui| {
                             ui.label("Affichage");
-                            for (n, label) in ["Classique", "Grandes jaquettes", "Large", "Liste"]
-                                .iter()
-                                .enumerate()
+                            let mut look = if self.desk.home.grid {
+                                if live {
+                                    0
+                                } else {
+                                    self.desk.home.display.min(2)
+                                }
+                            } else {
+                                3
+                            };
+                            for (n, label) in
+                                ["Jaquettes", "Grandes jaquettes", "Cartes larges", "Liste"]
+                                    .iter()
+                                    .enumerate()
                             {
-                                if ui
-                                    .selectable_value(&mut self.desk.display, n, *label)
-                                    .clicked()
-                                {
+                                if live && matches!(n, 1 | 2) {
+                                    continue;
+                                }
+                                let name = match (self.desk.home.english, live, n) {
+                                    (true, true, 0) => "Grid",
+                                    (false, true, 0) => "Grille",
+                                    (true, _, _) => {
+                                        ["Sleeves", "Large sleeves", "Wide cards", "List"][n]
+                                    }
+                                    _ => label,
+                                };
+                                if ui.selectable_value(&mut look, n, name).clicked() {
                                     self.desk.home.grid = n != 3;
+                                    if !live && n != 3 {
+                                        self.desk.home.display = n;
+                                    }
                                     self.desk.jump = true;
                                     self.desk.changed = true;
                                     ui.close_menu()
                                 }
                             }
-                            ui.checkbox(&mut self.desk.show_titles, "Titres sous les jaquettes");
+                            if !live {
+                                ui.separator();
+                                let h = &mut self.desk.home;
+                                let mut redraw = ui
+                                    .checkbox(&mut h.show_titles, "Titres sous les jaquettes")
+                                    .changed();
+                                ui.label(if h.english { "Spacing" } else { "Espacement" });
+                                ui.horizontal(|ui| {
+                                    for (n, (fr, en)) in [
+                                        ("Serré", "Tight"),
+                                        ("Normal", "Regular"),
+                                        ("Large", "Wide"),
+                                    ]
+                                    .into_iter()
+                                    .enumerate()
+                                    {
+                                        redraw |= ui
+                                            .selectable_value(
+                                                &mut h.spacing,
+                                                n,
+                                                if h.english { en } else { fr },
+                                            )
+                                            .changed();
+                                    }
+                                });
+                                self.desk.changed |= redraw;
+                                self.desk.jump |= redraw;
+                            }
                             changed |= self.sort_choices(ui);
                             for (n, name) in ["Ordre de la source", "Année", "Initiale"]
                                 .iter()
@@ -1466,10 +1542,10 @@ impl Dock {
                     group.sections[0].format.extra_letter_spacing = 1.9 * u;
                     let wall = &self.desk.art.wall;
                     wall.banner(&p, r.left_top(), p.layout_job(group));
-                    let (name, year) = catalog_ui::printed_name(self.desk.person.caption(it));
+                    let (name, _) = catalog_ui::printed_name(self.desk.person.caption(it));
                     wall.banner(
                         &p,
-                        r.left_top() + egui::vec2(0., 28. * u),
+                        r.left_top() + egui::vec2(1.5, 28. * u),
                         p.layout_no_wrap(name.into(), bold(39. * u), Color::WHITE),
                     );
                     let mut y = 79.;
@@ -1477,21 +1553,24 @@ impl Dock {
                         .id
                         .strip_prefix("demo-movie-")
                         .and_then(|v| v.parse::<usize>().ok());
-                    let release =
-                        year.or_else(|| sample.map(|n| if n % 4 == 1 { "1994" } else { "2011" }));
+                    let release = catalog_ui::release_year(it).map(|y| y.to_string());
                     let time = home::duration(it, &self.lib)
                         .map(|ms| title_duration(&(ms / 60_000).to_string()));
-                    let facts = [release, time.as_deref(), sample.map(|_| "Aventure, Drame")]
-                        .into_iter()
-                        .flatten()
-                        .filter(|s| !s.is_empty())
-                        .collect::<Vec<_>>()
-                        .join("  ·  ");
+                    let facts = [
+                        release.as_deref(),
+                        time.as_deref(),
+                        sample.map(|_| "Aventure, Drame"),
+                    ]
+                    .into_iter()
+                    .flatten()
+                    .filter(|s| !s.is_empty())
+                    .collect::<Vec<_>>()
+                    .join("  ·  ");
                     if !facts.is_empty() {
                         wall.banner(
                             &p,
                             r.left_top() + egui::vec2(0., y * u),
-                            p.layout_no_wrap(facts, FontId::proportional(23. * u), Color::WHITE),
+                            p.layout_no_wrap(facts, FontId::proportional(24. * u), Color::WHITE),
                         );
                         y += 33.;
                     }
@@ -1502,7 +1581,7 @@ impl Dock {
                             Color::WHITE,
                             r.width().min(915. * u),
                         );
-                        wall.banner(&p, r.left_top() + egui::vec2(0., y * u), info);
+                        wall.banner(&p, r.left_top() + egui::vec2(0., (y - 1.5) * u), info);
                     }
                 } else {
                     ui.add_space(19. * u);
@@ -1512,41 +1591,47 @@ impl Dock {
         });
     }
     fn wall(&mut self, ui: &mut Ui, live: bool, u: f32) {
-        let list = self.desk.display == 3 || !self.desk.home.grid;
-        let across = !list && self.desk.home.horizontal;
-        let cols = if list {
-            1
-        } else if self.desk.display == 1 {
-            4
-        } else if live || self.desk.display == 2 {
-            5
-        } else {
-            7
-        };
-        let inset = if list {
+        let list = !self.desk.home.grid;
+        let across = (!live || !list) && self.desk.home.horizontal;
+        let wide = !live && !list && self.desk.home.display == 2;
+        let inset = if live && list {
             0.
         } else if live {
             14.
         } else {
             7.5
         } * u;
-        let gap = if live { 6. } else { 4.5 } * u;
-        let w = ((ui.available_width() - 2. * inset - 9. * u + gap) / cols as f32 - gap).max(58.);
-        let h = if list {
-            90. * u
-        } else if live {
-            w * 9. / 16. + 49. * u
-        } else if self.desk.display == 2 {
-            w * 0.67
+        let room = ui.available_size() - egui::vec2(2. * inset + 9. * u, 0.);
+        let catalog_ui::Grid {
+            columns: cols,
+            gap,
+            width: w,
+            height: h,
+            caption,
+            row_gap,
+        } = if live {
+            let columns = if list { 1 } else { 5 };
+            let gap = 6. * u;
+            let width = ((room.x + gap) / columns as f32 - gap).max(58.);
+            let height = if list {
+                90. * u
+            } else {
+                width * 9. / 16. + 49. * u
+            };
+            catalog_ui::Grid {
+                columns,
+                gap,
+                width,
+                height,
+                caption: 0.,
+                row_gap: 14. * u,
+            }
         } else {
-            w * 1.5
+            catalog_ui::Grid::media(room, u, &self.desk.home)
         };
-        let names = !live && !list && self.desk.show_titles;
-        let full_h = h + if names { 30. * u } else { 0. };
-        let row_pitch = full_h + if live { 14. * u } else { 12. * u };
-        let rows = ((ui.available_height() + row_pitch - full_h) / row_pitch)
-            .floor()
-            .max(1.) as usize;
+        let full_h = h + caption;
+        let row_pitch = full_h + row_gap;
+        let rows = ((room.y + row_gap + 0.01) / row_pitch).floor().max(1.) as usize;
         let span = if across { rows } else { cols };
         self.desk.columns = span;
         let stacks = self.results.len().div_ceil(span);
@@ -1556,16 +1641,23 @@ impl Dock {
         } else {
             egui::ScrollArea::vertical()
         };
+        // Clip the scroll view only. Setting the parent height would move
+        // the banner and the viewport together on a reverse layout.
+        if !live && !across && full_h <= room.y {
+            scroll = scroll.max_height((rows - 1) as f32 * row_pitch + full_h);
+        }
         scroll = scroll
             .id_salt(("wall", self.desk.space, self.year, across))
             .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
         if std::mem::take(&mut self.desk.jump) {
+            // Keyboard paging lands on full rows/columns, including the
+            // last incomplete group. The item order never depends on the axis.
+            let visible = if across { cols } else { rows };
+            let offset = catalog_ui::wall_offset(self.desk.cursor, span, visible, stacks, pitch);
             let offset = if across {
-                let x = (self.desk.cursor / span) as f32 * pitch;
-                egui::vec2((x - ui.available_width() * 0.3).max(0.), 0.)
+                egui::vec2(offset, 0.)
             } else {
-                let y = (self.desk.cursor / span) as f32 * pitch;
-                egui::vec2(0., (y - ui.available_height() * 0.3).max(0.))
+                egui::vec2(0., offset)
             };
             scroll = scroll.scroll_offset(offset);
         }
@@ -1603,12 +1695,16 @@ impl Dock {
                     && !self.desk.bar
                     && self.desk.zone == 0
                     && self.desk.keys;
-                if list {
+                if list && live {
                     let mut row =
                         ui.new_child(egui::UiBuilder::new().id_salt(("item", i)).max_rect(r));
-                    if self.card(&mut row, i, w, h, active).0 {
+                    let (clicked, details) = self.card(&mut row, i, w, h, active);
+                    if clicked {
                         self.desk.cursor = n;
                         open = Some(i);
+                    }
+                    if details {
+                        info = Some(i);
                     }
                     continue;
                 }
@@ -1618,21 +1714,30 @@ impl Dock {
                     self.desk.zone = 0;
                     self.desk.bar = false;
                 }
-                self.sleeve(
-                    ui,
-                    i,
-                    Rect::from_min_size(r.min, egui::vec2(w, h)),
-                    active,
-                    live.then_some(n + 1),
-                );
-                if names {
-                    ui.painter_at(r).text(
-                        r.center_bottom(),
-                        Align2::CENTER_BOTTOM,
-                        self.desk.person.caption(&self.catalog.items[i]),
+                let active = active || (resp.hovered() && !self.desk.keys);
+                if list || wide {
+                    self.title_card(ui, i, r, active, wide);
+                } else {
+                    self.sleeve(
+                        ui,
+                        i,
+                        Rect::from_min_size(r.min, egui::vec2(w, h)),
+                        active,
+                        live.then_some(n + 1),
+                    );
+                }
+                if caption > 0. {
+                    let text = Rect::from_min_max(r.min + egui::vec2(0., h + 4. * u), r.max);
+                    let p = ui.painter_at(text);
+                    let mut job = egui::text::LayoutJob::simple(
+                        self.desk.person.caption(&self.catalog.items[i]).into(),
                         bold(18. * u),
                         Color::WHITE,
+                        text.width(),
                     );
+                    job.wrap.max_rows = 2;
+                    job.halign = egui::Align::Center;
+                    p.galley(text.center_top(), p.layout_job(job), Color::WHITE);
                 }
                 if resp.clicked() {
                     self.desk.cursor = n;
@@ -1813,7 +1918,7 @@ pub fn playback_overlay(
                     control(art, ui, if full { 94 } else { 34 }, full_label, side, false)
                 })
                 .clicked();
-            let mut x = r0.right() + 19. * u;
+            let mut x = r0.right() + if logo.is_some() { 19. } else { 17. } * u;
             let mut end = r1.left() - 12. * u;
             if mini || logo.is_some() && !narrow {
                 let key = r1.translate(egui::vec2(-75. * u, 0.));
@@ -1855,7 +1960,7 @@ pub fn playback_overlay(
                 egui::pos2(x, r.center().y - if sub { 13. * u } else { 0. }),
                 Align2::LEFT_CENTER,
                 title,
-                bold(29.5 * u),
+                bold(29. * u),
                 Color::WHITE,
             );
             if sub {

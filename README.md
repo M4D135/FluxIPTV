@@ -22,6 +22,13 @@ En direct, l’aperçu apparaît dans la vignette après une seconde sur un prof
 
 Sur la fiche d’un film, cliquer sur le boîtier ou appuyer sur R le retourne. Le glisser horizontalement le fait pivoter et le glisser verticalement l’incline. Les titres antérieurs à 2000 utilisent un boîtier VHS quand une année est connue. Le verso reprend le titre et le résumé. Le bouton « Aperçu au verso » lit une bande-annonce directe sur le boîtier. La retourner suspend la vidéo. « Voir la bande-annonce » agrandit la même session, sans enregistrer le clip dans la progression du film. Pour les profils adultes, la recherche facultative transmet le titre nettoyé à l’iTunes Store et vérifie les résultats avec l’année disponible. Les étuis de collection restent à compléter.
 
+## Dock IPTV 0.2.11
+
+- Dans Films et Séries sur ordinateur, ouvrir **Affichage** pour choisir Jaquettes, Grandes jaquettes, Cartes larges ou Liste. Les espacements Serré, Normal et Large et l’affichage des titres sont conservés. Les flèches suivent le sens du défilement. Les films et séries sans date détaillée reprennent l’année du catalogue quand elle est connue.
+- Le visuel des boîtiers tient en entier sur la face DVD ou VHS. Une vidéo au verso conserve son propre cadrage. L’option de masquage des images s’applique aussi aux épisodes.
+- Sur Apple TV, les quatre présentations du catalogue et les légendes sont réglables à la télécommande. Sur Android TV, l’aperçu en direct et son délai sont réglables séparément. Les fonds du Studio utilisent les images d’origine.
+- Sur le Web, les raccourcis des favoris et des pistes, l’aide des fiches et les indications du différé ont été rétablis.
+
 ## Bureau 0.2.10
 
 - **Réglages → Dock** propose les trois effets de sélection de la version d’origine. Contour entoure l’icône, Halo reprend sa couleur et Soulevé décale l’icône vers l’intérieur de l’écran. Ces effets suivent le clavier et la télécommande. Le pointeur conserve sa loupe indépendante.

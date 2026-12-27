@@ -504,7 +504,7 @@ impl UI<'_> {
         }
         let screen = tile.live;
         let shape = if screen { "screen" } else { "cover" };
-        let _=write!(header,"<section class='home-name over-shelf' style='top:9%;height:15%'><h1 id='room-title'>{title}</h1><p id='room-line'>{line}</p><p id='room-story'></p></section><section class='home-shelf' style='top:26.3%;--cover-w:15.2vw;--cover-h:40.45vh;--screen-w:14.375vw;--screen-h:19vh;--plate-w:14.375vw;--plate-h:19vh;--u:.09434vh;--screen-text:1'><div class='home-strip'><section class='home-group {shape}'><h2>{heading}</h2><div class='home-columns'>");
+        let _=write!(header,"<section class='home-name over-shelf' style='top:8.931%;height:14.905%'><h1 id='room-title'>{title}</h1><p id='room-line'>{line}</p><p id='room-story'></p></section><section class='home-shelf' style='top:26.29%;--cover-w:15.1875vw;--cover-h:40.556vh;--screen-w:14.375vw;--screen-h:19vh;--plate-w:14.375vw;--plate-h:19vh;--u:.09434vh;--screen-text:1'><div class='home-strip'><section class='home-group {shape}'><h2>{heading}</h2><div class='home-columns'>");
         for (i, it) in chosen.iter().take(if screen { 10 } else { 5 }).enumerate() {
             if !screen || i % 2 == 0 {
                 header.push_str("<div class='home-column'>");
@@ -553,8 +553,10 @@ impl UI<'_> {
             let _ = write!(
                 out,
                 "<button class='open-guide'>{}Guide TV</button><div class='guide-scopes'>",
-                icon("live")
+                icon("guide")
             );
+        } else {
+            out.push_str("<div>");
         }
         out.push_str("<input type='search' placeholder='Filtrer les catégories'>");
         if crate::locale::english(p.settings.language) {
@@ -645,10 +647,7 @@ impl UI<'_> {
             });
         }
         drop(slot);
-        out.push_str("</div>");
-        if idx == 0 {
-            out.push_str("</div>");
-        }
+        out.push_str("</div></div>");
         let query = if b.query.is_empty() {
             match idx {
                 0 => "Rechercher une chaîne",
@@ -805,16 +804,23 @@ impl UI<'_> {
             let cell = grid.cell(n);
             let col = cell % cols;
             let row = cell / cols;
+            // The original continuous-grid layout measures clientWidth/Height
+            // in whole CSS pixels, then positions each cell without rounding
+            // the stride. Older WebViews use the percentage fallback.
             let (width, step, top, height) = if !channels {
-                (13.941, 14.344, 3.215 + 48.393 * row as f64, 45.18)
+                (13.94084, 14.34321, 3.2155 + 48.39229 * row as f64, 45.17679)
             } else if idx == 0 {
-                (19.623, 20.094, 1.29 + 24.675 * row as f64, 23.38)
+                (19.62345, 20.09414, 1.2891 + 24.6777 * row as f64, 23.3886)
             } else {
                 (19.623, 20.094, 1.5 + 33. * row as f64, 31.)
             };
             let placement = format!(
-                " style='left:{:.3}%;width:{width}%;top:{top}%;height:{height}%'",
-                col as f64 * step
+                " style='left:{left:.5}%;width:{width}%;top:{top}%;height:{height}%;--cell-x:{x:.7};--cell-y:{y:.7};--cell-w:{w:.7};--cell-h:{h:.7}'",
+                left = col as f64 * step,
+                x = col as f64 * step / 100.,
+                y = top / 100.,
+                w = width / 100.,
+                h = height / 100.,
             );
             let _ = write!(
                 out,
@@ -835,7 +841,7 @@ impl UI<'_> {
         out
     }
     fn preferences(&self, source: &str, rows: &[&str], selected: usize) -> String {
-        self.preferences_panel(source, rows, selected, None)
+        self.preferences_panel(source, rows, selected, None, true)
     }
     fn preferences_panel(
         &self,
@@ -843,6 +849,7 @@ impl UI<'_> {
         rows: &[&str],
         selected: usize,
         focused: Option<usize>,
+        sidebar_focus: bool,
     ) -> String {
         let mut panel=format!("<section class='workbench settings'><aside class='sidebar glass'><div class='side-title'><div class='screen-navigation'><button class='sign-key'>{}</button><button class='sign-key'>{}</button></div>{}<h2 class='eyebrow'>Réglages</h2></div>",icon("back"),icon("home"),icon("gear").replace("class='symbol'","class='symbol settings-symbol'"));
         if crate::locale::english(self.member.settings.language) {
@@ -870,7 +877,7 @@ impl UI<'_> {
                 panel,
                 "<button class='{}'>{}{}{check}</button>",
                 if selected == i {
-                    if focused.is_none() {
+                    if sidebar_focus {
                         "selected tv-focus"
                     } else {
                         "selected"
@@ -897,7 +904,7 @@ impl UI<'_> {
             _ => "État du lecteur, sans adresse ni mot de passe.",
         };
         let line = self.t(line);
-        let _=write!(panel,"<small class='version'>Dock IPTV 0.2.10 (13)</small></aside><section class='settings-panel glass'><header class='settings-heading'><h1>{}</h1><p>{line}</p></header>",escape(self.t(section)));
+        let _=write!(panel,"<small class='version'>Dock IPTV 0.2.11 (14)</small></aside><section class='settings-panel glass'><header class='settings-heading'><h1>{}</h1><p>{line}</p></header>",escape(self.t(section)));
         let mut cards = String::new();
         if preferences::cards(&mut cards, section, &self.member.settings, focused) {
             if crate::locale::english(self.member.settings.language) {
@@ -942,6 +949,19 @@ impl UI<'_> {
             &screen,
             Screen::Source(..) | Screen::Welcome(..) | Screen::Focused(..) | Screen::Loading(..)
         );
+        let settings_rows = [
+            "Sources",
+            "Apparence",
+            "Graphismes",
+            "Dock",
+            "Télécommande",
+            "Vidéo",
+            "Réseau",
+            "Audio et sous-titres",
+            "Bibliothèque",
+            "Profils",
+            "Diagnostic",
+        ];
         let (room,home,focus,mut content)=match screen{
        Screen::Welcome(f)=>("accueil","room-home is-welcome",f,intro(f.is_none())),
        Screen::Home(i,source,clock,shelf)=>("accueil","room-home",Some(i),self.home(i,source,clock,shelf)),
@@ -957,11 +977,10 @@ impl UI<'_> {
        Screen::Episodes(series)=>("series","",None,self.episodes(series)),
        Screen::Catalog=>(if self.folder.is_some(){"favoris"}else{ROOMS[room(self.browser)].0},"",None,self.catalog()),
        Screen::Preferences(source,rows,selected)=>("reglages","",None,self.preferences(source,rows,selected)),
-       Screen::Studio(_)=>("reglages","",None,String::new()),
+       Screen::Studio(_)=>("reglages","",None,self.preferences_panel("",&settings_rows,1,None,false)),
        Screen::Focused(title,index)=>{
-           let rows=["Sources","Apparence","Graphismes","Dock","Télécommande","Vidéo","Réseau","Audio et sous-titres","Bibliothèque","Profils","Diagnostic"];
-           let current=rows.iter().position(|k|*k==title).unwrap_or_default();
-           ("reglages","",None,self.preferences_panel("",&rows,current,Some(index)))
+           let current=settings_rows.iter().position(|k|*k==title).unwrap_or_default();
+           ("reglages","",None,self.preferences_panel("",&settings_rows,current,Some(index),false))
        }
        Screen::Versions(rows,selected,recovery)=>("films","",None,self.versions(rows,selected,recovery)),
        Screen::Settings(title,subtitle,rows,selected,hint)=>("reglages","",None,settings(title,subtitle,rows,selected,hint)),
@@ -984,7 +1003,7 @@ impl UI<'_> {
         let scope = studio::scope(room);
         let (picture, fade) = if studio.is_some() {
             *slides = Default::default();
-            (None, false)
+            (s.first_picture(scope), false)
         } else {
             slides.picture(s, scope, std::time::Instant::now())
         };
@@ -1163,7 +1182,7 @@ fn settings(title: &str, subtitle: &str, rows: &[&str], selected: usize, hint: &
             escape(row)
         );
     }
-    let _=write!(panel,"<small class='version'>Dock IPTV Rust 0.2.10</small></aside><section class='tv-choices glass'><h1>{}</h1><p class='eyebrow'>{}</p>{}<small>{}</small></section></section>",escape(title),escape(subtitle),buttons(rows,selected),escape(hint));
+    let _=write!(panel,"<small class='version'>Dock IPTV Rust 0.2.11</small></aside><section class='tv-choices glass'><h1>{}</h1><p class='eyebrow'>{}</p>{}<small>{}</small></section></section>",escape(title),escape(subtitle),buttons(rows,selected),escape(hint));
     panel
 }
 #[cfg(test)]

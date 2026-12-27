@@ -130,7 +130,7 @@ impl Settings {
         };
         (self.choice(key, false).unwrap_or(0), &self.looks[key])
     }
-    fn first_picture(&self, scope: usize) -> Option<u8> {
+    pub(super) fn first_picture(&self, scope: usize) -> Option<u8> {
         match self.wall(scope) {
             (NONE, _) => None,
             (SLIDES, look) => Some(
@@ -452,8 +452,8 @@ impl Studio {
             .first_picture(self.scope)
             .map(|id| {
                 format!(
-                    "linear-gradient(0deg,#090a0deb,#090a0d66),url({})",
-                    image_path(id)
+                    "linear-gradient(0deg,#090a0deb,#090a0d66),url(assets/walls/{}.jpg)",
+                    WALLS[id as usize]
                 )
             })
             .unwrap_or_else(|| "none".into());

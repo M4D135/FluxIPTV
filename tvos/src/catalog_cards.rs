@@ -1,0 +1,112 @@
+//! Shapes from FluxIPTVCore/CatalogLook.swift. Live channels keep their own grid.
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Default, PartialEq, Eq, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CatalogLook {
+    #[default]
+    Sleeves,
+    Large,
+    Wide,
+    List,
+}
+
+impl CatalogLook {
+    pub const ALL: [Self; 4] = [Self::Sleeves, Self::Large, Self::Wide, Self::List];
+
+    pub fn grid(self, edge: usize, expanded: bool) -> (usize, usize) {
+        let (cols, rows) = match self {
+            Self::Sleeves => (if edge == 0 { 9 } else { 7 }, 2),
+            Self::Large => (if edge == 0 { 5 } else { 4 }, 1),
+            Self::Wide => (4, 2),
+            Self::List => (2, 3),
+        };
+        (cols, if expanded { 1 } else { rows })
+    }
+
+    pub fn gap(self, spacing: usize) -> f64 {
+        (match self {
+            Self::Sleeves | Self::Large => [2., 9., 21.],
+            Self::Wide | Self::List => [14., 24., 44.],
+        })[spacing % 3]
+    }
+
+    pub fn scale(self) -> f64 {
+        match self {
+            Self::Sleeves => 1.18,
+            Self::Large => 1.08,
+            Self::Wide | Self::List => 1.04,
+        }
+    }
+
+    /// Available width and pitch already exclude the dock, paging and banner.
+    /// Keep a full caption inside the button and focus ring.
+    pub fn size(self, width: f64, pitch: f64, names: bool) -> (f64, f64, f64) {
+        let height = (pitch - 7.).max(1.);
+        match self {
+            Self::Sleeves | Self::Large => {
+                let caption = if names { 27. } else { 0. };
+                let h = (width * 1.5).min(height - caption);
+                (width.min(h / 1.5), h, caption)
+            }
+            Self::Wide => {
+                let h = (width * 9. / 16.).min(height);
+                (width.min(h * 16. / 9.), h, 0.)
+            }
+            Self::List => (width, height.min(112.), 0.),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Options;
+
+    #[test]
+    fn migrate_and_reset_appearance_without_changing_playback() {
+        let mut settings: Options = serde_json::from_str(r#"{"cache":427}"#).unwrap();
+        assert_eq!(settings.look, CatalogLook::Sleeves);
+        assert!(!settings.sleeve_names);
+        for look in CatalogLook::ALL {
+            settings.look = look;
+            settings.sleeve_names = true;
+            let stored: Options =
+                serde_json::from_slice(&serde_json::to_vec(&settings).unwrap()).unwrap();
+            assert!(stored.sleeve_names);
+            assert_eq!(stored.look, look);
+        }
+        settings.reset_appearance();
+        assert_eq!(settings.look, CatalogLook::Sleeves);
+        assert!(!settings.sleeve_names);
+        assert_eq!(settings.cache, 427);
+    }
+
+    #[test]
+    fn cards_fit_their_page_with_full_focus_targets() {
+        for (look, count) in CatalogLook::ALL.into_iter().zip([2, 1, 2, 3]) {
+            for edge in 0..5 {
+                for spacing in 0..3 {
+                    for expanded in [false, true] {
+                        let (cols, rows) = look.grid(edge, expanded);
+                        assert_eq!(rows, if expanded { 1 } else { count });
+                        assert!(cols * rows <= 40);
+                        let gap = look.gap(spacing);
+                        let slot = (1300. - (cols - 1) as f64 * gap) / cols as f64;
+                        let pitch = (if expanded { 260. } else { 380. }) / rows as f64;
+                        let (w, h, c) = look.size(slot, pitch, true);
+                        assert!(w > 0. && w <= slot && h + c < pitch);
+                        match look {
+                            CatalogLook::Sleeves | CatalogLook::Large => {
+                                assert_eq!(c, 27.);
+                                assert!((h / w - 1.5).abs() < 1e-8);
+                            }
+                            CatalogLook::Wide => assert!((h / w - 9. / 16.).abs() < 1e-8),
+                            CatalogLook::List => assert_eq!(h, 112.),
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

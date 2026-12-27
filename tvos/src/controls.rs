@@ -159,7 +159,7 @@ impl Tv {
             false,
         );
         if live {
-            let area = rect(148., 90., 72., 49.);
+            let area = rect(149., 94., 72., 42.);
             if item.url == "demo" {
                 demo::poster(c, &item, area)
             } else {
@@ -170,10 +170,10 @@ impl Tv {
         }
         let title = literal_lines(
             c,
-            rect(if live { 242. } else { 142. }, 76., 1340., 48.),
+            rect(if live { 243. } else { 143. }, 78., 1340., 48.),
             &item.title,
-            31.,
-            0.54,
+            29.,
+            0.42,
             INK,
             1,
         );
@@ -181,25 +181,32 @@ impl Tv {
         let mut sub = if live {
             format!(
                 "EN DIRECT   N° {}   ·   {}",
-                self.cinema.channels.row + 1,
+                item.channel_number
+                    .map_or(self.cinema.channels.row + 1, |n| n as usize),
                 item.group
             )
         } else {
             let mut labels = Vec::new();
-            if let Some(info) = &self.metadata {
-                if let Some(year) = info
-                    .release_date
-                    .get(..4)
-                    .filter(|s| s.bytes().all(|c| c.is_ascii_digit()))
-                {
-                    labels.push(year.to_string());
-                }
+            if let Some(year) = self
+                .metadata
+                .as_ref()
+                .and_then(|m| dock_core::discovery::year(&m.release_date))
+                .or(item.year)
+            {
+                labels.push(year.to_string());
             }
             if p.length >= 3600. {
                 let minutes = p.length as u64 / 60;
                 labels.push(format!("{} h {:02} min", minutes / 60, minutes % 60));
             } else if p.length >= 60. {
                 labels.push(format!("{} min", p.length as u64 / 60));
+            } else if let Some(length) = self
+                .metadata
+                .as_ref()
+                .map(|m| dock_core::enrichment::title_duration(&m.duration))
+                .filter(|v| !v.is_empty())
+            {
+                labels.push(length);
             }
             labels.push(
                 self.metadata
@@ -208,7 +215,7 @@ impl Tv {
                     .filter(|v| !v.is_empty())
                     .unwrap_or_else(|| item.group.clone()),
             );
-            labels.join("    ·    ")
+            labels.join("  ·  ")
         };
         if let Some(deadline) = self.cinema.timer.deadline {
             sub.push_str(&format!(
@@ -228,7 +235,7 @@ impl Tv {
             0xd3cdd5,
             1,
         ));
-        let back = panel(c, rect(70., 87., 52., 52.), 0x0a0b0c, 0.66, 26.);
+        let back = chrome(c, rect(70., 87., 54., 54.), 0x151114, 0.32, 27., !is_hd());
         stroke(back, INK, 0.36, 1.);
         image(
             back,
@@ -237,7 +244,7 @@ impl Tv {
             true,
         );
         if live {
-            let b = panel(c, rect(1788., 87., 58., 54.), 0x0a0b0c, 0.66, 27.);
+            let b = chrome(c, rect(1788., 87., 58., 54.), 0x151114, 0.32, 27., !is_hd());
             stroke(
                 b,
                 if hud.at == 7 { col } else { INK },
@@ -377,11 +384,11 @@ impl Tv {
             let w = bar.width();
             let timeline = !live || p.window.ready();
             let (top, h) = if timeline { (847., 171.) } else { (884., 134.) };
-            let row = glass(
+            let row = chrome(
                 c,
                 rect((1920. - w) / 2., top, w, h),
                 0x151114,
-                0.69,
+                if is_hd() { 0.83 } else { 0.17 },
                 39.,
                 !is_hd(),
             );
@@ -438,25 +445,25 @@ impl Tv {
                 panel(row, rect(87., 22., w - 193., 8.), INK, 0.23, 4.);
                 panel(row, rect(87., 22., (w - 193.) * fraction, 8.), INK, 1., 4.);
             }
-            let y = if timeline { 91. } else { 54. };
+            let y = if timeline { 91. } else { 55. };
             for &x in bar.separators() {
                 panel(row, rect(x, y - 26., 1.5, 52.), INK, 0.19, 1.);
             }
             for &(n, x) in order {
                 let active = n == hud.at;
-                let side = if active { 84. } else { 64. };
+                let side = if active { 86. } else { 64. };
                 let b = panel(
                     row,
                     rect(x - side / 2., y - side / 2., side, side),
                     INK,
-                    if active { 0.19 } else { 0.08 },
+                    if active { 0.20 } else { 0.10 },
                     side / 2.,
                 );
                 stroke(
                     b,
                     if active { col } else { INK },
                     if active { 1. } else { 0.15 },
-                    if active { 5. } else { 1. },
+                    if active { 4. } else { 1. },
                 );
                 let (icon, text) = match n {
                     0 if live => ("backward.end.fill", "Précédente"),
@@ -470,7 +477,11 @@ impl Tv {
                 };
                 image(
                     b,
-                    rect(side * 0.25, side * 0.25, side * 0.5, side * 0.5),
+                    if active {
+                        rect(27., 27., 32., 32.)
+                    } else {
+                        rect(18., 18., 28., 28.)
+                    },
                     symbol(icon, INK),
                     true,
                 );

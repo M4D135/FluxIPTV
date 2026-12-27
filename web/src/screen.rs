@@ -1298,6 +1298,16 @@ impl App {
         pressed("axis", pref.horizontal);
         if n == 0 {
             list.set_class_name(&format!("media-grid {class} empty-grid"));
+            for name in [
+                "role",
+                "aria-label",
+                "data-scroll-axis",
+                "data-catalog-lanes",
+                "data-grid",
+                "style",
+            ] {
+                let _ = list.remove_attribute(name);
+            }
             icon(&list, "search");
             let query = val("search");
             let query = query.trim();
@@ -1324,6 +1334,12 @@ impl App {
         }
         let horizontal = pref.horizontal;
         list.set_class_name(&format!("media-grid {class} continuous-grid"));
+        attr(&list, "role", "listbox");
+        attr(
+            &list,
+            "aria-label",
+            &element("heading").text_content().unwrap_or_default(),
+        );
         attr(
             &list,
             "data-scroll-axis",
@@ -1377,6 +1393,7 @@ impl App {
         }
         let strips = n.div_ceil(g.lanes) as f64;
         let extent = styled(&list, "div", "catalog-extent", "");
+        attr(&extent, "aria-hidden", "true");
         px(
             &extent,
             "width",

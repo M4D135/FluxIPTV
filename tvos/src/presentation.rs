@@ -194,14 +194,23 @@ impl Tv {
             Panel::Connect | Panel::Authorize | Panel::Pin
         );
         if home {
-            gradient(c, bounds, &[(0, 0.65), (0, 0.14), (0, 0.59)], false);
+            // Swift's homeShade runs from leading to trailing. Keep the
+            // headline readable without dimming the entire stage equally.
+            gradient(c, bounds, &[(0, 0.66), (0, 0.34), (0, 0.10)], true);
+            positioned_gradient(
+                c,
+                bounds,
+                &[(0, 0.54), (0, 0.), (0, 0.), (0, 0.12)],
+                &[0., 0.19, 0.5, 1.],
+                false,
+            );
         } else if self.desk.screen == Panel::Settings {
             let dim = is_hd() || unsafe { UIAccessibilityIsReduceTransparencyEnabled() };
             // Slow Apple TVs dim the room instead of running the blur.
-            panel(c, bounds, 0, if dim { 0.66 } else { 0.22 }, 0.);
-            gradient(c, bounds, &[(0, 0.), (0, 0.), (0, 0.12)], false);
+            panel(c, bounds, 0, if dim { 0.66 } else { 0.188 }, 0.);
+            gradient(c, bounds, &[(0, 0.), (0, 0.), (0, 0.08)], false);
         } else if self.desk.screen == Panel::Browse {
-            panel(c, bounds, 0, 0.30, 0.);
+            gradient(c, bounds, &[(0, 0.02), (0, 0.02), (0, 0.16)], false);
         } else if !matches!(self.desk.screen, Panel::Detail | Panel::Episodes) {
             panel(
                 c,
