@@ -10,7 +10,6 @@ pub struct Art {
     sources: HashMap<String, std::sync::Arc<ColorImage>>,
     wall: backdrop::Wall,
     bank: HashMap<String, TextureHandle>,
-    frosts: HashMap<String, TextureHandle>,
     recent: VecDeque<String>,
     pending: Vec<Fetch>,
     miss: HashMap<String, Instant>,
@@ -67,10 +66,6 @@ impl Art {
             let (key, _) = self.pending.swap_remove(i);
             match img {
                 Ok(image) => {
-                    if SCENES.iter().any(|(k, _)| *k == key) || key.starts_with("demo-landscape-") {
-                        self.frosts
-                            .insert(key.clone(), liquid::frosted(ctx, &image));
-                    }
                     if key.starts_with("demo-landscape-")
                         || key.starts_with("https://")
                         || key.starts_with("http://")
@@ -86,7 +81,6 @@ impl Art {
                     if self.recent.len() > 84 {
                         let key = self.recent.pop_front().unwrap();
                         self.sources.remove(&key);
-                        self.frosts.remove(&key);
                         self.bank.remove(&key);
                     }
                 }
@@ -106,19 +100,6 @@ impl Art {
         shade: backdrop::Shade,
     ) -> Option<(TextureId, Vec2)> {
         self.wall.show(ctx, key, shade, self.sources.get(key)?)
-    }
-    pub fn frost(
-        &self,
-        key: &str,
-        region: egui::Rect,
-        sz: Vec2,
-    ) -> Option<(TextureId, egui::Rect)> {
-        let id = self.frosts.get(key)?.id();
-        let k = region.size() / sz;
-        Some((
-            id,
-            egui::Rect::from_center_size(region.center(), sz * k.max_elem()),
-        ))
     }
     pub fn get(&mut self, ctx: &Context, key: &str) -> Option<(TextureId, Vec2)> {
         if key.is_empty() {
@@ -241,6 +222,7 @@ impl Art {
             69 => "xmark",
             70 => "pip.enter",
             71 => "pip.exit",
+            72 => "text.alignleft",
             _ => [
                 "house.fill",
                 "tv.fill",

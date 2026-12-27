@@ -1,11 +1,29 @@
 use super::*;
 use crate::art::{paint, Art, SCENES};
+use crate::magnifier::Magnifier;
 use egui::{Align2, Rect, Sense};
 use personal::{Home, Person, Shelf};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::LazyLock;
-// Scale the hit boxes along with the icons. When the strip fills the
-// window, reduce the expansion uniformly so neighbouring icons stay clear.
+
+fn magnification(hero: bool, zoom: usize) -> f32 {
+    1. + if hero { 0.36 } else { 0.42 } * [0., 1., 1.55, 2.1, 2.7][zoom.min(4)]
+}
+
+// Keep the pointer anchored on the resting strip. Only limit growth when a
+// long strip would run off the screen, including the first and last cells.
+fn fitted(m: &Magnifier, pointer: Option<f32>, room: f32) -> magnifier::Layout {
+    let l = m.layout(pointer, 1.);
+    let side = ((room - m.length()) / 2.).max(0.);
+    let reach = (-l.leading).max(l.trailing);
+    if reach > side {
+        m.layout(pointer, side / reach)
+    } else {
+        l
+    }
+}
+
+#[cfg(test)]
 pub(crate) fn classic_slots(
     width: f32,
     icon: f32,
@@ -14,26 +32,24 @@ pub(crate) fn classic_slots(
     zoom: usize,
     lens: Option<f32>,
 ) -> Vec<(f32, f32)> {
-    let boost = [0.0, 0.36, 0.558, 0.756, 0.9][zoom.min(4)];
-    let weights: Vec<_> = (0..count)
-        .map(|i| {
-            lens.map_or(0., |v| {
-                let distance = (i as f32 - v).abs().min(2.2);
-                0.5 + 0.5 * (distance * std::f32::consts::PI / 2.2).cos()
-            })
-        })
-        .collect();
-    let delta = 1.42 * icon * boost;
-    let desired = delta * weights.iter().sum::<f32>();
-    let ratio = if desired > 0. {
-        ((room - width * count as f32) / desired).clamp(0., 1.)
-    } else {
-        0.
-    };
-    weights
-        .into_iter()
-        .map(|w| (width + delta * w * ratio, 1. + boost * w * ratio))
-        .collect()
+    let m = Magnifier::new(
+        count,
+        icon,
+        width - icon,
+        magnification(true, zoom),
+        width * 2.2,
+        &[],
+        0.,
+    );
+    fitted(
+        &m,
+        lens.map(|v| icon / 2. + width * v),
+        room - (width - icon),
+    )
+    .scales
+    .into_iter()
+    .map(|s| (width + icon * (s - 1.), s))
+    .collect()
 }
 pub const NAMES: [&str; 10] = [
     "Accueil",
@@ -140,10 +156,12 @@ pub struct Desk {
     pub make_favorite: Option<usize>,
     pub map: bool,
     pub diagnosis: String,
+    pub full_description: bool,
     pub home_focus: Option<usize>,
     pub counts: [usize; 4],
     pub featured: [Vec<usize>; 6],
-    pub featured_labels: [&'static str; 6],
+    pub featured_groups: [Vec<(usize, String)>; 6],
+    pub channel_lines: usize,
     pub home_rows: [Vec<usize>; 4],
     pub columns: usize,
     pub scope: usize,
@@ -155,10 +173,7 @@ pub struct Desk {
     pub zone: usize,
     pub category: usize,
     pub last_pointer: Option<egui::Pos2>,
-    pub frost: Option<(egui::TextureId, Rect)>,
     pub lens_preview: Option<f32>,
-    pub last_pointer_on_glass: bool,
-    pub lens_anchor: Option<f32>,
     pub person: Person,
     pub art: Art,
     pub space: usize,
@@ -496,7 +511,6 @@ impl Dock {
     }
     pub fn wallpaper(&mut self, ctx: &Context) {
         self.desk.art.poll(ctx);
-        self.desk.frost = None;
         let space = self.desk.space;
         let region = ctx.screen_rect();
         let p = ctx.layer_painter(egui::LayerId::background());
@@ -570,9 +584,6 @@ impl Dock {
             if has_art && self.selected.is_none() {
                 if let Some(wall) = self.desk.art.backdrop(ctx, &key, self.desk.home.shade) {
                     paint(&p, region, wall, true);
-                    if self.desk.home.liquid_glass {
-                        self.desk.frost = self.desk.art.frost(&key, region, t.1);
-                    }
                 }
                 return;
             }
@@ -580,22 +591,28 @@ impl Dock {
             if !has_art {
                 self.cycle.fade(ctx, &mut self.desk.art, &p, viewport);
             }
-            if self.desk.home.liquid_glass {
-                self.desk.frost = self.desk.art.frost(&key, viewport, t.1);
-            }
             if space == 0 {
+                let left = Rect::from_min_max(region.min, region.center_bottom());
+                let right = Rect::from_min_max(region.center_top(), region.max);
                 chrome::gradient(
                     &p,
-                    region,
-                    Color::from_black_alpha(182),
-                    Color::from_black_alpha(62),
+                    left,
+                    Color::from_black_alpha(168),
+                    Color::from_black_alpha(87),
+                    true,
+                );
+                chrome::gradient(
+                    &p,
+                    right,
+                    Color::from_black_alpha(87),
+                    Color::from_black_alpha(26),
                     true,
                 );
                 chrome::gradient(
                     &p,
                     region,
-                    Color::from_black_alpha(21),
-                    Color::from_black_alpha(112),
+                    Color::from_black_alpha(30),
+                    Color::from_black_alpha(99),
                     false,
                 );
             } else if has_art {
@@ -625,7 +642,7 @@ impl Dock {
                 &p,
                 bottom,
                 Color::TRANSPARENT,
-                Color::from_black_alpha(110),
+                Color::from_black_alpha(if space == 0 { 52 } else { 110 }),
                 false,
             );
         }
@@ -796,9 +813,28 @@ impl Dock {
                     .iter()
                     .position(|v| Some(*v) == self.desk.home_focus)
                     .unwrap_or_default();
-                let shown = row.len().min(if dest == 1 { 8 } else { 12 });
-                let index = (n as isize + x + y * if dest == 1 { 4 } else { 1 })
-                    .rem_euclid(shown as isize) as usize;
+                let lines = if dest == 1 {
+                    self.desk.channel_lines.max(1)
+                } else {
+                    1
+                };
+                let fresh = !ctx.input(|i| {
+                    i.events.iter().any(|e| {
+                        matches!(
+                            e,
+                            egui::Event::Key {
+                                key: Key::ArrowLeft | Key::ArrowRight,
+                                repeat: true,
+                                ..
+                            }
+                        )
+                    })
+                });
+                let Some(index) = home::step(n, row.len(), lines, x, y, fresh) else {
+                    self.desk.bar = true;
+                    self.desk.home_focus = None;
+                    return;
+                };
                 self.desk.home_focus = Some(row[index]);
                 if activate {
                     self.show_title(ctx, row[index]);
@@ -812,7 +848,17 @@ impl Dock {
                 return;
             }
             if self.desk.space == 0 && y < 0 {
-                self.desk.bar = false;
+                if let Some(first) = self
+                    .desk
+                    .home
+                    .order
+                    .get(self.desk.focus)
+                    .and_then(|&dest| self.desk.featured.get(dest))
+                    .and_then(|r| r.first())
+                {
+                    self.desk.home_focus = Some(*first);
+                    self.desk.bar = false;
+                }
                 return;
             }
             self.desk.focus = (self.desk.focus as isize + x + y).rem_euclid(len as isize) as usize;
@@ -869,248 +915,267 @@ impl Dock {
         let hero = active == 0;
         let u = chrome::unit(ctx.screen_rect().size());
         let extra = self.desk.rail.visible.len();
-        let k0 = if hero { 1.2 * u } else { u * 1.35 };
-        let width = (if hero && extra > 0 {
-            110. * k0
-        } else if hero {
-            148. * k0
-        } else {
-            78. * k0
-        })
-        .min((avail - 94.) / (count + extra).max(1) as f32);
+        let total = count + extra;
+        let breaks = self.desk.rail.breaks(count);
+        let screen = ctx.screen_rect();
         let k = if hero {
-            (width / 148.).max(k0 * 0.76)
+            // Account for the window insets before fitting the Swift hero metrics.
+            let natural = total as f32 * 148. - 10. + 22. * breaks.len() as f32 + 40.;
+            u * (((avail - 2. * 30. * u) / u - 96.) / (natural + 128.))
+                .min((screen.height() / u - 120.) / 620.)
+                .clamp(0.6, 1.2)
         } else {
-            k0.min(width / 72.)
+            let natural = (if vertical {
+                76. * 1.35 + 8.
+            } else {
+                78. * 1.35
+            }) * total as f32
+                + (14. + 12. * breaks.len() as f32) * 1.35;
+            1.35 * u * (avail / u / natural).clamp(0.82, 1.)
         };
-        let size = if hero { 190. * k } else { 98. * k };
+        let cell = if hero {
+            138. * k
+        } else if vertical {
+            72. * k + 8. * u
+        } else {
+            74. * k
+        };
+        let space = if hero { 10. } else { 4. } * k;
+        let pad = if hero { 20. } else { 9. } * k;
+        let gap = if hero { 22. } else { 12. } * k;
+        let len = if hero { 96. } else { 50. } * k;
+        let height = if hero { 150. * k } else { 72. * k + 8. * u };
+        let size = if vertical {
+            74. * k + 2. * pad
+        } else {
+            height + 2. * pad
+        };
+        let font = (18. * u).max(if hero { 15.5 * k } else { 11. * k });
+        let label_gap = if hero { 11. } else { 5. } * k;
+        let drop = (label_gap + 1.2 * font) * 0.5;
+        let m = Magnifier::new(
+            total,
+            cell,
+            space,
+            magnification(hero, self.desk.home.zoom),
+            2.2 * (cell + space),
+            &breaks,
+            gap,
+        );
+        let origin = (avail - m.length()) * 0.5;
+        let baseline = if hero {
+            screen.bottom() - 30. * u - 95. * k - drop
+        } else {
+            match edge {
+                1 => screen.top() + 88. * u,
+                2 => screen.left() + size / 2. + 8. * u,
+                3 => screen.right() - size / 2. - 8. * u,
+                _ => screen.bottom() - 112. * u,
+            }
+        };
+        let at = |along, cross| {
+            if vertical {
+                egui::pos2(cross, screen.top() + origin + along)
+            } else {
+                egui::pos2(screen.left() + origin + along, cross)
+            }
+        };
         let frame = egui::Frame::NONE;
         let mut go = None;
-
         let mut show = |ui: &mut Ui| {
-            let liquid = self.desk.home.liquid_glass;
-
-            if liquid {
-                go = liquid::draw(&mut self.desk, ui, edge, false).0;
+            let previous = self.desk.last_pointer;
+            self.desk.last_pointer = ui.input(|i| i.pointer.hover_pos());
+            let moved = previous != self.desk.last_pointer;
+            let pointer = self
+                .desk
+                .last_pointer
+                .filter(|_| self.desk.preview_path.is_none() && (!self.desk.keys || moved))
+                .and_then(|pt| {
+                    let d = pt - at(0., baseline);
+                    let (along, across) = if vertical { (d.y, d.x) } else { (d.x, d.y) };
+                    (across.abs() <= size * 0.55 && (0.0..=m.length()).contains(&along))
+                        .then_some(along)
+                });
+            let hovered = pointer.and_then(|v| m.index(v));
+            let anchor = self
+                .desk
+                .lens_preview
+                .map(|v| m.center(v as usize))
+                .or(pointer)
+                .or_else(|| {
+                    (self.desk.bar && self.desk.keys && self.desk.focus < total)
+                        .then(|| m.center(self.desk.focus))
+                });
+            let layout = fitted(
+                &m,
+                anchor.filter(|_| !self.desk.person.still),
+                avail - 2. * pad,
+            );
+            let mut painter = ui.painter().clone();
+            painter.set_clip_rect(screen);
+            if theme != 0 {
+                let b = baseline + if vertical { 0. } else { drop };
+                let region = Rect::from_two_pos(
+                    at(layout.leading - pad, b - size / 2.),
+                    at(m.length() + layout.trailing + pad, b + size / 2.),
+                );
+                chrome::glass(
+                    &painter,
+                    region,
+                    if hero { 46. * k } else { 28. * k },
+                    theme,
+                );
             }
-            let layout = if vertical {
-                egui::Layout::top_down(egui::Align::Center)
-            } else {
-                egui::Layout::left_to_right(egui::Align::Center)
-            };
-            ui.with_layout(layout, |ui| {
-                ui.spacing_mut().item_spacing = Vec2::ZERO;
-                if !liquid {
-                    let start = ((avail - width * (count + extra) as f32) * 0.5).max(0.);
-                    let origin = ui.cursor().min;
-                    let moved = ui.input(|i| i.pointer.hover_pos()) != self.desk.last_pointer;
-                    self.desk.last_pointer = ui.input(|i| i.pointer.hover_pos());
-                    let pointer = self.desk.last_pointer.and_then(|pt| {
-                        let d = pt - origin;
-                        let (along, across) = if vertical { (d.y, d.x) } else { (d.x, d.y) };
-                        (across >= 0.
-                            && across <= size
-                            && along >= start - 0.5 * width
-                            && along
-                                <= start
-                                    + width * count as f32
-                                    + if extra == 0 { 0.5 * width } else { 0. })
-                        .then(|| {
-                            ((along - start) / width - 0.5)
-                                .clamp(0., count.saturating_sub(1) as f32)
-                        })
-                    });
-                    let lens = self.desk.lens_preview.or(pointer).or_else(|| {
-                        (self.desk.bar && self.desk.keys).then_some(self.desk.focus as f32)
-                    });
-                    let len = (if hero { 96. * k } else { 50. * k }).min(width * 0.94);
-                    let sizes = classic_slots(
-                        width,
-                        len,
-                        count,
-                        avail - 24. - extra as f32 * width,
-                        self.desk.home.zoom,
-                        lens,
-                    );
-                    let length = sizes.iter().map(|s| s.0).sum::<f32>() + width * extra as f32;
-                    ui.add_space(((avail - length) * 0.5).max(0.));
-                    let top = ui.cursor().min;
-                    let region = Rect::from_min_size(
-                        top,
-                        if vertical {
-                            Vec2::new(size, length)
-                        } else {
-                            Vec2::new(length, size)
-                        },
-                    );
-                    if theme != 0 {
-                        chrome::glass(
-                            ui.painter(),
-                            region.expand2(egui::vec2(12., 0.)),
-                            if hero { 46. * k } else { 21. * k },
-                            theme,
-                        )
-                    }
-                    let mut slots = vec![];
-                    for (i, dest) in self.desk.home.order.iter().copied().enumerate() {
-                        let (span, scale) = sizes[i];
-                        let (r, resp) = ui.allocate_exact_size(
-                            if vertical {
-                                Vec2::new(size, span)
-                            } else {
-                                Vec2::new(span, size)
-                            },
-                            Sense::click_and_drag(),
-                        );
-                        if resp.clicked() {
-                            go = Some(dest);
-                        }
-                        if resp.hovered() && moved {
-                            self.desk.focus = i;
-                            self.desk.home_focus = None;
-                            self.desk.bar = true
-                        }
-                        if resp.drag_started() {
-                            self.desk.drag = Some(i)
-                        }
-                        if ui.input(|k| {
-                            k.pointer.any_released()
-                                && k.pointer.hover_pos().is_some_and(|pt| r.contains(pt))
-                        }) {
-                            if let Some(from) = self.desk.drag.take() {
-                                slots.push((from, i))
-                            }
-                        }
-                        let hover = resp.hovered() || lens.is_some_and(|v| v.round() as usize == i);
-                        let color = self
-                            .desk
-                            .home
-                            .accents
-                            .get(&dest)
-                            .map(|[r, g, b]| Color::from_rgb(*r, *g, *b))
-                            .unwrap_or_else(|| chrome::color(dest));
-                        let offset = if hero {
-                            (23. + (scale - 1.) * 96.) * k
-                        } else {
-                            (9. + (scale - 1.) * 25.) * k
-                        };
-                        let tile = Rect::from_center_size(
-                            r.center() - egui::vec2(0., offset),
-                            Vec2::splat(len * scale),
-                        );
-                        // with_clip_rect would intersect with the panel and cut off the loupe.
-                        let mut painter = ui.painter().clone();
-                        painter.set_clip_rect(ctx.screen_rect());
-                        let round = if matches!(theme, 10..=14) {
-                            3
-                        } else {
-                            (len * scale * 0.28) as u8
-                        };
-                        if hover {
-                            for n in 1..16 {
-                                painter.rect_filled(
-                                    tile.expand(n as f32 * 1.45),
-                                    round.saturating_add(n),
-                                    color.gamma_multiply(if hero { 0.011 } else { 0.026 }),
-                                );
-                            }
-                        }
-                        if (10..=14).contains(&theme) {
-                            retro::paint(&painter, tile, theme, dest, hover || active == dest);
-                        } else if (15..=19).contains(&theme) {
-                            let key = format!("{}-{}", PACKS[theme - 15], ICON[dest]);
-                            if let Some(t) = self.desk.art.get(ctx, &key) {
-                                paint(&painter, tile, t, false)
-                            }
-                        } else {
-                            chrome::tile(
-                                &painter,
-                                tile,
-                                round,
-                                color,
-                                (!hero && hover) || active == dest,
-                                theme,
-                            );
-                            if let Some(t) = self.desk.art.symbol(ctx, dest) {
-                                let ratio = [1., 0.69, 0.63, 0.57, 0.55, 0.60, 0.56][dest];
-                                paint(
-                                    &painter,
-                                    Rect::from_center_size(
-                                        tile.center(),
-                                        Vec2::splat(len * scale * ratio),
-                                    ),
-                                    t,
-                                    false,
-                                )
-                            } else if let Some(t) = self
-                                .desk
-                                .art
-                                .get(ctx, &format!("verre-nocturne-{}", ICON[dest]))
-                            {
-                                paint(&painter, tile, t, false)
-                            }
-                        }
-                        let y = if hero {
-                            r.center().y + 43. * k
-                        } else {
-                            r.center().y + 29. * k
-                        };
-                        painter.text(
-                            egui::pos2(r.center().x, y),
-                            Align2::CENTER_CENTER,
-                            self.desk.t(if dest == 1 { "TV" } else { NAMES[dest] }),
-                            chrome::bold((18. * u).max(if hero { 15.5 * k } else { 10. * k })),
-                            if active == dest { color } else { Color::WHITE },
-                        );
-                        if active == dest {
-                            painter.rect_filled(
-                                Rect::from_center_size(
-                                    egui::pos2(r.center().x, y + 15. * k),
-                                    egui::vec2(12. * k, 2.4 * k),
-                                ),
-                                2,
-                                color,
-                            );
-                        }
-                    }
-                    for n in 0..extra {
-                        let space = if vertical {
-                            egui::vec2(size, width)
-                        } else {
-                            egui::vec2(width, size)
-                        };
-                        let (_, r) = ui.allocate_space(space);
-                        let mid = r.center() - egui::vec2(0., if hero { 23. * k } else { 9. * k });
-                        let tile = Rect::from_center_size(
-                            mid,
-                            Vec2::splat(if hero { 96. * k } else { 50. * k }),
-                        );
-                        let p = ui.painter().with_clip_rect(ctx.screen_rect());
-                        if n == 0 {
-                            let at = if vertical {
-                                r.center_top()
-                            } else {
-                                r.left_center() - egui::vec2(0., 20. * k)
-                            };
-                            let v = if vertical { Vec2::X } else { Vec2::Y } * tile.width() * 0.4;
-                            p.line_segment(
-                                [at - v, at + v],
-                                egui::Stroke::new(1., Color::from_white_alpha(48)),
-                            );
-                        }
-                        self.desk.draw_extra(ui, n, tile, theme, &p, hero, false);
-                    }
-                    for (a, b) in slots {
-                        if a < count && b < count {
-                            self.desk.home.order.swap(a, b);
-                            self.desk.changed = true;
-                        }
-                    }
-                    if ui.input(|i| i.pointer.any_released()) {
-                        self.desk.drag = None
+            for &i in &breaks {
+                let middle =
+                    m.divider(i) + layout.offsets[i] - cell * 0.5 * (layout.scales[i] - 1.);
+                let h = len * 0.36;
+                painter.line_segment(
+                    [at(middle, baseline - h), at(middle, baseline + h)],
+                    egui::Stroke::new((1.5 * k).max(1.), Color::from_white_alpha(77)),
+                );
+            }
+            let mut swap = None;
+            for i in 0..total {
+                let scale = layout.scales[i];
+                let along = m.center(i) + layout.offsets[i];
+                let lift = if vertical {
+                    37. * k
+                } else if edge == 1 {
+                    height / 2. - drop
+                } else {
+                    height / 2. + drop
+                };
+                let cross =
+                    baseline + (scale - 1.) * lift * if matches!(edge, 1 | 2) { 1. } else { -1. };
+                let mid = at(along, cross)
+                    - if vertical {
+                        egui::vec2(0., drop * scale)
+                    } else {
+                        Vec2::ZERO
+                    };
+                let tile = Rect::from_center_size(mid, Vec2::splat(len * scale));
+                let y = tile.bottom() + (label_gap + font * 0.6) * scale;
+                let label = egui::pos2(mid.x, y);
+                let text_size = font * scale;
+                if i >= count {
+                    self.desk
+                        .draw_extra(ui, i - count, tile, theme, &painter, label, text_size);
+                    continue;
+                }
+                let dest = self.desk.home.order[i];
+                let bounds = Rect::from_center_size(
+                    mid + egui::vec2(0., drop * scale),
+                    Vec2::new(if vertical { 74. * k } else { cell }, height) * scale,
+                );
+                let resp = ui
+                    .interact(
+                        bounds,
+                        ui.id().with(("dock", dest)),
+                        Sense::click_and_drag(),
+                    )
+                    .on_hover_cursor(egui::CursorIcon::PointingHand);
+                if resp.clicked() {
+                    go = Some(dest);
+                }
+                if moved && hovered == Some(i) {
+                    self.desk.focus = i;
+                    self.desk.home_focus = None;
+                    self.desk.bar = true;
+                }
+                if resp.drag_started() {
+                    self.desk.drag = Some(i)
+                }
+                if ui.input(|k| {
+                    k.pointer.any_released()
+                        && k.pointer.hover_pos().is_some_and(|pt| bounds.contains(pt))
+                }) {
+                    if let Some(from) = self.desk.drag.take() {
+                        swap = Some((from, i))
                     }
                 }
-            });
+                let hover =
+                    hovered == Some(i) || self.desk.bar && self.desk.keys && self.desk.focus == i;
+                let color = self
+                    .desk
+                    .home
+                    .accents
+                    .get(&dest)
+                    .map(|[r, g, b]| Color::from_rgb(*r, *g, *b))
+                    .unwrap_or_else(|| chrome::color(dest));
+                let round = if matches!(theme, 10..=14) {
+                    3
+                } else {
+                    (len * scale * 0.28) as u8
+                };
+                if theme == 0 || theme == 1 || hover {
+                    let radius = if hero { 16. * k } else { 6. * k };
+                    let alpha = if hero {
+                        0.3
+                    } else if active == dest {
+                        0.38
+                    } else {
+                        0.16
+                    };
+                    let shadow = egui::epaint::Shadow {
+                        offset: [0, (radius * 0.5).round() as i8],
+                        blur: (radius * 3.).round() as u8,
+                        spread: 0,
+                        color: color.gamma_multiply(alpha * 0.42),
+                    };
+                    painter.add(shadow.as_shape(tile, round));
+                }
+                if (10..=14).contains(&theme) {
+                    retro::paint(&painter, tile, theme, dest, hover || active == dest);
+                } else if (15..=19).contains(&theme) {
+                    let key = format!("{}-{}", PACKS[theme - 15], ICON[dest]);
+                    if let Some(t) = self.desk.art.get(ctx, &key) {
+                        paint(&painter, tile, t, false)
+                    }
+                } else {
+                    chrome::tile(&painter, tile, round, color, active == dest, theme);
+                    if let Some(t) = self.desk.art.symbol(ctx, dest) {
+                        let ratio = [1., 0.69, 0.63, 0.57, 0.55, 0.60, 0.56][dest];
+                        paint(
+                            &painter,
+                            Rect::from_center_size(tile.center(), Vec2::splat(len * scale * ratio)),
+                            t,
+                            false,
+                        )
+                    } else if let Some(t) = self
+                        .desk
+                        .art
+                        .get(ctx, &format!("verre-nocturne-{}", ICON[dest]))
+                    {
+                        paint(&painter, tile, t, false)
+                    }
+                }
+
+                painter.text(
+                    label,
+                    Align2::CENTER_CENTER,
+                    self.desk.t(if dest == 1 { "TV" } else { NAMES[dest] }),
+                    chrome::bold(text_size),
+                    if active == dest { color } else { Color::WHITE },
+                );
+                if active == dest {
+                    painter.rect_filled(
+                        Rect::from_center_size(
+                            label + egui::vec2(0., 15. * k * scale),
+                            egui::vec2(12., 2.4) * k * scale,
+                        ),
+                        2,
+                        color,
+                    );
+                }
+            }
+            if let Some((a, b)) = swap.filter(|&(a, _)| a < count) {
+                self.desk.home.order.swap(a, b);
+                self.desk.changed = true;
+            }
+            if ui.input(|i| i.pointer.any_released()) {
+                self.desk.drag = None
+            }
         };
         if vertical {
             let panel = if edge == 2 {

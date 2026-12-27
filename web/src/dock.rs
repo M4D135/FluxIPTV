@@ -271,7 +271,7 @@ impl App {
                 })
             })
             .unwrap_or(0.);
-        let zoom = if vertical || self.glass_dock() {
+        let zoom = if vertical {
             0.
         } else {
             screen::scale(&pref.zoom) * if home { 0.36 } else { 0.42 }
@@ -286,19 +286,11 @@ impl App {
         } else {
             12
         });
-        let scale = if home && !self.glass_dock() {
-            fit(most, slots)
-        } else {
-            1.
-        };
+        let scale = if home { fit(most, slots) } else { 1. };
         if scale < 1. {
             let _ = dock.style().set_property("--dock-fit", &scale.to_string());
         }
-        let available = if self.glass_dock() {
-            most
-        } else {
-            slots(scale).min(most)
-        };
+        let available = slots(scale).min(most);
         let visible = available.saturating_sub(rooms).max(1);
         let overflow = visible < entries.len();
         let keep = if overflow { visible - 1 } else { entries.len() };

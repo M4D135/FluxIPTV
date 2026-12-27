@@ -2,6 +2,9 @@
 pub mod backup;
 pub mod case_model;
 pub mod catalog_cache;
+pub mod cinema_info;
+pub mod editions;
+pub mod language;
 pub mod live;
 pub mod quality;
 pub mod sleep;
@@ -117,7 +120,6 @@ pub struct Options {
     pub backdrop: usize,
     pub edge: usize,
     pub loupe: usize,
-    pub liquid_glass: bool,
     pub focus: usize,
     pub skin_scope: usize,
     pub order: Vec<isize>,
@@ -170,8 +172,7 @@ impl Default for Options {
             backdrop: 0,
             edge: 0,
             loupe: 2,
-            liquid_glass: false,
-            focus: 0,
+            focus: 1,
             skin_scope: 0,
             order: DESTINATIONS.to_vec(),
             autoplay: true,
@@ -262,6 +263,7 @@ pub struct Personal {
     pub episode_pins: BTreeMap<String, String>,
     pub episode_refs: BTreeMap<String, String>,
     pub group_filter: BTreeMap<String, String>,
+    pub film_choices: BTreeSet<String>,
 }
 impl Personal {
     pub fn permits(&self, source: &str, item: &Item) -> bool {
@@ -448,6 +450,7 @@ pub struct Query {
 #[derive(Default)]
 pub struct Index {
     pub keys: Vec<String>,
+    pub editions: dock_core::versions::Versions,
     pub locales: Vec<&'static str>,
     pub kind_count: [usize; 4],
     pub lookup: HashMap<String, usize>,
@@ -471,6 +474,7 @@ impl Index {
         Self {
             keys,
             locales: dock_core::locale_index(c),
+            editions: dock_core::versions::Versions::new(c),
             lookup,
             kind_count,
         }
@@ -543,7 +547,10 @@ pub fn search(c: &Catalog, index: &Index, personal: &Personal, q: &Query) -> Res
         if (1..=3).contains(&q.tab) {
             *facets.entry(code).or_insert(0) += 1;
         }
-        if q.facet.as_deref().is_some_and(|s| s != code) {
+        if q.facet
+            .as_deref()
+            .is_some_and(|s| !editions::matches_filter(s, code))
+        {
             return false;
         }
         if !item.group.is_empty() {
@@ -579,7 +586,7 @@ pub fn facet(item: &Item) -> &'static str {
     }
 }
 pub fn facet_name(code: &str, live: bool) -> &str {
-    if live && code.is_empty() {
+    if live && (code.is_empty() || code == "unclassified") {
         "Pays non identifié"
     } else if live {
         dock_core::country_name(code)
@@ -797,6 +804,7 @@ impl Library {
                     .chain(&p.recent)
                     .chain(&p.allowed)
                     .chain(&p.hidden)
+                    .chain(&p.film_choices)
                     .chain(&p.watched)
                     .chain(p.tracks.keys())
                     .chain(p.episode_pins.keys())
@@ -838,6 +846,7 @@ impl Library {
             change_set(&mut p.watched);
             change_set(&mut p.allowed);
             change_set(&mut p.hidden);
+            change_set(&mut p.film_choices);
             change_list(&mut p.pinned);
             change_list(&mut p.recent);
             for l in &mut p.lists {
@@ -987,9 +996,10 @@ impl Channels {
     }
 }
 
-/// Base dimensions in logical pixels on a 1080p television.
-pub const GLASS_BAR: f64 = 70.;
+// Legacy geometry regression tests. No rendering, preferences or entry point in the app.
+#[cfg(test)]
 pub const GLASS_TILE: f64 = 52.;
+#[cfg(test)]
 pub fn glass_magnification(distance: usize, loupe: usize, reduce_motion: bool, hd: bool) -> f64 {
     if reduce_motion {
         return 1.;
@@ -1004,6 +1014,7 @@ pub fn glass_magnification(distance: usize, loupe: usize, reduce_motion: bool, h
 
 /// Longitudinal centre and scale of each tile. Quantities are relative to the
 /// centre of the bar so the same layout works on all four edges.
+#[cfg(test)]
 pub fn glass_positions(
     count: usize,
     focused: Option<usize>,

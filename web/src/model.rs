@@ -10,9 +10,8 @@ pub const VERSION: &str = "dockiptv-personal-library";
 pub const MAX_BACKUP: usize = 2 * 1024 * 1024;
 pub const MAX_PROFILES: usize = 12;
 pub const MODES: [&str; 6] = ["live", "films", "series", "all", "stars", "settings"];
-pub const SKINS: [(&str, &str); 21] = [
+pub const SKINS: [(&str, &str); 20] = [
     ("glass", "Verre"),
-    ("liquidGlass", "Liquid Glass"),
     ("vivid", "Couleurs"),
     ("smoked", "Fumé"),
     ("neon", "Néon"),
@@ -681,6 +680,7 @@ pub struct Appearance {
     pub order: Vec<String>,
     pub position: String,
     pub theme: String,
+    pub screens: BTreeMap<String, crate::studio::Scope>,
     pub zoom: String,
     pub look: String,
     pub effect: String,
@@ -707,6 +707,7 @@ pub struct Appearance {
     pub show_recent: bool,
     pub recent_count: usize,
     pub delay: u32,
+    pub preview_seconds: u32,
     pub dock_visible: bool,
     pub backdrop: String,
     pub horizontal: bool,
@@ -723,6 +724,23 @@ pub struct Appearance {
     pub orders: BTreeMap<String, String>,
     pub step: u32,
 }
+impl Appearance {
+    // All imported and stored choices must refer to a theme in the original Web catalogue.
+    pub fn restore_web_theme(&mut self) -> bool {
+        let mut changed = false;
+        if !SKINS.iter().any(|(key, _)| *key == self.theme) {
+            self.theme = "glass".to_owned();
+            changed = true
+        }
+        for options in self.screens.values_mut() {
+            if !options.theme.is_empty() && !SKINS.iter().any(|(key, _)| *key == options.theme) {
+                options.theme.clear();
+                changed = true
+            }
+        }
+        changed
+    }
+}
 impl Default for Appearance {
     fn default() -> Self {
         Self {
@@ -734,6 +752,7 @@ impl Default for Appearance {
             order: MODES.map(String::from).to_vec(),
             position: "bottom".into(),
             theme: "glass".into(),
+            screens: BTreeMap::new(),
             zoom: "normal".into(),
             look: "halo".into(),
             effect: "normal".into(),
@@ -758,8 +777,9 @@ impl Default for Appearance {
             autoplay: false,
             labels: BTreeMap::new(),
             show_recent: false,
-            recent_count: 1,
-            delay: 0,
+            recent_count: 3,
+            delay: 1,
+            preview_seconds: 1,
             dock_visible: false,
             backdrop: "default".into(),
             horizontal: false,

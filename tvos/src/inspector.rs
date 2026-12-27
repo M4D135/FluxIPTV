@@ -533,6 +533,7 @@ impl Tv {
             }
             self.selection = id;
             self.metadata = None;
+            self.sleeve = Default::default();
             self.fetch_info = None;
             if let Some(source @ Source::Xtream { .. }) =
                 self.source.clone().filter(|_| item.kind == Kind::Movie)

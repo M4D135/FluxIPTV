@@ -1,0 +1,366 @@
+//! Only public title words and individual credit names enter a lookup.
+//! Never forward the source, provider links or credentials to a public service.
+use crate::digest;
+use dock_core::{
+    discovery::{self, Film, Route},
+    MovieInfo,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::{
+    collections::BTreeMap,
+    io::Read,
+    path::Path,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex, OnceLock,
+    },
+    time::Duration,
+};
+use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
+
+pub fn names(cast: &str) -> impl Iterator<Item = &str> {
+    cast.split([',', ';', '|', '\n'])
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+}
+pub fn stream(address: &str) -> Option<String> {
+    match discovery::route(address)? {
+        Route::Stream(url) => Some(url),
+        _ => None,
+    }
+}
+pub fn film(name: &str, info: &MovieInfo) -> Film {
+    let mut film = Film::default();
+    film.add(name);
+    film.add(&info.original_title);
+    film.year = film.year.or_else(|| {
+        info.release_date
+            .split(|c: char| !c.is_ascii_digit())
+            .find_map(|s| s.parse::<u16>().ok().filter(|y| (1800..=2199).contains(y)))
+    });
+    film
+}
+fn complete(f: &Film, info: &mut MovieInfo, answer: &Value) -> bool {
+    let Some(Route::Stream(url)) = f.match_store(answer) else {
+        return false;
+    };
+    let mut hits = discovery::list(&answer["results"]).iter().filter(|m| {
+        m["kind"] == "feature-movie"
+            && f.matches(&discovery::text(&m["trackName"]))
+            && m["previewUrl"] == url
+    });
+    let Some(row) = hits.next() else { return false };
+    if hits.next().is_some()
+        || discovery::list(&answer["results"])
+            .iter()
+            .filter(|m| {
+                m["kind"] == "feature-movie"
+                    && f.matches(&discovery::text(&m["trackName"]))
+                    && f.dated(
+                        discovery::text(&m["releaseDate"])
+                            .get(..4)
+                            .and_then(|s| s.parse().ok()),
+                    )
+            })
+            .count()
+            != 1
+    {
+        return false;
+    }
+    for (field, key) in [
+        (&mut info.description, "longDescription"),
+        (&mut info.director, "artistName"),
+        (&mut info.genre, "primaryGenreName"),
+    ] {
+        if field.is_empty() {
+            *field = discovery::text(&row[key]).chars().take(4000).collect();
+        }
+    }
+    if info.release_date.is_empty() {
+        info.release_date = discovery::text(&row["releaseDate"])
+            .chars()
+            .take(10)
+            .collect();
+    }
+    info.trailer = Some(url);
+    true
+}
+fn public_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.chars().count() <= 100
+        && name.chars().any(|c| c.is_alphabetic())
+        && name
+            .chars()
+            .all(|c| c.is_alphabetic() || is_combining_mark(c) || " .-'’".contains(c))
+}
+fn portrait(name: &str, answer: &Value) -> Option<String> {
+    let normalized = |s: &str| {
+        s.nfd()
+            .filter(|ch| ch.is_alphanumeric())
+            .flat_map(char::to_lowercase)
+            .collect::<String>()
+    };
+    let wanted = normalized(name);
+    if wanted.is_empty() || !public_name(name) {
+        return None;
+    }
+    let mut exact = answer
+        .as_array()?
+        .iter()
+        .map(|row| &row["person"])
+        .filter(|p| normalized(&discovery::text(&p["name"])) == wanted);
+    let link = exact.next()?["image"]["medium"].as_str()?;
+    (exact.next().is_none() && safe_portrait(link)).then(|| link.to_owned())
+}
+fn safe_portrait(link: &str) -> bool {
+    link.len() <= 500
+        && discovery::image_host(link, "static.tvmaze.com")
+        && !link.contains(['?', '#'])
+}
+#[derive(Default, Serialize, Deserialize)]
+struct PhotoCache(BTreeMap<String, (i64, Option<String>)>);
+impl PhotoCache {
+    fn entry(name: &str) -> String {
+        digest(
+            &name
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .to_lowercase(),
+        )
+    }
+    fn get(&self, name: &str, now: i64) -> Option<Option<String>> {
+        let (asked, url) = self.0.get(&Self::entry(name))?;
+        let ttl = if url.is_some() { 60 } else { 14 };
+        if !(0..ttl * 86400).contains(&now.saturating_sub(*asked))
+            || url.as_deref().is_some_and(|s| !safe_portrait(s))
+        {
+            return None;
+        }
+        Some(url.clone())
+    }
+    fn keep(&mut self, name: &str, url: Option<String>, now: i64) {
+        if self.0.len() >= 2000 {
+            let mut rows = std::mem::take(&mut self.0).into_iter().collect::<Vec<_>>();
+            rows.sort_by_key(|(_, (t, _))| std::cmp::Reverse(*t));
+            self.0.extend(rows.into_iter().take(1000));
+        }
+        self.0.insert(Self::entry(name), (now, url));
+    }
+    fn load(path: &Path) -> Self {
+        std::fs::File::open(path)
+            .ok()
+            .and_then(|file| serde_json::from_reader(file.take(1024 * 1024)).ok())
+            .unwrap_or_default()
+    }
+    fn save(&self, path: &Path) {
+        let Some(dir) = path.parent() else { return };
+        if std::fs::create_dir_all(dir).is_err() {
+            return;
+        }
+        let Ok(data) = serde_json::to_vec(self) else {
+            return;
+        };
+        let tmp = path.with_extension("temp");
+        if data.len() <= 1024 * 1024 && std::fs::write(&tmp, data).is_ok() {
+            let _ = std::fs::rename(tmp, path);
+        }
+    }
+}
+
+pub enum Update {
+    Details(Box<MovieInfo>),
+    Faces(BTreeMap<String, String>),
+}
+pub fn lookup(
+    name: &str,
+    mut details: MovieInfo,
+    english: bool,
+    at: i64,
+    cancel: &AtomicBool,
+    tx: std::sync::mpsc::Sender<Update>,
+) {
+    static DIRECTORY: Mutex<i64> = Mutex::new(0);
+    static CLIENT: OnceLock<Option<reqwest::blocking::Client>> = OnceLock::new();
+    let Some(client) = CLIENT.get_or_init(|| {
+        reqwest::blocking::Client::builder()
+            .connect_timeout(Duration::from_secs(3))
+            .timeout(Duration::from_secs(5))
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .ok()
+    }) else {
+        return;
+    };
+    let get = |url: String| -> Option<Value> {
+        if cancel.load(Ordering::Acquire) {
+            return None;
+        }
+        let response = client.get(url).send().ok()?;
+        if response.status() != 200 {
+            return None;
+        }
+        serde_json::from_reader(response.take(1024 * 1024)).ok()
+    };
+    if details.trailer.as_deref().and_then(stream).is_none() {
+        let f = film(name, &details);
+        let terms = f.store_terms();
+        'stores: for country in if english {
+            ["US", "GB", "FR"]
+        } else {
+            ["FR", "CA", "US"]
+        } {
+            for term in terms.iter().take(2) {
+                let url = discovery::url(
+                    "https://itunes.apple.com/search",
+                    &[
+                        ("term", term),
+                        ("country", country),
+                        ("media", "movie"),
+                        ("entity", "movie"),
+                        ("limit", "12"),
+                    ],
+                );
+                let Some(answer) = get(url) else {
+                    break 'stores;
+                };
+                if complete(&f, &mut details, &answer) {
+                    break 'stores;
+                }
+            }
+        }
+    }
+    let names = names(&details.cast)
+        .take(4)
+        .filter(|s| public_name(s))
+        .map(String::from)
+        .collect::<Vec<_>>();
+    if cancel.load(Ordering::Acquire)
+        || tx.send(Update::Details(Box::new(details))).is_err()
+        || names.is_empty()
+    {
+        return;
+    }
+    let Some(home) = std::env::var_os("HOME") else {
+        return;
+    };
+    let file = Path::new(&home).join("Library/Caches/DockIPTV/portraits-v1.json");
+    // Serialize the directory, including its negative answers and one-minute cool-down.
+    let Ok(mut resting) = DIRECTORY.lock() else {
+        return;
+    };
+    if cancel.load(Ordering::Acquire) {
+        return;
+    }
+    let mut cache = PhotoCache::load(&file);
+    let mut portraits = BTreeMap::new();
+    let mut changed = false;
+    for name in names {
+        if cancel.load(Ordering::Acquire) {
+            break;
+        }
+        let link = if let Some(value) = cache.get(&name, at) {
+            value
+        } else {
+            if *resting > at {
+                continue;
+            }
+            let Some(answer) = get(discovery::url(
+                "https://api.tvmaze.com/search/people",
+                &[("q", &name)],
+            ))
+            .filter(Value::is_array) else {
+                if !cancel.load(Ordering::Acquire) {
+                    *resting = at.saturating_add(60)
+                }
+                continue;
+            };
+            let url = portrait(&name, &answer);
+            cache.keep(&name, url.clone(), at);
+            changed = true;
+            url
+        };
+        if let Some(url) = link {
+            portraits.insert(name, url);
+        }
+    }
+    if changed {
+        cache.save(&file);
+    }
+    if !portraits.is_empty() {
+        let _ = tx.send(Update::Faces(portraits));
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    #[test]
+    fn only_a_single_exact_safe_portrait_is_accepted() {
+        let path = "https://static.tvmaze.com/uploads/face.jpg";
+        let person =
+            |address: &str| json!({"person":{"name":"Édith Morel","image":{"medium":address}}});
+        assert_eq!(
+            portrait("Edith Morel", &json!([person(path)])).as_deref(),
+            Some(path)
+        );
+        assert!(portrait("Edith Morel", &json!([person(path), person(path)])).is_none());
+        assert!(portrait(
+            "Edith Morel",
+            &json!([person("https://static.tvmaze.com.evil.invalid/a")])
+        )
+        .is_none());
+        assert!(portrait("Le Edith Morel", &json!([person(path)])).is_none());
+        assert!(portrait("Edith Martin", &json!([person(path)])).is_none());
+        assert!(!public_name("user@example.invalid"));
+        assert!(!public_name("https://example.invalid"));
+    }
+    #[test]
+    fn misses_expire_before_hits_and_leave_no_cleartext_names() {
+        let mut known = PhotoCache::default();
+        known.keep(
+            "Chloé Brun",
+            Some("https://static.tvmaze.com/a.jpg".into()),
+            100,
+        );
+        known.keep("Paul Martin", None, 100);
+        assert!(known.get("Chloé Brun", 99).is_none());
+        assert!(known.get("Chloe Brun", 100).is_none());
+        assert_eq!(known.get("Paul Martin", 101), Some(None));
+        assert!(known.get("Paul Martin", 100 + 86400 * 14).is_none());
+        assert!(known
+            .get("chloé   brun", 100 + 86400 * 59)
+            .unwrap()
+            .is_some());
+        assert!(known.get("Chloé Brun", 100 + 86400 * 60).is_none());
+        assert!(!serde_json::to_string(&known).unwrap().contains("Martin"));
+    }
+    #[test]
+    fn no_external_watch_page_and_no_trailer_for_a_remake() {
+        assert!(stream("https://www.youtube.com/watch?v=abcdefghijk").is_none());
+        assert!(stream("https://example.invalid/movie.mp4").is_some());
+        let mut m = MovieInfo {
+            director: "Décor".into(),
+            ..Default::default()
+        };
+        let f = film("Les couleurs (2024) HD", &m);
+        let row = |year: u16, host: &str| json!({"kind":"feature-movie","trackName":"Les couleurs","releaseDate":format!("{year}-02-01"),"artistName":"Autre","primaryGenreName":"Drame","longDescription":"Résumé","previewUrl":format!("https://{host}/video.mp4")});
+        for v in [
+            json!([row(1981, "video.apple.com")]),
+            json!([row(2024, "video.apple.com.invalid")]),
+            json!([row(2024, "video.apple.com"), row(2024, "other.apple.com")]),
+        ] {
+            assert!(!complete(&f, &mut m, &json!({"results":v})));
+        }
+        assert!(complete(
+            &f,
+            &mut m,
+            &json!({"results":[row(2024,"video.apple.com")]})
+        ));
+        assert_eq!(
+            (&*m.director, &*m.genre, &*m.description),
+            ("Décor", "Drame", "Résumé")
+        );
+    }
+}

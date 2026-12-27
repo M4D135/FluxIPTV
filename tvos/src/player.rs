@@ -185,7 +185,9 @@ impl Player {
             o!(class("NSURL"),"URLWithString:",Obj=>string(&item.url))
         };
         #[cfg(target_abi = "sim")]
-        let url = if crate::arg("--test-sync") {
+        let url = if crate::arg("--test-theatre") {
+            resource("test-theatre", "mov")
+        } else if crate::arg("--test-sync") {
             resource("test-sync", "mov")
         } else if crate::arg("--test-scenes") || crate::arg("--test-film") {
             resource("test-scenes", "mov")
@@ -377,8 +379,8 @@ impl Player {
             let adjust = o!(decoder, "adjustFilter");
             v!(adjust,"setEnabled:",bool=>true);
             for (parameter, value) in [
-                (o!(adjust, "contrast"), 1.04f32),
-                (o!(adjust, "saturation"), 1.06),
+                (o!(adjust, "contrast"), 1.035f32),
+                (o!(adjust, "saturation"), 1.04),
             ] {
                 v!(parameter,"setValue:",Obj=>o!(class("NSNumber"),"numberWithFloat:",f32=>value));
             }
@@ -1095,7 +1097,39 @@ impl Preview {
         if item.kind != Kind::Live || host.is_null() {
             return None;
         }
-        let vlc = prefer_vlc(item, engine);
+        Self::begin(item, host, settings, prefer_vlc(item, engine), true)
+    }
+    pub fn inline(route: &str, host: Obj, settings: &Options) -> Option<Self> {
+        let item = Item {
+            url: route.to_owned(),
+            kind: Kind::Movie,
+            ..Default::default()
+        };
+        Self::begin(&item, host, settings, prefer_vlc(&item, 0), false)
+    }
+    pub fn toggle_inline(&self) {
+        let paused = if self.vlc {
+            send!(self.decoder,"state";isize) == 3
+        } else {
+            send!(self.decoder,"timeControlStatus";isize) == 0
+        };
+        if paused {
+            v!(self.decoder, "play")
+        } else {
+            v!(self.decoder, "pause")
+        }
+    }
+    pub fn done(&self) -> bool {
+        if self.vlc {
+            return matches!(send!(self.decoder,"state";isize), 4 | 6);
+        }
+        let item = o!(self.decoder, "currentItem");
+        let duration = send!(item,"duration";Time).seconds();
+        send!(item,"status";isize) == 2
+            || duration > 0. && send!(self.decoder,"currentTime";Time).seconds() >= duration - 0.05
+    }
+    fn begin(item: &Item, host: Obj, settings: &Options, vlc: bool, live: bool) -> Option<Self> {
+        let muted = live || crate::testing();
         let route = dock_tv::variants(item, &[], settings.live_format)
             .into_iter()
             .next()?;
@@ -1108,23 +1142,27 @@ impl Preview {
             return None;
         }
         let bounds = send!(host,"bounds";Rect);
-        let frame = rect(0., 0., bounds.w, bounds.h - 68.);
+        let frame = rect(0., 0., bounds.w, bounds.h - if live { 68. } else { 0. });
         let mut transport = None;
         let (decoder, drawable) = if vlc {
             let surface = o!(view(host, "UIView", frame), "retain");
             v!(surface,"setUserInteractionEnabled:",bool=>false);
             v!(surface,"setClipsToBounds:",bool=>true);
-            transport = Transport::start(&route, url, settings);
-            let decoder = vlc_decoder(surface, url, settings, false, true, &mut transport);
-            v!(o!(decoder,"audio"),"setMuted:",bool=>true);
+            if live {
+                transport = Transport::start(&route, url, settings);
+            }
+            let decoder = vlc_decoder(surface, url, settings, false, live, &mut transport);
+            v!(o!(decoder,"audio"),"setMuted:",bool=>muted);
             (decoder, surface)
         } else {
             let media = o!(class("AVPlayerItem"),"playerItemWithURL:",Obj=>url);
             v!(media,"setPreferredPeakBitRate:",f64=>2_000_000.);
             v!(media,"setPreferredForwardBufferDuration:",f64=>1.);
             let decoder = o!(o!(class("AVPlayer"),"alloc"),"initWithPlayerItem:",Obj=>media);
-            v!(decoder,"setMuted:",bool=>true);
-            v!(decoder,"setVolume:",f32=>0.);
+            if muted {
+                v!(decoder,"setMuted:",bool=>true);
+                v!(decoder,"setVolume:",f32=>0.);
+            }
             let layer = o!(
                 o!(class("AVPlayerLayer"),"playerLayerWithPlayer:",Obj=>decoder),
                 "retain"
@@ -1257,8 +1295,8 @@ impl Player {
         v!(adjust,"setEnabled:",bool=>active);
         if active {
             for (key, value) in [
-                (o!(adjust, "contrast"), 1.04f32),
-                (o!(adjust, "saturation"), 1.06),
+                (o!(adjust, "contrast"), 1.035f32),
+                (o!(adjust, "saturation"), 1.04),
             ] {
                 v!(key,"setValue:",Obj=>o!(class("NSNumber"),"numberWithFloat:",f32=>value));
             }

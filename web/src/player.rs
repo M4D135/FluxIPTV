@@ -1645,6 +1645,7 @@ impl App {
         true
     }
     pub fn tick(&mut self) {
+        self.slide_tick();
         self.clip_tick();
         self.check_preview();
         let t = now();

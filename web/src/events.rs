@@ -41,7 +41,7 @@ fn focus(selector: &str) {
         }
     }
 }
-fn move_focus(key: &str) {
+pub fn move_focus(key: &str) {
     let Some(start) = doc().active_element() else {
         return;
     };
@@ -88,6 +88,12 @@ fn move_focus(key: &str) {
         }
     }
     if let Some(el) = pick {
+        if doc()
+            .body()
+            .is_some_and(|b| b.class_list().contains("tv-remote"))
+        {
+            tv::hold(&el)
+        }
         let _ = el.focus();
     }
 }
@@ -108,7 +114,9 @@ impl App {
         if id == "restart" && shown("modal") {
             close()
         }
-        if self.dock_action(id)
+        if self.choose_control(id)
+            || self.studio_action(id)
+            || self.dock_action(id)
             || self.region_action(id)
             || self.clip_action(id)
             || self.media_action(id)
@@ -339,6 +347,9 @@ impl App {
         }
     }
     fn change(&mut self, id: &str) {
+        if self.slide_change(id) {
+            return;
+        }
         if self.media_change(id) {
             return;
         }
@@ -389,6 +400,22 @@ impl App {
             return false;
         };
         let raw = remote::raw(&token).to_owned();
+        if raw == "Enter" && event.repeat() {
+            return true;
+        }
+        if shown("studio") && self.studio_key(&raw) {
+            return true;
+        }
+        if raw == "Enter"
+            && doc()
+                .active_element()
+                .is_some_and(|v| v.id() == "dock-folder")
+            && val("dock-folder").trim().chars().next().is_some()
+        {
+            self.choose_control("pref-folder-add");
+            return true;
+        }
+
         self.controls_at = now();
         if event.ctrl_key() || event.meta_key() {
             if raw.eq_ignore_ascii_case("f") && self.head.is_some() && !shown("play-dialog") {
@@ -469,6 +496,11 @@ impl App {
             .as_ref()
             .is_some_and(|el| matches!(el.node_name().as_str(), "INPUT" | "TEXTAREA" | "SELECT"));
         if typing {
+            if (device::tv() || self.pref().remote)
+                && active.as_ref().is_some_and(|v| tv::control(v, &raw))
+            {
+                return true;
+            }
             if active.as_ref().is_some_and(|a| a.id() == "channel-find")
                 && matches!(raw.as_str(), "Enter" | "ArrowDown")
             {
@@ -819,8 +851,28 @@ pub fn start() {
             }
         })
     });
-    listen(&doc(), "focusin", |e| navigation::hint(target_button(&e)));
-    listen(&doc(), "focusout", |_| navigation::hint(None));
+    listen(&doc(), "focusin", |e| {
+        if shown("studio") {
+            if_idle(|a| a.studio_focus(target_button(&e)));
+        }
+        navigation::hint(target_button(&e));
+    });
+    listen(&doc(), "pointerdown", |e| {
+        if let Some(field) = target(&e) {
+            tv::enter(&field)
+        }
+    });
+    listen(&doc(), "focusout", |e| {
+        if doc()
+            .body()
+            .is_some_and(|b| b.class_list().contains("tv-remote"))
+        {
+            if let Some(field) = target(&e) {
+                tv::hold(&field)
+            }
+        }
+        navigation::hint(None)
+    });
     for event in ["focusin", "pointermove"] {
         listen(&doc(), event, move |e| {
             let Some(el) = target_button(&e) else { return };
@@ -836,11 +888,7 @@ pub fn start() {
                     a.active_episode = i;
                     a.preview_episode(i)
                 } else if el.class_list().contains("dock-item") {
-                    if event == "pointermove" && a.glass_dock() {
-                        a.glass_lens(&id, Some(&e))
-                    } else {
-                        a.highlight(&id)
-                    }
+                    a.highlight(&id);
                     if a.mode == "home" && MODES.contains(&id.as_str()) && a.home_room != id {
                         a.home_room = id.clone();
                         a.render_home(&id)
@@ -852,13 +900,7 @@ pub fn start() {
         });
     }
     listen(&element("dock"), "pointerleave", |_| {
-        if_idle(|a| {
-            a.highlight(if a.mode == "home" && !a.glass_dock() {
-                &a.home_room
-            } else {
-                ""
-            })
-        })
+        if_idle(|a| a.highlight(if a.mode == "home" { &a.home_room } else { "" }))
     });
     listen(&element("dock"), "dragstart", |e| {
         if let Some(node) = target_button(&e) {

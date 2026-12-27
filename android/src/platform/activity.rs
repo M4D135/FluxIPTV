@@ -106,19 +106,27 @@ unsafe extern "C" fn on_input(_: i32, _: i32, data: *mut c_void) -> i32 {
                                     23
                                 }
                             } else if content
-                                && app.browser.filter == 1
+                                && matches!(app.browser.filter, 1..=3)
                                 && app.browser.query.is_empty()
                                 && !app.house.current.settings.dock_visible
                             {
-                                if y > 0.92 {
+                                if y > 0.97 {
                                     remote::DOCK
-                                } else if let Some(i) = remote::live_cell(
-                                    x,
-                                    y,
-                                    app.browser.selected,
-                                    app.browser.matches.len(),
-                                ) {
-                                    app.browser.selected = i;
+                                } else if let Some(i) = if app.browser.filter == 1 {
+                                    remote::live_cell(x, y, 0, 20)
+                                } else {
+                                    remote::poster_cell(x, y)
+                                } {
+                                    let grid = crate::browse_grid::Grid::new(
+                                        &app.browser,
+                                        app.house.current.settings.horizontal,
+                                    );
+                                    let index = grid.index(i, app.browser.selected);
+                                    if index >= app.browser.matches.len() {
+                                        return Ok(());
+                                    }
+                                    app.browser.toolbar = None;
+                                    app.browser.selected = index;
                                     if long {
                                         186
                                     } else {
@@ -247,6 +255,27 @@ pub unsafe extern "C" fn ANativeActivity_onCreate(
     let Ok(mut env) = JNIEnv::from_raw((*a).env.cast()) else {
         return;
     };
+    let device = env.with_local_frame(8, |env| -> Result<String> {
+        let locale = env
+            .call_static_method(
+                "java/util/Locale",
+                "getDefault",
+                "()Ljava/util/Locale;",
+                &[],
+            )?
+            .l()?;
+        let name = JString::from(
+            env.call_method(&locale, "getLanguage", "()Ljava/lang/String;", &[])?
+                .l()?,
+        );
+        let value = env.get_string(&name)?.into();
+        Ok(value)
+    });
+    if let Ok(value) = device {
+        crate::locale::system(&value);
+    } else {
+        let _ = env.exception_clear();
+    }
     let setup: Result<View> = env.with_local_frame(128, |env| {
         let activity = env.new_global_ref(JObject::from_raw((*a).clazz.cast()))?;
         View::new(env, activity)

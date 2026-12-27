@@ -3,6 +3,8 @@ mod backup;
 #[cfg(any(test, target_os = "android"))]
 mod browse;
 #[cfg(any(test, target_os = "android"))]
+mod browse_grid;
+#[cfg(any(test, target_os = "android"))]
 mod cache;
 #[cfg(any(test, target_os = "android"))]
 mod dock;
@@ -15,14 +17,22 @@ mod import;
 #[cfg(target_os = "android")]
 mod keystore;
 #[cfg(any(test, target_os = "android"))]
+mod locale;
+#[cfg(any(test, target_os = "android"))]
+mod multiple;
+#[cfg(any(test, target_os = "android"))]
 mod network;
 #[cfg(target_os = "android")]
 mod platform;
 #[cfg(any(test, target_os = "android"))]
 mod preview;
 #[cfg(any(test, target_os = "android"))]
+mod quality;
+#[cfg(any(test, target_os = "android"))]
 mod remote;
 #[cfg(any(test, target_os = "android"))]
 mod scene;
+#[cfg(any(test, target_os = "android"))]
+mod shelves;
 #[cfg(target_os = "android")]
 mod vlc;

@@ -289,3 +289,76 @@ fn seasons_remote_preserves_scope_and_respects_first_last() {
     b.change_season(false);
     assert_eq!(b.matches, (160..176).collect::<Vec<_>>());
 }
+
+#[test]
+fn film_version_is_per_profile_survives_reload_and_respects_permissions() {
+    use crate::house::Member;
+    let items = [
+        "Été 2001 HD",
+        "Été (2001) 4K VF",
+        "Été 2002",
+        "Été 2001 IMAX",
+        "Été 2001 S02E03",
+        "Été",
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(i, name)| Item {
+        id: format!("movie:{i}"),
+        title: name.into(),
+        kind: Kind::Movie,
+        ..Default::default()
+    })
+    .collect();
+    let mut b = Browser::new(
+        Catalog {
+            items,
+            guide_url: None,
+        },
+        false,
+    );
+    let mut m = Member::new("Adulte", false);
+    assert_eq!(b.variants(&m, "one"), [0, 1]);
+    assert!(!b.choose_variant(&mut m, "one", Some(3)));
+    assert!(b.choose_variant(&mut m, "one", Some(1)));
+    let mut m: Member = serde_json::from_slice(&serde_json::to_vec(&m).unwrap()).unwrap();
+    assert_eq!(b.preferred(&m, "one").unwrap().id, "movie:1");
+    assert!(b.preferred(&Member::new("Autre", false), "one").is_none());
+    m.hidden.insert("movie:1".into());
+    assert!(b.preferred(&m, "one").is_none());
+    m.hidden.clear();
+    m.child = true;
+    m.allowed.insert("movie:0".into());
+    assert!(b.variants(&m, "one").is_empty());
+    assert!(!b.choose_variant(&mut m, "one", Some(1)));
+    m.child = false;
+    b.catalog.items.reverse();
+    let mut b = Browser::new(b.catalog, false);
+    b.selected = 5;
+    assert_eq!(b.preferred(&m, "one").unwrap().id, "movie:1");
+    assert!(b.choose_variant(&mut m, "one", None));
+    assert!(b.preferred(&m, "one").is_none());
+}
+#[test]
+fn network_preset_bounds_retry_without_expiring_an_active_pause() {
+    for &seconds in crate::quality::TIMEOUTS.iter().chain([0, 255].iter()) {
+        let start = Instant::now();
+        let limit = Duration::from_secs(seconds.clamp(5, 90) as u64);
+        let mut player = Play::new(demo().items.remove(0), 0, start);
+        player.timeout = seconds;
+        player.paused = true;
+        assert!(matches!(
+            player.pulse(false, 0, 0, start + limit),
+            Pulse::Continue
+        ));
+        player.paused = false;
+        assert!(matches!(
+            player.pulse(false, 0, 0, start + limit * 2 - Duration::from_millis(1)),
+            Pulse::Continue
+        ));
+        assert!(matches!(
+            player.pulse(false, 0, 0, start + limit * 2),
+            Pulse::Retry
+        ));
+    }
+}

@@ -321,7 +321,7 @@ pub fn check_backups(app: &mut super::Tv) {
     isolated_bundle();
     let id = app.index.keys[0].clone();
     if super::arg("--seed") {
-        app.library.settings.liquid_glass = true;
+        app.library.settings.loupe = 4;
         app.library.data.favorite(&id);
         app.library.record(&id, 86., 1200., 1700000000);
         let text = dock_tv::backup::export(
@@ -333,9 +333,11 @@ pub fn check_backups(app: &mut super::Tv) {
             1700000000,
         )
         .unwrap();
+        let mut old = serde_json::to_value(&app.library).unwrap();
+        old["settings"]["liquid_glass"] = true.into();
         assert!(
-            app.library.save()
-                && persist("snapshot.v1", &app.library)
+            store("library.v1", &old.to_string())
+                && store("snapshot.v1", &old.to_string())
                 && store("portable.v1", &text)
         );
         assert!(binary(value("snapshot.v1")) && binary(value("portable.v1")));
@@ -357,7 +359,13 @@ pub fn check_backups(app: &mut super::Tv) {
         )
         .unwrap();
         assert_eq!(missing, 0);
-        assert!(snapshot.settings.liquid_glass);
+        assert_eq!(snapshot.settings.loupe, 4);
+        for copy in [&snapshot, &defaults("library.v1").unwrap()] {
+            assert!(!serde_json::to_string(copy)
+                .unwrap()
+                .contains("liquid_glass"));
+        }
+        eprintln!("PASS retrait de l’ancien réglage au démarrage et dans la restauration locale");
         for copy in [&snapshot, &lib] {
             assert!(copy.data.favorites.contains(&id));
             assert_eq!(copy.data.resume(&id), 86000);

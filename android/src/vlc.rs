@@ -60,7 +60,11 @@ unsafe extern "system" fn renderer(
 fn class<'l>(env: &mut JNIEnv<'l>, context: &JObject, short: &str) -> Result<JClass<'l>> {
     load_class(env, context, &format!("org.videolan.libvlc.{short}"))
 }
-fn load_class<'l>(env: &mut JNIEnv<'l>, context: &JObject, key: &str) -> Result<JClass<'l>> {
+pub(crate) fn load_class<'l>(
+    env: &mut JNIEnv<'l>,
+    context: &JObject,
+    key: &str,
+) -> Result<JClass<'l>> {
     let loader = env
         .call_method(context, "getClassLoader", "()Ljava/lang/ClassLoader;", &[])?
         .l()?;

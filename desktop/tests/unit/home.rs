@@ -61,6 +61,10 @@ fn home_respects_budget_order_and_independent_child_grants() {
     d.desk.library(&d.lib);
     d.home_selections();
     assert_eq!(d.desk.featured[2], [3, 1]);
+    assert_eq!(
+        d.desk.featured_groups[2],
+        [(0, "Favoris".into()), (1, "À reprendre".into())]
+    );
     d.desk.person.available_minutes = 25;
     d.home_selections();
     assert_eq!(d.desk.featured[2], [1]);
@@ -69,4 +73,16 @@ fn home_respects_budget_order_and_independent_child_grants() {
     d.desk.index(&d.catalog);
     d.home_selections();
     assert!(d.desk.featured[2].is_empty());
+}
+
+#[test]
+fn shelf_wrap_requires_fresh_key_and_down_returns_to_dock() {
+    assert_eq!(step(7, 8, 2, 1, 0, false), Some(7));
+    assert_eq!(step(7, 8, 2, 1, 0, true), Some(4));
+    assert_eq!(step(0, 8, 2, -1, 0, true), Some(3));
+    assert_eq!(step(3, 8, 2, 0, 1, true), Some(7));
+    assert_eq!(step(7, 8, 2, 0, -1, true), Some(3));
+    assert_eq!(step(7, 8, 2, 0, 1, true), None);
+    assert_eq!(step(12, 16, 1, 1, 0, true), Some(13));
+    assert_eq!(step(5, 16, 1, 0, 1, true), None);
 }

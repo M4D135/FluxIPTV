@@ -1,6 +1,7 @@
 use super::*;
 impl App {
     pub(super) fn restore(&mut self, env: &mut JNIEnv, slot: u8, refresh: bool) -> Result<()> {
+        self.options = Default::default();
         let dir = self.dir.clone();
         let mut vm = env.get_java_vm()?;
         self.loading = if refresh {
@@ -31,18 +32,16 @@ impl App {
         if self.house.current.child {
             return Ok(());
         }
-        let slot = if replace {
-            self.house.slot
-        } else {
-            (0..8u8).find(|s| !cache::slot_file(&self.dir, *s).exists())
-        };
-        let Some(slot) = slot else {
-            self.note = "Aucun emplacement libre. Retirez d’abord une ancienne source.".into();
-            return Ok(());
-        };
-        let header = Header {
+        let active = self.house.slot;
+        let mut header = Header {
             source,
             guide: custom_guide,
+            mpeg: if replace {
+                self.mpeg
+            } else {
+                self.options.mpeg
+            },
+            volatile: !replace && self.options.volatile,
             saved: epoch(),
         };
         let dir = self.dir.clone();
@@ -50,6 +49,13 @@ impl App {
         let member = self.house.current.clone();
         self.loading = "Réception et indexation de la liste…";
         self.waiting = worker(move || {
+            let slot = if header.volatile {
+                0
+            } else if replace {
+                active.ok_or("Source indisponible.")?
+            } else {
+                cache::incoming(&dir, active, &mut header, &mut vm)?
+            };
             Catalogue::fetch(header, slot, &dir, &mut vm, &member).map(Loaded::Catalog)
         });
         self.timer_mode();
@@ -81,6 +87,7 @@ impl App {
         if self.house.current.child {
             return;
         }
+        self.options = Default::default();
         self.house.slot = None;
         self.source = None;
         self.guide = None;
@@ -250,6 +257,10 @@ impl App {
                 bar,
             }) => {
                 let stored = stored && draft.is_none_or(|d| d.publish().is_ok());
+                if !stored && !header.volatile && cache::slot_file(&self.dir, slot).exists() {
+                    self.note = "Sauvegarde impossible. La liste précédente est conservée.".into();
+                    return Ok(());
+                }
                 let same = next == self.scope;
                 self.leave_details();
                 let focus = if same {
@@ -262,6 +273,7 @@ impl App {
                 self.images.cancel();
                 self.art.clear();
                 self.art_order.clear();
+                self.mpeg = header.mpeg;
                 self.source = Some(std::sync::Arc::new(header.source));
                 self.scope = next;
                 self.guide = None;
@@ -295,14 +307,19 @@ impl App {
                         .position(|&i| self.browser.catalog.items[i].id == id)
                         .unwrap_or_default();
                 }
-                if self.house.slot != old_slot {
+                let label = std::mem::take(&mut self.options).name;
+                let rename = stored && !label.is_empty();
+                if rename {
+                    self.house.names.insert(slot, label);
+                }
+                if self.house.slot != old_slot || rename {
                     self.save();
                 }
                 if !same {
                     self.staged_bar = Some(bar);
                     self.home();
                 }
-                if !stored {
+                if !stored && !header.volatile {
                     self.note =
                         "Liste en mémoire seulement. Le cache chiffré n’a pas pu être écrit."
                             .into();
@@ -317,7 +334,9 @@ impl App {
             }
             Loaded::Movie(m) => {
                 if let Some(item) = self.browser.current() {
-                    self.movie = Some((item.id.clone(), m));
+                    let id = item.id.clone();
+                    self.browser.details.remember(&id, &m);
+                    self.movie = Some((id, m));
                     if self
                         .menu
                         .last()
@@ -371,7 +390,7 @@ impl App {
             info.description = item.description.clone();
         }
         let film = crate::film::identity(profile.title(item), &info);
-        let english = profile.settings.audio == "en";
+        let english = crate::locale::english(profile.settings.language);
         self.loading = "Recherche Apple demandée…";
         self.waiting = worker(move || {
             let http = network::Http::store()?;

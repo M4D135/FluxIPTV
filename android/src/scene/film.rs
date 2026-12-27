@@ -1,0 +1,131 @@
+use super::*;
+impl UI<'_> {
+    pub(super) fn film(
+        &self,
+        title: &str,
+        subtitle: &str,
+        rows: &[&str],
+        selected: usize,
+        hint: &str,
+        metadata: Option<&dock_core::MovieInfo>,
+    ) -> String {
+        let item = self.browser.current();
+        let demo = item
+            .and_then(|it| it.id.strip_prefix("demo-film-"))
+            .and_then(|n| n.parse::<usize>().ok())
+            .filter(|_| self.scope == "demo");
+        let mut panel = String::from("<div id='details' data-layout='film'>");
+        if let Some(i) = demo.filter(|n| *n < 4 && self.member.settings.visuals) {
+            let _ = write!(
+                panel,
+                "<img class='detail-bg' alt='' src='assets/demo/wide-{i}.png'>"
+            );
+        }
+        let options = rows.get(selected) == Some(&"Options du titre");
+        let _=write!(panel,"<div class='detail-top'><button class='sign-key'>{}</button><button class='sign-key {}' aria-label='{}'>{}</button><span class='badge orange'>{}</span></div><section class='detail-copy'><h1>{}</h1><div class='tags'>",icon("back"),if options{"tv-focus"}else{""},self.t("Options du titre"),icon("ellipsis"),self.t(ROOMS[room(self.browser)].2),escape(title));
+        let tags = match demo {
+            Some(i) if i % 4 == 1 => "1994 · 1 h 48 · Aventure · Drame",
+            Some(_) => "2011 · 1 h 48 · Aventure · Drame",
+            None => subtitle,
+        };
+        for tag in tags.split(['·', '•']).filter(|x| !x.trim().is_empty()) {
+            let _ = write!(panel, "<span class='badge'>{}</span>", escape(tag.trim()));
+        }
+        panel.push_str(
+            "</div><div class='inline film-actions'><div class='detail-primary-actions'>",
+        );
+        let mut trailer = false;
+        for (n, &row) in rows.iter().enumerate() {
+            let (glyph, kind) = if row.contains("favori") {
+                ("star", "favorite-control")
+            } else if row.starts_with("Synopsis") {
+                ("list", "")
+            } else if row.starts_with("Rechercher") {
+                trailer = true;
+                ("search", "trailer-key")
+            } else if row.starts_with("Bande") {
+                trailer = true;
+                ("playbox", "trailer-key")
+            } else if row.starts_with("Lire")
+                || row.starts_with("Reprendre")
+                || row.starts_with("Regarder")
+            {
+                ("play", "accent")
+            } else if row == "Options du titre" {
+                continue;
+            } else {
+                ("ellipsis", "")
+            };
+            let active = if n == selected { "tv-focus" } else { "" };
+            let label = if row == "Lire" && item.is_some_and(|it| it.kind == Kind::Movie) {
+                "Voir le film"
+            } else {
+                row
+            };
+            let _ = write!(
+                panel,
+                "<button class='sign-key {kind} {active}' aria-label='{}'>{}</button>",
+                escape(self.t(label)),
+                icon(glyph)
+            );
+        }
+        panel.push_str("</div>");
+        if !trailer && item.is_some_and(|it| it.kind == Kind::Movie) {
+            let _=write!(panel,"<div class='film-action-slot'><div class='preview-actions'><button disabled class='sign-key trailer-key'>{}</button><span class='preview-note'>{}</span></div></div>", icon("playbox"), self.t("Pas de bande-annonce"));
+        }
+        let _=write!(panel,"</div><section class='film-synopsis'><h3 class='eyebrow'>{}</h3><p>{}</p></section></section>",self.t("Synopsis"),escape(hint));
+        if let Some(it) = item {
+            let _ = write!(
+                panel,
+                "<aside class='detail-poster'>{}</aside>",
+                self.cover(it, false, "")
+            );
+        }
+        let mut cast = vec![];
+        panel.push_str("<section class='credits'>");
+        if demo == Some(0) {
+            let _ = write!(
+                panel,
+                "<p>{}   Alexandre Laurent</p><p>{}   Marion Dumas</p>",
+                self.t("Réalisation"),
+                self.t("Production")
+            );
+            cast.extend([
+                ("Camille Morel", "La projectionniste"),
+                ("Gabriel Martin", "Le musicien"),
+                ("Louise Perrin", "L’ancienne comédienne"),
+            ]);
+        } else if let Some(info) = metadata {
+            for (label, text) in [
+                ("Titre original", &info.original_title),
+                ("Réalisation", &info.director),
+            ] {
+                if !text.trim().is_empty() && text != title {
+                    let _ = write!(panel, "<p>{}   {}</p>", self.t(label), escape(text));
+                }
+            }
+            cast.extend(
+                info.cast
+                    .split([',', ';'])
+                    .map(str::trim)
+                    .filter(|v| !v.is_empty())
+                    .take(10)
+                    .map(|name| (name, "")),
+            );
+        }
+        if !cast.is_empty() {
+            let _=write!(panel,"<div class='film-cast-heading'><h3 class='eyebrow'>{}</h3></div><div class='cast-row'>",self.t("Distribution"));
+            for (name, role) in cast {
+                let initials: String = name
+                    .split_whitespace()
+                    .take(2)
+                    .filter_map(|s| s.chars().next())
+                    .collect();
+                let _=write!(panel,"<div><div class='cast-photo'>{}</div><strong>{}</strong><small>{}</small></div>",escape(&initials),escape(name),escape(role));
+            }
+            panel.push_str("</div>");
+        }
+        panel.push_str("</section></div>");
+        panel
+    }
+}

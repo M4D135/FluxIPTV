@@ -5,10 +5,11 @@ use presentation::{destination, space};
 pub struct Layout {
     pub custom: bool,
     pub case_scene: Option<inspector::Display>,
+    pub inline: Option<player::Preview>,
+    pub countdown: Option<Obj>,
     pub list: Vec<usize>,
     pub dock: Vec<(isize, Obj, Obj, Obj)>,
     pub plate: Option<Rect>,
-    pub liquid: Option<liquid::Dock>,
     pub clock: Option<Obj>,
     pub clock_min: i64,
     pub headline: Vec<Obj>,
@@ -22,7 +23,7 @@ pub const TEAL: u32 = 0x65e5e3;
 pub const GOLD: u32 = 0xffbc53;
 pub fn palette(tag: isize) -> u32 {
     match tag {
-        11 => 0x33b6db,
+        11 => 0x32c9f8,
         12 => 0xe88831,
         13 => 0xc23abf,
         10 => 0x44c4ac,
@@ -74,7 +75,7 @@ impl Tv {
     pub fn hit(&mut self, frame: Rect, tag: isize, title: &str) -> Obj {
         let b = o!(class("UIButton"),"buttonWithType:",isize=>0);
         v!(b,"setFrame:",Rect=>frame);
-        v!(b,"setAccessibilityLabel:",Obj=>string(title));
+        v!(b,"setAccessibilityLabel:",Obj=>ui(title));
         v!(b,"setIsAccessibilityElement:",bool=>true);
         v!(b,"addTarget:action:forControlEvents:",Obj=>self.root,Obj=>sel("selectItem:\0"),usize=>1<<13);
         v!(self.canvas,"addSubview:",Obj=>b);
@@ -83,13 +84,20 @@ impl Tv {
     }
     pub fn glyph(&mut self, r: Rect, tag: isize, text: &str, sys: &str) -> Obj {
         let b = self.hit(r, tag, text);
-        let plate = panel(b, rect(0., 0., r.w, r.h), 0xffffff, 0.10, r.h * 0.46);
+        let detail = self.desk.screen == Panel::Detail;
+        let plate = panel(
+            b,
+            rect(0., 0., r.w, r.h),
+            0xffffff,
+            if detail { 0.04 } else { 0.10 },
+            if detail { 12. } else { r.h * 0.46 },
+        );
         stroke(plate, 0xffffff, 0.16, 1.3);
-        let side = r.h * 0.51;
+        let side = if detail { 24. } else { r.h * 0.51 };
         image(
             b,
             rect((r.w - side) / 2., (r.h - side) / 2., side, side),
-            symbol(sys, INK),
+            symbol(sys, if detail && tag == 51 { GOLD } else { INK }),
             true,
         );
         b
@@ -133,15 +141,6 @@ impl Tv {
         }
     }
     pub fn tick_desktop(&mut self) {
-        if self
-            .layout
-            .liquid
-            .as_ref()
-            .is_some_and(liquid::Dock::needs_refresh)
-        {
-            self.draw(self.focused_tag);
-            return;
-        }
         self.tick_clock();
         if let Some(scene) = self.layout.case_scene.as_mut() {
             scene.tick();
@@ -208,7 +207,7 @@ impl Tv {
         } else {
             let d = destination(tag);
             let count = |n: usize, one: &str, many: &str| {
-                format!("{n} {}", if n == 1 { one } else { many })
+                format!("{n} {}", language::text(if n == 1 { one } else { many }))
             };
             let (subtitle, row) = match tag {
                 11 => (
@@ -251,11 +250,11 @@ impl Tv {
                 row,
             )
         };
-        v!(self.banner,"setText:",Obj=>string(&heading));
-        v!(self.subhead,"setText:",Obj=>string(&subtitle));
+        v!(self.banner,"setText:",Obj=>if tag>=500{string(&heading)}else{ui(&heading)});
+        v!(self.subhead,"setText:",Obj=>if tag>=500{string(&subtitle)}else{ui(&subtitle)});
         v!(self.wall,"setImage:",Obj=>self.background(space(tag)));
         if let Some(label) = self.layout.summary {
-            v!(label,"setText:",Obj=>string(caption));
+            v!(label,"setText:",Obj=>ui(caption));
         }
         self.preview_target = None;
         self.preview = None;
@@ -388,10 +387,6 @@ impl Tv {
         if count > limit || folders {
             order.push(69);
         }
-        if s.liquid_glass {
-            self.liquid_dock(edge, &order);
-            return;
-        }
         let skin = if s.skin_scope % 3 == 2 {
             THEMES[0]
         } else {
@@ -427,6 +422,9 @@ impl Tv {
                 if home { 59. } else { 33. },
                 !is_hd(),
             );
+            if home {
+                stroke(bar, INK, 0.075, 1.);
+            }
             if !skin.3.is_empty() && !vertical {
                 let b = image(
                     bar,
@@ -463,6 +461,7 @@ impl Tv {
                 plate.y + (plate.h - h) / 2.
             };
             let b = self.hit(rect(x, y, w, h), tag, title);
+            dock_halo(b, side, palette(tag));
             let surface = panel(
                 b,
                 rect((w - side) / 2., if home { 12. } else { 6. }, side, side),
@@ -481,7 +480,7 @@ impl Tv {
                 gradient(
                     surface,
                     rect(0., 0., side, side),
-                    &[(palette(tag), 0.53), (0x0f1221, 0.48)],
+                    &[(palette(tag), 0.52), (palette(tag), 0.18)],
                     false,
                 );
                 v!(surface,"setClipsToBounds:",bool=>true);
@@ -489,7 +488,7 @@ impl Tv {
                 let name = match tag {
                     11 => "tv.fill",
                     12 => "film.fill",
-                    13 => "square.3.layers.3d",
+                    13 => "square.stack.3d.up.fill",
                     _ => sys,
                 };
                 let im = image(
@@ -525,15 +524,6 @@ impl Tv {
         let home = self.desk.screen == Panel::Home;
         let s = &self.library.settings;
         let selected = self.layout.dock.iter().position(|v| v.1 == button);
-        if let Some(glass) = &mut self.layout.liquid {
-            glass.focus(
-                &self.layout.dock,
-                selected,
-                self.desk.current,
-                home,
-                s.loupe,
-            );
-        }
         if let Some(r) = self.layout.plate {
             let mut weights = Vec::new();
             for i in 0..self.layout.dock.len() {
@@ -568,28 +558,49 @@ impl Tv {
                 }
                 x += unit * z;
                 let layer = o!(b, "layer");
-                v!(layer,"setShadowColor:",Obj=>o!(color(palette(t)),"CGColor"));
-                v!(layer,"setShadowRadius:",f64=>if home{32.}else{16.});
-                v!(layer,"setShadowOpacity:",f32=>if b==button{1.}else{0.});
-                let surface_center = Point {
+                let selected = b == button;
+                let lifted = selected && s.focus % 3 == 2;
+                let edge = if home { 0 } else { s.edge % 5 };
+                let rise = if lifted { side * 0.1 } else { 0. };
+                let mut surface_center = Point {
                     x: if home { 83. } else { 50. },
                     y: if home {
-                        70. - side * 1.04 * (z - 1.)
+                        72. - side * 1.04 * (z - 1.)
                     } else {
                         40. - side * 0.53 * (z - 1.)
                     },
                 };
-                v!(surface,"setCenter:",Point=>surface_center);
-                scale(surface, z);
-                let selected = b == button;
+                match edge {
+                    1 => surface_center.y += rise,
+                    2 => surface_center.x += rise,
+                    3 => surface_center.x -= rise,
+                    _ => surface_center.y -= rise,
+                }
+                v!(layer,"setShadowColor:",Obj=>o!(color(if lifted{0}else{palette(t)}),"CGColor"));
+                v!(layer,"setShadowRadius:",f64=>if home{16.}else{6.});
+                v!(layer,"setShadowOpacity:",f32=>if lifted{0.6}else if home{0.30}else if self.desk.current==t{0.38}else{0.16});
+                let halo = o!(b,"viewWithTag:",isize=>-44);
+                v!(halo,"setHidden:",bool=>!(selected && s.focus%3==1));
+                for view in [surface, halo] {
+                    v!(view,"setCenter:",Point=>surface_center);
+                    scale(view, z);
+                }
+                if selected && s.focus.is_multiple_of(3) {
+                    stroke(surface, settings::COLORS[s.color % 8].1, 1., 4.);
+                } else {
+                    stroke(surface, INK, 0.31, 1.);
+                }
                 v!(l,"setCenter:",Point=>Point{x:surface_center.x,y:if home{159.-27.*(z-1.)}else{89.}});
                 let font_size = if home { 19.5 + (z - 1.) * 13. } else { 18. };
                 v!(l,"setFont:",Obj=>font(font_size,if selected{0.54}else{0.25}));
-                if selected {
-                    v!(surface,"setBackgroundColor:",Obj=>color(palette(t)))
+                let focused_alpha = if selected && s.focus % 3 == 1 {
+                    0.42
+                } else if self.desk.current == t {
+                    0.36
                 } else {
-                    v!(surface,"setBackgroundColor:",Obj=>opacity(palette(t),0.52))
-                }
+                    0.13
+                };
+                v!(surface,"setBackgroundColor:",Obj=>opacity(palette(t),focused_alpha));
             }
         }
         for &(t, b) in &self.buttons {
@@ -667,9 +678,9 @@ impl Tv {
             }
         }
         if matches!(self.desk.screen, Panel::Detail | Panel::Episodes) {
-            let hint=match tag{950=>"Boîtier 3D     ·     OK pour examiner les deux faces".into(),57=>format!("Enchaîner les épisodes   ·   {}",if self.library.settings.autoplay{"Activé"}else{"Désactivé"}),53=>format!("Lecteur   ·   {}",ENGINES[self.library.engine%3]),51=>"Ajouter aux favoris ou retirer le titre".into(),26=>"Lire la description complète".into(),23=>"Favoris, listes et dock".into(),52=>"Recommencer au début".into(),59=>"Marquer comme vu ou non vu".into(),280=>"Accès enfants".into(),_=>"Directions · choisir     ›     Valider · ouvrir     ›     Lecture · regarder     ›     Retour · fermer".into()};
+            let hint=match tag{950=>"Boîtier 3D     ·     OK pour examiner les deux faces".into(),57=>format!("Enchaîner les épisodes   ·   {}",if self.library.settings.autoplay{"Activé"}else{"Désactivé"}),53=>format!("Lecteur   ·   {}",ENGINES[self.library.engine%3]),51=>"Ajouter aux favoris ou retirer le titre".into(),26=>"Lire la description complète".into(),23=>"Favoris, listes et dock".into(),52=>"Recommencer au début".into(),59=>"Marquer comme vu ou non vu".into(),280=>"Accès enfants".into(),27=>if self.sleeve.show{"Revoir la jaquette".into()}else{"Bande-annonce".into()},_=>"Directions · choisir     ›     Valider · ouvrir     ›     Lecture · regarder     ›     Retour · fermer".into()};
             if let Some(note) = self.layout.summary {
-                v!(note,"setText:",Obj=>string(&hint));
+                v!(note,"setText:",Obj=>ui(&hint));
             }
         }
         if self.desk.screen == Panel::Episodes {

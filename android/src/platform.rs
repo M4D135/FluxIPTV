@@ -501,6 +501,8 @@ struct App {
     images: art::Images,
     picker: bool,
     format: usize,
+    options: cache::SourceOptions,
+    mpeg: bool,
 }
 fn epoch() -> u64 {
     SystemTime::now()
@@ -565,6 +567,8 @@ impl App {
             images: Default::default(),
             picker: false,
             format: 0,
+            options: Default::default(),
+            mpeg: false,
         };
         app.home();
         app
@@ -802,7 +806,16 @@ impl App {
             } else {
                 lines[2] = "Aucun résultat dans cette sélection".into()
             }
-            lines[9] = if b.episodes {
+            if let Some(tool) = b.toolbar {
+                lines[1] = crate::locale::label(member.settings.language, tool.label()).to_string();
+                selected = Some(1);
+            }
+            lines[9] = if b.batch.active {
+                format!(
+                    "{} sélectionnés    OK   Sélectionner    Menu   Actions",
+                    b.batch.selected.len()
+                )
+            } else if b.episodes {
                 "OK   Lire    Menu   Actions    Retour   Catalogue".into()
             } else {
                 "← →   Filtrer    OK   Ouvrir    Menu   Actions    Rouge   Favori    Jaune   Recherche    Retour   Accueil".into()

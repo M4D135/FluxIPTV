@@ -62,7 +62,7 @@ impl Preview {
 // relative to the root view, not physical display pixels or Android density.
 pub fn rectangle(selected: usize, width: i32, height: i32) -> (i32, i32, i32, i32) {
     let x = 1930 + 1586 * (selected % 5) as i32;
-    let y = 930 + 2000 * ((selected / 5) % 4) as i32;
+    let y = 1090 + 2160 * ((selected / 5) % 4) as i32;
     (
         width * x / 10000,
         height * y / 10000,

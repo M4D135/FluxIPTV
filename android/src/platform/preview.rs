@@ -52,6 +52,8 @@ impl App {
             && self.waiting.is_none()
             && self.entry.is_none()
             && !b.episodes
+            && b.toolbar.is_none()
+            && !b.batch.active
             && b.filter == 1
             && b.query.is_empty()
             && !matches!(self.selection.deck, Deck::Hidden | Deck::Folder(_))
@@ -112,7 +114,12 @@ impl App {
                 return self.abort_preview(env);
             };
             let play = Play::new(it, 0, now);
-            self.view.preview_bounds(env, Some(self.browser.selected))?;
+            let grid = crate::browse_grid::Grid::new(
+                &self.browser,
+                self.house.current.settings.horizontal,
+            );
+            self.view
+                .preview_bounds(env, Some(grid.cell(self.browser.selected)))?;
             vlc::risk(&self.dir);
             if self.core.as_ref().is_some_and(|c| c.1) {
                 if let Some(old) = self.core.take() {

@@ -58,16 +58,14 @@ fn same_historical_assets_and_markup_without_a_script_or_stream_url() {
     capture("Direct", &draw(&b, Screen::Catalog));
     b.filter = 2;
     b.refresh(&p.library);
-    assert_eq!(lanes(&b), 6);
+    assert_eq!(lanes(&b), 7);
     capture("Films", &draw(&b, Screen::Catalog));
     let it = b.current().unwrap().clone();
     let labels = [
         "Lire",
-        "Synopsis et distribution",
         "Ajouter aux favoris",
-        "Marquer comme vu",
-        "Ranger dans un dossier",
-        "Corriger le titre",
+        "Synopsis et distribution",
+        "Options du titre",
     ];
     capture(
         "Fiche",
@@ -83,6 +81,35 @@ fn same_historical_assets_and_markup_without_a_script_or_stream_url() {
             ),
         ),
     );
+    b.batch.active = true;
+    b.batch.toggle(b.matches[0]);
+    b.batch.toggle(b.matches[1]);
+    b.toolbar = Some(crate::multiple::Tool::Several);
+    let multiple = draw(&b, Screen::Catalog);
+    assert_eq!(multiple.matches("aria-pressed='true'").count(), 2);
+    assert!(multiple.contains("2 sélectionnés"));
+    capture("Selection", &multiple);
+    b.toolbar = None;
+    b.batch = Default::default();
+    capture("Sources", &draw(&b, Screen::Source(0, 0)));
+    // Reference captures were taken on the same host. Its original TV client
+    // starts in fluid mode and chooses quality before displaying settings.
+    #[cfg(not(target_os = "android"))]
+    crate::quality::TEST_PRESET.set(0);
+    let p = Member::new("Maison", false);
+    let draw = |b: &Browser, screen| {
+        UI {
+            bar: &Bar::build(b, &p, "demo"),
+            member: &p,
+            browser: b,
+            scope: "demo",
+            note: "",
+            art: &art,
+            group: "",
+            folder: None,
+        }
+        .render(screen)
+    };
     let settings = [
         "Sources",
         "Apparence",
@@ -103,7 +130,22 @@ fn same_historical_assets_and_markup_without_a_script_or_stream_url() {
             Screen::Preferences("Catalogue local de démonstration", &settings, 0),
         ),
     );
-    capture("Sources", &draw(&b, Screen::Source(0, 0)));
+    for (n, title) in [
+        (1, "Apparence"),
+        (2, "Graphismes"),
+        (3, "Dock"),
+        (6, "Reseau"),
+    ] {
+        capture(
+            title,
+            &draw(
+                &b,
+                Screen::Preferences("Catalogue local de démonstration", &settings, n),
+            ),
+        );
+    }
+    #[cfg(not(target_os = "android"))]
+    crate::quality::TEST_PRESET.set(2);
     assert!(draw(&b, Screen::Source(2, 0)).contains("Choisir un fichier"));
     let index = b.matches[0];
     b.catalog.items[index].title = "<script>alert(1)</script>".into();
@@ -209,8 +251,9 @@ fn expanded_dock_and_overflow_never_lose_the_selected_tile() {
     capture("Autres", &fan);
 }
 #[test]
-fn liquid_glass_is_opt_in_per_profile_and_keeps_magnification_controls() {
+fn old_profile_restores_original_dock_and_keeps_magnification_controls() {
     let mut m = Member::new("Maison", false);
+    m.settings.preset(0);
     let b = Browser::new(showroom(), false);
     let art = Map::new();
     let draw = |p: &Member| {
@@ -231,11 +274,15 @@ fn liquid_glass_is_opt_in_per_profile_and_keeps_magnification_controls() {
             None,
         ))
     };
-    assert!(draw(&m).contains("data-skin='original'"));
-    m.settings.dock_liquid = true;
-    let mut restored: Member = serde_json::from_slice(&serde_json::to_vec(&m).unwrap()).unwrap();
+    let mut legacy = serde_json::to_value(&m).unwrap();
+    legacy["settings"]["dock_liquid"] = serde_json::json!(true);
+    let mut restored: Member = serde_json::from_value(legacy).unwrap();
     let active = draw(&restored);
-    assert!(active.contains("data-skin='liquid'"));
+    assert_eq!(active, draw(&m));
+    assert!(!active.contains("data-skin"));
+    assert!(serde_json::to_value(&restored).unwrap()["settings"]
+        .get("dock_liquid")
+        .is_none());
     assert_eq!(active.matches("--dock-scale:1.5580").count(), 1);
     let scale: Vec<f64> = active
         .split("--dock-scale:")
@@ -244,10 +291,9 @@ fn liquid_glass_is_opt_in_per_profile_and_keeps_magnification_controls() {
         .collect();
     assert!(scale[1] > scale[0] && scale[0] > scale[3] && scale[3] > scale[4]);
     assert_eq!(scale[0], scale[2]);
-    capture("Liquid-Glass", &active);
+    capture("Profil-restaure", &active);
     restored.settings.no_motion = true;
     assert_eq!(draw(&restored).matches("--dock-scale:1.0000").count(), 6);
-    assert!(!Member::default().settings.dock_liquid);
 }
 #[test]
 fn secondary_dock_retains_the_catalogue_and_works_on_all_four_sides() {
@@ -272,7 +318,6 @@ fn secondary_dock_retains_the_catalogue_and_works_on_all_four_sides() {
     ] {
         m.settings.dock_side = side;
         m.settings.dock_top = top;
-        m.settings.dock_liquid = side > 0;
         let bar = Bar::build(&b, &m, "demo");
         let ui = UI {
             member: &m,
@@ -320,17 +365,10 @@ fn film_sheet_has_credits_and_keeps_playback_addresses_out_of_html() {
     };
     let actions = [
         "Lire",
-        "Bande-annonce",
-        "Synopsis et distribution",
         "Ajouter aux favoris",
-        "Marquer comme vu",
-        "Ajouter au dock",
-        "Ranger dans un dossier",
-        "Corriger le titre",
-        "Masquer ce titre",
-        "Masquer cette catégorie",
-        "Filtrer le catalogue",
-        "Réglages",
+        "Synopsis et distribution",
+        "Bande-annonce",
+        "Options du titre",
     ];
     let render = |m: &dock_core::MovieInfo| {
         UI {
@@ -521,5 +559,42 @@ fn network_panel_relay_default_is_off_and_selection_is_visible() {
         "Retour   Réglages",
     ));
     assert!(menu.contains("Relais VOD par plages"));
-    capture("Reseau", &menu);
+    capture("Reseau-detail", &menu);
+}
+#[test]
+fn english_translation_keeps_source_names_and_provider_titles_intact() {
+    let mut p = Member::new("Maison", false);
+    p.settings.language = 1;
+    let mut b = Browser::new(showroom(), false);
+    b.filter = 2;
+    b.refresh(&p.library);
+    b.catalog.items[b.matches[0]].title = "Réglages".into();
+    let bar = Bar::build(&b, &p, "demo");
+    let art = Map::new();
+    let ui = UI {
+        member: &p,
+        browser: &b,
+        scope: "demo",
+        note: "",
+        group: "",
+        folder: None,
+        art: &art,
+        bar: &bar,
+    };
+    let view = ui.render(Screen::Catalog);
+    assert!(view.contains("Réglages"));
+    let appearance = ui.render(Screen::Focused("Apparence", 0));
+    assert!(appearance.contains("Settings") && appearance.contains("Appearance"));
+    capture("Langue", &appearance);
+    let options = crate::cache::SourceOptions {
+        name: "Films <X>".into(),
+        volatile: true,
+        mpeg: true,
+    };
+    let form = ui.render(Screen::Options(0, 1, &options));
+    assert!(form.contains("Films &lt;X&gt;"));
+    assert!(!form.contains("type='checkbox' checked"));
+    assert!(form.contains("option selected>MPEG-TS"));
+    capture("Options", &form);
+    assert_eq!(crate::locale::label(2, "Réglages"), "Réglages");
 }

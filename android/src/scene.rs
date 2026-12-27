@@ -1,6 +1,8 @@
 //! Static HTML data rendered by Android WebView with scripting and network
 //! access disabled. Rust handles focus, navigation and every action.
 //! Markup and presentation constants follow desktop.mjs and appearance.mjs.
+mod film;
+mod preferences;
 use super::{
     browse::{Browser, Entry, PAGE},
     dock::{self, Bar, Key},
@@ -78,7 +80,7 @@ pub const WALLS: [&str; 27] = [
     "store-2",
     "store-3",
 ];
-fn escape(s: &str) -> String {
+pub(crate) fn escape(s: &str) -> String {
     s.chars()
         .take(4000)
         .collect::<String>()
@@ -139,7 +141,7 @@ pub fn lanes(b: &Browser) -> usize {
     } else if matches!(b.filter, 0 | 1 | 4 | 5) {
         5
     } else {
-        6
+        7
     }
 }
 fn intro(yes: bool) -> String {
@@ -155,6 +157,7 @@ pub enum Screen<'a> {
     Guide(&'a Item, i64, fn(i64) -> (String, String)),
     Quick(usize, Option<(&'a [&'a str], usize)>),
     Preferences(&'a str, &'a [&'a str], usize),
+    Focused(&'a str, usize),
     Settings(&'a str, &'a str, &'a [&'a str], usize, &'a str),
     Details(
         &'a str,
@@ -165,6 +168,7 @@ pub enum Screen<'a> {
         Option<&'a dock_core::MovieInfo>,
     ),
     Source(usize, usize),
+    Options(usize, usize, &'a crate::cache::SourceOptions),
     Typing(&'a str, &'a str, &'a Entry),
     Loading(&'a str),
 }
@@ -194,6 +198,9 @@ pub struct UI<'a> {
     pub folder: Option<&'a str>,
 }
 impl UI<'_> {
+    fn t<'a>(&self, label: &'a str) -> &'a str {
+        crate::locale::label(self.member.settings.language, label)
+    }
     fn title(&self, it: &Item) -> String {
         if self.member.settings.spoilers
             && !self.member.completed(&it.id)
@@ -234,7 +241,7 @@ impl UI<'_> {
         };
         format!("<span class='sleeve {} {}'>{glyph}<strong>{title}</strong>{pic}{star}{seen}{extra}</span>",if img.is_some(){"pictured"}else{""},if channel{"screen-face"}else{""})
     }
-    fn dock(&self, focus: Option<usize>, home: bool, active: &str) -> String {
+    fn dock(&self, focus: Option<usize>, home: bool) -> String {
         let m = self.member;
         let strength = dock::strength(m);
         let rooms = m.dock.rooms();
@@ -250,12 +257,7 @@ impl UI<'_> {
         } else {
             ""
         };
-        let skin = if m.settings.dock_liquid {
-            "liquid"
-        } else {
-            "original"
-        };
-        let mut value=format!("<footer id='desk-bar'><nav id='dock' data-skin='{skin}' class='{full}' style='--dock-fit:{size};--tv-count:{count}' aria-label='Dock'>");
+        let mut value=format!("<footer id='desk-bar'><nav id='dock' class='{full}' style='--dock-fit:{size};--tv-count:{count}' aria-label='Dock'>");
         for i in 0..count {
             let tile = if expanded {
                 self.bar.tiles.get(i)
@@ -291,14 +293,9 @@ impl UI<'_> {
                     (String::new(), escape(&tile.label), tile.glyph)
                 } else {
                     let (room, label, _, glyph, _) = ROOMS[rooms[i]];
-                    let current = if m.settings.dock_liquid && !home && room == active {
-                        " aria-current='page'"
-                    } else {
-                        ""
-                    };
                     (
-                        format!("data-room='{room}'{current}"),
-                        label.to_owned(),
+                        format!("data-room='{room}'"),
+                        self.t(label).to_owned(),
                         glyph,
                     )
                 };
@@ -464,6 +461,20 @@ impl UI<'_> {
         let active = shelf
             .and_then(|i| tile.items.get(i))
             .and_then(|&i| b.catalog.items.get(i));
+        let heading = self.t(heading);
+        let (title, line) = if matches!(tile.key, Key::Room(_))
+            && crate::locale::english(self.member.settings.language)
+        {
+            let count = total.to_string();
+            let line = if let Some(rest) = line.strip_prefix(&count) {
+                crate::locale::translate(&format!("%@{rest}")).replace("%@", &count)
+            } else {
+                self.t(&line).to_string()
+            };
+            (self.t(&title).to_string(), line)
+        } else {
+            (title, line)
+        };
         let title = active.map_or(title, |it| self.title(it));
         let line = active.map_or(line, |it| escape(&it.group));
         let _=write!(header,"<header id='home-bar'><span class='pill'>{}<strong>DOCK IPTV</strong><span id='home-source'>{}</span></span><time class='pill' id='clock'>{}</time></header>",icon("flux"),escape(source),escape(clock));
@@ -473,7 +484,7 @@ impl UI<'_> {
         }
         let screen = tile.live;
         let shape = if screen { "screen" } else { "cover" };
-        let _=write!(header,"<section class='home-name over-shelf' style='top:9%;height:15%'><h1 id='room-title'>{title}</h1><p id='room-line'>{line}</p><p id='room-story'></p></section><section class='home-shelf' style='top:26.3%;--cover-w:15.2vw;--cover-h:40.45vh;--screen-w:14.25vw;--screen-h:18.9vh;--plate-w:14.25vw;--plate-h:18.9vh;--u:.09412vh;--screen-text:1'><div class='home-strip'><section class='home-group {shape}'><h2>{heading}</h2><div class='home-columns'>");
+        let _=write!(header,"<section class='home-name over-shelf' style='top:9%;height:15%'><h1 id='room-title'>{title}</h1><p id='room-line'>{line}</p><p id='room-story'></p></section><section class='home-shelf' style='top:26.3%;--cover-w:15.2vw;--cover-h:40.45vh;--screen-w:14.375vw;--screen-h:19vh;--plate-w:14.375vw;--plate-h:19vh;--u:.09434vh;--screen-text:1'><div class='home-strip'><section class='home-group {shape}'><h2>{heading}</h2><div class='home-columns'>");
         for (i, it) in chosen.iter().take(if screen { 10 } else { 5 }).enumerate() {
             if !screen || i % 2 == 0 {
                 header.push_str("<div class='home-column'>");
@@ -509,10 +520,26 @@ impl UI<'_> {
         let p = self.member;
         let idx = if self.folder.is_some() { 4 } else { room(b) };
         let (_, side, title, _, _) = ROOMS[idx];
-        let title = self.folder.map(escape).unwrap_or_else(|| title.into());
+        let title = self
+            .folder
+            .map(escape)
+            .unwrap_or_else(|| self.t(title).into());
         let side = if idx == 0 { "Télévision" } else { side };
+        let side = self.t(side);
         let channels = lanes(b) == 5;
-        let mut out=format!("<section class='workbench catalog'><aside class='sidebar glass'><div class='side-title'><div class='screen-navigation'><button class='sign-key'>{}</button><button class='sign-key'>{}</button></div><h2 class='eyebrow'>{side}</h2><button class='sign-key'>{}</button></div><div><input type='search' placeholder='Filtrer les catégories'></div>",icon("back"),icon("home"),icon("layout"));
+        let guide = if idx == 0 { "guide-column" } else { "" };
+        let mut out=format!("<section class='workbench catalog'><aside class='sidebar glass {guide}'><div class='side-title'><div class='screen-navigation'><button class='sign-key'>{}</button><button class='sign-key'>{}</button></div><h2 class='eyebrow'>{side}</h2><button class='sign-key'>{}</button></div>",icon("back"),icon("home"),icon("layout"));
+        if idx == 0 {
+            let _ = write!(
+                out,
+                "<button class='open-guide'>{}Guide TV</button><div class='guide-scopes'>",
+                icon("live")
+            );
+        }
+        out.push_str("<input type='search' placeholder='Filtrer les catégories'>");
+        if crate::locale::english(p.settings.language) {
+            out = crate::locale::static_labels(&out);
+        }
         let key = (
             self.scope.to_owned(),
             p.name.clone(),
@@ -569,7 +596,20 @@ impl UI<'_> {
             } else {
                 all
             };
-            let _=write!(out,"<button class='region'>{}{}</button><button class='side-row {} function'>{}{all}<small>{total}</small>{}</button><button class='side-row function starred'>{}Favoris<small>{stars}</small></button><h3 class='eyebrow'>Catégories</h3>",icon("globe"),if idx==0{"Tous les pays"}else{"Toutes les langues"},if self.group.is_empty(){"selected"}else{""},icon("grid"),icon("check"),icon("star"));
+            let _=write!(out,"<button class='region'>{}{}</button><button class='side-row {} function'>{}{all}<small>{total}</small>{}</button><button class='side-row function starred'>{}Favoris<small>{stars}</small></button>",icon("globe"),if idx==0{"Tous les pays"}else{"Toutes les langues"},if self.group.is_empty(){"selected"}else{""},icon("grid"),icon("check"),icon("star"));
+            if matches!(idx, 1 | 2) {
+                let _ = write!(
+                    out,
+                    "<button class='side-row function'>{}À reprendre</button>",
+                    icon("clock")
+                );
+            }
+            out.push_str("<h3 class='eyebrow'>Catégories</h3><div>");
+            if crate::locale::english(p.settings.language) {
+                let t = crate::locale::static_labels(&out[at..]);
+                out.truncate(at);
+                out.push_str(&t);
+            }
             for (g, count) in groups {
                 let _ = write!(
                     out,
@@ -585,6 +625,10 @@ impl UI<'_> {
             });
         }
         drop(slot);
+        out.push_str("</div>");
+        if idx == 0 {
+            out.push_str("</div>");
+        }
         let query = if b.query.is_empty() {
             match idx {
                 0 => "Rechercher une chaîne",
@@ -601,12 +645,72 @@ impl UI<'_> {
             2 => "séries",
             _ => "titres",
         };
-        let source = if self.scope == "demo" {
-            " · Catalogue local de démonstration"
+        let count = self.t(count);
+        let query = if b.query.is_empty() {
+            self.t(query)
         } else {
-            ""
+            query
         };
-        let _=write!(out,"</aside><section class='catalog-content'><div class='catalog-top'><div class='title-block'><h1>{title}</h1><small>{} {count}{source}</small></div><label class='catalog-search'>{}<input type='search' placeholder='{}'></label><button class='sign-key'>{}</button><button class='sign-key'>{}</button><button class='sign-key'>{}</button><button class='catalog-axis'>{}<span>{}</span></button><button class='pill catalog-zones'>{}{}</button></div><div class='catalog-banner' {}>",b.matches.len(),icon("search"),escape(query),icon("search"),icon("list"),icon("refresh"),icon("grid"),if p.settings.horizontal{"Horizontal"}else{"Vertical"},icon("layout"),icon("remote"),if idx==0&&!b.matches.is_empty(){"hidden"}else{""});
+        let source = if self.scope == "demo" {
+            format!(" · {}", self.t("Catalogue local de démonstration"))
+        } else {
+            String::new()
+        };
+        use crate::multiple::Tool;
+        let summary = if b.batch.active {
+            format!("{} {}", b.batch.selected.len(), self.t("sélectionnés"))
+        } else {
+            format!("{} {count}{source}", b.matches.len())
+        };
+        let _=write!(out,"</aside><section class='catalog-content'><div class='catalog-top'><div class='title-block'><h1>{title}</h1><small>{summary}</small></div>");
+        for tool in Tool::all(p.child, idx == 0) {
+            let focused = if b.toolbar == Some(tool) {
+                "tv-focus"
+            } else {
+                ""
+            };
+            let label = escape(self.t(tool.label()));
+            match tool {
+                Tool::Query => {
+                    let _=write!(out,"<label class='catalog-search {focused}'>{}<input type='search' placeholder='{}'></label>",icon("search"),escape(query));
+                }
+                Tool::Axis => {
+                    let _ = write!(
+                        out,
+                        "<button class='catalog-axis {focused}'>{}<span>{}</span></button>",
+                        icon("grid"),
+                        self.t(if p.settings.horizontal {
+                            "Horizontal"
+                        } else {
+                            "Vertical"
+                        })
+                    );
+                }
+                _ => {
+                    let glyph = match tool {
+                        Tool::Filters => "search",
+                        Tool::Refresh => "refresh",
+                        _ => "list",
+                    };
+                    let _ = write!(
+                        out,
+                        "<button class='sign-key {focused}' aria-label='{label}'>{}</button>",
+                        icon(glyph)
+                    );
+                }
+            }
+        }
+        let _ = write!(
+            out,
+            "<button class='pill catalog-zones'>{}{}</button></div><div class='catalog-banner' {}>",
+            icon("layout"),
+            icon("remote"),
+            if idx == 0 && !b.matches.is_empty() {
+                "hidden"
+            } else {
+                ""
+            }
+        );
         if let Some(it) = b.current() {
             let syn = if p.settings.spoilers && !p.completed(&it.id) {
                 String::new()
@@ -636,15 +740,9 @@ impl UI<'_> {
             );
         }
         let cols = lanes(b);
-        let _=write!(out,"</div><div class='grid-stage glass'><div class='media-grid {}' style='grid-template-columns:repeat({cols},minmax(0,1fr))!important'>",if channels{"channels"}else{"posters"});
-        let page = cols
-            * if channels && idx == 0 {
-                4
-            } else if channels {
-                3
-            } else {
-                2
-            };
+        let _=write!(out,"</div><div class='grid-stage glass'><div class='media-grid {} continuous-grid' data-catalog-lanes='{cols}'>",if channels{"channels"}else{"posters"});
+        let grid = crate::browse_grid::Grid::new(b, p.settings.horizontal);
+        let page = grid.count();
         let first = b.selected / page * page;
         for (n, &i) in b.matches.iter().enumerate().skip(first).take(page) {
             let it = &b.catalog.items[i];
@@ -658,10 +756,33 @@ impl UI<'_> {
             } else {
                 String::new()
             };
-            let sel = if b.selected == n { "true" } else { "false" };
+            let sel = if b.selected == n && b.toolbar.is_none() {
+                "true"
+            } else {
+                "false"
+            };
+            let pressed = if b.batch.active {
+                format!(" aria-pressed='{}'", b.batch.selected.contains(&i))
+            } else {
+                String::new()
+            };
+            let cell = grid.cell(n);
+            let col = cell % cols;
+            let row = cell / cols;
+            let (width, step, top, height) = if !channels {
+                (13.941, 14.344, 3.215 + 48.393 * row as f64, 45.18)
+            } else if idx == 0 {
+                (19.623, 20.094, 1.29 + 24.675 * row as f64, 23.38)
+            } else {
+                (19.623, 20.094, 1.5 + 33. * row as f64, 31.)
+            };
+            let placement = format!(
+                " style='left:{:.3}%;width:{width}%;top:{top}%;height:{height}%'",
+                col as f64 * step
+            );
             let _ = write!(
                 out,
-                "<button class='media-item {star}' aria-selected='{sel}'>{}",
+                "<button class='media-item {star}' aria-selected='{sel}'{pressed}{placement}>{}",
                 self.cover(it, channels, &num)
             );
             if channels {
@@ -678,7 +799,19 @@ impl UI<'_> {
         out
     }
     fn preferences(&self, source: &str, rows: &[&str], selected: usize) -> String {
-        let mut panel=format!("<section class='workbench settings'><aside class='sidebar glass'><div class='side-title'><div class='screen-navigation'><button class='sign-key'>{}</button><button class='sign-key'>{}</button></div>{}<h2 class='eyebrow'>Réglages</h2></div>",icon("back"),icon("home"),icon("gear"));
+        self.preferences_panel(source, rows, selected, None)
+    }
+    fn preferences_panel(
+        &self,
+        source: &str,
+        rows: &[&str],
+        selected: usize,
+        focused: Option<usize>,
+    ) -> String {
+        let mut panel=format!("<section class='workbench settings'><aside class='sidebar glass'><div class='side-title'><div class='screen-navigation'><button class='sign-key'>{}</button><button class='sign-key'>{}</button></div>{}<h2 class='eyebrow'>Réglages</h2></div>",icon("back"),icon("home"),icon("gear").replace("class='symbol'","class='symbol settings-symbol'"));
+        if crate::locale::english(self.member.settings.language) {
+            panel = crate::locale::static_labels(&panel);
+        }
         for (i, key) in rows.iter().enumerate() {
             let glyph = match *key {
                 "Sources" => "server",
@@ -700,31 +833,49 @@ impl UI<'_> {
             let _ = write!(
                 panel,
                 "<button class='{}'>{}{}{check}</button>",
-                if selected == i { "selected" } else { "" },
+                if selected == i {
+                    if focused.is_none() {
+                        "selected tv-focus"
+                    } else {
+                        "selected"
+                    }
+                } else {
+                    ""
+                },
                 icon(glyph),
-                escape(key)
+                escape(self.t(key))
             );
         }
         let section = rows.get(selected).copied().unwrap_or_default();
         let line = match section {
             "Sources" => "Vos abonnements et vos playlists.",
-            "Apparence" => "Fonds, thème et sélection.",
-            "Graphismes" => "Qualité d’affichage et fluidité.",
-            "Dock" => "Emplacement, loupe et dossiers.",
-            "Télécommande" => "Touches de navigation et de lecture.",
-            "Vidéo" => "Lecteur, synchronisation et lecture continue.",
-            "Réseau" => "Mémoire tampon et actualisation des listes.",
-            "Audio et sous-titres" => "Langues, volume et décalage.",
-            "Bibliothèque" => "Collection, sauvegarde et historique.",
-            "Profils" => "Profils locaux et contrôle parental.",
-            _ => "Compteurs de lecture et état du décodeur.",
+            "Apparence" => "Studio, image du titre, thème, couleurs des écrans et fiches.",
+            "Graphismes" => "Qualité et réglages graphiques de l’appareil.",
+            "Dock" => "Emplacement, loupe, icônes, raccourcis et dossiers.",
+            "Télécommande" => "Profils, détection et affectation des touches.",
+            "Vidéo" => "Moteur de lecture et déplacements dans la vidéo.",
+            "Réseau" => "Compromis entre zapping et stabilité.",
+            "Audio et sous-titres" => "Pistes du média en cours et volume.",
+            "Bibliothèque" => "Historique de lecture et confidentialité.",
+            "Profils" => "Bibliothèque personnelle.",
+            _ => "État du lecteur, sans adresse ni mot de passe.",
         };
-        let _=write!(panel,"<small class='version'>Dock IPTV Rust 0.2.3</small></aside><section class='settings-panel glass'><header class='settings-heading'><h1>{}</h1><p>{line}</p></header>",escape(section));
+        let line = self.t(line);
+        let _=write!(panel,"<small class='version'>Dock IPTV 0.2.4 (6)</small></aside><section class='settings-panel glass'><header class='settings-heading'><h1>{}</h1><p>{line}</p></header>",escape(self.t(section)));
+        let mut cards = String::new();
+        if preferences::cards(&mut cards, section, &self.member.settings, focused) {
+            if crate::locale::english(self.member.settings.language) {
+                cards = crate::locale::static_labels(&cards);
+            }
+            panel.push_str(&cards);
+            panel.push_str("</section></section>");
+            return panel;
+        }
         if section == "Sources" {
             let items = &self.browser.catalog.items;
             if !items.is_empty() {
                 let count = |kind| items.iter().filter(|i| i.kind == kind).count();
-                let _=write!(panel,"<div class='source-row active-source'>{}<div><strong>{}</strong> <span class='badge cyan'>ACTIVE</span><small>{} chaînes · {} films · {} série(s)</small></div><span class='captioned-key'><button class='sign-key'>{}</button><span class='key-caption'>Actualiser</span></span><button class='sign-key'>{}</button></div>",icon("file"),escape(source),count(Kind::Live),count(Kind::Movie),count(Kind::Series),icon("refresh"),icon("trash"));
+                let _=write!(panel,"<div class='source-row active-source'>{}<div><strong>{}</strong> <span class='badge cyan'>ACTIVE</span><small>{}{} chaînes · {} films · {} série{}</small></div><span class='captioned-key'><button class='sign-key'>{}</button><span class='key-caption'>Actualiser</span></span><button class='sign-key'>{}</button></div>",icon("file"),escape(source),if self.scope=="demo"{"Fichier M3U · "}else{""},count(Kind::Live),count(Kind::Movie),count(Kind::Series),if count(Kind::Series)>1{"s"}else{""},icon("refresh"),icon("trash"));
             }
             let _=write!(panel,"<button class='source-row add-source'>{}<span><strong>Ajouter une source</strong><small>Xtream Codes, lien M3U ou fichier M3U</small></span>{}</button><small class='note'>Les identifiants restent sur cet appareil, dans le stockage choisi pour chaque source.</small>",icon("plus"),icon("next"));
         } else {
@@ -732,7 +883,7 @@ impl UI<'_> {
                 panel,
                 "<button class='source-row add-source'>{}<strong>Ouvrir {}</strong>{}</button>",
                 icon("gear"),
-                escape(section),
+                escape(self.t(section)),
                 icon("next")
             );
         }
@@ -741,7 +892,13 @@ impl UI<'_> {
     }
     pub fn render(&self, screen: Screen) -> String {
         let s = &self.member.settings;
-        let (room,home,focus,content)=match screen{
+        let english = crate::locale::english(s.language);
+        let locale = if english { "en" } else { "fr" };
+        let translatable = matches!(
+            &screen,
+            Screen::Source(..) | Screen::Welcome(..) | Screen::Focused(..) | Screen::Loading(..)
+        );
+        let (room,home,focus,mut content)=match screen{
        Screen::Welcome(f)=>("accueil","room-home is-welcome",f,intro(f.is_none())),
        Screen::Home(i,source,clock,shelf)=>("accueil","room-home",Some(i),self.home(i,source,clock,shelf)),
        Screen::Fan(i,source,clock,rows,sel)=>("accueil","room-home",Some(i),self.fan(i,source,clock,rows,sel)),
@@ -755,37 +912,15 @@ impl UI<'_> {
        Screen::Episodes(series)=>("series","",None,self.episodes(series)),
        Screen::Catalog=>(if self.folder.is_some(){"favoris"}else{ROOMS[room(self.browser)].0},"",None,self.catalog()),
        Screen::Preferences(source,rows,selected)=>("reglages","",None,self.preferences(source,rows,selected)),
-       Screen::Settings(title,subtitle,rows,selected,hint)=>("reglages","",None,settings(title,subtitle,rows,selected,hint)),
-       Screen::Details(title,subtitle,rows,selected,hint,metadata)=>{
-          let mut panel=format!("<div id='details' data-layout='film'><div class='detail-top'><button class='sign-key'>{}</button><button class='sign-key'>{}</button><span class='badge orange'>{}</span></div><section class='detail-copy'><h1>{}</h1><div class='tags'>",icon("back"),icon("ellipsis"),ROOMS[room(self.browser)].2,escape(title));
-          let sample=self.browser.current().is_some_and(|it|it.id.starts_with("demo-film-"));
-          let tags=if sample{"2011 · 1 h 48 · Aventure · Drame"}else{subtitle};
-          for tag in tags.split(['·','•']).filter(|x|!x.trim().is_empty()){let _=write!(panel,"<span class='badge'>{}</span>",escape(tag.trim()));}
-          panel.push_str("</div><div class='inline film-actions'><div class='detail-primary-actions'>");
-          for (n,row) in rows.iter().enumerate(){
-             let glyph=if row.contains("favori"){"star"}else if row.starts_with("Synopsis"){"list"}else if row.starts_with("Rechercher"){"search"}else if row.starts_with("Bande"){"playbox"}else if row.contains("vu"){"checked"}else if row.starts_with("Lire")||row.starts_with("Reprendre")||row.starts_with("Regarder"){"play"}else if row.ends_with("dock"){"layout"}else if row.starts_with("Ranger"){"folder"}else if row.starts_with("Masquer"){"eye"}else if row.starts_with("Corriger"){"pencil"}else if row.starts_with("Réglages"){"gear"}else if row.starts_with("Filtrer"){"search"}else{"ellipsis"};
-             let cls=if n==selected{"tv-focus"}else if glyph=="star"{"favorite-control"}else{""};
-             let _=write!(panel,"<button class='sign-key {cls}' aria-label='{}'>{}</button>",escape(row),icon(glyph));
-          }
-          let chosen=rows.get(selected).copied().unwrap_or_default();
-          let _=write!(panel,"</div></div><small class='tv-action-name'>{}</small><section class='film-synopsis'><h3 class='eyebrow'>Synopsis</h3><p>{}</p></section></section>",escape(chosen),escape(hint));
-          if let Some(item)=self.browser.current(){let _=write!(panel,"<div class='detail-poster'>{}</div>",self.cover(item,false,""));}
-          if sample{panel.push_str("<div class='tv-credits'><span>Réalisation    Alexandre Laurent</span>   ·   <span>Production    Marion Dumas</span>   ·   Camille Morel    ·    Gabriel Martin    ·    Louise Perrin</div>");}
-          if !sample{
-              if let Some(info)=metadata{
-                  panel.push_str("<section class='credits'>");
-                  for (label,text) in [("Titre original",&info.original_title),("Réalisation",&info.director),("Distribution",&info.cast)]{
-                      if !text.trim().is_empty() && text!=title{
-                          let _=write!(panel,"<p><span class='eyebrow'>{label}</span> {}</p>",escape(text));
-                      }
-                  }
-                  panel.push_str("</section>");
-              }
-          }
-          panel.push_str("</div>");
-          (ROOMS[room(self.browser)].0,"",None,panel)
+       Screen::Focused(title,index)=>{
+           let rows=["Sources","Apparence","Graphismes","Dock","Télécommande","Vidéo","Réseau","Audio et sous-titres","Bibliothèque","Profils","Diagnostic"];
+           let current=rows.iter().position(|k|*k==title).unwrap_or_default();
+           ("reglages","",None,self.preferences_panel("",&rows,current,Some(index)))
        }
-       Screen::Source(format,sel)=>("reglages","",None,source_form(format,sel)),
+       Screen::Settings(title,subtitle,rows,selected,hint)=>("reglages","",None,settings(title,subtitle,rows,selected,hint)),
+       Screen::Details(title,subtitle,rows,selected,hint,metadata)=>(ROOMS[room(self.browser)].0,"",None,self.film(title,subtitle,rows,selected,hint,metadata)),
+       Screen::Source(format,sel)=>("reglages","",None,source_form(format,sel,None)),
+       Screen::Options(format,sel,options)=>("reglages","",None,source_form(format,sel,Some(options))),
        Screen::Loading(status)=>("accueil","",None,format!("<section class='welcome'><div class='list-panel glass'><h2>{}</h2><progress></progress><p>Retour   Annuler le chargement</p></div></section>",escape(status))),
        Screen::Typing(title,input,e)=>{
           let mut keyboard=format!("<section class='welcome'><div class='glass tv-typing'><h2>{}</h2><p>{}</p>",escape(title),escape(input));
@@ -796,6 +931,9 @@ impl UI<'_> {
           ("reglages","",None,keyboard)
        }
     };
+        if english && translatable {
+            content = crate::locale::static_labels(&content);
+        }
         let default = ROOMS
             .iter()
             .find(|r| r.0 == room)
@@ -857,9 +995,9 @@ impl UI<'_> {
         let dock = if home.is_empty() && !s.dock_visible && !quick {
             String::new()
         } else {
-            self.dock(focus, !home.is_empty(), room)
+            self.dock(focus, !home.is_empty())
         };
-        let quality = ["quality", "balanced", "fluid"][s.quality.min(2) as usize];
+        let quality = ["quality", "balanced", "fluid"][s.level() as usize];
         let glass = if s.glass { "on" } else { "off" };
         let visible = if s.dock_visible || quick { "on" } else { "off" };
         let position = match s.dock_side {
@@ -873,7 +1011,7 @@ impl UI<'_> {
         let selection = COLORS[s.selection.min(7) as usize];
         let motion = if s.no_motion { "off" } else { "on" };
         let high = if s.contrast { "tv-high" } else { "" };
-        format!("<!doctype html><html lang='fr'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'><meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; style-src file: 'unsafe-inline'; img-src file: data:; form-action 'none'\"><link rel='stylesheet' href='style.css'><style>{}</style></head><body data-quality='{quality}' data-motion='{motion}' data-glass='{glass}' data-theme='{theme}' data-selection='{selection}' data-dock='{visible}' data-dock-position='{position}' data-magnify='{magnify}' data-focus-look='{look}' data-space='{room}' class='android-tv tv-remote {home} {pack} {high} {overlay}' style='{style}'><div id='wall' aria-hidden='true'><img src='assets/{dir}/{wall}.jpg'></div><div id='shade' aria-hidden='true'></div><main id='main'>{content}</main>{dock}{note}</body></html>",include_str!("tv.css"))
+        format!("<!doctype html><html lang='{locale}'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'><meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; style-src file: 'unsafe-inline'; img-src file: data:; form-action 'none'\"><link rel='stylesheet' href='style.css'><style>{}</style></head><body data-quality='{quality}' data-motion='{motion}' data-glass='{glass}' data-theme='{theme}' data-selection='{selection}' data-dock='{visible}' data-dock-position='{position}' data-magnify='{magnify}' data-focus-look='{look}' data-space='{room}' class='android-tv tv-remote {home} {pack} {high} {overlay}' style='{style}'><div id='wall' aria-hidden='true'><img src='assets/{dir}/{wall}.jpg'></div><div id='shade' aria-hidden='true'></div><main id='main'>{content}</main>{dock}{note}</body></html>",include_str!("tv.css"))
     }
 }
 fn escape_url(s: &str) -> &str {
@@ -910,8 +1048,8 @@ fn buttons(rows: &[&str], selected: usize) -> String {
     out.push_str("</div>");
     out
 }
-fn source_form(mode: usize, sel: usize) -> String {
-    let mut value=format!("<section class='source-layout'><section class='source-intro'>{}<h1 id='source-heading'>Charger une liste</h1><p>Connectez votre propre abonnement ou playlist IPTV.</p><div class='eyebrow'>Type de source</div><div class='switch' aria-label='Type de source'>",icon("server"));
+fn source_form(mode: usize, sel: usize, options: Option<&crate::cache::SourceOptions>) -> String {
+    let mut value=format!("<dialog open id='source-dialog' class='sheet full'><section class='source-layout'><section class='source-intro'>{}<h1 id='source-heading'>Charger une liste</h1><p>Connectez votre propre abonnement ou playlist IPTV.</p><div class='eyebrow'>Type de source</div><div class='switch' aria-label='Type de source'>",icon("server"));
     for (i, key) in ["Xtream Codes", "URL M3U", "Fichier M3U"]
         .iter()
         .enumerate()
@@ -920,7 +1058,7 @@ fn source_form(mode: usize, sel: usize) -> String {
             value,
             "<button type='button' aria-pressed='{}' class='{}'>{key}</button>",
             mode == i,
-            if i == mode && sel == 0 {
+            if i == mode && sel == 0 && options.is_none() {
                 "tv-focus"
             } else {
                 ""
@@ -929,29 +1067,46 @@ fn source_form(mode: usize, sel: usize) -> String {
     }
     value.push_str("</div><small>Les identifiants restent sur cet appareil, dans le stockage choisi pour chaque source.</small></section><form id='source-form' class='glass'>");
     value.push_str(match mode{
-    0=>"<fieldset data-panel='xtream'><label>Serveur</label><input placeholder='https://serveur.exemple:port'><small>Adresse complète, avec le port si nécessaire. Sans protocole : HTTPS.</small><label>Identifiant</label><input placeholder='Votre identifiant'><label>Mot de passe</label><input placeholder='Votre mot de passe'></fieldset>",
-    1=>"<fieldset data-panel='url'><label>Adresse de la liste</label><input placeholder='https://serveur.exemple/liste.m3u'></fieldset>",
-    _=>"<fieldset data-panel='file'><label>Fichier M3U</label><p>Choisissez une liste sur cet appareil ou sur une clé USB.</p></fieldset>",
+    0=>"<fieldset data-panel='xtream'><label>Serveur</label><input placeholder='https://serveur.exemple:port'><small>Adresse complète, avec le port si nécessaire. Sans protocole : HTTPS.</small><label>Identifiant</label><input placeholder='Votre identifiant'><label>Mot de passe</label><div class='inline'><input type='password' placeholder='Votre mot de passe'><button aria-label='Afficher le mot de passe'>{eye}</button></div></fieldset>",
+    1=>"<fieldset data-panel='url'><label>Adresse de la playlist</label><input placeholder='https://serveur.exemple/liste.m3u'></fieldset>",
+    _=>"<fieldset data-panel='file'><label>Fichier M3U</label><input type='file' aria-label='Choisir un fichier'></fieldset>",
  });
     value.push_str("<div class='source-actions'>");
-    let action = match mode {
-        0 => "Saisir le compte",
-        1 => "Saisir le lien",
-        _ => "Choisir un fichier",
-    };
-    for (n, title) in [action, "Coller", "Démo", "Annuler"].iter().enumerate() {
-        let _ = write!(
-            value,
-            "<button class='{}' type='button'>{}</button>",
-            if sel == n { "tv-focus" } else { "" },
-            title
-        );
+    value = value.replace("{eye}", &icon("eye"));
+    for (n, title, key, sign) in [
+        (1, "Vérifier et ajouter", "confirm", "check"),
+        (2, "Annuler", "cancel", "close"),
+    ] {
+        let focus = if options.is_none() && sel == n {
+            "tv-focus"
+        } else {
+            ""
+        };
+        let _=write!(value,"<span class='captioned-key'><button class='action-{key} sign-key {focus}' type='button' aria-label='{title}'>{}</button><label class='key-caption'>{title}</label></span>",icon(sign));
     }
-    value.push_str("</div><small>← →   Type de source     ↑ ↓   Action     OK   Valider</small></form></section>");
+    let focus = if options.is_none() && sel == 3 {
+        "tv-focus"
+    } else {
+        ""
+    };
+    let _ = write!(
+        value,
+        "</div><details id='source-options' {}><summary class='{focus}'>Options</summary>",
+        if options.is_some() { "open" } else { "" }
+    );
+    if let Some(o) = options {
+        let focus = |i| if sel == i { "tv-focus" } else { "" };
+        let _=write!(value,"<label>Nom de la source (facultatif)</label><input class='{}' placeholder='Ex. Mon abonnement' value='{}'>",focus(0),escape(&o.name));
+        if mode == 0 {
+            let _=write!(value,"<label>Format TV</label><select class='{}'><option>HLS (.m3u8) — recommandé</option><option {}>MPEG-TS (.ts)</option></select>",focus(1),if o.mpeg{"selected"}else{""});
+        }
+        let _=write!(value,"<label class='{}'><input id='remember-source' type='checkbox' {}> Mémoriser la source sur cet appareil</label>",focus(if mode==0{2}else{1}),if o.volatile{""}else{"checked"});
+    }
+    value.push_str("</details></form></section></dialog>");
     value
 }
 fn settings(title: &str, subtitle: &str, rows: &[&str], selected: usize, hint: &str) -> String {
-    let mut panel=format!("<section class='workbench settings'><aside class='sidebar glass'><div class='side-title'><div class='screen-navigation'><button class='sign-key'>{}</button><button class='sign-key'>{}</button></div>{}<h2 class='eyebrow'>Réglages</h2></div>",icon("back"),icon("home"),icon("gear"));
+    let mut panel=format!("<section class='workbench settings'><aside class='sidebar glass'><div class='side-title'><div class='screen-navigation'><button class='sign-key'>{}</button><button class='sign-key'>{}</button></div>{}<h2 class='eyebrow'>Réglages</h2></div>",icon("back"),icon("home"),icon("gear").replace("class='symbol'","class='symbol settings-symbol'"));
     for (n, row) in rows.iter().enumerate() {
         let _ = write!(
             panel,
@@ -961,7 +1116,7 @@ fn settings(title: &str, subtitle: &str, rows: &[&str], selected: usize, hint: &
             escape(row)
         );
     }
-    let _=write!(panel,"<small class='version'>Dock IPTV Rust 0.2.3</small></aside><section class='tv-choices glass'><h1>{}</h1><p class='eyebrow'>{}</p>{}<small>{}</small></section></section>",escape(title),escape(subtitle),buttons(rows,selected),escape(hint));
+    let _=write!(panel,"<small class='version'>Dock IPTV Rust 0.2.4</small></aside><section class='tv-choices glass'><h1>{}</h1><p class='eyebrow'>{}</p>{}<small>{}</small></section></section>",escape(title),escape(subtitle),buttons(rows,selected),escape(hint));
     panel
 }
 #[cfg(test)]

@@ -107,10 +107,16 @@ impl Dock {
                         p.rect_filled(glyph,6,color.gamma_multiply(0.25));
                         if let Some(t)=self.desk.art.symbol(ui.ctx(),icon){art::paint(p,glyph.shrink(5.*u),t,false)}
                         p.text(r.left_center()+egui::vec2(53.*u,0.),egui::Align2::LEFT_CENTER,self.desk.t(title),chrome::bold(20.*u),Color::WHITE);
+                        if self.desk.settings==n {
+                            if let Some(t)=self.desk.art.symbol(ui.ctx(),10){
+                                art::paint(p,egui::Rect::from_center_size(r.right_center()-egui::vec2(17.*u,0.),Vec2::splat(14.*u)),t,false)
+                            }
+                        }
                         if resp.clicked(){self.desk.settings=n;}
                     }
                 });
-                ui.separator();self.profile_menu(ui);
+                ui.add_space((ui.available_height()-44.*u).max(0.));
+                ui.label(RichText::new(concat!("Dock IPTV ",env!("CARGO_PKG_VERSION"))).size(18.*u).color(Color::LIGHT_GRAY));
             });
             if self.desk.space!=6{return}
             ui.add_space(22.*u);
@@ -139,7 +145,7 @@ impl Dock {
                     if n==1&&!child{
                         ui.add_space(9.*u);
                         ui.horizontal_top(|ui|{
-                            ui.add_space(23.*u);
+                            ui.add_space(34.*u);
                             ui.vertical(|ui|{
                                 ui.set_width((ui.available_width()-85.*u).max(280.*u));
                                 self.appearance(ui);
@@ -177,14 +183,6 @@ impl Dock {
                                 });
                                 ui.label(if home.english {"Applies to movie and series backgrounds."}else{"Pour le fond des films et des séries du catalogue."});
                                 ui.checkbox(&mut self.desk.show_titles,"Titres sous les jaquettes");
-                ui.add_space(12.);
-                ui.heading(if home.english {"3D cases"}else{"Boîtiers 3D"});
-                ui.horizontal_wrapped(|ui|{
-                    for (n,title) in [if home.english{"By release year"}else{"Selon l’année"},"DVD","VHS"].into_iter().enumerate(){
-                        persist|=ui.selectable_value(&mut home.case_format,n,title).changed();
-                    }
-                });
-                persist|=ui.checkbox(&mut home.collector,if home.english{"Collector’s edition"}else{"Édition collector"}).changed();
                             }
                             8=>{
                                 ui.checkbox(&mut self.desk.home.remote,"Télécommande à l’écran");ui.heading("Retour");
@@ -315,31 +313,6 @@ impl Dock {
         let u = chrome::unit(ui.ctx().screen_rect().size());
         let h = &mut self.desk.home;
         if self.desk.settings == 2 {
-            ui.heading("Style du dock");
-            ui.horizontal_wrapped(|ui| {
-                ui.selectable_value(&mut h.liquid_glass, false, "Thème d’origine");
-                ui.selectable_value(&mut h.liquid_glass, true, "Liquid Glass");
-            });
-            if h.liquid_glass {
-                if h.liquid_size == 0 {
-                    h.liquid_size = 100;
-                }
-                ui.add(
-                    egui::Slider::new(&mut h.liquid_size, 80..=145)
-                        .suffix(" %")
-                        .text("Taille du dock"),
-                );
-                ui.checkbox(
-                    &mut h.liquid_full_edge,
-                    if h.english {
-                        "Extend glass to both ends"
-                    } else {
-                        "Étendre le verre sur tout le bord"
-                    },
-                );
-                ui.label("Une barre en verre, des icônes sombres et une loupe qui suit le pointeur. Le point marque la rubrique ouverte.");
-            }
-            ui.add_space(12. * u);
             ui.heading("Disposition du dock");
             ui.horizontal(|ui| {
                 for (i, name) in ["Bas", "Haut", "Gauche", "Droite"].iter().enumerate() {
@@ -348,12 +321,15 @@ impl Dock {
             });
             ui.checkbox(&mut h.hide_bar, "Masquer le dock hors de l’accueil");
             ui.checkbox(&mut h.recent_off, "Masquer les titres récents");
-            let zoom = if h.liquid_glass {
-                h.liquid_zoom.get_or_insert(3)
-            } else {
-                &mut h.zoom
-            };
-            ui.add(egui::Slider::new(zoom, 0..=4).text("Agrandissement au survol"));
+            ui.heading("Agrandissement au survol");
+            ui.horizontal_wrapped(|ui| {
+                for (i, label) in ["Aucun", "Léger", "Normal", "Fort", "Maximal"]
+                    .into_iter()
+                    .enumerate()
+                {
+                    ui.selectable_value(&mut h.zoom, i, label);
+                }
+            });
             ui.horizontal(|ui| {
                 ui.selectable_value(&mut h.focus, 0, "Contour");
                 ui.selectable_value(&mut h.focus, 1, "Halo");
@@ -447,10 +423,10 @@ impl Dock {
                     "Thème",
                     "L’apparence du dock et des fenêtres, sur tous les écrans ou écran par écran.",
                 );
-                if choice(ui, "Studio d’apparence  ›", false) {
+                if choice(ui, "⤢   Essayer en plein écran", false) {
                     self.studio.begin(h, true);
                 }
-                ui.checkbox(&mut h.remote, "Télécommande à l’écran");
+
                 ui.label(RichText::new("Le thème habille").size(23. * u));
                 ui.horizontal_wrapped(|ui| {
                     for (idx, name) in [

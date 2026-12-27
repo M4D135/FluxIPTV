@@ -54,10 +54,21 @@ impl Catalogue {
                 .and_then(|http| dock_core::load_with(src, |u| http.fetch(u))),
         }
         .map_err(|_| OFFLINE.to_string())?;
+        if header.mpeg {
+            for item in &mut catalog.items {
+                if let Some(ts) = network::transport_stream(&header.source, item) {
+                    item.url = ts;
+                }
+            }
+        }
         if let Some(url) = &header.guide {
             catalog.guide_url = Some(url.clone());
         }
         let mut batch = Self::index(header, slot, catalog, member)?;
+        if batch.header.volatile {
+            batch.stored = false;
+            return Ok(batch);
+        }
         batch.draft = cache::prepare(dir, slot, &batch.header, &batch.browser.catalog, vault).ok();
         batch.stored = batch.draft.is_some();
         Ok(batch)

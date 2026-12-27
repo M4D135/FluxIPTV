@@ -16,11 +16,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let mut error = 0u64;
         let mut same = 0u64;
         let mut changed = 0u64;
-        for (x, y) in a.pixels().zip(b.pixels()) {
+        // In addition to whole-screen metrics, measure the entire bottom
+        // quarter to detect a changed dock even against a matching backdrop.
+        let mut bottom_sum = 0u64;
+        let first_row = 3 * h / 4;
+        for (i, (x, y)) in a.pixels().zip(b.pixels()).enumerate() {
             let mut max = 0;
             for k in 0..3 {
                 let d = u64::from(x[k].abs_diff(y[k]));
                 sum += d;
+                if i >= first_row as usize * w as usize {
+                    bottom_sum += d;
+                }
                 max = max.max(d);
                 error += d * d;
             }
@@ -40,7 +47,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .to_string_lossy()
                 .to_string()
         };
-        rows.push(serde_json::json!({"reference":name(&left),"rust":name(&right),"width":w,"height":h,"pixels":count,"identical":same,"any_channel_delta_over_32":changed,"rgb_mae":sum as f64/n,"rgb_rmse":(error as f64/n).sqrt()}));
+        rows.push(serde_json::json!({"reference":name(&left),"rust":name(&right),"width":w,"height":h,"pixels":count,"identical":same,"any_channel_delta_over_32":changed,"rgb_mae":sum as f64/n,"rgb_rmse":(error as f64/n).sqrt(),"bottom_quarter_mae":bottom_sum as f64/(3.*w as f64*(h-first_row) as f64)}));
     }
     serde_json::to_writer_pretty(io::stdout(), &rows)?;
     Ok(())

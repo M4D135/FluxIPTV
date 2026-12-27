@@ -13,7 +13,7 @@ pub fn bold(size: f32) -> FontId {
 pub fn color(dest: usize) -> Color {
     match dest {
         1 => Color::from_rgb(74, 203, 244),
-        2 => Color::from_rgb(255, 159, 12),
+        2 => Color::from_rgb(255, 136, 44),
         3 => Color::from_rgb(188, 82, 220),
         4 => Color::from_rgb(77, 219, 184),
         5 => Color::from_rgb(255, 216, 20),
@@ -119,7 +119,7 @@ pub fn tile(p: &egui::Painter, r: Rect, round: u8, col: Color, focus: bool, them
         Stroke::new(1., Color::from_white_alpha(if focus { 154 } else { 93 })),
         StrokeKind::Inside,
     );
-    if focus {
+    if focus && theme != 0 {
         p.rect_stroke(
             r.expand(1.),
             round,
@@ -212,7 +212,7 @@ impl Dock {
             pos(x, y),
             Align2::LEFT_CENTER,
             "D O C K  I P T V",
-            bold(19.5 * u),
+            bold(20. * u),
             Color::WHITE,
         );
         p.rect_filled(
@@ -293,10 +293,10 @@ impl Dock {
         }) * u
             + ((r.height() - 1195. * u) * 0.4).max(0.);
         p.text(
-            pos(x, top),
+            pos(x, top - 4. * u),
             Align2::LEFT_TOP,
             current.map_or(title, |it| self.desk.person.caption(it)),
-            bold(if current.is_some() { 46. * u } else { 54. * u }),
+            bold(if current.is_some() { 46. * u } else { 56. * u }),
             Color::WHITE,
         );
         p.text(
@@ -306,20 +306,9 @@ impl Dock {
             FontId::proportional(23. * u),
             Color::from_white_alpha(223),
         );
-        let heading = self
-            .desk
-            .featured_labels
-            .get(dest)
-            .copied()
-            .unwrap_or_default();
-        p.text(
-            pos(x, top + 132. * u),
-            Align2::LEFT_TOP,
-            self.desk.t(heading),
-            bold(21. * u),
-            Color::WHITE,
-        );
-        let two = dest == 1 && cover >= 392. * u;
+        let headings = self.desk.featured_groups[dest].clone();
+        let two = dest == 1 && (cover - 26. * u) * 0.5 - 50. * u >= 250. * u * 9. / 16.;
+        self.desk.channel_lines = if two { 2 } else { 1 };
         let h = if two {
             (cover - 26. * u) * 0.5
         } else if dest == 1 {
@@ -333,49 +322,77 @@ impl Dock {
             h * 2. / 3.
         };
         let rows = if two { 2 } else { 1 };
-        let cols = if dest == 1 { 4 } else { 12 };
+
         let mut open = None;
         let mut highlight = None;
-        ui.add_space((top + 178. * u - ui.cursor().min.y).max(0.));
-        ui.horizontal(|ui| {
-            ui.add_space((x - ui.cursor().min.x).max(0.));
-            egui::ScrollArea::horizontal()
-                .id_salt(("featured", dest))
-                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-                .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing = Vec2::splat(26. * u);
-                    ui.vertical(|ui| {
-                        for y in 0..rows {
-                            ui.horizontal(|ui| {
-                                for &i in row.iter().skip(y * cols).take(cols) {
-                                    let (rect, resp) = ui.allocate_exact_size(
-                                        egui::vec2(w, h),
-                                        egui::Sense::click(),
-                                    );
-                                    if !self.desk.bar && self.desk.home_focus == Some(i) {
-                                        ui.scroll_to_rect(rect, None);
-                                    }
-                                    if !ui.is_rect_visible(rect) {
-                                        continue;
-                                    }
-                                    let active = resp.hovered()
-                                        || !self.desk.bar && self.desk.home_focus == Some(i);
-                                    self.sleeve(ui, i, rect, active, None);
-                                    if resp.hovered() {
-                                        highlight = Some(i)
-                                    }
-                                    if resp.clicked() {
-                                        open = Some(i)
-                                    }
-                                    if resp.secondary_clicked() {
-                                        self.organise(i)
-                                    }
+        let shelf = Rect::from_min_max(pos(x, top + 127. * u), r.right_bottom());
+        ui.scope_builder(
+            egui::UiBuilder::new()
+                .max_rect(shelf)
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+            |ui| {
+                ui.set_clip_rect(shelf);
+                egui::ScrollArea::horizontal()
+                    .id_salt(("featured", dest))
+                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+                    .show(ui, |ui| {
+                        ui.spacing_mut().item_spacing = Vec2::splat(54. * u);
+                        ui.horizontal_top(|ui| {
+                            for (g, (start, heading)) in headings.iter().enumerate() {
+                                let end = headings.get(g + 1).map_or(row.len(), |group| group.0);
+                                let items = &row[*start..end];
+                                let cols = items.len().div_ceil(rows);
+                                if cols == 0 {
+                                    continue;
                                 }
-                            });
-                        }
+                                ui.vertical(|ui| {
+                                    ui.set_width(cols as f32 * (w + 26. * u) - 26. * u);
+                                    ui.spacing_mut().item_spacing = Vec2::ZERO;
+                                    let r = ui.allocate_space(egui::vec2(w, 52. * u)).1;
+                                    ui.painter().text(
+                                        r.left_top() + egui::vec2(0., 2. * u),
+                                        Align2::LEFT_TOP,
+                                        self.desk.t(heading),
+                                        bold(21. * u),
+                                        Color::from_white_alpha(235),
+                                    );
+                                    ui.spacing_mut().item_spacing = Vec2::splat(26. * u);
+                                    for y in 0..rows {
+                                        ui.horizontal(|ui| {
+                                            for &i in items.iter().skip(y * cols).take(cols) {
+                                                let (rect, resp) = ui.allocate_exact_size(
+                                                    egui::vec2(w, h),
+                                                    egui::Sense::click(),
+                                                );
+                                                if !self.desk.bar && self.desk.home_focus == Some(i)
+                                                {
+                                                    ui.scroll_to_rect(rect, None);
+                                                }
+                                                if !ui.is_rect_visible(rect) {
+                                                    continue;
+                                                }
+                                                let active = resp.hovered()
+                                                    || !self.desk.bar
+                                                        && self.desk.home_focus == Some(i);
+                                                self.sleeve(ui, i, rect, active, None);
+                                                if resp.hovered() {
+                                                    highlight = Some(i)
+                                                }
+                                                if resp.clicked() {
+                                                    open = Some(i)
+                                                }
+                                                if resp.secondary_clicked() {
+                                                    self.organise(i)
+                                                }
+                                            }
+                                        });
+                                    }
+                                });
+                            }
+                        });
                     });
-                });
-        });
+            },
+        );
         if self.desk.bar {
             self.desk.home_focus = highlight
         }
@@ -502,9 +519,11 @@ impl Dock {
             );
         }
         if self.lib.favorites.contains(&item.id) {
+            let at = image.right_top() + egui::vec2(-27., 27.) * u;
+            p.circle_filled(at, 17. * u, Color::from_black_alpha(185));
             p.text(
-                image.right_top() - egui::vec2(6., -4.),
-                Align2::RIGHT_TOP,
+                at,
+                Align2::CENTER_CENTER,
                 "★",
                 FontId::proportional(21. * u),
                 Color::GOLD,
@@ -738,7 +757,7 @@ impl Dock {
                                 r.left_center() + egui::vec2(43. * u, 0.),
                                 Align2::LEFT_CENTER,
                                 label,
-                                bold(19.5 * u),
+                                bold(20. * u),
                                 text,
                             );
                             let suffix = if active { " ✓" } else { "" };
@@ -1367,4 +1386,76 @@ impl Dock {
             self.filter()
         }
     }
+}
+
+/// Artwork and key sizes shared by the controls of the film sheet.
+pub fn detail_key(
+    ui: &mut Ui,
+    art: &mut art::Art,
+    n: usize,
+    label: &str,
+    tint: Color,
+    enabled: bool,
+) -> bool {
+    let u = unit(ui.ctx().screen_rect().size());
+    let size = egui::vec2(if n == 11 { 63. } else { 48. }, 64.) * u;
+    let (r, response) = ui.allocate_exact_size(
+        size,
+        if enabled {
+            egui::Sense::click()
+        } else {
+            egui::Sense::hover()
+        },
+    );
+    let p = ui.painter();
+    let hot = enabled && (response.hovered() || response.has_focus());
+    let bg = if n == 11 {
+        Color::from_rgb(201, 15, 28)
+    } else if hot {
+        Color::from_white_alpha(42)
+    } else {
+        Color::from_black_alpha(65)
+    };
+    p.rect_filled(r, 13. * u, bg);
+    p.rect_stroke(
+        r,
+        13. * u,
+        Stroke::new(
+            if hot { 2. } else { 1. },
+            Color::from_white_alpha(if hot {
+                240
+            } else if n == 11 {
+                168
+            } else {
+                50
+            }),
+        ),
+        StrokeKind::Inside,
+    );
+    let col = if enabled {
+        tint
+    } else {
+        tint.gamma_multiply(0.42)
+    };
+    if let Some((id, size)) = art.symbol(ui.ctx(), n) {
+        let bounds = Rect::from_center_size(r.center(), size * (25. * u / size.max_elem()));
+        p.image(
+            id,
+            bounds,
+            Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)),
+            col,
+        );
+    } else {
+        let text = match n {
+            7 => "‹",
+            11 => "▶",
+            35 => "☆",
+            5 => "★",
+            72 => "☰",
+            26 => "▷",
+            _ => "▥",
+        };
+        p.text(r.center(), Align2::CENTER_CENTER, text, bold(24. * u), col);
+    }
+    response.on_hover_text(label).clicked() && enabled
 }

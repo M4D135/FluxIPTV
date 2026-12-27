@@ -29,6 +29,16 @@ pub struct Header {
     pub source: Source,
     pub guide: Option<String>,
     pub saved: u64,
+    #[serde(default)]
+    pub mpeg: bool,
+    #[serde(skip)]
+    pub volatile: bool,
+}
+#[derive(Default)]
+pub struct SourceOptions {
+    pub name: String,
+    pub mpeg: bool,
+    pub volatile: bool,
 }
 
 pub fn invalid() -> io::Error {
@@ -315,3 +325,39 @@ pub fn restore(dir: &Path, slot: u8, vault: &mut impl Vault) -> io::Result<(Head
 #[cfg(test)]
 #[path = "../tests/unit/cache.rs"]
 mod tests;
+
+/// Re-entering an Xtream login can renew its password. Search only existing
+/// envelopes, in the import worker; an unreadable slot is never considered
+/// free. Keep a custom guide attached to the same account. Do not copy
+/// grants or bookmarks across different users or different servers.
+pub fn incoming(
+    dir: &Path,
+    active: Option<u8>,
+    h: &mut Header,
+    vault: &mut impl Vault,
+) -> Result<u8, String> {
+    let identity = matches!(h.source, Source::Xtream { .. }).then(|| h.source.id());
+    let mut free = None;
+    for slot in active
+        .into_iter()
+        .filter(|n| *n < 8)
+        .chain((0..8).filter(|n| Some(*n) != active))
+    {
+        let path = slot_file(dir, slot);
+        if !path.try_exists().unwrap_or(true) {
+            free = Some(free.unwrap_or(slot));
+            continue;
+        }
+        let Some(identity) = identity.as_ref() else {
+            continue;
+        };
+        if let Ok(previous) = header(dir, slot, vault) {
+            if matches!(previous.source, Source::Xtream { .. }) && previous.source.id() == *identity
+            {
+                h.guide = previous.guide;
+                return Ok(slot);
+            }
+        }
+    }
+    free.ok_or_else(|| "Aucun emplacement libre. Retirez d’abord une ancienne source.".into())
+}

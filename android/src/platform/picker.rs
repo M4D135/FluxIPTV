@@ -151,7 +151,9 @@ unsafe extern "system" fn result(
         let uri = env.new_global_ref(uri)?;
         let mut vm = env.get_java_vm()?;
         let member = app.house.current.clone();
-        let Some(slot) = (0..8u8).find(|s| !cache::slot_file(&app.dir, *s).exists()) else {
+        let volatile = app.options.volatile;
+        let Some(slot) = (0..8u8).find(|s| volatile || !cache::slot_file(&app.dir, *s).exists())
+        else {
             app.note = "Retirez une source avant d’en ajouter une autre.".into();
             return Ok(());
         };
@@ -172,6 +174,8 @@ unsafe extern "system" fn result(
             drop(data);
             let header = Header {
                 source: Source::Playlist(raw),
+                mpeg: false,
+                volatile,
                 guide: None,
                 saved: epoch(),
             };

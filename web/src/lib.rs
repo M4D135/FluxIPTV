@@ -1,4 +1,5 @@
 mod broadcast;
+mod cards;
 mod clips;
 mod device;
 mod dock;
@@ -9,7 +10,6 @@ mod online;
 mod events;
 mod home;
 mod ink;
-mod liquid;
 mod logos;
 mod model;
 mod navigation;
@@ -19,6 +19,8 @@ mod release;
 mod remote;
 mod render;
 mod screen;
+mod studio;
+mod tv;
 mod vault;
 use screen::{icon, popup, shown, shut, sign, styled};
 mod episodes;
@@ -328,6 +330,7 @@ struct App {
     back_stack: Vec<String>,
     destination: String,
     home_room: String,
+    slide: Option<(String, usize, i64)>,
     category: String,
     dragging: String,
     capturing: String,
@@ -459,10 +462,14 @@ impl App {
         false
     }
     fn initialize(&mut self) {
+        let mut migrated = false;
         self.persisted = read(KEY);
         if let Some(raw) = &self.persisted {
-            if let Ok(f) = serde_json::from_str::<Family>(raw) {
+            if let Ok(mut f) = serde_json::from_str::<Family>(raw) {
                 if f.valid() {
+                    for p in f.options.values_mut() {
+                        migrated |= p.restore_web_theme();
+                    }
                     self.family = f
                 } else {
                     self.protected = true
@@ -474,6 +481,9 @@ impl App {
         if let Some(raw) = read(LOCK) {
             self.pin = serde_json::from_str(&raw).ok();
             self.protected |= self.pin.is_none()
+        }
+        if migrated && !self.protected {
+            self.save();
         }
         self.install_icons();
         logos::install();

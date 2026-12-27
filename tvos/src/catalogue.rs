@@ -287,9 +287,13 @@ impl Tv {
         let code = self.desk.facet.as_deref();
         if g.live || code.is_some() {
             let name = code
-                .map(|v| facet_name(v, g.live))
-                .unwrap_or("Tous les pays")
-                .to_string();
+                .map(|v| {
+                    v.split(',')
+                        .map(|code| facet_name(code, g.live))
+                        .collect::<Vec<_>>()
+                        .join(" · ")
+                })
+                .unwrap_or_else(|| "Tous les pays".into());
             self.line_choice(
                 rect(left, y, 304., 47.),
                 &name,
@@ -713,7 +717,9 @@ impl Tv {
             String::new(),
         ];
         if demo {
-            lines[0].push_str(" · AVENTURE");
+            if !lines[0].contains("AVENTURE") {
+                lines[0].push_str(" · AVENTURE");
+            }
             lines[2] = "2024  ·  1 h 58 min  ·  Aventure, Drame     Note 8,4".into();
             lines[4]="Avec Camille Morel, Gabriel Martin, Louise Perrin     ·     Réalisation  Alexandre Laurent".into();
         }

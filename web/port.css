@@ -50,7 +50,6 @@ body.contrast #shade{background:#000c}
 #play-dialog .play-actions{overflow-x:auto;scrollbar-width:thin}
 #play-dialog .play-actions button[aria-pressed=true]{color:var(--star)}
 #play-dialog .play-actions button .skip-seconds{font-size:.67em}
-#details .series-cover .symbol{margin-top:.45em}
 #details .series-preview .inline .key-caption{white-space:nowrap}
 #details .episode-list button:focus, #details[data-layout="film"] #play:focus {
   outline:var(--selection-line) solid var(--selection);
@@ -59,79 +58,6 @@ body.contrast #shade{background:#000c}
 .sleeve video.mini-preview{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;z-index:2;background:#050609;pointer-events:none}
 /* Preserve the spacing reserved by the series trailer while its link is absent. */
 #details .series-trailer:empty{display:block}
-
-/* Liquid Glass. Keep the unscaled hit row fixed and stretch only its glass plate. */
-body[data-theme=liquidGlass] #desk-bar{padding-bottom:max(6px,.65dvh)}
-body[data-theme=liquidGlass] #desk-bar #dock{
-  --lg-height:clamp(54px,6.5dvh,155px);
-  --lg-step:min(calc(.79 * var(--lg-height)),calc(92vw / (var(--lg-count,6) + 1.8)));
-  height:var(--lg-height);min-height:0;gap:0;max-width:97vw;
-  padding:0 calc(.12 * var(--lg-height));border:none;overflow:visible;
-  background:none;backdrop-filter:none;-webkit-backdrop-filter:none;
-  align-items:center;border-radius:calc(.29 * var(--lg-height));
-  box-shadow:none;isolation:isolate;
-}
-body[data-theme=liquidGlass]:is(.room-home,[data-dock-position=bottom]) #desk-bar #dock{position:relative}
-body[data-theme=liquidGlass] #dock::before{
-  content:"";position:absolute;inset:0 var(--lg-after,0) 0 var(--lg-before,0);z-index:-1;
-  border-radius:inherit;pointer-events:none;
-  background:linear-gradient(180deg,#edf5ff1c 0%,#d1dce114 6%,#9099a225 91%,#dce4ef24 100%),#4c515648;
-  -webkit-backdrop-filter:blur(19px) saturate(1.48);backdrop-filter:blur(19px) saturate(1.48);
-  box-shadow:inset 0 1px 0 #f7fbffa6,inset 0 -1px 0 #e7efff85,inset 1px 0 0 #fcfeff4d,inset -1px 0 0 #fcfeff4d,
-    inset 0 2px 6px #fff1,0 3px 14px #0003;
-}
-body[data-theme=liquidGlass] #desk-bar #dock .dock-item{
-  width:var(--lg-step);height:var(--lg-height);max-width:none;gap:0;
-  justify-content:center;transform:translateX(var(--lg-offset,0));
-  --tile:calc(var(--lg-step) * .75);
-}
-body[data-theme=liquidGlass] #desk-bar #dock .dock-tile{
-  width:var(--tile);height:var(--tile);border-radius:26%;outline:none;
-  color:var(--ink,#bcdeff);background:linear-gradient(163deg,#272729 0%,#19191a 60%,#0a0a0b 100%);
-  box-shadow:inset 0 .7px 1px #ffffff69,inset 0 -.5px 1px #ffffff1a,0 1px 3px #0006;
-  transform-origin:50% 94%;transform:scale(var(--dock-scale,1));
-}
-body[data-theme=liquidGlass] #desk-bar #dock .dock-tile::before{display:none}
-body[data-theme=liquidGlass] #dock .dock-tile .symbol{width:72%;height:72%;color:inherit;filter:drop-shadow(0 1px 1px #0006)}
-body[data-theme=liquidGlass] #desk-bar #dock .dock-label{
-  display:none;position:absolute;z-index:2;pointer-events:none;max-width:36vw;
-  bottom:calc(50% + var(--tile) * (var(--dock-scale,1) - .5) + var(--lg-height) * .22);
-  font-size:clamp(13px,calc(var(--lg-height) * .2),30px);font-weight:500;
-  color:#121315;background:linear-gradient(#e7ecf2e0,#d6dbe2d9);backdrop-filter:blur(20px);
-  border:1px solid #fff9;border-radius:2em;padding:.29em .92em;line-height:1.18;
-  box-shadow:0 2px 6px #0002,inset 0 1px 1px #fff5;
-}
-body[data-theme=liquidGlass] #dock .dock-label::after{
-  content:"";position:absolute;top:100%;left:50%;width:.73em;height:.73em;
-  background:#d6dbe2;transform:translate(-50%,-50%) rotate(45deg);border-radius:0 0 .2em;
-  clip-path:polygon(100% 0,100% 100%,0 100%);box-shadow:1px 1px 0 #fff8;
-}
-body[data-theme=liquidGlass] #desk-bar #dock .magnified{z-index:4}
-body[data-theme=liquidGlass] #desk-bar #dock .magnified .dock-label{display:block}
-body[data-theme=liquidGlass] #desk-bar #dock .dock-item::after{display:none}
-body[data-theme=liquidGlass] #desk-bar #dock .lg-active::after{
-  content:"";display:block;width:calc(var(--lg-height) * .056);aspect-ratio:1;height:auto;
-  position:absolute;bottom:calc(var(--lg-height) * .062);background:#040405;border-radius:50%;
-}
-body[data-theme=liquidGlass]:not(.room-home)[data-position=top] #desk-bar #dock .dock-tile{transform-origin:50% 6%}
-body[data-theme=liquidGlass]:not(.room-home)[data-position=top] #desk-bar #dock .dock-label{top:calc(50% + var(--tile) * (var(--dock-scale,1) - .5) + var(--lg-height) * .22);bottom:auto}
-body[data-theme=liquidGlass]:not(.room-home)[data-position=top] #desk-bar #dock .lg-active::after{top:6%;bottom:auto}
-body[data-theme=liquidGlass]:not(.room-home):is([data-position=left],[data-position=right]) #desk-bar #dock{
-  height:auto;width:var(--lg-height);--lg-step:min(calc(.79 * var(--lg-height)),calc(90dvh / (var(--lg-count,6) + 1.8)));
-  max-height:96dvh;padding:calc(.12 * var(--lg-height)) 0;
-}
-body[data-theme=liquidGlass]:not(.room-home):is([data-position=left],[data-position=right]) #desk-bar #dock::before{inset:var(--lg-before,0) 0 var(--lg-after,0)}
-body[data-theme=liquidGlass]:not(.room-home):is([data-position=left],[data-position=right]) #desk-bar #dock .dock-item{height:var(--lg-step);width:var(--lg-height);transform:translateY(var(--lg-offset,0))}
-body[data-theme=liquidGlass]:not(.room-home):is([data-position=left],[data-position=right]) #desk-bar #dock .dock-label{bottom:auto}
-body[data-theme=liquidGlass]:not(.room-home):is([data-position=top],[data-position=left],[data-position=right]) #dock .dock-label::after{display:none}
-body[data-theme=liquidGlass]:not(.room-home)[data-position=left] #desk-bar #dock .dock-tile{transform-origin:6% 50%}
-body[data-theme=liquidGlass]:not(.room-home)[data-position=right] #desk-bar #dock .dock-tile{transform-origin:94% 50%}
-body[data-theme=liquidGlass]:not(.room-home)[data-position=left] #desk-bar #dock .dock-label{left:calc(65% + var(--tile) * var(--dock-scale,1))}
-body[data-theme=liquidGlass]:not(.room-home)[data-position=right] #desk-bar #dock .dock-label{right:calc(65% + var(--tile) * var(--dock-scale,1))}
-body[data-theme=liquidGlass]:not(.room-home)[data-position=left] #desk-bar #dock .lg-active::after{left:6%;bottom:47%}
-body[data-theme=liquidGlass]:not(.room-home)[data-position=right] #desk-bar #dock .lg-active::after{right:6%;bottom:47%}
-body[data-theme=liquidGlass][data-motion=on] #dock .dock-item,body[data-theme=liquidGlass][data-motion=on] #dock .dock-tile{transition:transform 85ms ease-out}
-body[data-theme=liquidGlass][data-motion=on] #dock::before{transition:inset 85ms ease-out}
 
 #clip-dialog[open]{display:flex;flex-direction:column;align-items:center;gap:12px;padding:2vh 2vw;width:96vw;height:94vh}
 #clip-dialog h2{margin:0;font-size:clamp(16px,2.5vh,32px)}
@@ -159,12 +85,14 @@ body[data-theme=liquidGlass][data-motion=on] #dock::before{transition:inset 85ms
 
 /* Keep all six rooms and the overflow menu reachable on narrow viewports. */
 @media(max-width:720px){
- body.room-home:not([data-theme=liquidGlass]) #dock[data-kept] .dock-item{
+ body.room-home #dock[data-kept] .dock-item{
    --cell:calc(clamp(39px,12.5vw,64px) * var(--dock-fit,1));
    --tile:calc(clamp(29px,8vw,48px) * var(--dock-fit,1));
  }
- body.room-home:not([data-theme=liquidGlass]) #dock[data-kept] .dock-label{font-size:clamp(7px,2vw,10px)}
+ body.room-home #dock[data-kept] .dock-label{font-size:clamp(7px,2vw,10px)}
 }
 #dock-fan .dock-fan-item:focus-visible {outline:2px solid var(--selection,#fa3551);outline-offset:1px}
 #dock-fan .dock-fan-item span{max-width:min(28em,78vw)}
 #channel-rows button[aria-pressed=true]{background:var(--selection,#fa3551);color:white}
+@keyframes wall-fade{from{opacity:.25}to{opacity:1}}
+@media (prefers-reduced-motion: reduce){#wall{animation:none!important}}

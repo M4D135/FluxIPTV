@@ -465,3 +465,78 @@ fn dock_magnification_stays_centered_and_never_overlaps() {
     let sizes = desk::classic_slots(148., 96., 6, 1440., 2, Some(2.));
     assert!(sizes[2].1 > 1.55 && sizes[2].1 > sizes[1].1 && sizes[1].1 > sizes[0].1);
 }
+
+#[test]
+fn previous_bar_preferences_cannot_change_the_original_dock() {
+    let saved = serde_json::json!({"order":[3,1,2,4,5,6],"theme":4,"zoom":1,"edge":2,
+        "liquid_glass":true,"liquid_full_edge":true,"liquid_zoom":4,"liquid_size":145});
+    let home: personal::Home = serde_json::from_value(saved).unwrap();
+    assert_eq!(home.order, [3, 1, 2, 4, 5, 6]);
+    assert_eq!((home.theme, home.zoom, home.edge), (4, 1, 2));
+    let restored = serde_json::to_value(home).unwrap();
+    assert!(restored
+        .as_object()
+        .unwrap()
+        .keys()
+        .all(|k| !k.starts_with("liquid_")));
+}
+
+#[test]
+fn desktop_dock_preserves_labels_without_a_full_width_background_and_clicks_the_magnified_film() {
+    let ctx = Context::default();
+    let mut d = sample_home();
+    d.go(0);
+    d.desk.home.theme = 0;
+    d.desk.home.zoom = 2;
+    let size = Vec2::new(1440., 900.);
+    let pos = egui::pos2(520., 777.);
+    let frame = |d: &mut Dock, events: Vec<egui::Event>| {
+        ctx.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                events,
+                ..Default::default()
+            },
+            |ctx| d.draw_dock(ctx),
+        )
+    };
+    let labels = |out: &egui::FullOutput| {
+        out.shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Text(t) => Some((t.galley.text().to_owned(), t.galley.size().y)),
+                egui::Shape::Rect(r) => {
+                    assert!(r.rect.width() < size.x * 0.9 || r.fill == Color::TRANSPARENT);
+                    None
+                }
+                _ => None,
+            })
+            .collect::<std::collections::BTreeMap<_, _>>()
+    };
+    let initial = labels(&frame(&mut d, vec![]));
+    for name in ["TV", "Films", "Séries", "Recherche", "Favoris", "Réglages"] {
+        assert!(initial.contains_key(name), "{name}");
+    }
+    let zoomed = labels(&frame(&mut d, vec![egui::Event::PointerMoved(pos)]));
+    assert_eq!(d.desk.focus, 1);
+    assert!(zoomed["Films"] > initial["Films"]);
+    assert!(zoomed["Séries"] > initial["Séries"]);
+    assert_eq!(zoomed["Réglages"], initial["Réglages"]);
+    d.desk.person.still = true;
+    let rest = labels(&frame(&mut d, vec![]));
+    assert_eq!(rest, initial);
+    d.desk.person.still = false;
+    frame(&mut d, vec![]);
+    for pressed in [true, false] {
+        frame(
+            &mut d,
+            vec![egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+    }
+    assert_eq!(d.desk.space, 2);
+}

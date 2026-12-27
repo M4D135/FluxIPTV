@@ -2,7 +2,7 @@
 use super::*;
 use render::test_mode;
 
-const ROOMS: [(&str, &str, &str); 6] = [
+pub const ROOMS: [(&str, &str, &str); 6] = [
     ("direct", "TV", "live"),
     ("films", "Films", "movie"),
     ("series", "Séries", "series"),
@@ -173,37 +173,12 @@ impl App {
         ink::clear();
         let body = doc().body().unwrap();
         let pref = self.pref();
-        toggle_class(
-            &element("wall"),
-            "title-wall",
-            matches!(self.mode.as_str(), "films" | "series") && pref.backdrop == "default",
-        );
         let room = MODES
             .iter()
             .position(|k| *k == self.mode)
             .map(|k| ROOMS[k].0)
             .unwrap_or("accueil");
-        attr(
-            &body,
-            "data-space",
-            if pref.backdrop == "none" {
-                "plain"
-            } else {
-                room
-            },
-        );
-        if !matches!(pref.backdrop.as_str(), "default" | "none")
-            && pref
-                .backdrop
-                .bytes()
-                .all(|c| c.is_ascii_alphanumeric() || c == b'-')
-        {
-            let _ = body
-                .style()
-                .set_property("--wall-image", &format!("var(--wall-{})", pref.backdrop));
-        } else {
-            let _ = body.style().remove_property("--wall-image");
-        }
+        self.apply_room(&body, &pref, room);
     }
     pub fn navigate(&mut self, room: &str) {
         shut("dock-fan");
@@ -274,11 +249,7 @@ impl App {
             text("home-source", self.source_name());
             self.render_clock();
             self.render_home(&self.home_room);
-            self.highlight(if self.glass_dock() {
-                ""
-            } else {
-                &self.home_room
-            });
+            self.highlight(&self.home_room);
         }
         self.saved_mode = self.mode.clone();
         if self.family.options().last_room != room {
@@ -293,6 +264,10 @@ impl App {
         }
     }
     pub fn back(&mut self) {
+        if shown("studio") {
+            self.close_studio();
+            return;
+        }
         if shown("dock-fan") {
             self.back_fan();
             return;
@@ -395,12 +370,7 @@ impl App {
             }
         }
         self.render_personal_dock(&dock, &pref);
-        if self.glass_dock() {
-            let _ = dock
-                .style()
-                .set_property("--lg-count", &dock.child_element_count().to_string());
-        }
-        self.highlight(if self.mode == "home" && !self.glass_dock() {
+        self.highlight(if self.mode == "home" {
             &self.home_room
         } else {
             ""
@@ -413,15 +383,11 @@ impl App {
         }
     }
     pub fn highlight(&self, target: &str) {
-        if self.glass_dock() {
-            self.glass_lens(target, None);
-            return;
-        }
         let nodes = element("dock").children();
         let index = (0..nodes.length()).find(|&n| nodes.item(n).is_some_and(|v| v.id() == target));
         let p = self.pref();
         let home = matches!(self.mode.as_str(), "source" | "home");
-        let strength = if p.fluid {
+        let strength = if device::name(&p) == "fluid" {
             0.
         } else {
             scale(&p.zoom) * if home { 0.36 } else { 0.42 }
@@ -1098,7 +1064,7 @@ impl App {
                 side_row(
                     &root,
                     "clear-search",
-                    "close",
+                    "refresh",
                     &tr("Effacer la recherche"),
                     None,
                     false,
@@ -1261,27 +1227,27 @@ impl App {
         pressed("axis", pref.horizontal);
         if n == 0 {
             list.set_class_name(&format!("media-grid {class} empty-grid"));
-            icon(
-                &list,
-                if self.mode == "stars" {
-                    "star"
-                } else {
-                    "search"
-                },
-            );
-            append(
-                &list,
-                "h2",
-                &tr(if self.mode == "stars" {
+            icon(&list, "search");
+            let query = val("search");
+            let query = query.trim();
+            let title = if !query.is_empty() {
+                tr("Rien pour « %@ »").replace("%@", query)
+            } else {
+                tr(if self.mode == "stars" {
                     "Aucun favori"
                 } else {
-                    "Aucun résultat"
-                }),
-            );
+                    "Aucun titre"
+                })
+            };
+            append(&list, "h2", &title);
             append(
                 &list,
                 "p",
-                &tr("Choisissez une autre catégorie ou une autre source."),
+                &tr(if query.is_empty() {
+                    "Choisissez une autre catégorie ou une autre source."
+                } else {
+                    "Essayez un autre mot, ou cherchez ailleurs dans la colonne."
+                }),
             );
             return;
         }

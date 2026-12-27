@@ -23,6 +23,8 @@ fn check(dir: &Path, n: usize) {
         ))
     };
     let first = Header {
+        mpeg: false,
+        volatile: false,
         source,
         guide: Some("https://guide.invalid".into()),
         saved: 123,
@@ -115,6 +117,8 @@ fn source_vault_replacement_clear_rejected_save_and_foreign_format() {
     let file = slot_file(&dir, 0);
     let mut v = TestVault(None);
     let mut h = Header {
+        mpeg: false,
+        volatile: false,
         source: Source::Playlist("https://source.invalid/list".into()),
         guide: None,
         saved: 42,
@@ -184,6 +188,8 @@ fn production_import_once_then_local_reopen_without_fetch() {
         let source = Source::Playlist(document(list.as_bytes())?);
         drop(list);
         let header = Header {
+            mpeg: false,
+            volatile: false,
             source,
             guide: Some("https://epg.invalid/guide".into()),
             saved: 7,
@@ -306,6 +312,8 @@ fn profile_import_and_reopen() {
     assert_eq!(catalog.items.len(), size);
     let t1 = Instant::now();
     let header = Header {
+        mpeg: false,
+        volatile: false,
         source: Source::Playlist(list),
         guide: None,
         saved: 9,
@@ -404,4 +412,98 @@ fn cache_format_accepts_legacy_and_requires_exact_row_count() {
     }
     rows.push(0);
     assert!(records::read(&mut Cursor::new(rows)).is_err());
+}
+
+#[test]
+fn same_xtream_login_renews_a_full_vault_without_replacing_other_accounts() {
+    use crate::house::House;
+    let dir = std::env::temp_dir().join(format!("dock-rotation-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let mut v = TestVault(None);
+    let account = |username: &str, number: u8| Header {
+        mpeg: false,
+        volatile: false,
+        source: Source::Xtream {
+            server: "https://service.invalid/base/".into(),
+            username: username.into(),
+            password: format!("fixture-{number}"),
+        },
+        guide: None,
+        saved: number as u64,
+    };
+    let mut previous = account("one", 1);
+    previous.guide = Some("https://guide.invalid".into());
+    let mut catalogue = crate::browse::showroom();
+    let id = format!("{}:movie:123", previous.source.id());
+    catalogue.items[24].id = id.clone();
+    let mut house = House::default();
+    house.slot = Some(3);
+    house.current.library.favorite(&id);
+    house
+        .current
+        .record(&catalogue.items[24], 23000, 242000, 123);
+    house.save(&dir).unwrap();
+    for slot in 0..8 {
+        if slot != 3 {
+            std::fs::write(slot_file(&dir, slot), b"unreadable").unwrap()
+        }
+    }
+    prepare(&dir, 3, &previous, &catalogue, &mut v)
+        .unwrap()
+        .publish()
+        .unwrap();
+    let mut changed = account("one", 2);
+    assert_eq!(incoming(&dir, None, &mut changed, &mut v).unwrap(), 3);
+    assert_eq!(changed.guide, previous.guide);
+    assert_eq!(changed.source.id(), previous.source.id());
+    assert_eq!(
+        dock_core::portable::alias(&changed.source),
+        dock_core::portable::alias(&previous.source)
+    );
+    assert!(incoming(&dir, Some(3), &mut account("two", 2), &mut v).is_err());
+    let mut another = account("one", 3);
+    if let Source::Xtream { server, .. } = &mut another.source {
+        *server = "https://service.invalid/different".into();
+    }
+    assert!(incoming(&dir, Some(3), &mut another, &mut v).is_err());
+    let mut candidate = TestVault(None);
+    drop(prepare(&dir, 3, &changed, &catalogue, &mut candidate).unwrap());
+    assert_eq!(restore(&dir, 3, &mut v).unwrap().0.saved, 1);
+    prepare(&dir, 3, &changed, &catalogue, &mut candidate)
+        .unwrap()
+        .publish()
+        .unwrap();
+    let house = House::open(&dir).unwrap();
+    let (fresh, list) = restore(&dir, house.slot.unwrap(), &mut candidate).unwrap();
+    assert!(matches!(fresh.source,Source::Xtream{password,..} if password=="fixture-2"));
+    assert!(house.current.library.favorites.contains(&list.items[24].id));
+    assert_eq!(house.current.resume(&list.items[24].id), 23000);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+#[test]
+fn volatile_playlist_never_touches_vault_or_slot() {
+    let dir = std::env::temp_dir().join(format!("dock-volatile-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut vault = TestVault(None);
+    let header = Header {
+        saved: 1,
+        source: Source::Playlist(
+            "#EXTM3U\n#EXTINF:-1,Film\nhttps://media.invalid/film.mp4\n".into(),
+        ),
+        mpeg: false,
+        guide: None,
+        volatile: true,
+    };
+    let batch = crate::import::Catalogue::fetch(
+        header,
+        0,
+        &dir,
+        &mut vault,
+        &crate::house::Member::default(),
+    )
+    .unwrap();
+    assert_eq!(batch.browser.catalog.items.len(), 1);
+    assert!(batch.draft.is_none() && vault.0.is_none());
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+    std::fs::remove_dir(dir).unwrap();
 }

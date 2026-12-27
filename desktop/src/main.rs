@@ -9,8 +9,8 @@ mod clarity;
 mod desk;
 mod history;
 mod home;
-mod liquid;
 mod live;
+mod magnifier;
 mod multitrack;
 mod personal;
 mod player_ui;
@@ -265,33 +265,11 @@ impl Dock {
                     Some("transfer") => 6,
                     _ => 1,
                 };
-                if let Some(mode) = std::env::args().nth(4).filter(|s| s.starts_with("glass")) {
-                    d.desk.home.liquid_glass = true;
-                    d.desk.home.liquid_zoom = Some(3);
-                    d.desk.lens_preview = mode
-                        .split_once('-')
-                        .and_then(|(_, n)| n.parse::<f32>().ok())
-                        .filter(|v| v.is_finite() && (0.0..=5.).contains(v));
-                    if mode == "glass-dock" {
-                        d.desk.lens_preview = Some(1.);
-                        d.desk.home.liquid_full_edge = true;
-                    }
-                    if let Some(n) = d.desk.lens_preview {
-                        d.desk.focus = n.round() as usize;
-                    }
-                    d.desk.home.edge = std::env::args()
-                        .nth(5)
-                        .and_then(|v| v.parse::<usize>().ok())
-                        .unwrap_or_default()
-                        .min(3);
-                    if mode == "glass-settings" {
-                        d.desk.settings = 2;
-                    }
-                }
-                if let Some(mode @ ("home-films" | "home-series")) =
+                if let Some(mode @ ("home-films" | "home-series" | "home-resume")) =
                     std::env::args().nth(4).as_deref()
                 {
-                    d.desk.focus = if mode == "home-films" { 1 } else { 2 };
+                    d.desk.focus = if mode == "home-series" { 2 } else { 1 };
+                    d.desk.person.still = false;
                     d.desk.lens_preview = Some(d.desk.focus as f32);
                 }
                 d.desk.home.auto_preview =
@@ -434,6 +412,7 @@ impl Dock {
         }));
     }
     fn dismiss_details(&mut self) {
+        self.desk.full_description = false;
         self.desk.sleeve = Default::default();
         self.series = Default::default();
         self.trailer = Default::default();
@@ -572,7 +551,7 @@ impl Dock {
                         if self.desk.preview_path.is_some()
                             && matches!(
                                 std::env::args().nth(4).as_deref(),
-                                Some("dock" | "fan" | "glass-dock")
+                                Some("dock" | "fan" | "home-resume")
                             )
                         {
                             self.desk.person.pinned = [0, 25, 26, 27, 28]
@@ -1102,12 +1081,25 @@ impl Dock {
             ui.set_width(if fullscreen { w * 0.355 } else { w.min(580.) });
             ui.spacing_mut().item_spacing = Vec2::splat(9. * u);
             ui.horizontal(|ui| {
-                if ui
-                    .add_sized([48. * u, 65. * u], egui::Button::new("‹"))
-                    .on_hover_text("Retour")
-                    .clicked()
-                {
+                if chrome::detail_key(ui, &mut self.desk.art, 7, "Retour", Color::WHITE, true) {
                     open = false
+                }
+                ui.add_space(6. * u);
+                if let Some(tex) = self.desk.art.symbol(
+                    ctx,
+                    match item.kind {
+                        Kind::Movie => 2,
+                        Kind::Live => 1,
+                        _ => 3,
+                    },
+                ) {
+                    let r = ui.allocate_space(Vec2::splat(21. * u)).1;
+                    ui.painter().image(
+                        tex.0,
+                        r,
+                        egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)),
+                        Color::from_rgb(255, 199, 127),
+                    );
                 }
                 ui.label(
                     RichText::new(match item.kind {
@@ -1126,18 +1118,30 @@ impl Dock {
                 .and_then(|v| v.parse::<usize>().ok())
             {
                 ui.horizontal_wrapped(|ui| {
-                    for part in [
+                    for (idx, part) in [
                         if n % 4 == 1 { "1994" } else { "2011" },
                         "1 h 48",
                         "Aventure",
                         "Drame",
-                    ] {
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    {
                         egui::Frame::NONE
                             .inner_margin(egui::Margin::symmetric(10, 6))
                             .corner_radius(17.)
                             .fill(Color::from_white_alpha(5))
                             .show(ui, |ui| {
-                                ui.label(RichText::new(part).font(chrome::bold(21. * u)));
+                                ui.horizontal(|ui| {
+                                    if let Some(t) = (idx < 2)
+                                        .then(|| self.desk.art.symbol(ctx, 41 + idx))
+                                        .flatten()
+                                    {
+                                        let r = ui.allocate_space(Vec2::splat(18. * u)).1;
+                                        art::paint(ui.painter(), r, t, false);
+                                    }
+                                    ui.label(RichText::new(part).font(chrome::bold(21. * u)));
+                                });
                             });
                     }
                 });
@@ -1149,16 +1153,10 @@ impl Dock {
                 .as_ref()
                 .map_or(&[][..], |m| m.playback_urls.as_slice());
             ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 12. * u;
                 if !item.url.is_empty()
-                    && (ui
-                        .add_sized(
-                            [63. * u, 62. * u],
-                            egui::Button::new(RichText::new("▶").size(23. * u))
-                                .fill(Color::from_rgb(197, 16, 32))
-                                .corner_radius(12.),
-                        )
-                        .on_hover_text("Lire")
-                        .clicked()
+                    && !self.desk.full_description
+                    && (chrome::detail_key(ui, &mut self.desk.art, 11, "Lire", Color::WHITE, true)
                         || ctx.input(|i| i.key_pressed(Key::Space) || i.key_pressed(Key::Enter))
                             && !ctx.wants_keyboard_input()
                             && self.desk.manage.is_none()
@@ -1169,23 +1167,51 @@ impl Dock {
                         ..item.clone()
                     });
                 }
-                if ui
-                    .selectable_label(self.lib.favorites.contains(&item.id), "★")
-                    .on_hover_text("Favori")
-                    .clicked()
-                {
-                    self.lib.favorite(&item.id);
-                    self.desk.changed = true
-                }
-                if ui.button("☰").on_hover_text("Gérer le titre").clicked() {
+                let favorite = self.lib.favorites.contains(&item.id);
+                if chrome::detail_key(
+                    ui,
+                    &mut self.desk.art,
+                    if favorite { 5 } else { 35 },
+                    "Favoris, listes et dock",
+                    Color::GOLD,
+                    true,
+                ) {
                     self.desk.manage = Some(i);
                     self.desk.edit_title = self.desk.person.caption(item).into();
                 }
+                if chrome::detail_key(
+                    ui,
+                    &mut self.desk.art,
+                    72,
+                    "Description complète",
+                    Color::WHITE,
+                    !self.desk.person.spoiler,
+                ) {
+                    self.desk.full_description = true;
+                }
                 if item.kind == Kind::Movie
                     && self.trailer.stream.is_none()
-                    && self.metadata.as_ref().is_none_or(|m| m.trailer.is_none())
+                    && self
+                        .metadata
+                        .as_ref()
+                        .and_then(|m| m.trailer.as_ref())
+                        .is_none_or(|url| url.starts_with("https://www.youtube.com/watch?v="))
                 {
-                    if self.trailer.lookup.is_some() {
+                    if item.id.starts_with("demo-movie-") || self.desk.person.child {
+                        chrome::detail_key(
+                            ui,
+                            &mut self.desk.art,
+                            26,
+                            "Pas de bande-annonce",
+                            Color::WHITE,
+                            false,
+                        );
+                        ui.label(
+                            RichText::new(self.desk.t("Pas de bande-annonce"))
+                                .size(20. * u)
+                                .color(Color::from_white_alpha(127)),
+                        );
+                    } else if self.trailer.lookup.is_some() {
                         ui.spinner();
                         if ui.button("Annuler").clicked() {
                             self.trailer.lookup = None;
@@ -1204,55 +1230,60 @@ impl Dock {
                         );
                     }
                 }
+                if chrome::detail_key(
+                    ui,
+                    &mut self.desk.art,
+                    29,
+                    "Ma bibliothèque",
+                    Color::WHITE,
+                    true,
+                ) {
+                    self.desk.manage = Some(i);
+                    self.desk.edit_title = self.desk.person.caption(item).into();
+                }
             });
             if let Some(trailer) = self
                 .trailer
                 .stream
                 .clone()
                 .or_else(|| self.metadata.as_ref()?.trailer.clone())
+                .filter(|url| !url.starts_with("https://www.youtube.com/watch?v="))
             {
-                if trailer.starts_with("https://www.youtube.com/watch?v=") {
-                    if !self.desk.person.child && ui.button("Bande-annonce sur YouTube ↗").clicked()
-                    {
-                        ctx.open_url(egui::OpenUrl::new_tab(trailer));
-                    }
-                } else {
-                    ui.horizontal_wrapped(|ui| {
-                        if let Some(s) = &mut self.trailer.session {
-                            if ui
-                                .button(if s.paused {
-                                    "Reprendre au verso"
-                                } else {
-                                    "Pause"
-                                })
-                                .clicked()
-                            {
-                                self.desk.sleeve.show_back();
-                                s.pause();
-                            }
-                            if ui.button("Arrêter").clicked() {
-                                self.trailer.session = None;
-                            }
-                        } else if ui.button("Aperçu au verso").clicked() {
+                ui.horizontal_wrapped(|ui| {
+                    if let Some(s) = &mut self.trailer.session {
+                        if ui
+                            .button(if s.paused {
+                                "Reprendre au verso"
+                            } else {
+                                "Pause"
+                            })
+                            .clicked()
+                        {
                             self.desk.sleeve.show_back();
-                            self.trailer.start(
-                                ctx,
-                                item,
-                                trailer.clone(),
-                                &self.lib,
-                                self.desk.home.cache,
-                            );
+                            s.pause();
                         }
-                        if ui.button("Voir la bande-annonce").clicked() {
-                            selected = Some(Item {
-                                title: format!("Bande-annonce · {}", item.title),
-                                url: trailer,
-                                id: format!("trailer-{}", item.id),
-                                ..item.clone()
-                            });
+                        if ui.button("Arrêter").clicked() {
+                            self.trailer.session = None;
                         }
-                    });
-                }
+                    } else if ui.button("Aperçu au verso").clicked() {
+                        self.desk.sleeve.show_back();
+                        self.trailer.start(
+                            ctx,
+                            item,
+                            trailer.clone(),
+                            &self.lib,
+                            self.desk.home.cache,
+                        );
+                    }
+                    if ui.button("Voir la bande-annonce").clicked() {
+                        selected = Some(Item {
+                            title: format!("Bande-annonce · {}", item.title),
+                            url: trailer,
+                            id: format!("trailer-{}", item.id),
+                            ..item.clone()
+                        });
+                    }
+                });
             }
             if !self.trailer.message.is_empty() {
                 ui.label(&self.trailer.message);
@@ -1313,7 +1344,7 @@ impl Dock {
                         .font(chrome::bold(18. * u))
                         .extra_letter_spacing(1.2),
                 );
-                ui.label(RichText::new(desc).size(24. * u));
+                ui.label(RichText::new(desc).size(25.5 * u));
             }
             if item.id == "demo-movie-0" {
                 ui.add_space((h * 0.69 - ui.cursor().min.y).max(10.));
@@ -1338,13 +1369,33 @@ impl Dock {
                                 .split_whitespace()
                                 .filter_map(|s| s.chars().next())
                                 .collect::<String>();
-                            ui.painter().text(
-                                r.center(),
-                                egui::Align2::CENTER_CENTER,
-                                initials,
-                                chrome::bold(30. * u),
-                                Color::WHITE,
-                            );
+                            if let Some((id, _)) = (name == "Camille Morel")
+                                .then(|| self.desk.art.get(ctx, "demo-film-11"))
+                                .flatten()
+                            {
+                                ui.painter().add(
+                                    egui::epaint::RectShape::filled(
+                                        r,
+                                        r.width() / 2.,
+                                        Color::WHITE,
+                                    )
+                                    .with_texture(
+                                        id,
+                                        egui::Rect::from_min_max(
+                                            egui::pos2(0., 0.12),
+                                            egui::pos2(1., 0.88),
+                                        ),
+                                    ),
+                                );
+                            } else {
+                                ui.painter().text(
+                                    r.center(),
+                                    egui::Align2::CENTER_CENTER,
+                                    initials,
+                                    chrome::bold(30. * u),
+                                    Color::WHITE,
+                                );
+                            }
                             ui.label(RichText::new(name).font(chrome::bold(19. * u)));
                             ui.label(RichText::new(role).size(18. * u));
                         });
@@ -1419,6 +1470,34 @@ impl Dock {
                 }
             }
         });
+        if open && self.desk.full_description {
+            let desc = self
+                .metadata
+                .as_ref()
+                .map(|m| m.description.as_str())
+                .filter(|s| !s.is_empty())
+                .unwrap_or(&item.description);
+            let mut close = false;
+            let response = egui::Modal::new(egui::Id::new("description")).show(ctx, |ui| {
+                ui.set_width((920. * u).min(w * 0.84));
+                if ui.button(self.desk.t("Retour à la fiche")).clicked() {
+                    close = true;
+                }
+                ui.heading(self.desk.person.caption(item));
+                egui::ScrollArea::vertical()
+                    .max_height(h * 0.7)
+                    .show(ui, |ui| {
+                        ui.label(
+                            RichText::new(if desc.is_empty() { &item.group } else { desc })
+                                .size(27. * u),
+                        );
+                    });
+            });
+            if close || response.should_close() {
+                self.desk.full_description = false;
+            }
+            return;
+        }
         if !open
             || ctx.input(|i| i.key_pressed(Key::Escape))
                 && self.desk.manage.is_none()

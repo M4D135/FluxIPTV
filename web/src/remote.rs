@@ -145,6 +145,18 @@ pub fn conflict(p: &Appearance, token: &str, action: &str) -> bool {
         .iter()
         .any(|(id, _)| *id != action && default_key(&p.device, id) == token)
 }
+pub fn clear_key(p: &mut Appearance, action: &str) {
+    if action == "back" {
+        return;
+    }
+    let prefix = format!("{}:", p.device);
+    p.bindings
+        .retain(|k, v| !k.starts_with(&prefix) || v != action);
+    let default = default_key(&p.device, action);
+    if !default.is_empty() {
+        p.bindings.entry(format!("{prefix}{default}")).or_default();
+    }
+}
 pub fn assign(p: &mut Appearance, action: &str, key: &str) -> bool {
     if !events::ACTIONS.iter().any(|(id, _)| *id == action)
         || matches!(key, "Escape" | "BrowserBack")

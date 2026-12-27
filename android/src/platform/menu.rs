@@ -1,6 +1,7 @@
 use super::provider::remote;
 use super::*;
 mod settings;
+use crate::multiple::{Action as Bulk, Tool};
 use settings::Preference;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Field {
@@ -11,6 +12,7 @@ pub(super) enum Field {
     Search,
     Guide,
     SourceName(u8),
+    NewSourceName,
     Member(bool),
     Pin,
     Unlock(usize),
@@ -40,6 +42,7 @@ impl Field {
             Self::Password => "Xtream    3 / 3    •    Mot de passe",
             Self::Search => "Recherche par titre ou catégorie",
             Self::Guide => "Guide XMLTV    •    Lien HTTP(S) ou vide pour rétablir",
+            Self::NewSourceName => "Nom de la source (facultatif)",
             Self::SourceName(_) => "Renommer la source",
             Self::Member(true) => "Nouveau profil enfant",
             Self::Member(false) => "Nouveau profil adulte",
@@ -67,6 +70,7 @@ pub(super) enum Page {
     Quick,
     Home,
     Add,
+    Options,
     Sources,
     Source(u8),
     Profiles,
@@ -84,8 +88,11 @@ pub(super) enum Page {
     Image,
     Privacy,
     Filter,
+    Several,
     Facet(u8),
     Item,
+    Versions,
+    Tools,
     Text,
     Organize,
     Folders(Option<usize>),
@@ -106,17 +113,21 @@ pub(super) enum Command {
     Open(Page),
     Back,
     Browse,
+    Batch(Bulk),
     Edit(Field),
     Select(usize, Deck),
     Demo,
     Paste,
     PickFile,
+    ToggleKeep,
+    ToggleFormat,
     Source(u8, bool),
     LastLive,
     Play(bool),
     StartIndex(usize),
     Guide,
     Trailer,
+    Version(Option<usize>),
     SearchFilm,
     Favorite,
     Pin,
@@ -204,7 +215,10 @@ impl App {
     pub(super) fn home(&mut self) {
         self.menu.clear();
         self.pending_backup = None;
+        self.options = Default::default();
         self.leave_details();
+        self.browser.batch = Default::default();
+        self.browser.toolbar = None;
         self.shelf = None;
         self.push(Page::Dock);
     }
@@ -363,9 +377,17 @@ impl App {
                     1 => m.edit("URL M3U", Field::Address),
                     _ => m.row("Fichier M3U", PickFile),
                 }
-                m.row("Coller une adresse ou une liste M3U", Paste);
-                m.row("Essayer la démo", Demo);
+                m.row("Vérifier et ajouter", m.rows[0].1.clone());
                 m.row("Annuler", Back);
+                m.open("Options", Page::Options);
+            }
+            Page::Options => {
+                m.head("Options", "Retour");
+                m.edit("Nom de la source (facultatif)", Field::NewSourceName);
+                if self.format == 0 {
+                    m.row("Format TV", ToggleFormat);
+                }
+                m.row("Mémoriser la source sur cet appareil", ToggleKeep);
             }
             Page::Sources => {
                 m.head(
@@ -452,6 +474,31 @@ impl App {
                     }
                 }
             }
+            Page::Several => {
+                let b = &self.browser.batch;
+                m.head(&format!("{} sélectionnés", b.selected.len()), "");
+                m.row("Quitter la sélection", Batch(Bulk::Exit));
+                if !b.selected.is_empty() && adult {
+                    m.row("Masquer", Batch(Bulk::Hide));
+                    m.row("Ajouter aux favoris", Batch(Bulk::Star));
+                    for (n, f) in p
+                        .folders
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, f)| f.section == Section::Collection)
+                    {
+                        m.row(
+                            format!("Ajouter à la collection · {}", f.name),
+                            Batch(Bulk::Collect(n)),
+                        );
+                    }
+                    m.row("Marquer comme vu", Batch(Bulk::Seen(true)));
+                    m.row("Marquer comme non vu", Batch(Bulk::Seen(false)));
+                }
+                if b.can_undo() && adult {
+                    m.row("Annuler la dernière modification", Batch(Bulk::Undo));
+                }
+            }
             Page::Filter => {
                 m.head(
                     "Filtres",
@@ -524,7 +571,32 @@ impl App {
                     m.row(name, Facet(k, code.to_string()));
                 }
             }
-            Page::Item | Page::Text => {
+            Page::Versions => {
+                m.head("Version", "Employer cette version");
+                let selected = self
+                    .browser
+                    .preferred(p, &self.scope)
+                    .map(|it| it.id.as_str());
+                m.row(
+                    if selected.is_none() {
+                        "✓  Automatique"
+                    } else {
+                        "Automatique"
+                    },
+                    Version(None),
+                );
+                for j in self.browser.variants(p, &self.scope) {
+                    let it = &self.browser.catalog.items[j];
+                    let label = if selected == Some(it.id.as_str()) {
+                        m.selected = m.rows.len();
+                        "✓  "
+                    } else {
+                        ""
+                    };
+                    m.row(format!("{label}{}", it.title), Version(Some(j)));
+                }
+            }
+            Page::Item | Page::Text | Page::Tools => {
                 if let Some(it) = active {
                     let hidden = self.selection.deck == Deck::Hidden;
                     let info = self
@@ -599,7 +671,8 @@ impl App {
                                 Follow,
                             );
                         } else {
-                            let pos = p.resume(&it.id);
+                            let pos =
+                                p.resume(&self.browser.preferred(p, &self.scope).unwrap_or(it).id);
                             if pos > 0 {
                                 m.row(
                                     format!(
@@ -619,6 +692,9 @@ impl App {
                                 },
                                 Play(false),
                             );
+                        }
+                        if !self.browser.variants(p, &self.scope).is_empty() {
+                            m.open("Version", Page::Versions);
                         }
                         if it.kind == Kind::Live && !self.browser.episodes {
                             m.row("Guide TV et replay", Guide);
@@ -684,6 +760,22 @@ impl App {
                             m.open("Filtrer le catalogue", Page::Filter);
                         }
                         m.open("Réglages", Page::Settings);
+                        if it.kind == Kind::Movie && !self.browser.episodes {
+                            let priority = |cmd: &Command| match cmd {
+                                Play(_) => 0,
+                                Favorite => 1,
+                                Open(Page::Text) => 2,
+                                Trailer | SearchFilm => 3,
+                                _ => 4,
+                            };
+                            if matches!(page, Page::Item) {
+                                m.rows.retain(|(_, c)| priority(c) < 4);
+                                m.rows.sort_by_key(|(_, c)| priority(c));
+                                m.open("Options du titre", Page::Tools);
+                            } else if matches!(page, Page::Tools) {
+                                m.rows.retain(|(_, c)| priority(c) == 4);
+                            }
+                        }
                     }
                 } else {
                     m.head("Catalogue", "");
@@ -775,6 +867,9 @@ impl App {
                 }
                 if parent.is_none() {
                     for (i, r) in p.smart.iter().enumerate() {
+                        if r.disabled || (!r.bound.is_empty() && r.bound != self.scope) {
+                            continue;
+                        }
                         m.open(format!("{}    •    Recherche", r.name), Page::Rule(i));
                     }
                     m.edit(
@@ -886,7 +981,7 @@ impl App {
             }
             Page::About => {
                 m.head(
-                    "Dock IPTV Rust 0.2.3",
+                    "Dock IPTV Rust 0.2.4",
                     "Décodeur VLC pour ARM sous LGPL. Notices dans assets/licences.",
                 );
                 for s in [
@@ -948,6 +1043,7 @@ impl App {
                 self.pending_backup = None;
             }
             if matches!(m.page, Page::Add) {
+                self.options = Default::default();
                 self.login = Default::default();
             }
             if self.menu.is_empty() && self.play.is_none() {
@@ -972,6 +1068,8 @@ impl App {
     fn reset(&mut self, filter: usize, deck: Deck) {
         self.leave_details();
         self.menu.clear();
+        self.browser.batch = Default::default();
+        self.browser.toolbar = None;
         self.browser.query.clear();
         self.browser.selected = 0;
         self.selection = Selection {
@@ -979,6 +1077,7 @@ impl App {
             ..Default::default()
         };
         self.browser.filter = filter;
+        self.browser.matches.clear();
         self.refresh();
     }
     fn edit(&mut self, field: Field) {
@@ -993,6 +1092,7 @@ impl App {
                 .map(|f| f.name.clone())
                 .unwrap_or_default(),
             Field::SourceName(i) => self.source_name(i),
+            Field::NewSourceName => self.options.name.clone(),
             Field::Title => self
                 .browser
                 .current()
@@ -1026,9 +1126,20 @@ impl App {
         let name = || label(raw).ok_or("Choisissez un nom de 1 à 60 caractères, sans adresse.");
         match self.field {
             Field::Address => return self.submit(env, raw),
+            Field::NewSourceName => {
+                if raw.trim().is_empty() {
+                    self.options.name.clear()
+                } else if let Some(name) = label(raw) {
+                    self.options.name = name
+                } else {
+                    self.note = "Nom invalide.".into()
+                }
+                return Ok(());
+            }
             Field::Search => {
                 self.leave_details();
                 self.browser.query = raw.trim().chars().take(256).collect();
+                self.browser.matches.clear();
                 self.browser.selected = 0;
                 self.refresh();
                 self.menu.clear();
@@ -1156,7 +1267,11 @@ impl App {
                         if p.smart.len() < 100 {
                             p.smart.push(Rule {
                                 name,
-                                text: label(&self.browser.query).unwrap_or_default(),
+                                text: checked_text(&self.browser.query, 256).unwrap_or_default(),
+                                criteria: self.selection.criteria.clone(),
+                                languages: self.selection.languages.clone(),
+                                disabled: false,
+                                bound: String::new(),
                                 kind,
                                 language: self.selection.language.clone(),
                                 watched: self.selection.watched,
@@ -1250,7 +1365,12 @@ impl App {
         if self.selection.deck == Deck::Hidden {
             return Ok(());
         }
-        if let Some(item) = self.browser.current().cloned() {
+        if let Some(item) = self
+            .browser
+            .preferred(&self.house.current, &self.scope)
+            .or_else(|| self.browser.current())
+            .cloned()
+        {
             if item.kind == Kind::Series {
                 self.episodes(item);
             } else {
@@ -1265,6 +1385,18 @@ impl App {
             Open(Page::Tracks(sub)) => self.tracks(env, sub)?,
             Open(page) => self.push(page),
             Back => self.back(env)?,
+            Batch(action) => {
+                self.browser.batch.apply(
+                    action,
+                    &mut self.house.current,
+                    &self.browser.catalog,
+                    &self.scope,
+                );
+                self.menu.clear();
+                self.browser.toolbar = None;
+                self.save();
+                self.refresh();
+            }
             Browse => {
                 self.menu.clear();
                 self.refresh();
@@ -1274,6 +1406,8 @@ impl App {
             Jump(index) => self.jump(env, index, false)?,
             Demo => self.demo(),
             PickFile => self.choose_file(env)?,
+            ToggleKeep => self.options.volatile = !self.options.volatile,
+            ToggleFormat => self.options.mpeg = !self.options.mpeg,
             Paste => {
                 let s = Zeroizing::new(self.view.clipboard(env)?);
                 self.submit(env, &s)?;
@@ -1294,6 +1428,16 @@ impl App {
             Play(resume) => self.play_item(env, resume)?,
             StartIndex(i) => self.switch_item(env, i)?,
             Guide => self.guide(),
+            Version(n) => {
+                if self
+                    .browser
+                    .choose_variant(&mut self.house.current, &self.scope, n)
+                {
+                    self.save();
+                    self.menu.pop();
+                    self.rebuild();
+                }
+            }
             Trailer => self.trailer(env)?,
             SearchFilm => self.search_film(),
             Favorite | Pin | Follow | Hide | HideGroup | See | Grant(_) | Save(_) => {
@@ -1354,6 +1498,8 @@ impl App {
                     self.reset(kind_filter(r.kind), Deck::All);
                     self.browser.query = r.text;
                     self.selection.language = r.language;
+                    self.selection.languages = r.languages;
+                    self.selection.criteria = r.criteria;
                     self.selection.sort = r.sort;
                     self.selection.watched = r.watched;
                     self.refresh();
@@ -1369,7 +1515,10 @@ impl App {
             Facet(k, v) => {
                 match k {
                     0 => self.selection.group = v,
-                    1 => self.selection.language = v,
+                    1 => {
+                        self.selection.languages.clear();
+                        self.selection.language = v
+                    }
                     _ => self.selection.country = v,
                 }
                 self.menu.pop();
@@ -1604,21 +1753,6 @@ impl App {
     }
     pub(super) fn key(&mut self, env: &mut JNIEnv, key: i32, fresh: bool) -> Result<()> {
         self.note.clear();
-        let key = if self.house.current.settings.horizontal
-            && self.menu.is_empty()
-            && self.play.is_none()
-            && self.entry.is_none()
-        {
-            match key {
-                19 => 21,
-                20 => 22,
-                21 => 19,
-                22 => 20,
-                n => n,
-            }
-        } else {
-            key
-        };
         if self.blocked {
             if key == 4 {
                 env.call_method(&self.view.activity, "finish", "()V", &[])?;
@@ -1665,16 +1799,92 @@ impl App {
             if self.menu.is_empty() && !self.browser.episodes {
                 let s = &self.house.current.settings;
                 let b = &self.browser;
+                if let Some(tool) = b.toolbar {
+                    match key {
+                        19 if fresh && s.dock_top && s.dock_side == 0 && !b.batch.active => {
+                            self.browser.toolbar = None;
+                            self.push(Page::Quick);
+                        }
+                        4 | 20 => self.browser.toolbar = None,
+                        21 | 22 => {
+                            self.browser.toolbar = Some(tool.advance(
+                                self.house.current.child,
+                                crate::scene::room(b) == 0,
+                                key == 22,
+                            ))
+                        }
+                        23 | 66 | 85 | 126 => {
+                            self.browser.toolbar = None;
+                            match tool {
+                                Tool::Query => self.edit(Field::Search),
+                                Tool::Filters => self.push(Page::Filter),
+                                Tool::Several if !self.house.current.child => {
+                                    if self.browser.batch.active {
+                                        self.push(Page::Several);
+                                    } else {
+                                        self.browser.batch.active = true;
+                                    }
+                                }
+                                Tool::Order => {
+                                    self.selection.sort = (self.selection.sort + 1) % 3;
+                                    self.refresh();
+                                }
+                                Tool::Refresh if !self.house.current.child => {
+                                    if let Some(slot) = self.house.slot {
+                                        self.restore(env, slot, true)?;
+                                    } else {
+                                        self.refresh()
+                                    }
+                                }
+                                Tool::Axis => {
+                                    self.house.current.settings.horizontal = !s.horizontal;
+                                    self.save();
+                                }
+                                _ => {}
+                            }
+                        }
+                        _ => {}
+                    }
+                    return self.draw(env);
+                }
+                if b.batch.active {
+                    match key {
+                        4 | 82 | 186 => {
+                            self.push(Page::Several);
+                            return self.draw(env);
+                        }
+                        23 | 66 => {
+                            if let Some(&n) = b.matches.get(b.selected) {
+                                self.browser.batch.toggle(n);
+                            }
+                            return self.draw(env);
+                        }
+                        19..=22 | 92 | 93 | 166 | 167 => {}
+                        _ => return Ok(()),
+                    }
+                }
+                if fresh
+                    && key == 19
+                    && crate::browse_grid::Grid::new(b, s.horizontal)
+                        .neighbour(b.selected, b.matches.len(), 19)
+                        .is_none()
+                {
+                    self.browser.toolbar = Some(if b.batch.active {
+                        Tool::Several
+                    } else {
+                        Tool::Query
+                    });
+                    return self.draw(env);
+                }
                 let at_edge = fresh
-                    && remote::edge(
+                    && crate::browse_grid::Grid::new(b, s.horizontal).edge(
                         s.dock_side,
                         s.dock_top,
                         key,
                         b.selected,
                         b.matches.len(),
-                        crate::scene::lanes(b),
                     );
-                if key == remote::DOCK || at_edge {
+                if (key == remote::DOCK || at_edge) && !b.batch.active {
                     self.shelf = None;
                     self.push(Page::Quick);
                     return self.draw(env);
@@ -1759,17 +1969,30 @@ impl App {
             let b = &mut self.browser;
             match key {
                 4 => self.back(env)?,
+                19..=22 if !b.episodes => {
+                    let grid =
+                        crate::browse_grid::Grid::new(b, self.house.current.settings.horizontal);
+                    if let Some(i) = grid.neighbour(b.selected, b.matches.len(), key) {
+                        b.selected = i;
+                    } else if fresh && key == 21 && !b.batch.active {
+                        self.push(Page::Facet(0));
+                    }
+                }
                 19 => b.step(-(crate::scene::lanes(b) as isize)),
                 20 => b.step(crate::scene::lanes(b) as isize),
-                92 | 166 => b.step(-((crate::scene::lanes(b) * 2) as isize)),
-                93 | 167 => b.step((crate::scene::lanes(b) * 2) as isize),
+                92 | 93 | 166 | 167 => {
+                    let step = if b.episodes {
+                        PAGE
+                    } else {
+                        crate::browse_grid::Grid::new(b, self.house.current.settings.horizontal)
+                            .count()
+                    } as isize;
+                    b.step(if matches!(key, 92 | 166) { -step } else { step });
+                }
                 21 | 22 if !b.broadcasts.is_empty() => b.jump_day(key == 22, web::day),
                 184 if !b.broadcasts.is_empty() => b.on_air(epoch() as i64),
                 21 | 22 if b.episodes && b.current().is_some_and(|it| it.kind == Kind::Episode) => {
                     b.change_season(key == 22)
-                }
-                21 if !b.episodes && b.selected % crate::scene::lanes(b) == 0 => {
-                    self.push(Page::Facet(0))
                 }
                 21 | 22 => b.step(if key == 21 { -1 } else { 1 }),
                 87 | 88 => {
@@ -1783,7 +2006,7 @@ impl App {
                     if let Some(item) = b.current().cloned() {
                         if self.selection.deck == Deck::Hidden {
                             self.push(Page::Item);
-                        } else if item.kind == Kind::Movie && !b.episodes && self.source.is_some() {
+                        } else if item.kind == Kind::Movie && !b.episodes {
                             self.details(&item);
                         } else {
                             self.play_item(env, true)?;

@@ -168,6 +168,7 @@ impl Touch {
         }
     }
 }
+#[cfg(test)]
 pub fn edge(side: u8, top: bool, key: i32, n: usize, count: usize, cols: usize) -> bool {
     match side {
         1 => key == 21 && n % cols == 0,
@@ -187,6 +188,20 @@ pub fn in_bar(side: u8, top: bool, key: i32) -> i32 {
         _ => key,
     }
 }
+pub fn poster_cell(x: f32, y: f32) -> Option<usize> {
+    let col = (0..7).find(|n| {
+        let left = 0.1875 + *n as f32 * 0.1134;
+        (left..left + 0.110).contains(&x)
+    })?;
+    let row = if (0.332..0.625).contains(&y) {
+        0
+    } else if (0.646..0.942).contains(&y) {
+        1
+    } else {
+        return None;
+    };
+    Some(7 * row + col)
+}
 pub fn live_cell(x: f32, y: f32, selected: usize, count: usize) -> Option<usize> {
     let first = selected / 20 * 20;
     (0..20).find_map(|i| {
@@ -202,6 +217,20 @@ pub fn live_cell(x: f32, y: f32, selected: usize, count: usize) -> Option<usize>
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn all_fourteen_poster_centres_only() {
+        for n in 0..14 {
+            assert_eq!(
+                poster_cell(
+                    0.24 + (n % 7) as f32 * 0.1134,
+                    0.478 + (n / 7) as f32 * 0.314
+                ),
+                Some(n)
+            );
+        }
+        assert_eq!(poster_cell(0.23, 0.64), None);
+        assert_eq!(poster_cell(0.1, 0.75), None);
+    }
     #[test]
     fn persisted_bindings_keep_back_and_separate_profiles() {
         let mut r = Remote::default();

@@ -267,7 +267,15 @@ impl Tv {
         );
         let _ = std::fs::remove_dir(dir);
         self.storage.update(backup.origin, current);
+        self.source = Some(source);
         self.switch(16);
+        assert!(!self.control(248).is_null());
+        self.select(248);
+        assert_eq!(
+            self.library.settings.catalog_frequency,
+            catalog_cache::Frequency::ThreeDays
+        );
+        self.select(247);
         self.select(245);
         assert_eq!(
             self.library.settings.catalog_frequency,

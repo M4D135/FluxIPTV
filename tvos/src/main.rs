@@ -13,7 +13,6 @@ mod desktop;
 mod detail;
 mod episodes;
 mod inspector;
-mod liquid;
 #[cfg(target_abi = "sim")]
 mod media_probe;
 mod panels;
@@ -21,6 +20,7 @@ mod player;
 mod presentation;
 mod remote;
 mod settings;
+mod sleeve;
 mod source;
 mod transport_input;
 mod vault;
@@ -109,6 +109,7 @@ struct Tv {
     pending: Option<Receiver<Reply>>,
     fetch_info: Option<Receiver<Option<MovieInfo>>>,
     metadata: Option<MovieInfo>,
+    sleeve: sleeve::Sleeve,
     selection: usize,
     episodes: Vec<Item>,
     episode: Option<usize>,
@@ -173,6 +174,7 @@ impl Tv {
             pending: None,
             fetch_info: None,
             metadata: None,
+            sleeve: Default::default(),
             selection: 0,
             episodes: vec![],
             episode: None,
@@ -260,6 +262,7 @@ impl Tv {
         self.episode = None;
         self.fetch_info = None;
         self.metadata = None;
+        self.sleeve = Default::default();
         self.art.clear();
         self.cinema.logos.clear();
         self.home();
@@ -410,6 +413,21 @@ impl Tv {
         if arg("--test-focus") {
             self.test_focus();
         }
+        // The trailer stops when UIKit deactivates the app. A user can only
+        // open a title after activation, so the test must wait for it too.
+        #[cfg(target_abi = "sim")]
+        if self.desk.screen == Panel::Home && !self.recorded && arg("--test-trailer") {
+            let state =
+                send!(o!(class("UIApplication"),"sharedApplication"),"applicationState";isize);
+            if state == 0 {
+                eprintln!("PASS ouverture de la fiche après activation de la scène tvOS");
+                self.recorded = true;
+                self.sleeve_check();
+            } else {
+                eprintln!("ATTENTE activation de la scène tvOS état {state}");
+            }
+            return;
+        }
         #[cfg(target_abi = "sim")]
         if self.desk.screen == Panel::Home && !self.recorded && arg("--test-episode-player") {
             self.recorded = true;
@@ -503,6 +521,7 @@ impl Tv {
         }
         self.art.tick();
         self.tick_desktop();
+        self.sleeve_tick();
         if let Some((at, id, button)) = self.preview_target {
             if at.elapsed().as_secs() >= [1, 2, 4, 8][self.library.settings.preview_delay % 4] {
                 self.preview_target = None;
@@ -532,14 +551,47 @@ impl Tv {
         v!(self.status,"setText:",Obj=>string(text));
     }
     fn setup(&mut self) {
+        language_choice(None);
         self.desk.screen = Panel::Connect;
         if testing() {
             if arg("--test-nodock") {
                 self.library.settings.edge = 4;
             }
             self.demo();
-            if arg("--test-glass") {
-                self.test_glass();
+            #[cfg(target_abi = "sim")]
+            if arg("--test-classic") || arg("--test-glass") {
+                let mut legacy = serde_json::to_value(&self.library).unwrap();
+                legacy["settings"]["liquid_glass"] = true.into();
+                self.library = Library::from_json(&legacy.to_string()).unwrap();
+                self.home();
+                assert!(self.layout.plate.is_some_and(|r| r.h == 226.));
+                assert_eq!(self.layout.dock.len(), 6);
+                assert!(!serde_json::to_string(&self.library)
+                    .unwrap()
+                    .contains("liquid_glass"));
+                eprintln!("PASS ancienne préférence supprimée, dock d’origine avec six destinations et hauteur 226");
+                if arg("--dock-settings") {
+                    self.switch(16);
+                    self.desk.section = 3;
+                    self.draw(803);
+                    assert!(self.control(244).is_null());
+                    assert!(!self.control(241).is_null());
+                    eprintln!("PASS réglages du dock sans ancien sélecteur");
+                }
+            }
+            if arg("--test-english") {
+                self.switch(16);
+                self.desk.section = 1;
+                self.draw(801);
+                self.select(831);
+                assert!(language::english());
+                assert_eq!(language::text("Réglages"), "Settings");
+                eprintln!("PASS langue anglaise par commande de la rubrique Apparence");
+                if arg("--back-fr") {
+                    self.select(832);
+                    assert!(!language::english());
+                    eprintln!("PASS retour au français");
+                }
             }
             if arg("--test-appearance") {
                 self.switch(16);
@@ -592,6 +644,10 @@ impl Tv {
                 self.select(50);
                 self.select_clip(190);
                 self.draw(50)
+            }
+            #[cfg(target_abi = "sim")]
+            if arg("--test-versions") || arg("--test-countries") {
+                self.sleeve_check();
             }
             if arg("--test-title") {
                 self.switch(12);

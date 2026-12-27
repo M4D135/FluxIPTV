@@ -75,7 +75,9 @@ impl App {
         self.watch = Watch::default();
         self.clock = Instant::now();
         self.sample = None;
-        self.play = Some(Play::new(item, at, self.clock));
+        let mut play = Play::new(item, at, self.clock);
+        play.timeout = self.house.current.settings.timeout;
+        self.play = Some(play);
         self.suspended = false;
         if transfer == Take::Promote && self.player.is_some() {
             if self.promote_preview(env).is_err() {

@@ -156,15 +156,8 @@ impl App {
                 }
             }
             None => {
-                let cols = crate::scene::lanes(b);
-                let page = cols
-                    * if cols == 5 && crate::scene::room(b) == 0 {
-                        4
-                    } else if cols == 5 {
-                        3
-                    } else {
-                        2
-                    };
+                let page = crate::browse_grid::Grid::new(b, self.house.current.settings.horizontal)
+                    .count();
                 for &i in b.matches.iter().skip(b.selected / page * page).take(page) {
                     consider(&b.catalog.items[i]);
                 }

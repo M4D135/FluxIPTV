@@ -126,7 +126,7 @@ impl App {
             ),
             ("magnify", &pref.zoom),
             ("focus-look", &pref.look),
-            ("selection", "red"),
+            ("selection", studio::selection(&pref.selection)),
             ("theme", &pref.theme),
         ] {
             attr(&body, &format!("data-{k}"), v)
@@ -139,7 +139,7 @@ impl App {
                 "neon90" | "nightGlass" | "artDeco" | "amber" | "ceramic"
             ),
         );
-        toggle_class(&body, "tv-remote", pref.remote);
+        toggle_class(&body, "tv-remote", pref.remote || device::tv());
         self.wall();
         choices("effects", &EFFECTS, &pref.effect);
         choices("fit", &FIT, &pref.resolution);
@@ -567,7 +567,21 @@ impl App {
                     let _ = row.unchecked_into::<HtmlElement>().focus();
                 }
             } else if doc().get_element_by_id("play").is_some() {
+                // The original film sheet gives the play button focus before
+                // the asynchronous credits and badges populate the tags row.
+                let tags = doc()
+                    .query_selector("#details .film-actions")
+                    .ok()
+                    .flatten()
+                    .and_then(|n| n.previous_element_sibling())
+                    .filter(|n| n.class_list().contains("tags"));
+                if let Some(t) = &tags {
+                    attr(t, "style", "height:0;overflow:hidden")
+                }
                 let _ = element("play").focus();
+                if let Some(t) = tags {
+                    let _ = t.remove_attribute("style");
+                }
             }
         }
     }

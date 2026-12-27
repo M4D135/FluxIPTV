@@ -77,56 +77,76 @@ impl Tv {
         );
         let mut badges = vec![];
         if !info.release_date.is_empty() {
-            badges.push(info.release_date.clone());
+            badges.push((info.release_date.clone(), "calendar"));
         }
         if demo {
-            badges.push("1 h 58 min".into())
+            badges.push(("1 h 58 min".into(), "clock"))
         }
         if let Some(rating) = info.rating {
-            badges.push(format!("★  {rating:.1}").replace('.', ","));
+            badges.push((format!("{rating:.1}").replace('.', ","), "star.fill"));
         }
         if item.kind == Kind::Live {
-            badges.push("En direct".into());
+            badges.push(("En direct".into(), "tv.fill"));
         }
         if demo {
-            badges.extend(["France".into(), "4K".into()]);
+            badges.extend([("France".into(), "globe"), ("4K".into(), "format")]);
         }
         let at = self.library.data.resume(&key) / 1000;
         if at > 0 && item.kind != Kind::Live {
-            badges.push(format!("Reprendre à {}", duration(at)))
+            badges.push((format!("Reprendre à {}", duration(at)), "play.fill"))
         }
         let mut y = 187.;
-        let mut badge_line = |entries: &[String]| {
-            let mut x = 42.;
+        let mut badge_line = |entries: &[(String, &str)]| {
             if entries.is_empty() {
                 return;
             }
-            for title in entries {
-                let w = (title.chars().count() as f64 * 11.4 + 34.).min(251.);
+            let mut x = 42.;
+            for (title, icon) in entries {
+                let outlined = *icon == "format";
+                let glyph = !outlined && !icon.is_empty();
+                let spacing = if glyph { 25. } else { 0. };
+                let w = (title.chars().count() as f64 * 10.6 + 32. + spacing).clamp(54., 288.);
                 if x + w > 900. {
                     break;
                 }
-                panel(c, rect(x, y, w, 42.), 0xffffff, 0.12, 21.);
-                center(lines(
+                let pill = panel(
                     c,
-                    rect(x + 9., y, w - 18., 42.),
+                    rect(x, y, w, 41.),
+                    0xffffff,
+                    if outlined { 0.0 } else { 0.12 },
+                    20.5,
+                );
+                if outlined {
+                    stroke(pill, INK, 0.27, 1.35);
+                }
+                if glyph {
+                    image(
+                        pill,
+                        rect(16., 11., 19., 19.),
+                        symbol(icon, if *icon == "star.fill" { 0xffdb0d } else { INK }),
+                        true,
+                    );
+                }
+                center(lines(
+                    pill,
+                    rect(9. + spacing, 0., w - 18. - spacing, 41.),
                     title,
                     20.,
-                    0.21,
+                    0.17,
                     INK,
                     1,
                 ));
-                x += w + 12.;
+                x += w + 11.;
             }
-            y += 52.;
+            y += 51.;
         };
         badge_line(&badges);
         if demo {
             badge_line(&[
-                "Dolby Vision".into(),
-                "HEVC".into(),
-                "Dolby Digital Plus Atmos".into(),
-                "5.1".into(),
+                ("Dolby Vision".into(), "format"),
+                ("HEVC".into(), "format"),
+                ("Dolby Digital Plus Atmos".into(), "format"),
+                ("5.1".into(), "format"),
             ]);
         }
         let genres: Vec<_> = info
@@ -134,7 +154,7 @@ impl Tv {
             .split(',')
             .map(str::trim)
             .filter(|v| !v.is_empty())
-            .map(String::from)
+            .map(|s| (String::from(s), ""))
             .collect();
         badge_line(&genres);
         if y < 243. {
@@ -155,72 +175,33 @@ impl Tv {
             (51, if fav { "star.fill" } else { "star" }, "Favori"),
             (26, "text.alignleft", "Description complète"),
         ] {
-            self.glyph(rect(x, y, 64., 64.), tag, title, icon);
-            x += 76.;
+            let width = if tag == 50 { 64. } else { 48. };
+            self.glyph(rect(x, y, width, 64.), tag, title, icon);
+            x += width + 12.;
         }
         if item.kind == Kind::Live {
-            self.glyph(rect(x, y, 64., 64.), 54, "Guide TV", "calendar");
-            x += 76.;
-        } else if at > 0 {
-            self.glyph(
-                rect(x, y, 64., 64.),
-                52,
-                "Depuis le début",
-                "backward.end.fill",
-            );
-            x += 76.;
-        } else if info.trailer.is_some() {
-            self.glyph(rect(x, y, 64., 64.), 27, "Bande-annonce", "film");
-            x += 76.;
-        } else if item.kind == Kind::Movie {
-            image(
-                c,
-                rect(x + 12., y + 18., 33., 30.),
-                symbol("play.rectangle", MUTE),
-                true,
-            );
-            lines(
-                c,
-                rect(x + 60., y, 224., 64.),
-                if self.fetch_info.is_some() {
-                    "Recherche en cours…"
-                } else {
-                    "Pas de bande-annonce"
-                },
-                19.,
-                0.18,
-                MUTE,
-                1,
-            );
-            x += 292.;
+            self.glyph(rect(x, y, 48., 64.), 54, "Guide TV", "calendar");
+            x += 60.;
+        } else {
+            if at > 0 {
+                self.glyph(
+                    rect(x, y, 48., 64.),
+                    52,
+                    "Depuis le début",
+                    "backward.end.fill",
+                );
+                x += 60.;
+            }
+            if item.kind == Kind::Movie && self.replay.is_none() {
+                x += self.trailer_command(x, y);
+            }
         }
         self.glyph(
-            rect(x, y, 64., 64.),
+            rect(x, y, 48., 64.),
             23,
             "Favoris, listes et dock",
             "books.vertical",
         );
-        x += 76.;
-        if !item.url.is_empty() {
-            self.glyph(rect(x, y, 64., 64.), 53, "Lecteur", "gearshape");
-            x += 76.;
-        }
-        if item.kind != Kind::Live {
-            self.glyph(
-                rect(x, y, 64., 64.),
-                59,
-                "Déjà vu",
-                if self.library.watched.contains(&self.catalog_key()) {
-                    "checkmark.circle.fill"
-                } else {
-                    "checkmark.circle"
-                },
-            );
-            x += 76.;
-        }
-        if self.library.others.values().any(|p| p.child) && !self.library.child {
-            self.glyph(rect(x, y, 64., 64.), 280, "Accès enfants", "person.2");
-        }
         panel(c, rect(42., y + 73., 679., 1.5), 0xffffff, 0.27, 0.);
         label(c, rect(42., y + 76., 354., 37.), "SYNOPSIS", 18., 0.47, INK);
         let synopsis = if !info.description.is_empty() {
@@ -230,14 +211,15 @@ impl Tv {
         };
         let l = lines(
             c,
-            rect(42., y + 112., 675., 236.),
+            rect(42., y + 109., 675., 250.),
             &synopsis,
-            23.,
+            24.5,
             0.08,
             INK,
             8,
         );
         v!(l,"setAdjustsFontSizeToFitWidth:",bool=>false);
+        v!(l, "sizeToFit");
         if !info.director.is_empty() {
             lines(
                 c,
@@ -258,7 +240,7 @@ impl Tv {
                 0.45,
                 INK,
             );
-            for (n, name) in info.cast.split(',').map(str::trim).take(4).enumerate() {
+            for (n, name) in cinema_info::names(&info.cast).take(4).enumerate() {
                 let x = 42. + n as f64 * 165.;
                 let initials = name
                     .split_whitespace()
@@ -275,41 +257,48 @@ impl Tv {
                     0.43,
                     INK,
                 ));
+                if let Some(link) = self.sleeve.faces.get(name) {
+                    let photo = image(c, rect(x, y + 483., 78., 78.), NIL, false);
+                    v!(o!(photo,"layer"),"setCornerRadius:",f64=>39.);
+                    self.art.show(photo, link);
+                }
                 lines(c, rect(x, y + 564., 158., 34.), name, 18., 0.26, INK, 1);
             }
         }
-        let poster = panel(c, rect(1054., 65., 502., 710.), 0x0d1017, 1., 13.);
-        shadow(poster);
-        stroke(poster, 0xffffff, 0.26, 1.);
-        desktop::tile(
-            poster,
-            &item,
-            if item.kind == Kind::Live {
-                rect(8., 212., 486., 280.)
-            } else {
-                rect(30., 6., 465., 697.)
-            },
-            &mut self.art,
-        );
-        gradient(
-            poster,
-            rect(0., 0., 37., 710.),
-            &[(0xffffff, 0.20), (0, 0.9), (0xffffff, 0.19), (0, 0.69)],
-            true,
-        );
-        let side = lines(
-            poster,
-            rect(-249., 341., 530., 25.),
-            &item.title,
-            17.,
-            0.43,
-            INK,
-            1,
-        );
-        center(side);
-        v!(side,"setTransform:",Scale=>Scale{a:0.,b:-1.,c:1.,d:0.,tx:0.,ty:0.});
-        if item.kind != Kind::Live {
-            self.hit(rect(1054., 65., 502., 710.), 950, "Examiner le boîtier 3D");
+        if !self.inline_video() {
+            let poster = panel(c, rect(1054., 65., 502., 710.), 0x0d1017, 1., 13.);
+            shadow(poster);
+            stroke(poster, 0xffffff, 0.26, 1.);
+            desktop::tile(
+                poster,
+                &item,
+                if item.kind == Kind::Live {
+                    rect(8., 212., 486., 280.)
+                } else {
+                    rect(30., 6., 465., 697.)
+                },
+                &mut self.art,
+            );
+            gradient(
+                poster,
+                rect(0., 0., 37., 710.),
+                &[(0xffffff, 0.20), (0, 0.9), (0xffffff, 0.19), (0, 0.69)],
+                true,
+            );
+            let side = lines(
+                poster,
+                rect(-249., 341., 530., 25.),
+                &item.title,
+                17.,
+                0.43,
+                INK,
+                1,
+            );
+            center(side);
+            v!(side,"setTransform:",Scale=>Scale{a:0.,b:-1.,c:1.,d:0.,tx:0.,ty:0.});
+            if item.kind != Kind::Live {
+                self.hit(rect(1054., 65., 502., 710.), 950, "Examiner le boîtier 3D");
+            }
         }
         let note = lines(c, rect(150., 996., 1620., 50.), "", 21., 0.04, 0xcacdd3, 1);
         center(note);

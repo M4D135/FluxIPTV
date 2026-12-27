@@ -434,7 +434,7 @@ fn adult(name: &str) -> bool {
 // distance. Keep space for the two enlarged neighbours, as in dock-sections.mjs.
 pub fn strength(m: &Member) -> f64 {
     let s = &m.settings;
-    if s.no_motion || s.quality == 2 {
+    if s.no_motion || s.level() == 2 {
         0.
     } else {
         [0., 1., 1.55, 2.1, 2.7][s.magnify.min(4) as usize] * 0.36

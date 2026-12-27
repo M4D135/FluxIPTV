@@ -11,6 +11,7 @@ pub struct Controls {
     until: i64,
     last: i64,
     episodes: u8,
+    minutes: usize,
     section: usize,
     page: usize,
 }
@@ -78,14 +79,7 @@ impl Tv {
         self.cinema.logos.reset();
         let Some(p) = self.player.take() else { return };
         let item = self.item();
-        let mut urls = variants(
-            item,
-            self.metadata
-                .as_ref()
-                .filter(|_| self.desk.trailer.is_none() && self.replay.is_none())
-                .map_or(&[][..], |m| m.playback_urls.as_slice()),
-            self.library.settings.live_format,
-        );
+        let mut urls = self.playback_urls(item);
         if urls.is_empty() {
             urls.push(item.url.clone());
         }
@@ -122,7 +116,12 @@ impl Tv {
         if hud.mode == 3 {
             return self.draw_playback_settings();
         }
-        gradient(c, rect(0., 0., 1920., 260.), &[(0, 0.70), (0, 0.)], false);
+        gradient(
+            panel(c, rect(0., 0., 1920., 260.), 0, 0., 0.),
+            rect(0., 0., 1920., 260.),
+            &[(0, 0.70), (0, 0.)],
+            false,
+        );
         if live {
             let area = rect(148., 90., 72., 49.);
             if item.url == "demo" {
@@ -160,13 +159,16 @@ impl Tv {
                     labels.push(year.to_string());
                 }
             }
-            if p.length >= 60. {
+            if p.length >= 3600. {
+                let minutes = p.length as u64 / 60;
+                labels.push(format!("{} h {:02} min", minutes / 60, minutes % 60));
+            } else if p.length >= 60. {
                 labels.push(format!("{} min", p.length as u64 / 60));
             }
             labels.push(
                 self.metadata
                     .as_ref()
-                    .map(|m| m.genre.clone())
+                    .map(|m| m.genre.replace(", ", " · "))
                     .filter(|v| !v.is_empty())
                     .unwrap_or_else(|| item.group.clone()),
             );

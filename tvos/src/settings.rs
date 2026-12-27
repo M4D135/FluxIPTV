@@ -384,8 +384,11 @@ impl Tv {
                 s.custom_backdrops.remove(&space);
             }
             243 => s.hide_sidebar = !s.hide_sidebar,
-            244 => s.liquid_glass = !s.liquid_glass,
             245 => s.catalog_frequency = s.catalog_frequency.next(),
+            246..=249 => {
+                use catalog_cache::Frequency::*;
+                s.catalog_frequency = [Launch, Daily, ThreeDays, Manual][(tag - 246) as usize];
+            }
             250 => s.pointer = !s.pointer,
             251 => s.pointer_speed = (s.pointer_speed + 1) % 3,
             252 => s.pointer_size = (s.pointer_size + 1) % 3,
@@ -422,7 +425,7 @@ pub const SECTIONS: [(&str, &str, &str); 10] = [
     (
         "Apparence",
         "paintpalette",
-        "Sélection, thème, fonds, couleurs et fiches.",
+        "Langue, sélection, thème, fonds, couleurs et fiches.",
     ),
     (
         "Graphismes",
@@ -438,7 +441,7 @@ pub const SECTIONS: [(&str, &str, &str); 10] = [
     (
         "Vidéo",
         "play.rectangle",
-        "Lecteur, décodage et restitution de l’image.",
+        "Moteur de lecture et déplacements dans la vidéo.",
     ),
     ("Réseau", "wifi", "Cache et reprise après interruption."),
     (
@@ -474,7 +477,7 @@ impl Tv {
             self.draw(800 + n as isize);
             return;
         }
-        let tag = [60, 820, 206, 244, 203, 53, 201, 214, 24, 60][n];
+        let tag = [60, 830, 206, 241, 203, 53, 201, 214, 24, 60][n];
         self.focus_tag(tag);
     }
     fn section_header(&mut self) {
@@ -491,8 +494,8 @@ impl Tv {
         glass(
             c,
             rect(left, top, 327., height),
-            0x111319,
-            0.44,
+            0x100b0e,
+            0.41,
             31.,
             !is_hd(),
         );
@@ -546,7 +549,7 @@ impl Tv {
                 1,
             );
         }
-        let info = format!("Dock IPTV Rust  {}", env!("CARGO_PKG_VERSION"));
+        let info = format!("Dock IPTV {} · build 6", env!("CARGO_PKG_VERSION"));
         label(
             c,
             rect(left + 26., top + height - 44., 282., 32.),
@@ -555,7 +558,7 @@ impl Tv {
             0.07,
             MUTE,
         );
-        let panel_title = glass(c, rect(x, top, w, height), 0x13131d, 0.34, 32., !is_hd());
+        let panel_title = glass(c, rect(x, top, w, height), 0x170e0e, 0.27, 32., !is_hd());
         gradient(
             panel_title,
             rect(0., 0., w, 120.),
@@ -631,15 +634,34 @@ impl Tv {
                 count[2],
                 count[3]
             );
-            lines(
+            let title = lines(
                 b,
-                rect(120., 17., width - 325., 39.),
+                rect(120., 17., width - 425., 39.),
                 name,
                 26.,
-                0.54,
+                0.35,
                 INK,
                 1,
             );
+            if !self.source_name.is_empty() {
+                let available = width - 425.;
+                let natural = send!(title,"intrinsicContentSize";Point).x;
+                let mark = panel(
+                    b,
+                    rect(134. + natural.min(available), 20., 91., 31.),
+                    0x53cff6,
+                    0.22,
+                    15.5,
+                );
+                center(label(
+                    mark,
+                    rect(0., 0., 91., 31.),
+                    "ACTIVE",
+                    15.,
+                    0.55,
+                    0x52dff8,
+                ));
+            }
             lines(
                 b,
                 rect(120., 57., width - 325., 31.),
@@ -652,7 +674,7 @@ impl Tv {
             lines(
                 b,
                 rect(120., 90., width - 325., 31.),
-                "Source active   ·   Gérer les abonnements",
+                "Gérer les abonnements",
                 20.,
                 0.07,
                 MUTE,
@@ -672,6 +694,99 @@ impl Tv {
                     "trash",
                 );
             }
+            let provider = self.source.is_some();
+            let y = if provider {
+                use catalog_cache::Frequency::*;
+                let update = panel(c, rect(body, y + 161., width, 266.), 0, 0.32, 25.);
+                stroke(update, INK, 0.13, 1.);
+                label(
+                    update,
+                    rect(23., 10., width - 46., 42.),
+                    "Mise à jour de la liste",
+                    29.,
+                    0.49,
+                    INK,
+                );
+                lines(
+                    update,
+                    rect(23., 54., width - 46., 32.),
+                    &self.storage.caption(),
+                    20.,
+                    0.07,
+                    MUTE,
+                    1,
+                );
+                panel(update, rect(23., 96., width - 46., 1.), INK, 0.17, 0.);
+                label(
+                    update,
+                    rect(23., 108., width - 46., 35.),
+                    "Fréquence",
+                    21.,
+                    0.15,
+                    INK,
+                );
+                let mut dx = body + 23.;
+                let choice = self.library.settings.catalog_frequency;
+                for (i, (option, label, w)) in [
+                    (Launch, "À chaque démarrage", 245.),
+                    (Daily, "1 jour", 94.),
+                    (ThreeDays, "3 jours", 111.),
+                    (Manual, "Manuelle", 142.),
+                ]
+                .iter()
+                .enumerate()
+                {
+                    let on = choice == *option;
+                    let tint = if on { 0x3bcde5 } else { INK };
+                    let b = self.hit(rect(dx, y + 310., *w, 46.), 246 + i as isize, label);
+                    stroke(
+                        panel(
+                            b,
+                            rect(0., 0., *w, 46.),
+                            tint,
+                            if on { 0.25 } else { 0.08 },
+                            22.,
+                        ),
+                        tint,
+                        if on { 0.58 } else { 0.17 },
+                        1.,
+                    );
+                    center(lines(
+                        b,
+                        rect(5., 0., w - 10., 46.),
+                        label,
+                        20.,
+                        if on { 0.45 } else { 0.12 },
+                        INK,
+                        1,
+                    ));
+                    dx += w + 11.;
+                }
+                let button = self.hit(
+                    rect(body + 23., y + 369., 415., 45.),
+                    468,
+                    "Mettre à jour maintenant",
+                );
+                panel(button, rect(0., 0., 57., 45.), INK, 0.12, 12.);
+                image(
+                    button,
+                    rect(16., 10., 25., 25.),
+                    symbol("arrow.clockwise", INK),
+                    true,
+                );
+                lines(
+                    button,
+                    rect(71., 0., 335., 45.),
+                    "Mettre à jour maintenant",
+                    21.,
+                    0.1,
+                    INK,
+                    1,
+                );
+                y + 286.
+            } else {
+                y
+            };
             let b = self.hit(rect(body, y + 161., width, 121.), 290, "Ajouter une source");
             let card = panel(b, rect(0., 0., width, 121.), 0xffffff, 0.057, 25.);
             stroke(card, INK, 0.20, 1.);
@@ -699,29 +814,78 @@ impl Tv {
                 symbol("chevron.right", MUTE),
                 true,
             );
-            lines(c,rect(body+7.,y+296.,width-10.,46.),"Les identifiants restent sur cet appareil, dans le stockage choisi pour chaque source.",18.,0.05,MUTE,1);
-            let mode = self.library.settings.catalog_frequency;
-            self.line_choice(
-                rect(body, y + 360., width, 78.),
-                &format!("Actualisation     ·     {}", mode.label()),
-                245,
-                "clock.arrow.circlepath",
-                desktop::TEAL,
-                false,
-            );
-            lines(
+            image(
                 c,
-                rect(body + 7., y + 448., width - 10., 60.),
-                &self.storage.caption(),
-                18.,
-                0.05,
-                MUTE,
-                2,
+                rect(body + 2., y + 306., 20., 22.),
+                symbol("lock.shield", MUTE),
+                true,
             );
+            lines(c,rect(body+37.,y+296.,width-40.,46.),"Les identifiants restent sur cet appareil, dans le stockage choisi pour chaque source.",18.,0.05,MUTE,1);
             return;
         }
         if section == 1 {
-            panel(c, rect(body, y, width, 220.), 0, 0.36, 26.);
+            let top_card = panel(c, rect(body, y, width, 190.), 0, 0.36, 26.);
+            stroke(top_card, INK, 0.13, 1.);
+            label(
+                top_card,
+                rect(23., 16., 610., 44.),
+                "Langue",
+                29.,
+                0.53,
+                INK,
+            );
+            label(
+                top_card,
+                rect(23., 58., width - 46., 38.),
+                "La langue des menus et des messages.",
+                20.,
+                0.06,
+                MUTE,
+            );
+            panel(top_card, rect(23., 108., width - 46., 1.), INK, 0.18, 0.);
+            let mut dx = body + 23.;
+            for (i, (text, width)) in [
+                ("Langue de l’appareil", 205.),
+                ("English", 96.),
+                ("Français", 109.),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let selected = language::mode() == i;
+                let width = width + if selected { 18. } else { 0. };
+                let button = self.hit(rect(dx, y + 125., width, 42.), 830 + i as isize, text);
+                let tint = if selected { 0x3bcde5 } else { INK };
+                stroke(
+                    panel(
+                        button,
+                        rect(0., 0., width, 42.),
+                        tint,
+                        if selected { 0.22 } else { 0.08 },
+                        21.,
+                    ),
+                    tint,
+                    if selected { 0.58 } else { 0.17 },
+                    1.,
+                );
+                let title = if i == 0 { language::text(text) } else { text };
+                let line = lines(
+                    button,
+                    rect(5., 0., width - 10., 42.),
+                    title,
+                    19.,
+                    if selected { 0.54 } else { 0.19 },
+                    INK,
+                    1,
+                );
+                center(line);
+                v!(line,"setText:",Obj=>string(&format!("{}{}",title,if selected{"  ✓"}else{""})));
+                dx += width + 9.;
+            }
+            let y = y + 213.;
+            let surface = panel(c, rect(body, y, width, 256.), 0, 0.36, 26.);
+            stroke(surface, INK, 0.13, 1.);
+            panel(surface, rect(23., 109., width - 46., 1.), INK, 0.18, 0.);
             label(
                 c,
                 rect(body + 23., y + 15., 650., 42.),
@@ -731,16 +895,16 @@ impl Tv {
                 INK,
             );
             label(c,rect(body+23.,y+56.,width-46.,38.),"Le cadre de la chaîne, de la jaquette ou du bouton sélectionné, sur tous les écrans.",20.,0.06,MUTE);
-            let pitch = (width - 46.) / 8.;
+            let pitch = ((width - 46.) / 8.).min(135.);
             for (i, (name, col)) in COLORS.iter().enumerate() {
                 let b = self.hit(
-                    rect(body + 23. + i as f64 * pitch, y + 102., pitch - 10., 97.),
+                    rect(body + 23. + i as f64 * pitch, y + 127., pitch - 10., 103.),
                     820 + i as isize,
                     name,
                 );
                 panel(
                     b,
-                    rect(0., 0., pitch - 10., 97.),
+                    rect(0., 0., pitch - 10., 103.),
                     INK,
                     if i == self.library.settings.color {
                         0.18
@@ -758,14 +922,25 @@ impl Tv {
                 center(lines(
                     b,
                     rect(0., 61., pitch - 10., 28.),
-                    name,
+                    &format!(
+                        "{}{}",
+                        language::text(name),
+                        if i == self.library.settings.color % 8 {
+                            "  ✓"
+                        } else {
+                            ""
+                        }
+                    ),
                     18.,
                     0.16,
                     INK,
                     1,
                 ));
             }
-            panel(c, rect(body, y + 245., width, 213.), 0, 0.36, 26.);
+            let y = y + 32.;
+            let backdrop = panel(c, rect(body, y + 245., width, 200.), 0, 0.36, 26.);
+            stroke(backdrop, INK, 0.13, 1.);
+            panel(backdrop, rect(23., 109., width - 46., 1.), INK, 0.18, 0.);
             label(
                 c,
                 rect(body + 23., y + 267., 650., 42.),
@@ -815,10 +990,6 @@ impl Tv {
                 (243, "Replier le volet gauche".into()),
             ],
             3 => vec![
-                (
-                    244,
-                    format!("Liquid Glass     ·     {}", state(s.liquid_glass)),
-                ),
                 (241, "Ordre des destinations".into()),
                 (
                     234,

@@ -203,3 +203,17 @@ fn returning_from_an_ordinary_stream_preserves_the_visible_grid() {
     p.settings.minutes = 30;
     assert!(s.affected_by_history(&b, &p));
 }
+#[test]
+fn selection_tracks_id_after_reordering_or_refresh() {
+    let mut b = Browser::new(demo(), false);
+    b.selected = 0;
+    let p = Member::new("Maison", false);
+    for order in [1, 3, 2, 0] {
+        Selection {
+            sort: order,
+            ..Default::default()
+        }
+        .apply(&mut b, &p, "demo");
+        assert_eq!(b.current().unwrap().id, "demo-0");
+    }
+}

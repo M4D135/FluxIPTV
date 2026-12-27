@@ -150,6 +150,16 @@ impl Tv {
         );
         if home {
             gradient(c, bounds, &[(0, 0.65), (0, 0.14), (0, 0.59)], false);
+        } else if self.desk.screen == Panel::Settings {
+            let shade = glass(
+                c,
+                bounds,
+                0x080305,
+                if is_hd() { 0.66 } else { 0.33 },
+                0.,
+                !is_hd(),
+            );
+            stroke(shade, INK, 0., 0.);
         } else if self.desk.screen == Panel::Browse {
             panel(c, bounds, 0, 0.30, 0.);
         } else if !matches!(self.desk.screen, Panel::Detail | Panel::Episodes) {
@@ -328,6 +338,7 @@ impl Tv {
             Panel::Sources => "Sources",
             Panel::Remote => "Télécommande",
             Panel::Description => "Description",
+            Panel::Versions => "Version à lire",
             Panel::Assign => "Favoris, listes et dock",
             Panel::ListSettings => "Modifier la liste",
             Panel::Lists => "Mes listes",

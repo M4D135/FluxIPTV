@@ -83,7 +83,7 @@ fn main() -> io::Result<()> {
     ] {
         let plate = encode(dock.join(format!("plate-{art}.png")))?;
         styles.push_str(&format!(
-            "body[data-theme={skin}]{{--pack-plate:url(data:image/png;base64,{plate});"
+            ":is(body,.theme-preview)[data-theme={skin}]{{--pack-plate:url(data:image/png;base64,{plate});"
         ));
         for (mode, icon) in [
             ("direct", "live"),
@@ -105,12 +105,22 @@ fn main() -> io::Result<()> {
         .filter_map(|p| p.ok().map(|p| p.path()))
         .collect::<Vec<_>>();
     assets.sort();
+    let mut walls = String::new();
     for p in assets {
         if p.extension().is_none_or(|v| v != "jpg") {
             continue;
         }
         let id = p.file_stem().unwrap().to_string_lossy();
         let name = format!("wall-{id}");
+        for kind in ["walls", "walls-tv"] {
+            let path = Path::new("assets").join(kind).join(format!("{id}.jpg"));
+            if path.exists() {
+                let full = encode(path)?;
+                walls.push_str(&format!(
+                    r#"<meta id="{kind}-{id}" content="data:image/jpeg;base64,{full}">"#
+                ));
+            }
+        }
         let data = encode(&p)?;
         styles.push_str(&format!(
             ":root{{--{name}:url(data:image/jpeg;base64,{data})}}"
@@ -131,6 +141,7 @@ fn main() -> io::Result<()> {
         .replace("<!--NOTICES-->", &notices)
         .replace("<!--DECODERS-->", &decoder)
         .replace("<!--BINDINGS-->", &script(inputs.join("dock_web.js"))?)
-        .replace("/*WASM*/", &encode(inputs.join("dock_web_bg.wasm"))?);
+        .replace("/*WASM*/", &encode(inputs.join("dock_web_bg.wasm"))?)
+        .replace("<!--WALLS-->", &walls);
     fs::write(destination, html)
 }

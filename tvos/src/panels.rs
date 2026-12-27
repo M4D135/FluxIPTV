@@ -197,6 +197,7 @@ impl Tv {
     fn row_name(&self, idx: usize) -> String {
         match self.desk.screen {
             Panel::Groups => self.desk.group_keys[idx].clone(),
+            Panel::Versions => self.catalog.items[self.desk.versions[idx]].title.clone(),
             Panel::Facets => {
                 let (v, n) = self.desk.facets[idx];
                 format!("{}  ·  {n}", facet_name(v, self.desk.tab == 1))
@@ -283,7 +284,30 @@ impl Tv {
                 }
             }
             Panel::Facets => {
-                self.card(rect(90., 190., 480., 70.), "Tout afficher", 363, true);
+                self.card(
+                    rect(90., 190., 480., 70.),
+                    "Tout afficher",
+                    363,
+                    self.desk.selected_facets.is_empty(),
+                );
+                self.card(rect(600., 190., 400., 70.), "Appliquer", 364, true);
+            }
+            Panel::Versions => {
+                let auto = !self
+                    .desk
+                    .versions
+                    .iter()
+                    .any(|id| self.library.film_choices.contains(&self.index.keys[*id]));
+                self.card(rect(90., 190., 480., 70.), "Automatique", 374, auto);
+                lines(
+                    c,
+                    rect(613., 190., 1175., 70.),
+                    &self.item().title,
+                    31.,
+                    0.46,
+                    INK,
+                    1,
+                );
             }
             Panel::Guide => {
                 let i = &self.catalog.items[self.selection];
@@ -427,6 +451,20 @@ impl Tv {
                     29,
                 );
                 self.card(rect(688., 918., 307., 64.), "Créer et cocher", 365, false);
+                if self.item().kind != Kind::Live {
+                    self.card(
+                        rect(1398., 918., 183., 64.),
+                        "Déjà vu",
+                        59,
+                        self.library.watched.contains(&self.catalog_key()),
+                    );
+                }
+                if !self.library.child && self.library.others.values().any(|p| p.child) {
+                    self.card(rect(1598., 918., 226., 64.), "Accès enfants", 280, false);
+                }
+                if self.desk.versions.len() > 1 {
+                    self.card(rect(1020., 918., 357., 64.), "Version à lire", 373, false);
+                }
             }
             Panel::ChangeParent => {
                 self.card(rect(91., 189., 490., 71.), "À la racine du dock", 375, true);
@@ -532,6 +570,11 @@ impl Tv {
                         && self.source_id != "demo"
                 }
                 Panel::Assign => self.desk.assign.get(idx) == Some(&true),
+                Panel::Versions => self
+                    .library
+                    .film_choices
+                    .contains(&self.index.keys[self.desk.versions[idx]]),
+                Panel::Facets => self.desk.selected_facets.contains(self.desk.facets[idx].0),
                 Panel::Groups => self
                     .desk
                     .group

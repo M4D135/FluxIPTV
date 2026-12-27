@@ -15,6 +15,8 @@ pub(in crate::platform) enum Preference {
     Speed,
     AudioDelay(i32),
     SubtitleDelay(i32),
+    Language,
+    Timeout,
     Quality,
     Glass,
     Horizontal,
@@ -24,7 +26,6 @@ pub(in crate::platform) enum Preference {
     Red,
     Visuals,
     DockVisible,
-    DockLiquid,
     DockTop,
     DockLook,
     DockResume,
@@ -81,9 +82,11 @@ impl App {
         match m.page {
             Page::Settings => {
                 m.head("Réglages", "OK   Ouvrir     Retour   Fermer");
-                if !p.child {
-                    m.open("Sources", Page::Sources);
+                if p.child {
+                    m.open("Profils", Page::Profiles);
+                    return;
                 }
+                m.open("Sources", Page::Sources);
                 m.open("Apparence", Page::Appearance);
                 m.open("Graphismes", Page::Graphics);
                 m.open("Dock", Page::DockPreferences);
@@ -104,10 +107,26 @@ impl App {
                     m,
                     Quality,
                     "Qualité",
-                    ["Qualité", "Équilibré", "Fluide"][s.quality.min(2) as usize].into(),
+                    ["Qualité", "Équilibré", "Fluide", "Automatique"][s.quality.min(3) as usize]
+                        .into(),
                 );
                 row(m, Glass, "Verre", on(s.glass).into());
-                row(m, Motion, "Réduire les animations", on(s.no_motion).into());
+                row(
+                    m,
+                    Motion,
+                    "Mouvements de la sélection",
+                    on(!s.no_motion).into(),
+                );
+                row(
+                    m,
+                    PreviewDelay,
+                    "Délai avant l’aperçu TV",
+                    if s.preview_delay == 0 {
+                        "Désactivé".into()
+                    } else {
+                        format!("{} s", s.preview_delay)
+                    },
+                );
                 row(
                     m,
                     Visuals,
@@ -120,18 +139,7 @@ impl App {
                     "Dock",
                     "Maintenir OK sur une icône du dock pour la déplacer.",
                 );
-                row(
-                    m,
-                    DockLiquid,
-                    "Style du dock",
-                    if s.dock_liquid {
-                        "Liquid Glass"
-                    } else {
-                        "Original"
-                    }
-                    .into(),
-                );
-                m.open("Icônes et raccourcis", Page::Order);
+
                 row(
                     m,
                     DockVisible,
@@ -164,6 +172,7 @@ impl App {
                     "Icône sélectionnée",
                     ["Halo", "Contour", "Soulevé"][s.dock_look.min(2) as usize].into(),
                 );
+                m.open("Icônes et raccourcis", Page::Order);
                 row(
                     m,
                     DockResume,
@@ -227,6 +236,7 @@ impl App {
                     "Réseau",
                     "La liste précédente reste accessible lorsque le fournisseur ne répond pas.",
                 );
+                row(m, Timeout, "Délai d’ouverture", format!("{} s", s.timeout));
                 row(m, Cache, "Mémoire tampon VLC", format!("{} ms", s.cache));
                 row(
                     m,
@@ -346,9 +356,10 @@ impl App {
                 m.head("Apparence", "");
                 row(
                     m,
-                    Theme,
-                    "Thème",
-                    crate::scene::THEMES[s.theme.min(19) as usize].1.into(),
+                    Language,
+                    "Langue de l’interface",
+                    ["Langue de l’appareil", "English", "Français"][s.language.min(2) as usize]
+                        .into(),
                 );
                 row(
                     m,
@@ -359,6 +370,12 @@ impl App {
                     } else {
                         crate::scene::WALLS[s.art.min(26) as usize].to_string()
                     },
+                );
+                row(
+                    m,
+                    Theme,
+                    "Thème",
+                    crate::scene::THEMES[s.theme.min(19) as usize].1.into(),
                 );
                 row(
                     m,
@@ -479,7 +496,9 @@ impl App {
             SubtitleDelay(d) => {
                 s.subtitle_delay = (s.subtitle_delay + d * 100).clamp(-60000, 60000)
             }
-            Quality => s.quality = (s.quality + 1) % 3,
+            Language => s.language = next(s.language, &[0, 1, 2]),
+            Timeout => s.timeout = next(s.timeout, &crate::quality::TIMEOUTS),
+            Quality => s.preset(next(s.quality, &[3, 2, 1, 0])),
             Glass => s.glass = !s.glass,
             Horizontal => s.horizontal = !s.horizontal,
             RemoteProfile => s.remote.cycle(),
@@ -495,7 +514,6 @@ impl App {
             Red => s.red = (s.red + 1) % 4,
             Visuals => s.visuals = !s.visuals,
             DockVisible => s.dock_visible = !s.dock_visible,
-            DockLiquid => s.dock_liquid = !s.dock_liquid,
             DockTop => match s.dock_side {
                 1 => s.dock_side = 2,
                 2 => s.dock_side = 0,
@@ -510,7 +528,6 @@ impl App {
             DockRecent => s.dock_recent = next(s.dock_recent, &[0, 3, 5, 8, 12]),
             DockReset => {
                 s.dock_visible = false;
-                s.dock_liquid = false;
                 s.dock_top = false;
                 s.dock_side = 0;
                 s.magnify = 2;

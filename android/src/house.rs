@@ -55,13 +55,14 @@ pub struct Settings {
     pub relay: bool,
     pub preview_delay: u8,
     pub quality: u8,
+    pub language: u8,
+    pub timeout: u8,
     pub glass: bool,
     pub horizontal: bool,
     pub red: u8,
     pub remote: crate::remote::Remote,
     pub visuals: bool,
     pub dock_visible: bool,
-    pub dock_liquid: bool,
     pub dock_top: bool,
     pub dock_side: u8,
     pub dock_look: u8,
@@ -84,6 +85,22 @@ pub struct Settings {
     pub minutes: u32,
     pub skip: u32,
 }
+impl Settings {
+    pub fn level(&self) -> u8 {
+        if self.quality > 2 {
+            crate::quality::automatic()
+        } else {
+            self.quality
+        }
+    }
+    pub fn preset(&mut self, quality: u8) {
+        self.quality = quality;
+        let fluid = self.level() == 2;
+        self.glass = !fluid;
+        self.no_motion = fluid;
+        self.preview_delay = if fluid { 0 } else { self.preview_delay.max(1) };
+    }
+}
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -96,15 +113,20 @@ impl Default for Settings {
             sub_mode: "auto".into(),
             spdif: false,
             relay: false,
-            preview_delay: 1,
-            quality: 0,
-            glass: true,
+            preview_delay: if crate::quality::automatic() == 2 {
+                0
+            } else {
+                1
+            },
+            quality: 3,
+            language: 0,
+            timeout: 20,
+            glass: crate::quality::automatic() != 2,
             horizontal: false,
             red: 0,
             remote: Default::default(),
             visuals: true,
             dock_visible: false,
-            dock_liquid: false,
             dock_top: false,
             dock_side: 0,
             dock_look: 0,
@@ -117,7 +139,7 @@ impl Default for Settings {
             theme: 0,
             size: 100,
             contrast: false,
-            no_motion: false,
+            no_motion: crate::quality::automatic() == 2,
             autoplay: true,
             private: false,
             spoilers: false,
@@ -186,14 +208,19 @@ pub struct Member {
     pub smart: Vec<Rule>,
     pub last_live: String,
     pub seen: Set,
+    pub versions: Set,
 }
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Rule {
+    pub bound: String,
+    pub disabled: bool,
     pub name: String,
     pub text: String,
     pub kind: Kind,
     pub language: String,
+    pub languages: Vec<String>,
+    pub criteria: crate::shelves::Criteria,
     pub watched: u8,
     pub sort: u8,
 }
@@ -271,10 +298,13 @@ pub fn toggle(set: &mut Set, id: &str) {
     }
 }
 pub fn label(raw: &str) -> Option<String> {
+    checked_text(raw, 60)
+}
+pub fn checked_text(raw: &str, max: usize) -> Option<String> {
     let raw = raw.trim();
     let l = raw.to_ascii_lowercase();
     (!raw.is_empty()
-        && raw.chars().count() <= 60
+        && raw.chars().count() <= max
         && !raw.chars().any(char::is_control)
         && !raw.contains("://")
         && !["password", "passwd", "token", "api_key", "username"]
@@ -286,6 +316,8 @@ pub fn label(raw: &str) -> Option<String> {
 pub struct Selection {
     pub group: String,
     pub language: String,
+    pub languages: Vec<String>,
+    pub criteria: crate::shelves::Criteria,
     pub country: String,
     pub sort: u8,
     pub watched: u8,
@@ -307,6 +339,7 @@ impl Selection {
         b.filter == 5
             || matches!(self.deck, Deck::Recent | Deck::Fresh)
             || self.sort == 2
+            || !self.languages.is_empty()
             || self.watched != 0
             || m.settings.minutes > 0
     }
@@ -342,7 +375,14 @@ impl Selection {
                 return false;
             }
             if !self.group.is_empty() && it.group != self.group
-                || !self.language.is_empty() && dock_core::language(it) != self.language
+                || !self.language.is_empty()
+                    && !dock_core::language(it).eq_ignore_ascii_case(&self.language)
+                || !self.languages.is_empty()
+                    && !self
+                        .languages
+                        .iter()
+                        .any(|c| dock_core::language(it).eq_ignore_ascii_case(c))
+                || !self.criteria.matches(it, p, &b.details)
                 || !self.country.is_empty() && dock_core::country(it) != self.country
             {
                 return false;
@@ -380,8 +420,15 @@ impl Selection {
         if b.episodes {
             return;
         }
+        let selected = b.matches.get(b.selected).copied();
         b.refresh(&p.library);
         self.refine(b, p, scope);
+        // Keep the title, not the ordinal, when sorting or closing a detail.
+        if let Some(i) = selected.filter(|i| b.matches.get(b.selected) != Some(i)) {
+            if let Some(position) = b.matches.iter().position(|&n| n == i) {
+                b.selected = position
+            }
+        }
     }
 }
 #[derive(Clone, Serialize, Deserialize)]

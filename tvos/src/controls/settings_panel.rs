@@ -16,6 +16,7 @@ impl Controls {
     pub(super) fn open_settings(&mut self) {
         self.mode = 3;
         self.section = VIDEO;
+        self.minutes = 4;
         self.at = 0;
         self.column = 0;
     }
@@ -48,10 +49,6 @@ impl Tv {
                         ["Contour", "Halo", "Soulevé"][s.focus % 3]
                     ),
                 ),
-                (
-                    244,
-                    format!("Dock Liquid Glass    ·    {}", enabled(s.liquid_glass)),
-                ),
                 (235, format!("Loupe du dock    ·    {}/5", s.loupe % 5 + 1)),
             ],
             2 => vec![
@@ -81,10 +78,6 @@ impl Tv {
             5 => vec![
                 (7, "Minuterie".into()),
                 (
-                    11,
-                    format!("Passer à {}", if p.vlc { "Apple AVPlayer" } else { "VLC" }),
-                ),
-                (
                     53,
                     format!(
                         "Lecteur par défaut    ·    {}",
@@ -94,6 +87,10 @@ impl Tv {
                 (
                     211,
                     format!("Décodage matériel VLC    ·    {}", enabled(s.hardware)),
+                ),
+                (
+                    11,
+                    format!("Passer à {}", if p.vlc { "Apple AVPlayer" } else { "VLC" }),
                 ),
                 (210, format!("Saut de lecture    ·    {} s", s.skip)),
                 (
@@ -207,7 +204,7 @@ impl Tv {
             c,
             rect(196., 108., 327., 884.),
             0x151217,
-            0.81,
+            0.52,
             31.,
             !is_hd(),
         );
@@ -260,7 +257,7 @@ impl Tv {
         label(
             menu,
             rect(26., 839., 282., 32.),
-            &format!("Dock IPTV Rust  {}", env!("CARGO_PKG_VERSION")),
+            &format!("Dock IPTV {} · build 6", env!("CARGO_PKG_VERSION")),
             17.,
             0.07,
             MUTE,
@@ -269,7 +266,7 @@ impl Tv {
             c,
             rect(551., 108., 1173., 884.),
             0x151117,
-            0.81,
+            0.52,
             33.,
             !is_hd(),
         );
@@ -287,101 +284,169 @@ impl Tv {
         label(main, rect(121., 24., 1000., 53.), title, 41., 0.55, INK);
         lines(main, rect(121., 77., 1000., 34.), hint, 21., 0.13, INK, 1);
         panel(main, rect(0., 121., 1173., 1.), INK, 0.18, 0.);
+        let options = self.playback_options();
+        let video = hud.section == VIDEO;
+        if video && (hud.column == 0 || hud.at < 3) {
+            return self.video_choices(main, color);
+        }
         let card = panel(main, rect(35., 136., 1103., 730.), 0, 0.32, 25.);
         stroke(card, INK, 0.14, 1.);
-        let details = if hud.section == VIDEO {
-            if let Some(end) = self.cinema.timer.deadline {
-                format!("Arrêt dans {}", duration((end - now()).max(0) as u64))
-            } else if let Some(n) = self.cinema.timer.remaining {
-                format!("Arrêt après {n} épisode(s)")
-            } else {
-                "La durée continue en pause. L’arrêt par épisodes suit la série en cours.".into()
-            }
-        } else if hud.section == 6 {
+        let details = if hud.section == 6 {
             format!("{}     ·     {} images affichées par VLC     ·     {} perdues     ·     {} recalages",if p.vlc{"VLC"}else{"AVPlayer"},p.shown,p.lost,p.corrections)
+        } else if video {
+            "Lecture et décodage".into()
         } else {
             "Les choix du lecteur et du réseau s’appliquent à l’ouverture suivante.".into()
         };
-        let options = self.playback_options();
-        let video = hud.section == VIDEO;
-        for (i, (_, text)) in options.iter().enumerate() {
-            let y = if !video {
-                81. + i as f64 * 76.
-            } else if i == 0 {
-                13.
-            } else {
-                271. + (i - 1) as f64 * 71.
-            };
-            let selected = hud.column == 1 && hud.at == i;
-            let b = panel(
-                card,
-                rect(17., y, 1069., 60.),
-                if selected { CYAN } else { INK },
-                if selected {
-                    0.16
-                } else if video && i == 0 {
-                    0.
-                } else {
-                    0.055
-                },
-                15.,
-            );
-            if selected {
-                stroke(b, color, 1., 4.);
-            }
-            let heading = i == 0 && video;
-            lines(
-                b,
-                rect(9., 0., 1028., 60.),
-                text,
-                if heading { 30. } else { 23. },
-                if heading { 0.52 } else { 0.2 },
-                INK,
-                1,
-            );
-        }
         lines(
             card,
-            rect(25., if video { 60. } else { 18. }, 1053., 44.),
+            rect(25., 18., 1053., 44.),
             &details,
             21.,
             0.1,
             MUTE,
             1,
         );
-        if video {
-            panel(card, rect(25., 108., 1053., 1.), INK, 0.17, 0.);
-            let mut x = 25.;
-            for minutes in sleep::MINUTES {
-                let w = if minutes < 10 {
-                    78.
-                } else if minutes < 100 {
-                    91.
-                } else {
-                    104.
-                };
-                let chip = panel(card, rect(x, 128., w, 47.), INK, 0.09, 23.5);
-                stroke(chip, INK, 0.16, 1.);
-                center(lines(
-                    chip,
-                    rect(0., 0., w, 47.),
-                    &format!("{minutes} min"),
-                    19.,
-                    0.16,
-                    INK,
-                    1,
-                ));
-                x += w + 10.;
-            }
-            label(
+        for (i, (_, text)) in options.iter().enumerate() {
+            let selected = hud.column == 1 && hud.at == i;
+            let b = panel(
                 card,
-                rect(26., 203., 1038., 49.),
-                "Lecture et décodage",
-                30.,
-                0.52,
-                INK,
+                rect(17., 81. + i as f64 * 76., 1069., 60.),
+                if selected { CYAN } else { INK },
+                if selected { 0.16 } else { 0.055 },
+                15.,
             );
+            if selected {
+                stroke(b, color, 1., 4.);
+            }
+            lines(b, rect(9., 0., 1028., 60.), text, 23., 0.2, INK, 1);
         }
+    }
+    fn video_choices(&self, main: Obj, color: u32) {
+        let hud = &self.cinema.controls;
+        let section = |y, h, heading: &str, subtitle: &str| {
+            let card = panel(main, rect(35., y, 1103., h), 0, 0.32, 25.);
+            stroke(card, INK, 0.14, 1.);
+            label(card, rect(25., 15., 1053., 45.), heading, 30., 0.5, INK);
+            lines(
+                card,
+                rect(25., 57., 1053., 39.),
+                subtitle,
+                21.,
+                0.05,
+                0xd1d2d7,
+                1,
+            );
+            panel(card, rect(25., 108., 1053., 1.), INK, 0.15, 0.);
+            card
+        };
+        let chip = |host, area: Rect, text: &str, on: bool, focused: bool| {
+            let tint = if on { CYAN } else { INK };
+            let b = panel(host, area, tint, if on { 0.28 } else { 0.09 }, area.h / 2.);
+            if focused {
+                stroke(b, color, 1., 4.);
+            } else {
+                stroke(b, tint, if on { 0.74 } else { 0.16 }, 1.);
+            }
+            center(lines(
+                b,
+                rect(5., 0., area.w - 10., area.h),
+                text,
+                21.,
+                if on { 0.38 } else { 0.10 },
+                INK,
+                1,
+            ));
+        };
+        let active = |index| hud.column == 1 && hud.at == index;
+        let timer = &self.cinema.timer;
+        let details = if let Some(end) = timer.deadline {
+            format!("Arrêt dans {}", duration((end - now()).max(0) as u64))
+        } else if let Some(n) = timer.remaining {
+            format!("Arrêt après {n} épisode(s)")
+        } else {
+            "La durée continue en pause. L’arrêt par épisodes suit la série en cours.".into()
+        };
+        let top = section(136., 366., "Minuterie", &details);
+        label(top, rect(25., 119., 950., 39.), "Durée", 21., 0.2, 0xd1d2d7);
+        let mut x = 25.;
+        for (i, minutes) in sleep::MINUTES.iter().enumerate() {
+            let w = if *minutes < 10 {
+                87.
+            } else if *minutes < 100 {
+                99.
+            } else {
+                112.
+            };
+            if i == 9 {
+                x = 25.
+            }
+            let chosen = i == hud.minutes;
+            chip(
+                top,
+                rect(x, if i == 9 { 219. } else { 162. }, w, 48.),
+                &format!("{minutes} min"),
+                chosen,
+                chosen && active(0),
+            );
+            x += w + 10.;
+        }
+        let button = panel(top, rect(25., 286., 331., 54.), INK, 0.055, 15.);
+        let dial = panel(button, rect(0., 0., 67., 54.), INK, 0.09, 15.);
+        stroke(dial, INK, 0.2, 1.);
+        image(dial, rect(21., 14., 25., 25.), symbol("timer", INK), true);
+        lines(
+            button,
+            rect(82., 0., 248., 54.),
+            "Arrêter après cette durée",
+            21.,
+            0.08,
+            0xd1d2d7,
+            1,
+        );
+        let bottom = section(
+            527.,
+            365.,
+            "Lecture et décodage",
+            "Choisissez le moteur, le décodage et les déplacements dans la vidéo.",
+        );
+        label(
+            bottom,
+            rect(25., 119., 1000., 39.),
+            "Moteur de lecture",
+            21.,
+            0.2,
+            0xd1d2d7,
+        );
+        x = 25.;
+        for (i, title) in ENGINES.iter().enumerate() {
+            let w = [164., 179., 72.][i];
+            let chosen = i == self.library.engine % 3;
+            chip(
+                bottom,
+                rect(x, 164., w, 48.),
+                title,
+                chosen,
+                chosen && active(1),
+            );
+            x += w + 10.;
+        }
+        lines(bottom,rect(25.,222.,1053.,39.),"Le moteur choisi ouvre chaque chaîne, film ou épisode en premier. S’il échoue ou n’en tire que le son, l’autre prend le relais.",18.,0.04,MUTE,1);
+        let hw = panel(bottom, rect(25., 271., 1053., 66.), INK, 0.06, 16.);
+        if active(2) {
+            stroke(hw, color, 1., 4.);
+        }
+        lines(
+            hw,
+            rect(18., 0., 887., 66.),
+            "Décodage matériel VLC (si disponible)",
+            22.,
+            0.11,
+            INK,
+            1,
+        );
+        let on = self.library.settings.hardware;
+        chip(hw, rect(948., 13., 85., 40.), enabled(on), on, false);
     }
     pub(super) fn playback_setting_key(&mut self, key: isize) {
         let live = self.item().kind == Kind::Live;
@@ -400,6 +465,14 @@ impl Tv {
             match key {
                 0 => hud.at = (hud.at + choices.len() - 1) % choices.len(),
                 1 => hud.at = (hud.at + 1) % choices.len(),
+                2 if hud.section == VIDEO && hud.at == 0 && hud.minutes > 0 => hud.minutes -= 1,
+                3 if hud.section == VIDEO && hud.at == 0 => {
+                    hud.minutes = (hud.minutes + 1).min(sleep::MINUTES.len() - 1)
+                }
+                3 if hud.section == VIDEO && hud.at == 1 => {
+                    self.library.engine = (self.library.engine + 1) % 3;
+                    self.persist();
+                }
                 2 => hud.column = 0,
                 4 => {
                     let p = self.player.as_mut().unwrap();
@@ -416,7 +489,7 @@ impl Tv {
                         6 => p.sync(),
                         7 => {
                             hud.mode = 5;
-                            hud.at = 4;
+                            hud.at = hud.minutes;
                             hud.episodes = self.cinema.timer.remaining.unwrap_or(1);
                         }
                         10 => {

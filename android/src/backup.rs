@@ -198,7 +198,30 @@ pub fn export(
             .iter()
             .filter_map(|(id, t)| Some(json!({"id":l.to(id)?,"title":label(t)?})))
             .collect::<Vec<_>>());
-        p["smartShelves"]=json!(m.smart.iter().enumerate().map(|(i,r)|json!({"id":format!("tv-rule-{i}"),"name":r.name,"kind":kind_name(r.kind),"query":{"text":r.text,"watched":(["any","seen","unseen","progress"][r.watched.min(3) as usize])},"order":(["provider","name","recent"][r.sort.min(2) as usize]),"languageCodes":if r.language.is_empty(){vec![]}else{vec![r.language.as_str()]}})).collect::<Vec<_>>());
+        let mut shelves = vec![];
+        for (i, r) in m.smart.iter().enumerate() {
+            if !r.bound.is_empty() && r.bound != l.scope {
+                continue;
+            }
+            let mut query = json!(r.criteria);
+            query["text"] = json!(r.text);
+            query["watched"] =
+                json!(["any", "seen", "unseen", "progress"][r.watched.min(3) as usize]);
+            let codes = if r.language.is_empty() {
+                r.languages.clone()
+            } else {
+                vec![r.language.clone()]
+            };
+            let mut shelf = json!({"id":format!("tv-rule-{i}"),"name":r.name,"kind":kind_name(r.kind),"query":query,"order":(["provider","name","recent"][r.sort.min(2) as usize]),"languageCodes":codes});
+            if !r.bound.is_empty() {
+                shelf["sourceID"] = json!(l.scope);
+            }
+            if r.disabled {
+                shelf["enabled"] = json!(false);
+            }
+            shelves.push(shelf);
+        }
+        p["smartShelves"] = json!(shelves);
         let s = &m.settings;
         p["preferences"]["hideSpoilers"] = json!(s.spoilers);
         p["preferences"]["textScale"] = json!(s.size as f64 / 100.);
@@ -399,21 +422,36 @@ pub fn append(
             }
         }
         for r in list(&p["smartShelves"]) {
-            if r["enabled"] == false || (!r["sourceID"].is_null() && r["sourceID"] != alias) {
+            let scoped = !r["sourceID"].is_null();
+            if scoped && r["sourceID"] != alias {
                 continue;
             }
             if let Some(name) = label(value(&r["name"])) {
-                let text = label(value(&r["query"]["text"])).unwrap_or_default();
-                let language = label(value(&r["languageCodes"][0]))
-                    .filter(|s| {
-                        s == "unclassified"
-                            || ((2..=3).contains(&s.len())
-                                && s.bytes().all(|b| b.is_ascii_alphabetic()))
-                    })
-                    .unwrap_or_default();
+                let text = checked_text(value(&r["query"]["text"]), 256).unwrap_or_default();
+                let mut criteria: crate::shelves::Criteria =
+                    serde_json::from_value(r["query"].clone()).unwrap_or_default();
+                criteria.genre = checked_text(&criteria.genre, 100).unwrap_or_default();
+                criteria.person = checked_text(&criteria.person, 100).unwrap_or_default();
+                let mut languages = list(&r["languageCodes"])
+                    .iter()
+                    .filter_map(|v| label(value(v)))
+                    .collect::<Vec<_>>();
+                let language = if languages.len() == 1 {
+                    languages.remove(0)
+                } else {
+                    String::new()
+                };
                 m.smart.push(Rule {
                     name,
                     text,
+                    criteria,
+                    languages,
+                    bound: if scoped {
+                        l.scope.clone()
+                    } else {
+                        String::new()
+                    },
+                    disabled: r["enabled"] == false,
                     kind: kind(&r["kind"]),
                     language,
                     watched: match value(&r["query"]["watched"]) {

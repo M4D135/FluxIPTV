@@ -149,7 +149,7 @@ impl App {
             &nav,
             "small",
             "version",
-            concat!("Dock IPTV · Rust ", env!("CARGO_PKG_VERSION")),
+            concat!("Dock IPTV ", env!("CARGO_PKG_VERSION"), " (6)"),
         );
         let (name, _, subtitle) = tabs[self.settings_tab];
         let header = styled(&root, "header", "settings-heading", "");
@@ -219,51 +219,41 @@ impl App {
                 }
             }
             1 => {
-                let appearance = panel(&root, "Fond d’écran");
-                dropdown(
-                    &appearance,
-                    "opt-wall",
-                    "Fond d’écran",
-                    &[
-                        ("default", "Par défaut"),
-                        ("none", "Sans image"),
-                        ("cinema", "Cinéma"),
-                        ("films-nocturne", "Nocturne"),
-                        ("direct", "Direct"),
-                        ("direct-regie", "Régie"),
-                        ("direct-stade", "Stade"),
-                        ("direct-studio", "Studio"),
-                        ("favoris-bibliotheque", "Bibliothèque"),
-                        ("favoris-festival", "Festival"),
-                        ("favoris-vinyles", "Vinyles"),
-                        ("films-2", "Salle de cinéma"),
-                        ("series", "Séries"),
-                        ("series-cosmos", "Cosmos"),
-                        ("series-enquete", "Enquête"),
-                        ("series-3", "Séries 3"),
-                        ("recherche-1", "Recherche 1"),
-                        ("recherche-2", "Recherche 2"),
-                        ("recherche-3", "Recherche 3"),
-                        ("reglages-1", "Réglages 1"),
-                        ("reglages-2", "Réglages 2"),
-                        ("reglages-3", "Réglages 3"),
-                        ("reglages-patch", "Patch"),
-                        ("store-1", "Boutique 1"),
-                        ("store-2", "Boutique 2"),
-                        ("store-3", "Boutique 3"),
-                        ("tv-2", "TV 2"),
-                        ("tv-3", "TV 3"),
-                    ],
-                    &pref.backdrop,
-                );
+                self.appearance_controls(&root, &pref);
+                if self.admin() {
+                    let ext=cards::card(&root,"Fiches","Les bandes-annonces sont cherchées dans la langue de l’application, sinon dans la version originale : d’abord celle du fournisseur, puis Wikidata, TMDB avec votre clé, KinoCheck, le magasin iTunes et Internet Archive. Le nom et l’année du titre leur sont envoyés, l’identifiant d’une vidéo à YouTube, le nom d’un acteur à TVmaze pour son portrait et le numéro public du film à KinoCheck. Le film lui-même n’est jamais lu à leur place. Ce que le fournisseur ne donne pas est complété à l’ouverture d’une fiche, jamais pour les tuiles d’une grille : le résumé de Wikipédia dans la langue de l’interface seulement — par Wikidata, et rien si l’article n’existe pas dans cette langue —, les images d’épisodes de TVmaze dans toutes les langues avec leur résumé en anglais seulement, et avec votre clé TMDB l’affiche, l’image large et le résumé. Le titre et l’année, puis le numéro IMDb pour TVmaze : rien d’autre ne sort de l’appareil.");
+                    cards::switch(
+                        &ext,
+                        "opt-online-clips",
+                        "trailers",
+                        "Chercher les bandes-annonces en ligne",
+                        pref.online_clips,
+                    );
+                    cards::switch(
+                        &ext,
+                        "opt-online-facts",
+                        "ficheFacts",
+                        "Compléter les fiches avec des sources extérieures",
+                        pref.online_facts,
+                    );
+                    field(
+                        &ext,
+                        "tmdb-session",
+                        "Clé TMDB facultative pour cette session",
+                        "password",
+                        "",
+                    );
+                    button(
+                        &ext,
+                        "set-tmdb",
+                        if self.tmdb_session.is_empty() {
+                            "Activer TMDB"
+                        } else {
+                            "Remplacer la clé ou laisser vide pour effacer"
+                        },
+                    );
+                }
                 let screen = panel(&root, "Affichage");
-                dropdown(
-                    &screen,
-                    "opt-lang",
-                    "Langue de l’interface",
-                    &[("system", "Système"), ("fr", "Français"), ("en", "English")],
-                    &pref.lang,
-                );
                 dropdown(
                     &screen,
                     "opt-layout",
@@ -319,191 +309,17 @@ impl App {
                 attr(&duration, "min", "0");
                 attr(&duration, "max", "1440");
                 button(&home, "home-edit", "Choisir et ordonner les rubriques");
-                if self.admin() {
-                    let ext = panel(&root, "Fiches et bandes-annonces");
-                    checkbox(
-                        &ext,
-                        "opt-online-facts",
-                        "Compléter les fiches et les épisodes en ligne",
-                        pref.online_facts,
-                    );
-                    checkbox(
-                        &ext,
-                        "opt-online-clips",
-                        "Chercher des bandes-annonces en ligne",
-                        pref.online_clips,
-                    );
-                    append(&ext,"small",&tr("Selon vos choix, le titre, l’année, les identifiants publics et la distribution peuvent être envoyés à Wikimédia, TVmaze, KinoCheck, iTunes Store, Internet Archive et, avec votre clé, TMDB. Les identifiants IPTV restent privés."));
-                    field(
-                        &ext,
-                        "tmdb-session",
-                        "Clé TMDB facultative pour cette session",
-                        "password",
-                        "",
-                    );
-                    button(
-                        &ext,
-                        "set-tmdb",
-                        if self.tmdb_session.is_empty() {
-                            "Activer TMDB"
-                        } else {
-                            "Remplacer la clé ou laisser vide pour effacer"
-                        },
-                    );
-                }
-            }
-            2 => {
-                let display = panel(&root, "Graphismes");
-                dropdown(
-                    &display,
-                    "opt-preview",
-                    "Aperçu muet des chaînes TV",
-                    &[
-                        ("0", "Désactivé"),
-                        ("1", "Après 1 s"),
-                        ("3", "Après 3 s"),
-                        ("5", "Après 5 s"),
-                        ("10", "Après 10 s"),
-                    ],
-                    &pref.delay.to_string(),
-                );
-                append(&display,"small",&tr("Seule la chaîne sélectionnée est ouverte, puis la connexion se ferme dès que vous quittez la vignette."));
-                let fluid = device::name(&pref) == "fluid";
-                dropdown(
-                    &display,
-                    "opt-graphics",
-                    "Préréglage graphique",
-                    &[
-                        ("auto", "Automatique"),
-                        ("fluid", "Fluide"),
-                        ("balanced", "Équilibré"),
-                        ("quality", "Qualité"),
-                    ],
-                    if pref.fluid { "fluid" } else { &pref.graphics },
-                );
                 checkbox(
-                    &display,
-                    "opt-glass",
-                    "Transparence et flou",
-                    pref.glass && !fluid,
-                );
-                if !fluid && (!pref.glass || access.reduce_motion) {
-                    append(&display, "small", &tr("Réglages personnalisés"));
-                }
-                checkbox(
-                    &display,
+                    &screen,
                     "opt-logos",
                     "Charger les affiches et logos distants",
                     pref.logos,
                 );
-                checkbox(
-                    &display,
-                    "opt-motion",
-                    "Réduire les animations",
-                    access.reduce_motion,
-                );
             }
-            3 => {
-                let dock = panel(&root, "Dock");
-                dropdown(&dock, "opt-skin", "Style", &SKINS, &pref.theme);
-                dropdown(
-                    &dock,
-                    "opt-position",
-                    "Position",
-                    &[
-                        ("bottom", "En bas"),
-                        ("top", "En haut"),
-                        ("left", "À gauche"),
-                        ("right", "À droite"),
-                    ],
-                    &pref.position,
-                );
-                dropdown(
-                    &dock,
-                    "opt-zoom",
-                    "Agrandissement",
-                    &[("off", "Aucun"), ("normal", "Normal"), ("large", "Fort")],
-                    &pref.zoom,
-                );
-                dropdown(
-                    &dock,
-                    "opt-look",
-                    "Sélection",
-                    &[("ring", "Contour"), ("halo", "Halo"), ("lift", "Relief")],
-                    &pref.look,
-                );
-                field(
-                    &dock,
-                    "opt-color",
-                    "Couleur de sélection",
-                    "color",
-                    &pref.selection,
-                );
-                checkbox(
-                    &dock,
-                    "opt-recent",
-                    "Afficher le dernier titre",
-                    pref.show_recent,
-                );
-                dropdown(
-                    &dock,
-                    "opt-recent-count",
-                    "Titres récents dans le Dock",
-                    &[
-                        ("1", "1"),
-                        ("3", "3"),
-                        ("6", "6"),
-                        ("9", "9"),
-                        ("12", "12"),
-                        ("16", "16"),
-                    ],
-                    &pref.recent_count.to_string(),
-                );
-                let links = row(&dock);
-                button(&links, "dock-edit", "Ordre et libellés");
-                button(&links, "lists", "Dossiers et raccourcis");
-                checkbox(
-                    &dock,
-                    "opt-dock",
-                    "Afficher le Dock dans les catalogues",
-                    pref.dock_visible,
-                );
-            }
+            2 => self.graphics_panel(&root, &pref),
+            3 => self.dock_panel(&root, &pref),
             4 => {
-                let remote = panel(&root, "Télécommande");
-                dropdown(
-                    &remote,
-                    "opt-back",
-                    "Retour dans un écran",
-                    &[("screen", "Quitter l’écran"), ("bar", "Revenir au dock")],
-                    if pref.back_dock { "bar" } else { "screen" },
-                );
-                dropdown(
-                    &remote,
-                    "opt-device",
-                    "Profil de touches",
-                    &[
-                        ("apple-touch", "Siri Remote tactile"),
-                        ("apple-clickpad", "Siri Remote clickpad"),
-                        ("android-basic", "Android · touches simples"),
-                        ("multimedia", "Télécommande multimédia"),
-                        ("keyboard", "Clavier"),
-                    ],
-                    &pref.device,
-                );
-                checkbox(
-                    &remote,
-                    "opt-remote",
-                    "Navigation à la télécommande",
-                    pref.remote,
-                );
-                for (action, title) in events::ACTIONS {
-                    let key = remote::label(remote::effective(&pref, action));
-                    let line = row(&remote);
-                    append(&line, "span", &tr(title)).set_class_name("grow");
-                    button(&line, &format!("bind-{action}"), &key);
-                }
-                button(&remote, "reset-bindings", "Réinitialiser les touches");
+                self.remote_panel(&root, &pref);
                 let help = panel(&root, "Raccourcis");
                 for s in [
                     "⌘ / Ctrl + F · Rechercher",
@@ -909,12 +725,18 @@ impl App {
             "opt-resume" => pref.resume = checked,
             "opt-wait" => pref.wait_play = checked,
             "opt-back" => pref.back_dock = s == "bar",
-            "opt-preview" => pref.delay = s.parse().unwrap_or(0),
+            "opt-preview" => pref.delay = if checked { pref.preview_delay() } else { 0 },
+            "opt-movement" => {
+                if checked && device::name(pref) == "fluid" {
+                    pref.fluid = false;
+                    pref.graphics = "balanced".into();
+                }
+                self.family.me_mut().preferences.reduce_motion = !checked;
+            }
             "opt-online-logos" if admin => pref.online_logos = checked,
             "opt-online-facts" if admin => pref.online_facts = checked,
             "opt-online-clips" if admin => pref.online_clips = checked,
             "opt-volume" => pref.volume = s.parse::<u8>().unwrap_or(80).min(100),
-            "opt-wall" => pref.backdrop = s,
             "opt-device" => pref.device = s,
             "opt-graphics" => {
                 let fluid = device::apply(pref, &s);
@@ -942,11 +764,9 @@ impl App {
             "opt-effect" => pref.effect = s,
             "opt-fit" => pref.resolution = s,
             "opt-next" => pref.auto_next = checked,
-            "opt-skin" => pref.theme = s,
             "opt-position" => pref.position = s,
             "opt-zoom" => pref.zoom = s,
             "opt-look" => pref.look = s,
-            "opt-color" => pref.selection = s,
             "opt-recent" => pref.show_recent = checked,
             "opt-recent-count" => pref.recent_count = s.parse::<usize>().unwrap_or(1).clamp(1, 16),
             "opt-size" => {
@@ -999,7 +819,13 @@ impl App {
         self.apply_style();
         if matches!(
             id,
-            "opt-lang" | "opt-device" | "opt-glass" | "opt-motion" | "opt-graphics"
+            "opt-movement"
+                | "opt-dock"
+                | "opt-lang"
+                | "opt-device"
+                | "opt-glass"
+                | "opt-motion"
+                | "opt-graphics"
         ) {
             self.settings()
         }
@@ -1931,7 +1757,11 @@ impl App {
         }
         self.save();
         self.render_dock();
-        self.order(home)
+        if home || shown("modal") {
+            self.order(home)
+        } else {
+            self.settings()
+        }
     }
     fn follow(&mut self) {
         let Some(i) = self.selected else { return };

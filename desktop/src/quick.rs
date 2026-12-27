@@ -22,6 +22,7 @@ pub struct Entry {
     badge: String,
     progress: f32,
     symbol: Option<usize>,
+    live: bool,
     pinned: Option<usize>,
 }
 impl Entry {
@@ -33,11 +34,9 @@ impl Entry {
             badge: String::new(),
             progress: 0.,
             symbol: None,
+            live: false,
             pinned: None,
         }
-    }
-    pub fn label(&self) -> &str {
-        &self.title
     }
     pub fn paint(&self, art: &mut art::Art, p: &egui::Painter, r: Rect, hover: bool, theme: usize) {
         let round = r.width() * 0.26;
@@ -64,6 +63,26 @@ impl Entry {
         } else if folder && (10..=14).contains(&theme) {
             retro::paint(p, r, theme, 7, hover)
         } else if let Some((id, size)) = art.get(p.ctx(), &self.logo) {
+            let r = if folder {
+                let side = r.size() * 0.48;
+                for layer in [2., 1.] {
+                    let back = Rect::from_center_size(
+                        r.center() + vec2(layer * 0.12 - 0.09, 0.07 - layer * 0.12) * r.width(),
+                        side,
+                    );
+                    p.rect_filled(back, round * 0.45, Color::from_white_alpha(71));
+                }
+                Rect::from_center_size(r.center() + vec2(-0.09, 0.07) * r.width(), side)
+            } else if self.live {
+                Rect::from_center_size(r.center(), size * (r.width() * 0.8 / size.max_elem()))
+            } else {
+                r
+            };
+            let round = if folder || self.live {
+                r.width() * 0.13
+            } else {
+                round
+            };
             let ratio = r.size() / size;
             p.add(
                 egui::epaint::RectShape::filled(r, round, Color::WHITE).with_texture(
@@ -142,6 +161,24 @@ impl Rail {
             self.opened = Some(Instant::now());
             self.cursor = 0;
         }
+    }
+    pub fn breaks(&self, count: usize) -> Vec<usize> {
+        let mut breaks = vec![];
+        let mut last = None;
+        for (i, e) in self.visible.iter().enumerate() {
+            let group = if e.pinned.is_some() || matches!(e.dest, Destination::More) {
+                0
+            } else if matches!(e.dest, Destination::Folder(_)) {
+                2
+            } else {
+                1
+            };
+            if last != Some(group) {
+                breaks.push(count + i);
+                last = Some(group)
+            }
+        }
+        breaks
     }
     fn fill(
         &mut self,
@@ -263,6 +300,7 @@ impl Dock {
             Destination::Title(i)
         };
         let mut e = Entry::new(dest, self.desk.person.caption(it));
+        e.live = it.kind == Kind::Live;
         e.logo = it.logo.clone();
         if parent != id {
             e.badge = self
@@ -561,8 +599,8 @@ impl desk::Desk {
         tile: Rect,
         theme: usize,
         p: &egui::Painter,
-        hero: bool,
-        liquid: bool,
+        label: egui::Pos2,
+        text_size: f32,
     ) {
         let Some(e) = self.rail.visible.get(n) else {
             return;
@@ -601,24 +639,20 @@ impl desk::Desk {
                 }
             }
         }
-        let tile = if !liquid && hover && !self.person.still {
-            tile.expand(tile.width() * 0.08)
-        } else {
-            tile
-        };
         e.paint(&mut self.art, p, tile, hover, theme);
-        if !liquid {
-            p.text(
-                tile.center_bottom() + vec2(0., tile.height() * 0.26),
-                Align2::CENTER_CENTER,
-                truncate(&e.title, if hero { 10 } else { 9 }),
-                chrome::bold((tile.width() * if hero { 0.20 } else { 0.23 }).max(9.)),
-                Color::WHITE,
-            );
+        let mut title = e.title.clone();
+        let mut n = title.chars().count();
+        let font = chrome::bold(text_size);
+        while n > 2
+            && p.layout_no_wrap(title.clone(), font.clone(), Color::WHITE)
+                .size()
+                .x
+                > tile.width() * 1.28
+        {
+            n -= 1;
+            title = truncate(&e.title, n);
         }
-        if response.hovered() {
-            response.on_hover_text(&e.title);
-        }
+        p.text(label, Align2::CENTER_CENTER, title, font, Color::WHITE);
     }
 }
 #[cfg(test)]
@@ -637,6 +671,25 @@ mod tests {
         assert!(d.person.rename_shelf(4, "new parent"));
         assert_eq!(d.person.shelves[1].parent, "new parent");
         assert!(!d.person.rename_shelf(3, "B"));
+    }
+    #[test]
+    fn dock_breaks_follow_visible_groups() {
+        let mut rail = Rail::default();
+        assert_eq!(rail.breaks(6), Vec::<usize>::new());
+        let mut pins = Vec::new();
+        for n in 0..5 {
+            let mut entry = Entry::new(Destination::Title(n), "TV");
+            entry.pinned = Some(n);
+            pins.push(entry);
+        }
+        let history = vec![
+            Entry::new(Destination::Resume(0, "id".into()), "Film"),
+            Entry::new(Destination::Title(7), "TV"),
+        ];
+        let folder = Entry::new(Destination::Folder(0), "Favoris");
+        rail.fill(pins, history, vec![folder], 6);
+        assert_eq!(rail.breaks(6), [6, 9, 11]);
+        assert_eq!(rail.visible[2].badge, "3");
     }
     #[test]
     fn overflow_and_profile_limits() {

@@ -20,6 +20,7 @@ pub enum Panel {
     Lists,
     ListSettings,
     Assign,
+    Versions,
     Profiles,
     Authorize,
     Pin,
@@ -60,6 +61,8 @@ pub struct Desk {
     pub list: Option<usize>,
     pub editing: usize,
     pub folder: Option<usize>,
+    pub versions: Vec<usize>,
+    pub selected_facets: std::collections::BTreeSet<String>,
     pub assign: Vec<bool>,
     pub assign_fav: bool,
     pub assign_dock: bool,
@@ -127,6 +130,7 @@ impl Tv {
         self.desk.shortcut = None;
         self.fetch_info = None;
         self.metadata = None;
+        self.sleeve = Default::default();
         self.desk.stack.clear();
         self.desk.nav.visit(tag);
         self.desk.current = tag;
@@ -181,6 +185,10 @@ impl Tv {
         self.switch(9)
     }
     pub fn back(&mut self) {
+        if self.layout.inline.is_some() {
+            self.close_inline();
+            return;
+        }
         self.note.clear();
         if self.cinema.waiting {
             self.cinema.waiting = false;
@@ -216,6 +224,7 @@ impl Tv {
             self.replay = None;
             if self.episode.take().is_none() {
                 self.metadata = None;
+                self.sleeve = Default::default();
                 self.fetch_info = None;
             }
         }
@@ -316,6 +325,7 @@ impl Tv {
         self.replay = None;
         self.desk.trailer = None;
         self.metadata = None;
+        self.sleeve = Default::default();
         self.fetch_info = None;
         self.episodes.clear();
         self.selection = id;
@@ -367,6 +377,7 @@ impl Tv {
         match self.desk.screen {
             Panel::Browse => self.matches.len(),
             Panel::Groups => self.desk.group_keys.len(),
+            Panel::Versions => self.desk.versions.len(),
             Panel::Facets => self.desk.facets.len(),
             Panel::Guide => self.schedule().len(),
             Panel::Lists | Panel::Assign | Panel::ChangeParent => self.library.lists.len(),

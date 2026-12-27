@@ -103,6 +103,10 @@ pub fn write_library(library: &Library, file: &Path) -> std::io::Result<()> {
 #[derive(Default)]
 pub struct Browser {
     pub catalog: Catalog,
+    pub details: crate::shelves::Details,
+    pub toolbar: Option<crate::multiple::Tool>,
+    pub batch: crate::multiple::Batch,
+    pub versions: dock_core::versions::Versions,
     pub matches: Vec<usize>,
     pub selected: usize,
     pub filter: usize,
@@ -117,6 +121,11 @@ impl Browser {
     pub fn new(catalog: Catalog, episodes: bool) -> Self {
         let matches = (0..catalog.items.len()).collect();
         Self {
+            versions: if episodes {
+                Default::default()
+            } else {
+                dock_core::versions::Versions::new(&catalog)
+            },
             catalog,
             episodes,
             matches,
@@ -191,6 +200,7 @@ pub struct Play {
     pub changed: Instant,
     pub ready: bool,
     pub dvr: bool,
+    pub timeout: u8,
     pub progress: VideoProgress,
 }
 
@@ -207,6 +217,7 @@ impl Play {
             changed: now,
             ready: false,
             dvr: false,
+            timeout: 20,
             progress: VideoProgress::default(),
         }
     }
@@ -250,7 +261,9 @@ impl Play {
         {
             return Pulse::End;
         }
-        if now.duration_since(self.changed) < Duration::from_secs(20) {
+        if now.duration_since(self.changed)
+            < Duration::from_secs(u64::from(self.timeout.clamp(5, 90)))
+        {
             return Pulse::Continue;
         }
         if self.retries >= 2 {
@@ -751,5 +764,56 @@ impl Browser {
         {
             self.selected = n;
         }
+    }
+}
+
+impl Browser {
+    /// Alternatives are catalogue positions; only the provider-scoped IDs are
+    /// persisted. Recheck permissions after a profile or source change.
+    pub fn variants(&self, p: &crate::house::Member, scope: &str) -> Vec<usize> {
+        let Some(&n) = self.matches.get(self.selected) else {
+            return vec![];
+        };
+        let it = &self.catalog.items[n];
+        if self.episodes || it.kind != Kind::Movie || !p.visible(it, scope) {
+            return vec![];
+        }
+        let mut permitted: Vec<_> = self
+            .versions
+            .others(n)
+            .filter(|&j| p.visible(&self.catalog.items[j], scope))
+            .collect();
+        if !permitted.is_empty() {
+            permitted.push(n);
+            permitted.sort_unstable();
+        }
+        permitted
+    }
+    pub fn choose_variant(
+        &self,
+        p: &mut crate::house::Member,
+        scope: &str,
+        wanted: Option<usize>,
+    ) -> bool {
+        let choices = self.variants(p, scope);
+        if choices.is_empty() || wanted.is_some_and(|n| !choices.contains(&n)) {
+            return false;
+        }
+        for n in choices {
+            p.versions.remove(&self.catalog.items[n].id);
+        }
+        if let Some(n) = wanted {
+            p.versions.insert(self.catalog.items[n].id.clone());
+        }
+        true
+    }
+    pub fn preferred(&self, p: &crate::house::Member, scope: &str) -> Option<&Item> {
+        if p.versions.is_empty() {
+            return None;
+        }
+        self.variants(p, scope)
+            .into_iter()
+            .map(|n| &self.catalog.items[n])
+            .find(|it| p.versions.contains(&it.id))
     }
 }

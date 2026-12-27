@@ -42,7 +42,11 @@ pub extern "C" fn play(_: Obj, _: Obj, _: Obj) {
             tv.desk.screen,
             Panel::Detail | Panel::Episodes | Panel::Case
         ) {
-            tv.select(50);
+            if let Some(video) = tv.layout.inline.as_ref() {
+                video.toggle_inline()
+            } else {
+                tv.select(50);
+            }
             return;
         }
         let key = [0, 9, 10, 14, 19, 16][tv.library.settings.play_key % 6];

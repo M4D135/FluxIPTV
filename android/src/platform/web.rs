@@ -12,6 +12,22 @@ pub(super) struct Surface {
 impl Surface {
     pub fn create(env: &mut JNIEnv, ctx: &JObject, root: &JObject) -> Result<Self> {
         let view = component(env, ctx, "android/webkit/WebView")?;
+        let client = vlc::load_class(env, ctx, "fr.estrasse.flux.rust.DockWebViewClient")?;
+        env.register_native_methods(
+            &client,
+            &[jni::NativeMethod {
+                name: "onRenderProcessGone".into(),
+                sig: "(Landroid/webkit/WebView;Landroid/webkit/RenderProcessGoneDetail;)Z".into(),
+                fn_ptr: lost as *mut _,
+            }],
+        )?;
+        let listener = env.new_object(client, "()V", &[])?;
+        env.call_method(
+            &view,
+            "setWebViewClient",
+            "(Landroid/webkit/WebViewClient;)V",
+            &[(&listener).into()],
+        )?;
         let settings = env
             .call_method(&view, "getSettings", "()Landroid/webkit/WebSettings;", &[])?
             .l()?;
@@ -171,7 +187,8 @@ impl App {
             },
         };
         let text = if self.scope == "demo" {
-            "Catalogue local de démonstration".to_string()
+            crate::locale::label(member.settings.language, "Catalogue local de démonstration")
+                .to_string()
         } else {
             self.house
                 .slot
@@ -190,6 +207,7 @@ impl App {
             .last()
             .map(|m| m.rows.iter().map(|(s, _)| s.as_str()).collect())
             .unwrap_or_default();
+        let localized;
         let screen = if self.waiting.is_some() {
             Screen::Loading(self.loading)
         } else if let Some(editor) = &self.entry {
@@ -222,7 +240,13 @@ impl App {
                     m.selected,
                 ),
                 Page::Add => Screen::Source(self.format, sel),
+                Page::Options => Screen::Options(self.format, sel, &self.options),
                 Page::Settings => Screen::Preferences(&text, &all, m.selected),
+                Page::DockPreferences | Page::Appearance if m.selected < 4 => {
+                    Screen::Focused(&m.title, m.selected)
+                }
+                Page::Graphics if m.selected < 3 => Screen::Focused(&m.title, m.selected),
+                Page::Network if m.selected == 0 => Screen::Focused(&m.title, m.selected),
                 Page::Item => Screen::Details(
                     &m.title,
                     &m.subtitle,
@@ -234,7 +258,52 @@ impl App {
                         .filter(|(id, _)| self.browser.current().is_some_and(|it| &it.id == id))
                         .map(|(_, info)| info),
                 ),
-                _ => Screen::Settings(&m.title, &lines[1], &rows, sel, &m.hint),
+                _ => {
+                    let language = member.settings.language;
+                    let known = matches!(
+                        m.page,
+                        Page::Appearance
+                            | Page::Graphics
+                            | Page::Image
+                            | Page::Network
+                            | Page::DockPreferences
+                            | Page::Sound
+                            | Page::Privacy
+                            | Page::Diagnostic
+                            | Page::Remote
+                            | Page::Backup
+                            | Page::Player
+                            | Page::About
+                            | Page::Filter
+                    );
+                    localized = if known {
+                        rows.iter()
+                            .map(|text| crate::locale::control(language, text))
+                            .collect::<Vec<_>>()
+                    } else {
+                        vec![]
+                    };
+                    let rows = if known {
+                        localized.iter().map(String::as_str).collect()
+                    } else {
+                        rows
+                    };
+                    return self.show_document(
+                        env,
+                        web,
+                        ui.render(Screen::Settings(
+                            if known {
+                                crate::locale::label(language, &m.title)
+                            } else {
+                                &m.title
+                            },
+                            &lines[1],
+                            &rows,
+                            sel,
+                            crate::locale::label(language, &m.hint),
+                        )),
+                    );
+                }
             }
         } else if let Some(channel) = self
             .parent
@@ -254,7 +323,10 @@ impl App {
         } else {
             Screen::Catalog
         };
-        if web.render(env, ui.render(screen)).is_err() {
+        self.show_document(env, web, ui.render(screen))
+    }
+    fn show_document(&self, env: &mut JNIEnv, web: &Surface, document: String) -> Result<bool> {
+        if web.render(env, document).is_err() {
             env.exception_clear()?;
             web.broken.set(true);
             int(env, &web.view, "setVisibility", 8)?;
@@ -263,4 +335,51 @@ impl App {
         int(env, &self.view.list, "setVisibility", 8)?;
         Ok(true)
     }
+}
+
+// The renderer is disposable. Android invokes this callback on its UI looper.
+// The activity clears its handle before teardown. Never recreate the activity
+// or submit a second import when WebView dies, even during the first layout.
+unsafe extern "system" fn lost(
+    mut env: JNIEnv,
+    _client: JObject,
+    view: JObject,
+    _detail: JObject,
+) -> jni::sys::jboolean {
+    let result = env.with_local_frame(128, |env| -> Result<()> {
+        let ctx = env
+            .call_method(&view, "getContext", "()Landroid/content/Context;", &[])?
+            .l()?;
+        let handle = env.get_field(&ctx, "dockHandle", "J")?.j()?;
+        if handle == 0 {
+            return Ok(());
+        }
+        let activity = handle as *mut ANativeActivity;
+        if (*activity).instance.is_null() {
+            return Ok(());
+        }
+        let app = &mut *(*activity).instance.cast::<App>();
+        let Some(surface) = &app.view.web else {
+            return Ok(());
+        };
+        if !env.is_same_object(&app.view.activity, &ctx)?
+            || !env.is_same_object(&surface.view, &view)?
+        {
+            return Ok(());
+        }
+        app.view.web = None;
+        env.call_method(
+            &app.view.surfaces.root,
+            "removeView",
+            "(Landroid/view/View;)V",
+            &[(&view).into()],
+        )?;
+        env.call_method(&view, "destroy", "()V", &[])?;
+        app.note = "Android a interrompu l’affichage.".into();
+        app.draw(env)
+    });
+    if result.is_err() {
+        let _ = env.exception_clear();
+    }
+    jni::sys::JNI_TRUE
 }

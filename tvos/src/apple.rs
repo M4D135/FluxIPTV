@@ -23,7 +23,9 @@ extern "C" {
 #[link(name = "AVKit", kind = "framework")]
 extern "C" {}
 #[link(name = "QuartzCore", kind = "framework")]
-extern "C" {}
+extern "C" {
+    static kCAGradientLayerRadial: Obj;
+}
 #[link(name = "Foundation", kind = "framework")]
 extern "C" {}
 #[link(name = "UIKit", kind = "framework")]
@@ -132,18 +134,38 @@ pub fn view(parent: Obj, name: &str, frame: Rect) -> Obj {
     child
 }
 
+pub fn language_choice(preference: Option<usize>) {
+    use dock_tv::language;
+    let key = string("fluxiptv.interface.language");
+    let prefs = o!(class("NSUserDefaults"), "standardUserDefaults");
+    let old = rust_string(o!(prefs,"stringForKey:",Obj=>key));
+    let choice = preference
+        .and_then(|n| language::MODES.get(n).copied())
+        .unwrap_or(if crate::testing() { "fr" } else { &old });
+    let langs = o!(class("NSLocale"), "preferredLanguages");
+    let codes = (0..send!(langs,"count";usize))
+        .map(|i| rust_string(o!(langs,"objectAtIndex:",usize=>i)))
+        .collect::<Vec<_>>();
+    language::configure(choice, &codes);
+    if preference.is_some() && !crate::testing() {
+        v!(prefs,"setObject:forKey:",Obj=>string(choice),Obj=>key);
+    }
+}
+pub fn ui(text: &str) -> Obj {
+    string(&dock_tv::language::caption(text))
+}
 pub fn label(parent: Obj, frame: Rect, text: &str, size: f64, weight: f64, rgb: u32) -> Obj {
     let label = view(parent, "UILabel", frame);
     v!(label,"setFont:",Obj=>font(size,weight));
     v!(label,"setTextColor:",Obj=>color(rgb));
-    v!(label,"setText:",Obj=>string(text));
+    v!(label,"setText:",Obj=>ui(text));
     label
 }
 
 pub fn button(parent: Obj, target: Obj, frame: Rect, title: &str, tag: isize, active: bool) -> Obj {
     let b = o!(class("UIButton"),"buttonWithType:",isize=>1);
     v!(b,"setFrame:",Rect=>frame);
-    v!(b,"setTitle:forState:",Obj=>string(title),usize=>0);
+    v!(b,"setTitle:forState:",Obj=>ui(title),usize=>0);
     v!(b,"setTitleColor:forState:",Obj=>color(if active {0x102034} else {0xe5edff}),usize=>0);
     v!(b,"setTitleColor:forState:",Obj=>color(0x102034),usize=>8);
     v!(b,"setBackgroundColor:",Obj=>color(if active {0x68e4d3} else {0x25364e}));
@@ -160,7 +182,7 @@ pub fn button(parent: Obj, target: Obj, frame: Rect, title: &str, tag: isize, ac
 pub fn field(parent: Obj, frame: Rect, placeholder: &str, text: &str, secure: bool) -> Obj {
     let f = view(parent, "UITextField", frame);
     let style = o!(class("NSDictionary"),"dictionaryWithObject:forKey:",Obj=>color(0x768395),Obj=>string("NSColor"));
-    let hint = o!(o!(class("NSAttributedString"),"alloc"),"initWithString:attributes:",Obj=>string(placeholder),Obj=>style);
+    let hint = o!(o!(class("NSAttributedString"),"alloc"),"initWithString:attributes:",Obj=>ui(placeholder),Obj=>style);
     v!(f,"setAttributedPlaceholder:",Obj=>hint);
     v!(hint, "release");
     v!(f,"setBorderStyle:",isize=>3);
@@ -177,7 +199,7 @@ pub fn resource(name: &str, ext: &str) -> Obj {
 pub fn local_time(seconds: i64) -> String {
     let date = o!(class("NSDate"),"dateWithTimeIntervalSince1970:",f64=>seconds as f64);
     let formatter = o!(class("NSDateFormatter"), "new");
-    v!(formatter,"setLocale:",Obj=>o!(class("NSLocale"),"localeWithLocaleIdentifier:",Obj=>string("fr_FR")));
+    v!(formatter,"setLocale:",Obj=>o!(class("NSLocale"),"localeWithLocaleIdentifier:",Obj=>string(if dock_tv::language::english(){"en_US"}else{"fr_FR"})));
     v!(formatter,"setDateFormat:",Obj=>string("EEE HH:mm"));
     let output = rust_string(o!(formatter,"stringFromDate:",Obj=>date));
     v!(formatter, "release");
@@ -236,7 +258,7 @@ pub fn lines(parent: Obj, area: Rect, s: &str, size: f64, weight: f64, rgb: u32,
 pub fn local_day(sec: i64) -> String {
     let d = o!(class("NSDate"),"dateWithTimeIntervalSince1970:",f64=>sec as f64);
     let fmt = o!(class("NSDateFormatter"), "new");
-    v!(fmt,"setLocale:",Obj=>o!(class("NSLocale"),"localeWithLocaleIdentifier:",Obj=>string("fr_FR")));
+    v!(fmt,"setLocale:",Obj=>o!(class("NSLocale"),"localeWithLocaleIdentifier:",Obj=>string(if dock_tv::language::english(){"en_US"}else{"fr_FR"})));
     v!(fmt,"setDateFormat:",Obj=>string("EEEE d MMMM"));
     let s = rust_string(o!(fmt,"stringFromDate:",Obj=>d));
     v!(fmt, "release");
@@ -267,6 +289,29 @@ pub fn stroke(v: Obj, rgb: u32, alpha: f64, w: f64) {
     v!(layer,"setBorderWidth:",f64=>w);
     v!(layer,"setBorderColor:",Obj=>o!(opacity(rgb,alpha),"CGColor"));
 }
+/// Original FluxDock halo. The layer belongs to its tile and only its
+/// visibility and transform change when the focus moves.
+pub fn dock_halo(button: Obj, side: f64, tint: u32) {
+    let diameter = side * 1.52;
+    let area = rect(0., 0., diameter, diameter);
+    let dot = panel(button, area, 0, 0., 0.);
+    v!(dot,"setHidden:",bool=>true);
+    v!(dot,"setTag:",isize=>-44);
+    let layer = o!(class("CAGradientLayer"), "layer");
+    v!(layer,"setFrame:",Rect=>area);
+    v!(layer,"setType:",Obj=>kCAGradientLayerRadial);
+    let colors = o!(class("NSMutableArray"), "array");
+    let positions = o!(class("NSMutableArray"), "array");
+    for (place, a) in [(0.52, 0.85), (0.75, 0.35), (1., 0.)] {
+        v!(colors,"addObject:",Obj=>o!(opacity(tint,a),"CGColor"));
+        v!(positions,"addObject:",Obj=>o!(class("NSNumber"),"numberWithDouble:",f64=>place));
+    }
+    v!(layer,"setColors:",Obj=>colors);
+    v!(layer,"setLocations:",Obj=>positions);
+    v!(layer,"setStartPoint:",Point=>Point{x:0.5,y:0.5});
+    v!(layer,"setEndPoint:",Point=>Point{x:1.,y:1.});
+    v!(o!(dot,"layer"),"addSublayer:",Obj=>layer);
+}
 pub fn gradient(host: Obj, frame: Rect, stops: &[(u32, f64)], horizontal: bool) {
     let layer = o!(class("CAGradientLayer"), "layer");
     v!(layer,"setFrame:",Rect=>frame);
@@ -282,7 +327,21 @@ pub fn gradient(host: Obj, frame: Rect, stops: &[(u32, f64)], horizontal: bool) 
     v!(o!(host,"layer"),"addSublayer:",Obj=>layer);
 }
 pub fn glass(parent: Obj, area: Rect, tint: u32, alpha: f64, radius: f64, blur: bool) -> Obj {
-    let pane = panel(parent, area, tint, if blur { 0. } else { alpha }, radius);
+    let opaque = unsafe { UIAccessibilityIsReduceTransparencyEnabled() };
+    let blur = blur && !opaque;
+    let pane = panel(
+        parent,
+        area,
+        tint,
+        if opaque {
+            1.
+        } else if blur {
+            0.
+        } else {
+            alpha
+        },
+        radius,
+    );
     if blur {
         let effect = o!(class("UIBlurEffect"),"effectWithStyle:",isize=>2);
         let back = o!(o!(class("UIVisualEffectView"),"alloc"),"initWithEffect:",Obj=>effect);

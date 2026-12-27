@@ -47,7 +47,9 @@ pub fn items() -> Vec<Item> {
                 "Mire vidéo locale, sans son. Testez le lecteur et la reprise sans connexion."
             }
             .into(),
-            group: if i < 6 {
+            group: if arg("--test-films") {
+                "Cinéma · Aventure".into()
+            } else if i < 6 {
                 "Cinéma".into()
             } else {
                 "Mouvement".into()
@@ -55,6 +57,15 @@ pub fn items() -> Vec<Item> {
             ..Default::default()
         })
         .collect();
+    #[cfg(target_abi = "sim")]
+    if arg("--test-versions") {
+        items[1].title.push_str(" (2024)");
+        let mut other = items[1].clone();
+        other.title.push_str(" 4K");
+        other.id = "variant-4k".into();
+        other.url = "https://example.invalid/4k.mp4".into();
+        items.push(other);
+    }
     items.push(Item {
         title: "Les saisons".into(),
         kind: Kind::Series,
@@ -86,7 +97,9 @@ pub fn items() -> Vec<Item> {
             },
             kind: Kind::Live,
             guide_id: "studio".into(),
-            group: if named {
+            group: if cfg!(target_abi = "sim") && arg("--test-countries") {
+                ["FR | Cinéma", "DE | Sport", "IT | TV"][n % 3].into()
+            } else if named {
                 format!("DIRECT - FR| {}", CATEGORIES[n % 6].to_uppercase())
             } else {
                 CATEGORIES[n % 6].into()
@@ -129,7 +142,12 @@ pub fn poster(host: Obj, item: &Item, r: Rect) {
     );
     let title = lines(
         card,
-        rect(2., r.h * 0.715, r.w - 4., r.h * 0.145),
+        rect(
+            2.,
+            r.h * if live { 0.715 } else { 0.737 },
+            r.w - 4.,
+            r.h * 0.145,
+        ),
         &item.title.to_uppercase(),
         if live { r.h * 0.128 } else { r.w * 0.068 },
         0.64,
@@ -149,7 +167,7 @@ pub fn poster(host: Obj, item: &Item, r: Rect) {
         } else {
             "JAQUETTE LOCALE · 2024"
         },
-        r.h * 0.03,
+        r.h * if live { 0.03 } else { 0.019 },
         0.25,
         0xffffff,
     );

@@ -53,36 +53,6 @@ impl Tv {
             (!guide.is_empty()).then_some(guide),
         ))
     }
-    fn trailer(&mut self) {
-        let Some(url) = self.metadata.as_ref().and_then(|v| v.trailer.clone()) else {
-            return;
-        };
-        let Ok(parsed) = url::Url::parse(&url) else {
-            return;
-        };
-        if matches!(
-            parsed.host_str(),
-            Some("youtube.com" | "www.youtube.com" | "youtu.be" | "m.youtube.com")
-        ) {
-            let app = o!(class("UIApplication"), "sharedApplication");
-            let link = o!(class("NSURL"),"URLWithString:",Obj=>string(&url));
-            if send!(app,"canOpenURL:",Obj=>link;bool) {
-                v!(app,"openURL:options:completionHandler:",Obj=>link,Obj=>o!(class("NSDictionary"),"dictionary"),Obj=>NIL);
-            } else {
-                self.notice("Installez YouTube pour voir cette bande-annonce.")
-            }
-            return;
-        }
-        let title = format!("Bande-annonce · {}", self.item().title);
-        self.desk.trailer = Some(Item {
-            title,
-            url,
-            id: "trailer".into(),
-            kind: Kind::Movie,
-            ..Default::default()
-        });
-        self.start_video(true);
-    }
     fn open_list(&mut self, idx: usize) {
         self.remember_place();
         let d = &mut self.desk;
@@ -154,6 +124,7 @@ impl Tv {
     fn reset_profile(&mut self) {
         self.fetch_info = None;
         self.metadata = None;
+        self.sleeve = Default::default();
         self.desk = Desk::default();
         self.desk.theme_space = 6;
         self.desk.cursor = Point { x: 960., y: 540. };
@@ -345,10 +316,25 @@ impl Tv {
                 self.open_results(true, 100);
             }
             Panel::Facets => {
-                self.desk.facet = Some(self.desk.facets[n].0.into());
-                self.desk.group = None;
-                self.open_results(true, 100);
+                let code = self.desk.facets[n].0;
+                if !self.desk.selected_facets.remove(code) {
+                    self.desk.selected_facets.insert(code.into());
+                }
+                self.draw(tag)
+            }
+            Panel::Versions => {
+                let Some(&id) = self.desk.versions.get(n) else {
+                    return;
+                };
+                self.index.choose_edition(
+                    &self.catalog,
+                    &self.source_id,
+                    &mut self.library,
+                    self.selection,
+                    Some(id),
+                );
                 self.persist();
+                self.draw(tag)
             }
             Panel::Guide => {
                 self.program = n;
@@ -442,10 +428,17 @@ impl Tv {
         }
         self.note.clear();
         if self.library.child
-            && matches!(tag,1..=4|17|60|61|245|270..=274|280|282|283|290|296|297|362|379)
+            && matches!(tag,1..=4|17|60|61|468|245..=249|270..=274|280|282|283|290|296|297|362|379)
         {
             self.notice("Passez à un profil adulte pour cette action.");
             return;
+        }
+        if self.desk.screen == Panel::Detail {
+            self.sleeve.cancel_countdown();
+            if tag != 27 {
+                self.sleeve.show = false;
+                self.layout.inline = None;
+            }
         }
         match tag {
             1 => self.connect_source(),
@@ -478,11 +471,21 @@ impl Tv {
                     .iter()
                     .map(|l| l.ids.contains(&key))
                     .collect();
+                self.desk.versions = if self.item().kind == Kind::Movie && self.replay.is_none() {
+                    self.index.editions_for(
+                        &self.catalog,
+                        &self.source_id,
+                        &self.library,
+                        self.selection,
+                    )
+                } else {
+                    Vec::new()
+                };
                 self.go(Panel::Assign, 370)
             }
             24 => self.go(Panel::Profiles, if self.library.child { 100 } else { 29 }),
             26 => self.go(Panel::Description, 40),
-            27 => self.trailer(),
+            27 if self.desk.screen == Panel::Detail => self.trailer(),
             30 => self.search_field(),
             31 => {
                 self.desk.group_query.clear();
@@ -493,7 +496,44 @@ impl Tv {
                 self.desk.group = None;
                 self.open_results(true, 100)
             }
-            33 => self.go(Panel::Facets, 363),
+            33 => {
+                self.desk.selected_facets = self
+                    .desk
+                    .facet
+                    .as_deref()
+                    .into_iter()
+                    .flat_map(|v| v.split(','))
+                    .map(String::from)
+                    .collect();
+                self.go(Panel::Facets, 363);
+            }
+            364 => {
+                self.desk.facet = (!self.desk.selected_facets.is_empty()).then(|| {
+                    self.desk
+                        .selected_facets
+                        .iter()
+                        .cloned()
+                        .collect::<Vec<_>>()
+                        .join(",")
+                });
+                self.desk.group = None;
+                self.open_results(true, 100);
+                self.persist();
+            }
+            373 if self.desk.screen == Panel::Assign && self.desk.versions.len() > 1 => {
+                self.go(Panel::Versions, 374)
+            }
+            374 if self.desk.screen == Panel::Versions => {
+                self.index.choose_edition(
+                    &self.catalog,
+                    &self.source_id,
+                    &mut self.library,
+                    self.selection,
+                    None,
+                );
+                self.persist();
+                self.draw(374);
+            }
             34 => {
                 self.library.settings.alpha = !self.library.settings.alpha;
                 self.persist();
@@ -555,7 +595,7 @@ impl Tv {
                 self.persist();
                 self.draw(59)
             }
-            60 => {
+            60 | 468 => {
                 self.desk.source_edit = None;
                 if let Some(source) = self.source.clone() {
                     let entry = self
@@ -800,6 +840,10 @@ impl Tv {
                 }
             }
             800..=809 => self.settings_section((tag - 800) as usize),
+            830..=832 => {
+                language_choice(Some((tag - 830) as usize));
+                self.draw(tag);
+            }
             820..=827 => {
                 self.library.settings.color = (tag - 820) as usize;
                 self.persist();

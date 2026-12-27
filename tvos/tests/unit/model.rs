@@ -342,13 +342,24 @@ fn live_categories_wrap_and_restore_only_permitted_channels() {
 }
 
 #[test]
-fn glass_is_optional_and_roundtrips_with_existing_settings() {
-    let mut old: Options = serde_json::from_str(r#"{"theme":7,"edge":2,"loupe":4}"#).unwrap();
-    assert!(!old.liquid_glass);
-    old.liquid_glass = true;
-    let saved: Options = serde_json::from_str(&serde_json::to_string(&old).unwrap()).unwrap();
-    assert!(saved.liquid_glass);
+fn glass_is_ignored_when_old_profiles_and_snapshots_roundtrip() {
+    let old: Options =
+        serde_json::from_str(r#"{"liquid_glass":true,"theme":7,"edge":2,"loupe":4}"#).unwrap();
+    let text = serde_json::to_string(&old).unwrap();
+    assert!(!text.contains("liquid_glass"));
+    let saved: Options = serde_json::from_str(&text).unwrap();
     assert_eq!((saved.theme, saved.edge, saved.loupe), (7, 2, 4));
+    let mut lib = Library::default();
+    lib.switch("Alex", false);
+    let mut data = serde_json::to_value(&lib).unwrap();
+    data["settings"]["liquid_glass"] = true.into();
+    for x in data["others"].as_object_mut().unwrap().values_mut() {
+        x["settings"]["liquid_glass"] = true.into()
+    }
+    let restored = Library::from_json(&data.to_string()).unwrap();
+    assert!(!serde_json::to_string(&restored)
+        .unwrap()
+        .contains("liquid_glass"));
 }
 #[test]
 fn glass_rises_gradually_and_respects_accessibility() {
@@ -447,7 +458,7 @@ fn portable_preserves_a_series_shortcut_and_the_next_unplayed_episode() {
 #[test]
 fn compressed_snapshot_roundtrips_old_settings_and_rejects_bad_data() {
     let mut lib = Library::default();
-    lib.settings.liquid_glass = true;
+    lib.settings.theme = 6;
     lib.settings.catalog_frequency = catalog_cache::Frequency::ThreeDays;
     lib.record("m", 210., 400., 80);
     let json = serde_json::to_string(&lib).unwrap();
@@ -455,7 +466,7 @@ fn compressed_snapshot_roundtrips_old_settings_and_rejects_bad_data() {
     assert!(packed.len() < json.len());
     let restored = Library::from_json(&backup::unpack(&packed).unwrap()).unwrap();
     assert_eq!(restored.data.resume("m"), 210000);
-    assert!(restored.settings.liquid_glass);
+    assert_eq!(restored.settings.theme, 6);
     assert_eq!(
         restored.settings.catalog_frequency,
         catalog_cache::Frequency::ThreeDays

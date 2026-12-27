@@ -142,6 +142,8 @@ pub fn install(package: &Path, tools: &Path, platform: &Path) -> io::Result<Vec<
             ],
         ),
     )?;
+    let web = bridge.join("DockWebViewClient.class");
+    fs::write(&web,bridge_class("DockWebViewClient","android/webkit/WebViewClient",0x101,&[("onRenderProcessGone","(Landroid/webkit/WebView;Landroid/webkit/RenderProcessGoneDetail;)Z")]))?;
     let mut d8 = Command::new(tools.join("d8"));
     let input: PathBuf = source.join("libvlc-classes.jar");
     run(d8
@@ -153,13 +155,14 @@ pub fn install(package: &Path, tools: &Path, platform: &Path) -> io::Result<Vec<
         .arg(renderer)
         .arg(description)
         .arg(launcher)
+        .arg(web)
         .arg(media))?;
     fs::rename(dex.join("classes.dex"), package.join("classes.dex"))?;
     files.push("classes.dex".into());
     Ok(files)
 }
 
-/// NativeActivity and Android's proxy descriptor use virtual Java callbacks.
+/// NativeActivity, WebViewClient and Android's proxy descriptor use virtual Java callbacks.
 /// Generate declarations, a private handle, and a five-byte constructor calling
 /// super(). Picker and range callback implementations are registered in Rust.
 fn bridge_class(name: &str, parent: &str, access: u16, methods: &[(&str, &str)]) -> Vec<u8> {

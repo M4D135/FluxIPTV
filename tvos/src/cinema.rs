@@ -50,10 +50,45 @@ impl Tv {
         if arg("--test-software") {
             self.library.settings.hardware = false;
         }
+        #[cfg(target_abi = "sim")]
+        if arg("--test-theatre") && self.source_id == "demo" {
+            self.selection = 1;
+            self.metadata = Some(MovieInfo {
+                release_date: "2024".into(),
+                genre: "Aventure, Drame".into(),
+                ..Default::default()
+            });
+            return self.start_video(true);
+        }
         self.library.engine = if self.smoke_vlc { 2 } else { 1 };
         self.start_video(true);
     }
+    pub(super) fn playback_urls(&self, item: &Item) -> Vec<String> {
+        let meta = self.metadata.as_ref().filter(|_| {
+            item.kind == Kind::Movie && self.desk.trailer.is_none() && self.replay.is_none()
+        });
+        let mut urls = variants(
+            item,
+            meta.map_or(&[][..], |v| v.playback_urls.as_slice()),
+            self.library.settings.live_format,
+        );
+        if item.kind == Kind::Movie && self.desk.trailer.is_none() && self.replay.is_none() {
+            self.index.rank_editions(
+                &self.catalog,
+                &self.source_id,
+                &self.library,
+                self.selection,
+                &mut urls,
+            );
+        }
+        urls
+    }
     pub fn start_video(&mut self, from_start: bool) {
+        if self.desk.screen == Panel::Detail {
+            self.sleeve.cancel_countdown();
+            self.sleeve.show = false;
+            self.layout.inline = None;
+        }
         self.preview_target = None;
         if let Some(view) = self.layout.case_scene.as_mut() {
             view.stop();
@@ -66,16 +101,15 @@ impl Tv {
             resume = self.library.data.resume(&key) as f64 / 1000.;
         }
         let settings = &self.library.settings;
-        let meta = self.metadata.as_ref().filter(|_| {
-            item.kind == Kind::Movie && self.desk.trailer.is_none() && self.replay.is_none()
-        });
-        let urls = variants(
-            &item,
-            meta.map_or(&[][..], |v| v.playback_urls.as_slice()),
-            settings.live_format,
-        );
+        let urls = self.playback_urls(&item);
         let retries = if self.smoke { 0 } else { settings.retries };
-        let vlc = player::prefer_vlc(&item, self.library.engine);
+        let vlc = player::prefer_vlc(
+            &Item {
+                url: urls.first().cloned().unwrap_or_else(|| item.url.clone()),
+                ..item.clone()
+            },
+            self.library.engine,
+        );
         self.cinema.routes = Routes::new(&urls, vlc, retries);
         self.cinema.resume = resume;
         self.cinema.resume_paused = false;

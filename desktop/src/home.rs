@@ -133,7 +133,7 @@ impl Dock {
             .and_then(|_| std::env::var("DOCK_PREVIEW_DAY").ok()?.parse().ok())
             .unwrap_or_else(|| now() / 86400);
         let mut rows: [Vec<usize>; 6] = Default::default();
-        let mut headings = [""; 6];
+        let mut groups: [Vec<(usize, String)>; 6] = Default::default();
         let history = history::History::from(&self.lib);
         let fits = |i: usize| {
             let it = &c.items[i];
@@ -163,14 +163,36 @@ impl Dock {
                 if dest != kind || !p.permits(item) || !fits(i) || adult(&item.group) {
                     return;
                 }
-                if rows[dest].is_empty() {
-                    headings[dest] = SECTIONS.iter().find(|r| r.0 == key).map_or("", |r| {
+                let label = if dest == 1 && key != "live" {
+                    if d.home.english {
+                        "Your channels"
+                    } else {
+                        "Vos chaînes"
+                    }
+                } else {
+                    SECTIONS.iter().find(|r| r.0 == key).map_or("", |r| {
                         if d.home.english {
                             r.2
                         } else {
                             r.1
                         }
-                    });
+                    })
+                };
+                if groups[dest].last().is_none_or(|(_, t)| t != label)
+                    && (dest != 1 || groups[dest].is_empty())
+                {
+                    groups[dest].push((rows[dest].len(), label.to_string()));
+                }
+                let span = rows[dest].len() - groups[dest].last().map_or(0, |g| g.0);
+                if span
+                    >= match (dest, key) {
+                        (1, "continue") => 6,
+                        (1, _) => 12,
+                        (_, "continue") => 5,
+                        _ => 16,
+                    }
+                {
+                    return;
                 }
                 rows[dest].push(i);
             };
@@ -179,7 +201,7 @@ impl Dock {
                     "continue" => {
                         for &i in &d.recent {
                             if history.progress(&c.items[i].id).is_some() || dest == 1 {
-                                append(i, if dest == 1 { "live" } else { key })
+                                append(i, key)
                             }
                         }
                     }
@@ -211,7 +233,20 @@ impl Dock {
                         }
                     }
                     "live" if dest == 1 => {
+                        // Stop at the first complete category reaching eight
+                        // channels, up to twelve, just as homeChannels does.
+                        let mut known = 0;
+                        let mut previous = None;
                         for &i in all.iter().take(240) {
+                            let name = &c.items[i].group;
+                            if previous != Some(name) && known >= 8 || known == 12 {
+                                break;
+                            }
+                            if adult(name) {
+                                continue;
+                            }
+                            previous = Some(name);
+                            known += 1;
                             append(i, key)
                         }
                     }
@@ -265,10 +300,22 @@ impl Dock {
                 .take(90)
                 .collect();
         }
-        headings[4] = "Historique";
-        headings[5] = "Favoris";
+        if rows[1].len() > 1 && rows[1].len() % 2 == 1 {
+            rows[1].pop();
+        }
+        if let Some((_, label)) = groups[1].first_mut() {
+            let name = &c.items[rows[1][0]].group;
+            if matches!(label.as_str(), "En direct" | "Live TV")
+                && !name.is_empty()
+                && rows[1].iter().all(|&i| c.items[i].group == *name)
+            {
+                label.clone_from(name)
+            }
+        }
+        groups[4].push((0, "Historique".into()));
+        groups[5].push((0, "Favoris".into()));
         d.featured = rows;
-        d.featured_labels = headings;
+        d.featured_groups = groups;
     }
 }
 impl personal::Person {
@@ -351,6 +398,37 @@ impl personal::Person {
         changed
     }
 }
+/// Match HomeShelf.step. A new press wraps, a held key stops at the end.
+/// None transfers the selection to the dock below the last line.
+pub fn step(
+    index: usize,
+    count: usize,
+    lines: usize,
+    x: isize,
+    y: isize,
+    fresh: bool,
+) -> Option<usize> {
+    if count == 0 {
+        return None;
+    }
+    let columns = count.div_ceil(lines.max(1));
+    let row = index / columns;
+    let col = index % columns;
+    if y > 0 {
+        return (index + columns < count).then_some(index + columns);
+    }
+    if y < 0 {
+        return Some(index.checked_sub(columns).unwrap_or(index));
+    }
+    let next = col as isize + x;
+    if !fresh && !(0..columns as isize).contains(&next) {
+        return Some(index);
+    }
+    let dest = next.rem_euclid(columns as isize) as usize;
+    let target = dest + row * columns;
+    Some(if target >= count { dest } else { target })
+}
+
 #[cfg(test)]
 #[path = "../tests/unit/home.rs"]
 mod tests;

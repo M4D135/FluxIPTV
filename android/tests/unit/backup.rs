@@ -164,3 +164,58 @@ fn web_shortcuts_preserve_order_and_folder_parents_after_explicit_pairing() {
     assert_eq!(p.folders.len(), 2);
     assert_eq!(p.folders[1].parent, Some(0));
 }
+#[test]
+fn old_shelves_keep_multi_language_bounds_credit_and_binding_across_export() {
+    let (src, c, h) = fixture();
+    let alias = wire::alias(&src);
+    let mut portable = wire::preview(export(&h, &src, &c, 1715840000).unwrap().as_bytes()).unwrap();
+    let query = json!({"text":" ","watched":"any","person":"Élodie","genre":"Drame","minYear":1990,"maxYear":2020,"minMinutes":3,"maxMinutes":5});
+    portable["profiles"][0]["smartShelves"] = json!([{"id":"r","name":"Ma soirée","sourceID":alias,"kind":"movie","query":query,"order":"recent","languageCodes":["fr","unclassified"]},{"id":"off","name":"Ancien","kind":"live","query":{},"order":"provider","enabled":false}]);
+    let v = wire::preview(portable.to_string().as_bytes()).unwrap();
+    let mut local = House::default();
+    append(&mut local, &src, &c, &v, &alias).unwrap();
+    let p = &local.others[0];
+    assert_eq!(p.smart[0].bound, alias);
+    assert!(p.smart[1].disabled);
+    let s = Selection {
+        criteria: p.smart[0].criteria.clone(),
+        languages: p.smart[0].languages.clone(),
+        ..Default::default()
+    };
+    let mut b = crate::browse::Browser::new(c.clone(), false);
+    b.filter = 2;
+    s.apply(&mut b, p, &alias);
+    assert!(b.matches.is_empty());
+    let mut info = dock_core::MovieInfo {
+        director: "Élodie Louis".into(),
+        genre: "Drame et aventure".into(),
+        release_date: "1999-08-03".into(),
+        ..Default::default()
+    };
+    b.details.remember(&c.items[0].id, &info);
+    s.apply(&mut b, p, &alias);
+    assert_eq!(b.matches, vec![0]);
+    info.release_date = "2022".into();
+    b.details.remember(&c.items[0].id, &info);
+    s.apply(&mut b, p, &alias);
+    assert!(b.matches.is_empty());
+    let again = wire::preview(export(&local, &src, &c, 1715840001).unwrap().as_bytes()).unwrap();
+    let shelves = &again["profiles"][1]["smartShelves"];
+    assert_eq!(shelves[0]["languageCodes"], json!(["fr", "unclassified"]));
+    assert_eq!(shelves[0]["sourceID"], alias);
+    assert_eq!(shelves[1]["enabled"], false);
+    for k in [
+        "person",
+        "genre",
+        "minYear",
+        "maxYear",
+        "minMinutes",
+        "maxMinutes",
+    ] {
+        assert_eq!(shelves[0]["query"][k], query[k]);
+    }
+    let mut unbound = House::default();
+    append(&mut unbound, &src, &c, &v, "").unwrap();
+    assert_eq!(unbound.others[0].smart.len(), 1);
+    assert!(unbound.others[0].smart[0].disabled);
+}

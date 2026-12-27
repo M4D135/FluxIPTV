@@ -218,14 +218,101 @@ fn scene(data: &mut [u32], stride: usize, n: u32, scale: usize) {
         );
     }
 }
+// Source of the historical tvOS comparison: the bundled cinema backdrop.
+// Encode the full picture as a silent clip. The UI continues to decode a real
+// video and the capture needs no overlays, cropping or masking.
+#[link(name = "ImageIO", kind = "framework")]
+extern "C" {
+    fn CGImageSourceCreateWithURL(url: Obj, options: Obj) -> Obj;
+    fn CGImageSourceCreateImageAtIndex(source: Obj, n: usize, options: Obj) -> Obj;
+}
+#[repr(C)]
+struct Bounds {
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+}
+#[link(name = "CoreGraphics", kind = "framework")]
+extern "C" {
+    fn CGColorSpaceCreateDeviceRGB() -> Obj;
+    fn CGBitmapContextCreate(
+        bytes: Obj,
+        w: usize,
+        h: usize,
+        bits: usize,
+        stride: usize,
+        space: Obj,
+        info: u32,
+    ) -> Obj;
+    fn CGContextDrawImage(ctx: Obj, r: Bounds, image: Obj);
+}
+unsafe fn stage() -> Obj {
+    let source = CGImageSourceCreateWithURL(
+        url(&std::path::absolute("Backdrops/films-1.jpg").unwrap()),
+        null_mut(),
+    );
+    assert!(!source.is_null());
+    let image = CGImageSourceCreateImageAtIndex(source, 0, null_mut());
+    assert!(!image.is_null());
+    let mut buffer = null_mut();
+    let (w, h) = (1920, 1080);
+    assert_eq!(
+        CVPixelBufferCreate(
+            null_mut(),
+            w,
+            h,
+            u32::from_be_bytes(*b"BGRA"),
+            null_mut(),
+            &mut buffer
+        ),
+        0
+    );
+    assert_eq!(CVPixelBufferLockBaseAddress(buffer, 0), 0);
+    let rgb = CGColorSpaceCreateDeviceRGB();
+    let ctx = CGBitmapContextCreate(
+        CVPixelBufferGetBaseAddress(buffer) as Obj,
+        w,
+        h,
+        8,
+        CVPixelBufferGetBytesPerRow(buffer),
+        rgb,
+        0x2002,
+    );
+    assert!(!ctx.is_null());
+    CGContextDrawImage(
+        ctx,
+        Bounds {
+            x: 0.,
+            y: 0.,
+            w: w as f64,
+            h: h as f64,
+        },
+        image,
+    );
+    for o in [ctx, rgb, image, source] {
+        CFRelease(o)
+    }
+    CVPixelBufferUnlockBaseAddress(buffer, 0);
+    buffer
+}
 unsafe fn write(path: &Path, scenes: bool, scale: usize) {
     assert!(!path.exists());
-    let fps = if scenes {
+    let theatre = scale == 3;
+    let fps = if theatre {
+        4
+    } else if scenes {
         SCENE_FPS * scale as u32
     } else {
         FPS
     };
-    let frames = if scenes { 360 * fps } else { SEC * FPS };
+    let frames = if theatre {
+        30 * fps
+    } else if scenes {
+        360 * fps
+    } else {
+        SEC * FPS
+    };
     let tmp = path.with_extension("temp.wav");
     let (reader, output, format) = if scenes {
         (null_mut(), null_mut(), null_mut())
@@ -273,6 +360,7 @@ unsafe fn write(path: &Path, scenes: bool, scale: usize) {
     call!(writer,"startSessionAtSourceTime:",Time=>time(0);());
     let mut n = 0;
     let mut done = scenes;
+    let still = theatre.then(|| stage());
     let start = std::time::Instant::now();
     while n < frames || !done {
         let mut busy = false;
@@ -289,11 +377,13 @@ unsafe fn write(path: &Path, scenes: bool, scale: usize) {
             busy = true;
         }
         if n < frames && call!(v,"isReadyForMoreMediaData";bool) {
-            let b = draw(n, scenes, scale);
+            let b = still.unwrap_or_else(|| draw(n, scenes, scale));
             assert!(
                 call!(adaptor,"appendPixelBuffer:withPresentationTime:",Obj=>b,Time=>time(n);bool)
             );
-            CFRelease(b);
+            if still.is_none() {
+                CFRelease(b);
+            }
             n += 1;
             if n == frames {
                 call!(v,"markAsFinished";());
@@ -307,6 +397,9 @@ unsafe fn write(path: &Path, scenes: bool, scale: usize) {
     }
     call!(writer,"endSessionAtSourceTime:",Time=>time(n);());
     assert!(call!(writer,"finishWriting";bool));
+    if let Some(b) = still {
+        CFRelease(b)
+    }
     if !scenes {
         std::fs::remove_file(tmp).unwrap();
     }
@@ -392,6 +485,9 @@ pub fn run(args: &[String]) {
         for path in &args[1..] {
             let path = std::path::absolute(path).unwrap();
             let scale = if args[0] == "--scenes-hd" { 2 } else { 1 };
+            if args[0] == "--theatre" {
+                write(&path, true, 3);
+            }
             if matches!(args[0].as_str(), "--pulse" | "--scenes" | "--scenes-hd") {
                 write(&path, args[0].starts_with("--scenes"), scale);
             }
