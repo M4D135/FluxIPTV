@@ -583,7 +583,7 @@ impl Dock {
                 Stroke::new(3. * u, selection(self.desk.home.selection)),
                 StrokeKind::Inside,
             );
-        } else {
+        } else if !live || catalog {
             p.rect_stroke(
                 image,
                 radius as u8,
@@ -1385,14 +1385,14 @@ impl Dock {
                         wall.banner(
                             &p,
                             r.left_top() + egui::vec2(0., y * u),
-                            p.layout_no_wrap(facts, FontId::proportional(22. * u), Color::WHITE),
+                            p.layout_no_wrap(facts, FontId::proportional(23. * u), Color::WHITE),
                         );
                         y += 33.;
                     }
                     if !self.desk.person.spoiler {
                         let info = p.layout(
                             it.description.clone(),
-                            FontId::proportional(23. * u),
+                            FontId::proportional(24. * u),
                             Color::WHITE,
                             r.width().min(915. * u),
                         );

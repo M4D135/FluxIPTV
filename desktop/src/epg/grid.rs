@@ -43,6 +43,38 @@ pub(super) fn segment(p: &Programme, start: i64) -> Option<(f32, f32)> {
     ))
 }
 
+// Each visible interval has its own identity. The same programme can resume
+// after a short bulletin, so a programme start alone cannot identify a cell.
+type Cell = (usize, i64, i64);
+fn cells(rows: &[Programme], title: &str, query: &str, start: i64) -> Vec<Cell> {
+    let mut cells = dock_core::programme_spans(rows, start, SPAN);
+    if !query.is_empty() && !dock_core::discovery::fold(title).contains(query) {
+        cells.retain(|&(n, _, _)| matches(&rows[n], query));
+    }
+    cells
+}
+
+fn nearest(cells: &[Cell], at: i64) -> Option<i64> {
+    let next = cells.partition_point(|&(_, _, end)| end <= at);
+    cells.get(next).or_else(|| cells.last()).map(|c| c.1)
+}
+
+// The channel column is a valid stop to the left of the first programme.
+// Advance the two-hour window only once there are no more visible cells.
+fn horizontal(cells: &[Cell], left: Option<i64>, dx: i64, now: i64) -> (i64, Option<i64>) {
+    if let Some(i) = left.and_then(|t| cells.iter().position(|c| c.1 == t)) {
+        if dx < 0 && i == 0 {
+            return (0, None);
+        }
+        if let Some(cell) = cells.get(i.saturating_add_signed(dx as isize)) {
+            return (0, Some(cell.1));
+        }
+    } else if dx > 0 && !cells.is_empty() {
+        return (0, nearest(cells, now));
+    }
+    (SPAN * dx, None)
+}
+
 impl Dock {
     pub(crate) fn timeline(&mut self, ui: &mut Ui, u: f32) {
         let ctx = ui.ctx().clone();
@@ -369,12 +401,33 @@ impl Dock {
                 .saturating_add_signed(dy)
                 .min(list.len().saturating_sub(1));
             self.desk.cursor = row;
-            if dy != 0 {
-                selection = None;
-            }
-            if dx != 0 {
-                start = (start + 1800 * dx).clamp(slot(now) - 7 * 86400, slot(now) + 7 * 86400);
-                self.epg.start = Some(start);
+            if let Some(&index) = list.get(row) {
+                let item = &self.catalog.items[index];
+                let rows = self.epg.rows(self.guide.as_ref(), item);
+                let visible = cells(rows, &item.title, &query, start);
+                let mut left = selection.and_then(|(old, at)| {
+                    if dy != 0 {
+                        nearest(&visible, at)
+                    } else {
+                        (index == old && visible.iter().any(|c| c.1 == at)).then_some(at)
+                    }
+                });
+                if dx != 0 {
+                    let (delta, next) = horizontal(&visible, left, dx, now);
+                    left = next;
+                    if delta != 0 {
+                        let page =
+                            (start + delta).clamp(slot(now) - 7 * 86400, slot(now) + 7 * 86400);
+                        if page != start {
+                            start = page;
+                            let visible = cells(rows, &item.title, &query, start);
+                            self.epg.start = Some(start);
+                            left = nearest(&visible, if dx > 0 { start } else { start + SPAN - 1 });
+                        }
+                    }
+                }
+                selection = left.map(|time| (index, time));
+            } else {
                 selection = None;
             }
             let col = (content.width() * 0.16).max(145. * u);
@@ -442,8 +495,12 @@ impl Dock {
                         9. * u,
                         Color::from_black_alpha(85),
                         Stroke::new(
-                            if on { 3. * u } else { 1. },
-                            if on {
+                            if on && selection.is_none() {
+                                3. * u
+                            } else {
+                                1.
+                            },
+                            if on && selection.is_none() {
                                 focus
                             } else {
                                 Color::from_white_alpha(25)
@@ -479,16 +536,11 @@ impl Dock {
                         see = Some(index);
                     }
                     let rows = self.epg.rows(self.guide.as_ref(), it);
-                    let channel_match =
-                        query.is_empty() || dock_core::discovery::fold(&it.title).contains(&query);
                     let mut found = false;
-                    for prog in rows.iter().take_while(|p| p.start < start + SPAN) {
-                        let Some((a, b)) = segment(prog, start) else {
-                            continue;
-                        };
-                        if !channel_match && !matches(prog, &query) {
-                            continue;
-                        }
+                    for (id, left, right) in cells(rows, &it.title, &query, start) {
+                        let prog = &rows[id];
+                        let a = (left - start) as f32 / SPAN as f32;
+                        let b = (right - start) as f32 / SPAN as f32;
                         let cell = Rect::from_min_max(
                             egui::pos2(x0 + a * width, r.top()),
                             egui::pos2(x0 + b * width - 2. * u, r.bottom()),
@@ -497,8 +549,8 @@ impl Dock {
                             continue;
                         }
                         found = true;
-                        let current = (prog.start..prog.end).contains(&now);
-                        let selected = selection == Some((index, prog.start));
+                        let current = (left..right).contains(&now);
+                        let selected = selection == Some((index, left));
                         let p = ui.painter_at(cell);
                         p.rect(
                             cell,
@@ -509,7 +561,7 @@ impl Dock {
                                 Color::from_rgba_premultiplied(14, 14, 16, 30)
                             },
                             Stroke::new(
-                                1.,
+                                if selected { 3. * u } else { 1. },
                                 if selected {
                                     focus
                                 } else {
@@ -549,16 +601,13 @@ impl Dock {
                                 Color::WHITE,
                             );
                         }
-                        let r = ui.interact(
-                            cell,
-                            ui.id().with((index, prog.start)),
-                            egui::Sense::click(),
-                        );
+                        let r =
+                            ui.interact(cell, ui.id().with((index, left)), egui::Sense::click());
                         if r.clicked()
                             || r.hovered() && ctx.input(|i| i.pointer.delta() != Vec2::ZERO)
                         {
                             self.desk.cursor = n;
-                            selection = Some((index, prog.start));
+                            selection = Some((index, left));
                         }
                         if r.double_clicked() && current {
                             play = Some(index);
@@ -594,12 +643,7 @@ impl Dock {
                 let item = &self.catalog.items[i];
                 let prog = selection
                     .filter(|s| s.0 == i)
-                    .and_then(|(_, stamp)| {
-                        self.epg
-                            .rows(self.guide.as_ref(), item)
-                            .iter()
-                            .find(|p| p.start == stamp)
-                    })
+                    .and_then(|(_, stamp)| self.epg.current(self.guide.as_ref(), item, stamp))
                     .or_else(|| {
                         self.epg.current(
                             self.guide.as_ref(),
@@ -655,5 +699,43 @@ impl Dock {
         });
         self.epg.selected = selection;
         (play, replay, see)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn short_bulletin_does_not_hide_the_rest_of_a_film() {
+        let show = |start, end, title: &str| Programme {
+            start,
+            end,
+            title: title.into(),
+            ..Default::default()
+        };
+        let rows = [
+            show(0, 3600, "Film"),
+            show(600, 660, "Flash"),
+            show(4200, 9300, "Journal"),
+        ];
+        let cells = cells(&rows, "Télé", "", 100);
+        assert_eq!(
+            cells,
+            [
+                (0, 100, 600),
+                (1, 600, 660),
+                (0, 660, 3600),
+                (2, 4200, 7300)
+            ]
+        );
+        assert_eq!(horizontal(&cells, None, 1, 350), (0, Some(100)));
+        assert_eq!(horizontal(&cells, Some(100), 1, 350), (0, Some(600)));
+        assert_eq!(horizontal(&cells, Some(600), 1, 350), (0, Some(660)));
+        assert_eq!(horizontal(&cells, Some(660), -1, 350), (0, Some(600)));
+        assert_eq!(horizontal(&cells, Some(100), -1, 350), (0, None));
+        assert_eq!(horizontal(&cells, Some(4200), 1, 350), (SPAN, None));
+        assert_eq!(nearest(&cells, 3760), Some(4200));
+        assert_eq!(nearest(&[], 3760), None);
+        assert_eq!(super::cells(&rows, "Télé", "flash", 100), [(1, 600, 660)]);
     }
 }

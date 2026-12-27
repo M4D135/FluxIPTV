@@ -75,7 +75,74 @@ impl Guide {
     }
 }
 
-fn zone_seconds(zone: &str) -> Option<i64> {
+/// Last-starting entry takes priority on overlapping provider schedules.
+/// All spans are clipped to the time axis, with half-open end dates.
+pub fn programme_spans(rows: &[Programme], start: i64, duration: i64) -> Vec<(usize, i64, i64)> {
+    let end = start.saturating_add(duration);
+    // Split around shorter nested entries, then restore the long entry.
+    // The highest active index is the most recently started programme.
+    let mut edges = Vec::new();
+    for (n, p) in rows.iter().enumerate().take_while(|(_, p)| p.start < end) {
+        let left = p.start.max(start);
+        let right = p.end.min(end);
+        if left < right {
+            edges.extend([(left, true, n), (right, false, n)]);
+        }
+    }
+    edges.sort_unstable();
+    let mut result: Vec<(usize, i64, i64)> = Vec::new();
+    let mut active = std::collections::BTreeSet::new();
+    let mut last = start;
+    for (at, opening, n) in edges {
+        if at > last {
+            if let Some(&top) = active.last() {
+                if let Some(entry) = result
+                    .last_mut()
+                    .filter(|entry| entry.0 == top && entry.2 == last)
+                {
+                    entry.2 = at;
+                } else {
+                    result.push((top, last, at));
+                }
+            }
+        }
+        if opening {
+            active.insert(n);
+        } else {
+            active.remove(&n);
+        }
+        last = at;
+    }
+    result
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum ProviderZone {
+    Named(chrono_tz::Tz),
+    Fixed(i64),
+}
+
+impl ProviderZone {
+    pub fn parse(zone: &str) -> Option<Self> {
+        let zone = zone.trim();
+        zone.parse()
+            .map(Self::Named)
+            .ok()
+            .or_else(|| zone_seconds(zone).map(Self::Fixed))
+    }
+
+    pub fn timestamp(self, civil: chrono::NaiveDateTime) -> Option<i64> {
+        match self {
+            Self::Named(zone) => zone
+                .from_local_datetime(&civil)
+                .earliest()
+                .map(|t| t.timestamp()),
+            Self::Fixed(offset) => civil.and_utc().timestamp().checked_sub(offset),
+        }
+    }
+}
+
+pub(super) fn zone_seconds(zone: &str) -> Option<i64> {
     let hours = match zone.to_ascii_uppercase().as_str() {
         "UTC" | "GMT" | "Z" | "WET" => 0,
         "BST" | "WEST" | "CET" | "WAT" => 1,
@@ -97,6 +164,14 @@ fn zone_seconds(zone: &str) -> Option<i64> {
         "NZST" => 12,
         "NZDT" => 13,
         _ => {
+            let zone = match zone.get(..3) {
+                Some(prefix)
+                    if prefix.eq_ignore_ascii_case("UTC") || prefix.eq_ignore_ascii_case("GMT") =>
+                {
+                    &zone[3..]
+                }
+                _ => zone,
+            };
             if !zone.is_ascii()
                 || !matches!(zone.len(), 5 | 6)
                 || (zone.len() == 6 && &zone[3..4] != ":")
@@ -379,10 +454,16 @@ pub fn replay_url(
     let local = if replay.timezone.is_empty() {
         utc.naive_utc()
     } else {
-        let zone = replay.timezone.parse::<chrono_tz::Tz>().ok()?;
-        let civil = utc.with_timezone(&zone).naive_local();
-        zone.from_local_datetime(&civil).single()?;
-        civil
+        match ProviderZone::parse(&replay.timezone)? {
+            ProviderZone::Named(zone) => {
+                let civil = utc.with_timezone(&zone).naive_local();
+                zone.from_local_datetime(&civil).single()?;
+                civil
+            }
+            ProviderZone::Fixed(offset) => utc
+                .naive_utc()
+                .checked_add_signed(chrono::TimeDelta::seconds(offset))?,
+        }
     };
     let mut live = remote(&channel.url).ok()?;
     if replay.mode == "xc" {

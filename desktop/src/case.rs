@@ -133,7 +133,17 @@ impl Inspector {
         let scale = area.height().min(area.width() * y / x) * 0.5 / y;
         let centre = area.center();
         let projected = |a, b, c| centre + self.pose.project(a, b, c, z) * scale;
-        p.add(body.mesh(self.pose, centre, scale));
+        let shell = body.mesh(self.pose, centre, scale);
+        // Keep the soft shadow fitted to the box, including when it turns edge on.
+        let bounds = shell.calc_bounds();
+        let shadow = egui::epaint::Shadow {
+            offset: [0, (scale * 0.015).round() as i8],
+            blur: (scale * 0.16).clamp(1., 255.) as u8,
+            spread: 0,
+            color: Color::from_black_alpha(135),
+        };
+        p.add(shadow.as_shape(bounds, (scale * body.bevel) as u8));
+        p.add(shell);
         let quad = |a, b, c, d, height: f32| {
             [
                 projected(a, -height, c),
@@ -293,8 +303,8 @@ impl Body {
 }
 fn area(r: Rect) -> Rect {
     Rect::from_min_size(
-        r.min + vec2(r.width() * 0.524, r.height() * 0.032),
-        vec2(r.width() * 0.3114, r.height() * 0.698),
+        r.min + vec2(r.width() * (754.5 / 1440.), r.height() * (28.5 / 900.)),
+        vec2(r.width() * (448.5 / 1440.), r.height() * (629. / 900.)),
     )
 }
 
@@ -414,9 +424,9 @@ impl Surface<'_> {
                 if side {
                     0.5 + (p.y - size.y * 0.5) / 50.
                 } else {
-                    0.028 + (p.y - size.y * 0.5) / 430.
+                    0.023 + (p.y - size.y * 0.5) / 410.
                 },
-                0.5 - (p.x - size.x * 0.5) / size.x.max(600.) * 0.94,
+                0.5 - (p.x - size.x * 0.5) / size.x.max(544.) * 0.94,
             )
         });
     }
@@ -454,6 +464,15 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn mac_sheet_matches_original_case_frame_at_both_pixel_densities() {
+        for scale in [1., 2.] {
+            let frame = area(Rect::from_min_size(Pos2::ZERO, vec2(1440., 900.) * scale));
+            assert!((frame.min.to_vec2() / scale - vec2(754.5, 28.5)).length() < 0.01);
+            assert!((frame.size() / scale - vec2(448.5, 629.)).length() < 0.01);
+        }
+    }
+
     #[test]
     fn year_boundary() {
         for y in [

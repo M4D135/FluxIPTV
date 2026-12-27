@@ -563,7 +563,10 @@ impl App {
             SubtitleDelay(d) => {
                 s.subtitle_delay = (s.subtitle_delay + d * 100).clamp(-60000, 60000)
             }
-            Language => s.language = next(s.language, &[0, 1, 2]),
+            Language => {
+                s.language = next(s.language, &[0, 1, 2]);
+                self.clear_guide();
+            }
             Timeout => s.timeout = next(s.timeout, &crate::quality::TIMEOUTS),
             Quality => s.preset(next(s.quality, &[3, 2, 1, 0])),
             Glass => s.glass = !s.glass,

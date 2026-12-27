@@ -1,11 +1,16 @@
 //! EPG belongs to the source, not to the playlist import. Demand-loading a
 //! single channel must never tie up the player or trigger a catalogue refresh.
+pub mod archive;
 pub mod grid;
 use dock_core::{Guide, Item, Kind, Programme, Source};
-use std::collections::VecDeque;
+use std::{
+    collections::VecDeque,
+    time::{Duration, Instant},
+};
 
 pub enum Data {
     Xml(Guide),
+    Partial(Guide, Vec<Programme>),
     Channel(Vec<Programme>),
 }
 pub struct Download {
@@ -17,26 +22,28 @@ pub fn throttled(error: &str) -> bool {
         .split_once("HTTP ")
         .is_some_and(|(_, code)| code.split(|c: char| !c.is_ascii_digit()).next() == Some("429"))
 }
+pub struct Xml<'a> {
+    pub manual: bool,
+    pub url: Option<&'a str>,
+    pub english: bool,
+}
 pub fn read(
     source: &Source,
     channel: &Item,
-    manual: bool,
-    xml_url: Option<&str>,
+    offer: Xml<'_>,
     now: i64,
     mut get_api: impl FnMut(&str) -> Result<(String, Vec<u8>), String>,
     mut get_xml: impl FnMut(&str) -> Result<Vec<u8>, String>,
 ) -> Result<Download, String> {
-    let mut xml = || -> Result<Data, String> {
-        let url = xml_url.ok_or("Aucun guide. Configurez XMLTV dans Sources.")?;
-        let guide =
-            dock_core::parse_xmltv(&get_xml(url)?).map_err(|_| "Guide XMLTV indisponible.")?;
-        if !matches!(source, Source::Playlist(_)) && guide.schedule(channel).is_empty() {
-            return Err("Aucun programme pour cette chaîne.".into());
-        }
-        Ok(Data::Xml(guide))
+    let mut xml = || -> Result<Guide, String> {
+        let url = offer
+            .url
+            .ok_or("Aucun guide. Configurez XMLTV dans Sources.")?;
+        dock_core::parse_xmltv_language(&get_xml(url)?, offer.english)
+            .map_err(|_| "Guide XMLTV indisponible.".into())
     };
-    let mut api = || -> Result<Data, String> {
-        let rows = dock_core::channel_programmes_with(source, channel, &mut get_api)?;
+    let mut api = || -> Result<Vec<Programme>, String> {
+        let rows = dock_core::channel_guide_with(source, channel, &mut get_api)?;
         let recent = i64::from(channel.catchup.as_ref().map_or(0, |v| v.days.min(90))) * 86400;
         if !rows
             .iter()
@@ -44,22 +51,72 @@ pub fn read(
         {
             return Err("Aucun programme pour cette chaîne.".into());
         }
-        Ok(Data::Channel(rows))
+        Ok(rows)
     };
+    // A programme can be missing on the chosen channel while the same
+    // XMLTV file still covers every other visible row. Keep that file.
     let data = match source {
-        Source::Playlist(_) => xml()?,
-        Source::Xtream { .. } if manual => {
-            xml().or_else(|error| if throttled(&error) { Err(error) } else { api() })?
-        }
-        Source::Xtream { .. } if xml_url.is_some() => {
-            api().or_else(|error| if throttled(&error) { Err(error) } else { xml() })?
-        }
-        _ => api()?,
+        Source::Playlist(_) => Data::Xml(xml()?),
+        Source::Xtream { .. } if offer.manual && offer.url.is_some() => match xml() {
+            Ok(guide) if !guide.schedule(channel).is_empty() => Data::Xml(guide),
+            Ok(guide) => match api() {
+                Err(e) if throttled(&e) => return Err(e),
+                rows => Data::Partial(guide, rows.unwrap_or_default()),
+            },
+            Err(e) if throttled(&e) => return Err(e),
+            Err(_) => Data::Channel(api()?),
+        },
+        _ => match api() {
+            Ok(rows) => Data::Channel(rows),
+            Err(e) if throttled(&e) || offer.url.is_none() => return Err(e),
+            Err(_) => {
+                let guide = xml()?;
+                if guide.schedule(channel).is_empty() {
+                    Data::Partial(guide, Vec::new())
+                } else {
+                    Data::Xml(guide)
+                }
+            }
+        },
     };
     Ok(Download {
         id: channel.id.clone(),
         data,
     })
+}
+
+/// One failed channel must not delay the other rows. A 429 or an
+/// unavailable shared M3U guide, however, blocks the entire source.
+#[derive(Default)]
+pub struct Retries(VecDeque<(Option<String>, Instant, u64)>);
+impl Retries {
+    pub fn failed(&mut self, channel: Option<&str>, now: Instant) {
+        let delay = self
+            .0
+            .iter()
+            .position(|(id, _, _)| id.as_deref() == channel)
+            .and_then(|i| self.0.remove(i))
+            .map_or(120, |(_, _, previous)| (previous * 2).min(1800));
+        if self.0.len() >= 128 {
+            self.0.pop_front();
+        }
+        self.0.push_back((
+            channel.map(str::to_owned),
+            now + Duration::from_secs(delay),
+            delay,
+        ));
+    }
+    pub fn succeeded(&mut self, id: &str, now: Instant) {
+        self.0.retain(|(source, until, _)| match source {
+            Some(name) => name != id,
+            None => *until > now,
+        });
+    }
+    pub fn blocked(&self, id: &str, now: Instant) -> bool {
+        self.0.iter().any(|(channel, until, _)| {
+            *until > now && channel.as_deref().is_none_or(|key| key == id)
+        })
+    }
 }
 
 #[derive(Default)]
@@ -84,6 +141,16 @@ impl Cache {
                 self.channels
                     .retain(|(id, until, _)| id != &response.id && *until > now);
                 self.xml = Some((now.saturating_add(3600), g));
+            }
+            Data::Partial(guide, rows) => {
+                self.xml = Some((now.saturating_add(3600), guide));
+                self.remember(
+                    Download {
+                        id: response.id,
+                        data: Data::Channel(rows),
+                    },
+                    now,
+                );
             }
             Data::Channel(rows) => {
                 let (current, next) = now_next(&rows, now);

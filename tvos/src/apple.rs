@@ -343,6 +343,43 @@ pub fn positioned_gradient(
     }
     v!(o!(host,"layer"),"addSublayer:",Obj=>layer);
 }
+/// Same capability boundary as FluxAppearance.systemGlass. Older tvOS
+/// releases do not export UIGlassEffect. Keep the existing material there.
+pub fn chrome(parent: Obj, area: Rect, tint: u32, alpha: f64, radius: f64, blur: bool) -> Obj {
+    let effect_class = class("UIGlassEffect");
+    if !blur
+        || unsafe { UIAccessibilityIsReduceTransparencyEnabled() }
+        || crate::apple_tv_generation().is_some_and(|generation| generation < 11)
+        || effect_class.is_null()
+        || !send!(effect_class,"respondsToSelector:",Obj=>sel("effectWithStyle:\0");bool)
+    {
+        return glass(parent, area, tint, alpha, radius, blur);
+    }
+    let effect = o!(effect_class,"effectWithStyle:",isize=>0);
+    if effect.is_null() {
+        return glass(parent, area, tint, alpha, radius, blur);
+    }
+    let pane = panel(parent, area, tint, 0., radius);
+    let bounds = rect(0., 0., area.w, area.h);
+    effect_view(pane, effect, bounds, radius);
+    panel(pane, bounds, tint, alpha * 0.42, radius);
+    #[cfg(target_abi = "sim")]
+    if crate::testing() {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| eprintln!("Matière native UIGlassEffect active"));
+    }
+    pane
+}
+fn effect_view(pane: Obj, effect: Obj, bounds: Rect, radius: f64) {
+    let back = o!(o!(class("UIVisualEffectView"),"alloc"),"initWithEffect:",Obj=>effect);
+    v!(back,"setFrame:",Rect=>bounds);
+    v!(back,"setUserInteractionEnabled:",bool=>false);
+    v!(o!(back,"layer"),"setCornerRadius:",f64=>radius);
+    v!(back,"setClipsToBounds:",bool=>true);
+    v!(pane,"addSubview:",Obj=>back);
+    v!(back, "release");
+    v!(pane,"setClipsToBounds:",bool=>true);
+}
 pub fn glass(parent: Obj, area: Rect, tint: u32, alpha: f64, radius: f64, blur: bool) -> Obj {
     let opaque = unsafe { UIAccessibilityIsReduceTransparencyEnabled() };
     let blur = blur && !opaque;
@@ -361,12 +398,7 @@ pub fn glass(parent: Obj, area: Rect, tint: u32, alpha: f64, radius: f64, blur: 
     );
     if blur {
         let effect = o!(class("UIBlurEffect"),"effectWithStyle:",isize=>2);
-        let back = o!(o!(class("UIVisualEffectView"),"alloc"),"initWithEffect:",Obj=>effect);
-        v!(back,"setFrame:",Rect=>rect(0.,0.,area.w,area.h));
-        v!(back,"setUserInteractionEnabled:",bool=>false);
-        v!(pane,"addSubview:",Obj=>back);
-        v!(back, "release");
-        v!(pane,"setClipsToBounds:",bool=>true);
+        effect_view(pane, effect, rect(0., 0., area.w, area.h), radius);
         panel(pane, rect(0., 0., area.w, area.h), tint, alpha, radius);
     }
     stroke(pane, 0xffffff, 0.22, 1.3);

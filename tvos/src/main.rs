@@ -27,6 +27,7 @@ mod remote;
 mod settings;
 mod sleeve;
 mod source;
+mod studio;
 mod transport_input;
 mod vault;
 mod zapping;
@@ -605,6 +606,45 @@ impl Tv {
                     eprintln!("PASS retour au français");
                 }
             }
+            #[cfg(target_abi = "sim")]
+            if arg("--test-studio-art") || arg("--test-studio-dock") {
+                self.switch(16);
+                self.desk.section = 1;
+                self.select(202);
+                self.select(2011);
+                self.select(2060);
+                self.select(2061);
+                self.select(2062);
+                self.select(2200);
+                self.select(2202);
+                self.select(2170);
+                self.select(2176);
+                self.select(2178);
+                self.select(2002);
+                assert!(self.desk.studio.full);
+                self.back();
+                assert!(!self.desk.studio.full);
+                let plan = self.library.settings.plan(1).unwrap();
+                assert_eq!(plan.pictures, ["tv-2", "tv-3", "tv-1"]);
+                assert_eq!(plan.interval, 15);
+                assert!(plan.shuffle && plan.cut);
+                assert!(self.library.settings.plan(2).is_none());
+                eprintln!(
+                    "PASS Studio diaporama ordonné, aléatoire, 15 s, coupe, plein écran et retour"
+                );
+                if arg("--test-studio-dock") {
+                    self.select(2001);
+                    self.select(2151);
+                    self.select(2151);
+                    self.select(2118);
+                    assert_eq!(self.theme().0, "Ambre");
+                    self.select(2020);
+                    assert_eq!(self.theme().0, THEMES[0].0);
+                    self.select(2117);
+                    assert_eq!(self.theme().0, "Art déco");
+                    eprintln!("PASS Studio choix de thème par écran et retour au thème global");
+                }
+            }
             if arg("--test-appearance") {
                 self.switch(16);
                 self.desk.section = 1;
@@ -757,23 +797,47 @@ impl Tv {
 fn testing() -> bool {
     std::env::args().any(|a| a.starts_with("--test-") || a == "--demo")
 }
+fn apple_tv_generation() -> Option<usize> {
+    static MODEL: std::sync::OnceLock<Option<usize>> = std::sync::OnceLock::new();
+    *MODEL.get_or_init(|| {
+        extern "C" {
+            fn sysctlbyname(
+                name: *const i8,
+                ptr: *mut u8,
+                len: *mut usize,
+                data: Obj,
+                n: usize,
+            ) -> i32;
+        }
+        let mut machine = [0u8; 64];
+        let mut len = machine.len();
+        unsafe {
+            sysctlbyname(
+                c"hw.machine".as_ptr(),
+                machine.as_mut_ptr(),
+                &mut len,
+                NIL,
+                0,
+            );
+        }
+        let mut name = String::from_utf8_lossy(&machine).into_owned();
+        if cfg!(target_abi = "sim") {
+            if arg("--simulate-hd") {
+                return Some(5);
+            }
+            if let Ok(model) = std::env::var("SIMULATOR_MODEL_IDENTIFIER") {
+                name = model;
+            }
+        }
+        name.strip_prefix("AppleTV")?
+            .split(',')
+            .next()?
+            .parse()
+            .ok()
+    })
+}
 fn is_hd() -> bool {
-    extern "C" {
-        fn sysctlbyname(name: *const i8, ptr: *mut u8, len: *mut usize, data: Obj, n: usize)
-            -> i32;
-    }
-    let mut machine = [0u8; 64];
-    let mut len = machine.len();
-    unsafe {
-        sysctlbyname(
-            c"hw.machine".as_ptr(),
-            machine.as_mut_ptr(),
-            &mut len,
-            NIL,
-            0,
-        );
-    }
-    machine.starts_with(b"AppleTV5,") || cfg!(target_abi = "sim") && arg("--simulate-hd")
+    apple_tv_generation() == Some(5)
 }
 fn arg(flag: &str) -> bool {
     std::env::args().any(|a| a == flag)

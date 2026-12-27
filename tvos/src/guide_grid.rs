@@ -180,15 +180,27 @@ impl Tv {
         self.hit(rect, tag, title)
     }
     fn guide_search(&mut self) {
-        self.grid.matches.clear();
-        let q = dock_core::discovery::fold(&self.grid.search);
+        self.grid.matches = self.find_programmes(
+            &self.grid.channels,
+            self.grid.search_page,
+            self.grid.start,
+            &self.grid.search,
+        );
+    }
+    pub fn find_programmes(
+        &self,
+        channels: &[usize],
+        page: usize,
+        start: i64,
+        text: &str,
+    ) -> Vec<(usize, usize)> {
+        let q = dock_core::discovery::fold(text);
         if q.is_empty() {
-            return;
+            return Vec::new();
         }
         let mut found = Vec::new();
-        let range = epg::search_page(self.grid.search_page, self.grid.channels.len());
-        let start = self.grid.start;
-        for &id in &self.grid.channels[range] {
+        let range = epg::search_page(page, channels.len());
+        for &id in &channels[range] {
             let channel = &self.catalog.items[id].title;
             let nearby = self
                 .schedule_for(id)
@@ -204,7 +216,7 @@ impl Tv {
             }
         }
         found.sort_by_key(|&(id, n)| self.schedule_for(id)[n].start);
-        self.grid.matches = found;
+        found
     }
     pub fn guide_action(&mut self, tag: isize) {
         let g = &mut self.grid;
@@ -309,6 +321,15 @@ impl Tv {
             self.grid.choices.get((tag - 1100) as usize).copied()
         };
         let Some((id, n)) = row else { return };
+        self.preview_schedule([metadata, title, summary], id, n);
+    }
+
+    pub fn preview_schedule(
+        &self,
+        [metadata, title, summary]: [Obj; 3],
+        id: usize,
+        n: Option<usize>,
+    ) {
         let channel = &self.catalog.items[id].title;
         let shows = self.schedule_for(id);
         let t = now();
@@ -339,7 +360,6 @@ impl Tv {
         self.grid.drawn = now();
         self.grid.deferred = false;
         let c = self.canvas;
-        let t = now();
         let start = self.grid.start;
         let search = !self.grid.search.is_empty();
         let count = if search {
@@ -489,6 +509,33 @@ impl Tv {
             }
             return;
         }
+        let visible = self
+            .grid
+            .channels
+            .iter()
+            .skip(first)
+            .take(ROWS)
+            .copied()
+            .collect::<Vec<_>>();
+        self.layout.guide_preview = Some(self.timetable(c, start, first, visible, None));
+        self.programme_preview(self.focused_tag);
+    }
+
+    /// The player receives remote events from its own controller, so its
+    /// overlay must not register UIKit targets on the catalogue behind it.
+    pub fn timetable(
+        &mut self,
+        c: Obj,
+        start: i64,
+        first: usize,
+        visible: Vec<usize>,
+        player: Option<usize>,
+    ) -> [Obj; 3] {
+        let t = now();
+        let col = settings::COLORS[self.library.settings.color % 8].1;
+        let focus = player.and_then(|id| self.cinema.controls.guide.cell(self.schedule_for(id)));
+        let toolbar = self.cinema.controls.guide.toolbar;
+        let in_grid = player.is_some() && toolbar.is_none();
         lines(
             c,
             rect(104., 164., 391., 50.),
@@ -505,7 +552,23 @@ impl Tv {
             (1232., 182., 1007, "2 h  ›"),
             (1433., 242., 1005, "Jour suivant"),
         ] {
-            let b = self.hit(rect(x, 165., w, 51.), tag, name);
+            let frame = rect(x, 165., w, 51.);
+            let b = if player.is_some() {
+                let b = panel(c, frame, INK, 0., 24.);
+                let selected = match tag {
+                    1003 => 1,
+                    1006 => 2,
+                    1004 => 3,
+                    1007 => 4,
+                    _ => 5,
+                };
+                if toolbar == Some(selected) {
+                    stroke(b, col, 1., 4.);
+                }
+                b
+            } else {
+                self.hit(frame, tag, name)
+            };
             paint(
                 b,
                 if tag == 1004 { TEAL } else { INK },
@@ -539,18 +602,22 @@ impl Tv {
             );
             panel(c, rect(x, 236., 1., 599.), INK, 0.18, 0.);
         }
-        let visible = self
-            .grid
-            .channels
-            .iter()
-            .skip(first)
-            .take(ROWS)
-            .copied()
-            .collect::<Vec<_>>();
         for (r, id) in visible.into_iter().enumerate() {
             let y = 275. + r as f64 * 81.;
             let title = self.catalog.items[id].title.clone();
-            let b = self.hit(rect(101., y, 279., 73.), 1020 + r as isize, &title);
+            let frame = rect(101., y, 279., 73.);
+            let b = if player.is_some() {
+                let b = panel(c, frame, INK, 0., 15.);
+                if in_grid && player == Some(id) && focus.is_none() {
+                    stroke(b, col, 1., 4.);
+                }
+                if id == self.selection {
+                    image(b, rect(234., 9., 18., 18.), symbol("play.fill", TEAL), true);
+                }
+                b
+            } else {
+                self.hit(frame, 1020 + r as isize, &title)
+            };
             paint(b, INK, 0.10, 15.);
             let item = &self.catalog.items[id];
             let number = item.channel_number.map_or(first + r + 1, |v| v as usize);
@@ -559,7 +626,11 @@ impl Tv {
                 demo::poster(b, item, logo);
             } else if !item.logo.is_empty() {
                 let im = image(b, logo, NIL, true);
-                self.art.show(im, &item.logo);
+                if player.is_some() {
+                    self.cinema.logos.show(im, &item.logo);
+                } else {
+                    self.art.show(im, &item.logo);
+                }
             } else {
                 image(b, logo, symbol("tv", MUTE), true);
             }
@@ -582,11 +653,29 @@ impl Tv {
                         "Guide temporairement limité"
                     }
                 } else if self.schedule_for(id).is_empty() {
-                    "Charger les programmes"
+                    if player.is_some() {
+                        if self
+                            .cinema
+                            .guide_task
+                            .as_ref()
+                            .is_some_and(|(loading, _)| *loading == id)
+                        {
+                            "Chargement des programmes…"
+                        } else {
+                            "Aucun programme pour cette chaîne."
+                        }
+                    } else {
+                        "Charger les programmes"
+                    }
                 } else {
                     "Aucun programme sur cette plage"
                 };
-                let b = self.guide_hit(id, None, rect(x + 3., y, w - 6., 73.), msg);
+                let frame = rect(x + 3., y, w - 6., 73.);
+                let b = if player.is_some() {
+                    panel(c, frame, INK, 0., 15.)
+                } else {
+                    self.guide_hit(id, None, frame, msg)
+                };
                 paint(b, INK, 0.035, 15.);
                 lines(b, rect(19., 0., w - 50., 73.), msg, 20., 0.13, MUTE, 1);
                 continue;
@@ -611,12 +700,16 @@ impl Tv {
                     ""
                 };
                 let width = (offset(right) - offset(left) - 6.).max(2.);
-                let b = self.guide_hit(
-                    id,
-                    Some(n),
-                    rect(offset(left) + 3., y, width, 73.),
-                    &format!("{title}, {time}, {action}"),
-                );
+                let frame = rect(offset(left) + 3., y, width, 73.);
+                let b = if player.is_some() {
+                    let b = panel(c, frame, INK, 0., 12.);
+                    if in_grid && player == Some(id) && focus == Some((n, left)) {
+                        stroke(b, col, 1., 4.);
+                    }
+                    b
+                } else {
+                    self.guide_hit(id, Some(n), frame, &format!("{title}, {time}, {action}"))
+                };
                 paint(
                     b,
                     if on_air { TEAL } else { INK },
@@ -676,11 +769,10 @@ impl Tv {
             panel(c, rect(x - 5., 256., 12., 12.), 0xff5061, 1., 6.);
         }
         panel(c, rect(104., 853., 1708., 1.), INK, 0.20, 0.);
-        self.layout.guide_preview = Some([
+        [
             lines(c, rect(104., 866., 1708., 30.), "", 19., 0.24, TEAL, 1),
             lines(c, rect(104., 898., 1708., 36.), "", 26., 0.45, INK, 1),
             lines(c, rect(104., 939., 1708., 33.), "", 20., 0.12, MUTE, 1),
-        ]);
-        self.programme_preview(self.focused_tag);
+        ]
     }
 }

@@ -30,8 +30,8 @@ impl UI<'_> {
         {
             let _ = write!(
                 html,
-                "<button class='sign-key {1}' data-sign='{glyph}' aria-label='{0}' title='{0}'>{2}</button>",
-                self.t(name),focus(Focus::Header(n)),icon(glyph)
+                "<button class='sign-key {1}' data-sign='{glyph}' aria-label='{0}' title='{0}'{3}>{2}</button>",
+                self.t(name),focus(Focus::Header(n)),icon(glyph),if grid.enabled(n){""}else{" disabled"}
             );
             if n == 0 {
                 let _ = write!(html, "<h2>{title}</h2>");
@@ -80,12 +80,17 @@ impl UI<'_> {
                 shown = true;
                 let time = label(c.row.start).1;
                 let name = escape(&c.row.title);
+                let detail = if c.row.description.trim().is_empty() {
+                    String::new()
+                } else {
+                    format!("&#10;{}", escape(&c.row.description))
+                };
                 let live = if c.row.start <= now && now < c.row.end {
                     "on-air"
                 } else {
                     ""
                 };
-                let _=write!(html,"<button class='{live} {}' style='left:{:.4}%;width:{:.4}%' title='{time} · {name}'><small>{time}</small><span>{name}</span></button>",row_focus(i+1),c.left,c.width);
+                let _=write!(html,"<button class='{live} {}' style='left:{:.4}%;width:{:.4}%' title='{time} · {name}{detail}'><small>{time}</small><span>{name}</span></button>",row_focus(i+1),c.left,c.width);
             }
             if !shown {
                 let msg = if list.is_none() && !grid.failed.contains(&slot) {

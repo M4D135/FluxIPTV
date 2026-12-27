@@ -168,7 +168,7 @@ impl App {
                 self.abort_load();
                 self.clear_selection();
                 cancel(&mut self.guide_task);
-                self.channel_guide.clear();
+                self.reset_guide_cache();
                 self.close_grid();
                 self.slot = None;
                 forget(LAST);
@@ -1019,6 +1019,9 @@ pub fn start() {
         listen(&doc(), event, move |e| {
             let Some(el) = target_button(&e) else { return };
             let id = el.id();
+            if id.starts_with("epg-") {
+                App::preview_label(&el);
+            }
             if_idle(|a| {
                 if let Some(i) = index(&id, "row-") {
                     if a.focused != Some(i) {

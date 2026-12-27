@@ -1,4 +1,5 @@
 use super::*;
+pub(super) const GUIDE_LOADING: &str = "Ouverture du guide TV et des replays…";
 impl App {
     pub(super) fn restore(&mut self, env: &mut JNIEnv, slot: u8, refresh: bool) -> Result<()> {
         self.options = Default::default();
@@ -163,18 +164,17 @@ impl App {
         self.guide = Default::default();
         self.guide_background = None;
         self.guide_pending_id.clear();
-        self.guide_retry = None;
-        self.guide_cooldown = None;
-        self.guide_delay = 120;
+        self.guide_retry = Default::default();
     }
     fn guide_read(&self, channel: Item) -> Pending<Loaded> {
         let source = self.source.clone()?;
         let url = self
-            .root()
-            .catalog
             .guide_url
-            .clone()
-            .filter(|url| remote(url));
+            .as_ref()
+            .or(self.root().catalog.guide_url.as_ref())
+            .filter(|url| remote(url) && !self.guide.fresh_xml(epoch() as i64))
+            .cloned();
+        let english = crate::locale::english(self.house.current.settings.language);
         let manual = self.guide_url.is_some();
         worker(move || {
             let client = if matches!(&*source, Source::Xtream { .. }) {
@@ -185,8 +185,11 @@ impl App {
             crate::epg::read(
                 &source,
                 &channel,
-                manual,
-                url.as_deref(),
+                crate::epg::Xml {
+                    manual,
+                    url: url.as_deref(),
+                    english,
+                },
                 epoch() as i64,
                 |url| client.as_ref().ok_or("Guide indisponible.")?.fetch(url),
                 |url| {
@@ -202,9 +205,6 @@ impl App {
         let now = epoch() as i64;
         let mut redraw = false;
         if let Some(result) = take_finished(&mut self.guide_background) {
-            if result.as_ref().is_err_and(|e| crate::epg::throttled(e)) {
-                self.guide_cooldown = Some(Instant::now() + Duration::from_secs(self.guide_delay));
-            }
             match result {
                 Ok(Loaded::Programme(data)) => {
                     if let Some(p) = self.play.as_mut().filter(|p| {
@@ -212,40 +212,21 @@ impl App {
                     }) {
                         p.show_until = Instant::now() + Duration::from_secs(5);
                     }
+                    self.guide_retry.succeeded(&data.id, Instant::now());
                     self.guide.remember(data, now);
-                    self.guide_delay = 120;
-                    self.guide_retry = None;
                 }
-                _ => {
-                    if let Some(grid) = self.grid.as_mut() {
-                        if let Some(slot) = (grid.first()..grid.last()).find(|&n| {
-                            grid.item(&self.browser, n)
-                                .is_some_and(|it| it.id == self.guide_pending_id)
-                        }) {
-                            grid.failed.insert(slot);
-                        }
-                    }
-                    self.guide_retry = Some(Instant::now() + Duration::from_secs(self.guide_delay));
-                    self.guide_delay = (self.guide_delay * 2).min(1800);
+                Err(error) => {
+                    let shared = crate::epg::throttled(&error)
+                        || matches!(self.source.as_deref(), Some(Source::Playlist(_)));
+                    self.guide_retry
+                        .failed((!shared).then_some(&self.guide_pending_id), Instant::now());
                 }
+                _ => {}
             }
             redraw = self.grid.is_some();
             self.timer_mode();
         }
-        if let Some(deadline) = self.guide_cooldown {
-            if Instant::now() < deadline {
-                if let Some(grid) = self.grid.as_mut() {
-                    for slot in grid.first()..grid.last() {
-                        redraw |= grid.failed.insert(slot);
-                    }
-                }
-                return redraw;
-            }
-            self.guide_cooldown = None;
-            if let Some(grid) = self.grid.as_mut() {
-                grid.failed.clear();
-            }
-        }
+        let clock = Instant::now();
         if let Some(grid) = self.grid.as_mut() {
             if now.div_euclid(30) != self.guide_tick.div_euclid(30) {
                 self.guide_tick = now;
@@ -256,22 +237,34 @@ impl App {
                     grid.failed.clear();
                 }
             }
-            if self.guide_background.is_none() && !self.suspended {
-                let have_file = self.guide.fresh_xml(now)
-                    && matches!(self.source.as_deref(), Some(Source::Playlist(_)));
-                if have_file
-                    || (self.browser.catalog.guide_url.is_none()
-                        && matches!(self.source.as_deref(), Some(Source::Playlist(_))))
-                {
-                    for slot in grid.first()..grid.last() {
-                        if grid
-                            .item(&self.browser, slot)
-                            .is_some_and(|it| self.guide.rows(it, now, true).is_none())
-                        {
-                            redraw |= grid.failed.insert(slot);
-                        }
+            if self.guide_background.is_none() {
+                let complete = matches!(self.source.as_deref(), Some(Source::Playlist(_)))
+                    && (self.guide.fresh_xml(now)
+                        || self.guide_url.is_none() && self.browser.catalog.guide_url.is_none());
+                for slot in grid.first()..grid.last() {
+                    let unavailable = grid.item(&self.browser, slot).is_some_and(|it| {
+                        self.guide_retry.blocked(&it.id, clock)
+                            || complete && self.guide.rows(it, now, true).is_none()
+                    });
+                    redraw |= if unavailable {
+                        grid.failed.insert(slot)
+                    } else {
+                        grid.failed.remove(&slot)
+                    };
+                }
+            }
+            // A cached single-channel sheet need not wait for another row.
+            if let (Some(detail), Some(source)) = (grid.archive.as_mut(), self.source.as_deref()) {
+                match detail.refresh(source, &self.guide, now, grid.failed.contains(&grid.slot)) {
+                    Ok(changed) => redraw |= changed,
+                    Err(message) => {
+                        self.note = message.into();
+                        grid.archive = None;
+                        return true;
                     }
                 }
+            }
+            if self.guide_background.is_none() {
                 if let Some(slot) = grid.pending(&self.browser, &self.guide, now) {
                     if let Some(item) = grid.item(&self.browser, slot).cloned() {
                         self.guide_pending_id = item.id.clone();
@@ -288,14 +281,10 @@ impl App {
         else {
             return false;
         };
-        if self.guide_pending_id != p.item.id {
-            self.guide_retry = None;
-            self.guide_delay = 120;
-        }
         if self.guide_background.is_some()
             || self.suspended
             || self.opening
-            || self.guide_retry.is_some_and(|retry| Instant::now() < retry)
+            || self.guide_retry.blocked(&p.item.id, clock)
             || self.source.is_none()
             || self.guide_url.is_none()
                 && self.root().catalog.guide_url.is_none()
@@ -314,7 +303,10 @@ impl App {
         let Some(source) = self.source.as_deref() else {
             return false;
         };
-        let Some(rows) = self.guide.rows(channel, now, true) else {
+        // While the provider is unavailable, the cached rows remain useful
+        // for consultation. programmes() rechecks replay validity at "now".
+        let fresh = !self.guide_retry.blocked(&channel.id, Instant::now());
+        let Some(rows) = self.guide.rows(channel, now, fresh) else {
             return false;
         };
         let b = programmes(rows, source, channel, now);
@@ -340,20 +332,28 @@ impl App {
             self.note = "Cette liste ne fournit pas de guide.".into();
             return;
         }
-        if self.show_guide(&channel, epoch() as i64) {
+        let now = epoch() as i64;
+        if self.show_guide(&channel, now) {
             return;
         }
-        if self
-            .guide_cooldown
-            .is_some_and(|deadline| Instant::now() < deadline)
+        if self.guide.rows(&channel, now, true).is_some()
+            || matches!(self.source.as_deref(), Some(Source::Playlist(_)))
+                && self.guide.fresh_xml(now)
         {
+            self.note = "Aucun programme pour cette chaîne.".into();
+            return;
+        }
+        if self.guide_retry.blocked(&channel.id, Instant::now()) {
             self.note = "Le fournisseur demande de patienter avant de rouvrir le guide.".into();
             return;
         }
-        self.loading = "Ouverture du guide TV et des replays…";
+        self.loading = GUIDE_LOADING;
         // Transfer an in-flight automatic fetch instead of issuing a second
         // full XMLTV download when Guide is pressed during playback.
-        self.waiting = if self.guide_pending_id == channel.id && self.guide_background.is_some() {
+        self.waiting = if (self.guide_pending_id == channel.id
+            || matches!(self.source.as_deref(), Some(Source::Playlist(_))))
+            && self.guide_background.is_some()
+        {
             self.guide_background.take()
         } else {
             self.guide_read(channel)
@@ -436,12 +436,13 @@ impl App {
                 self.guide_url = header.guide;
                 let old_slot = self.house.slot;
                 self.house.slot = stored.then_some(slot);
-                if let Some((previous, _)) = self.layout.take() {
-                    cache::finish_restore(&self.dir, previous);
-                }
+                self.layout = None;
                 if stored {
-                    let _ = cache::start_restore(&self.dir, slot);
-                    self.layout = Some((slot, FirstLayout::default()));
+                    let marker = self
+                        .restoring
+                        .take()
+                        .unwrap_or_else(|| cache::RestoreMarker::manual(&self.dir, slot));
+                    self.layout = Some((marker, FirstLayout::default()));
                 }
                 self.movie = None;
                 self.menu.clear();
@@ -481,10 +482,33 @@ impl App {
                             .into();
                 }
             }
+            Loaded::GuideSetting(slot, url, draft) => {
+                if self.house.slot != Some(slot) || draft.publish().is_err() {
+                    self.note = "Le guide précédent est conservé.".into();
+                } else {
+                    self.clear_guide();
+                    self.guide_url = url;
+                    self.note = if self.guide_url.is_some() {
+                        "Guide XMLTV enregistré pour cette source."
+                    } else {
+                        "Guide du fournisseur rétabli."
+                    }
+                    .into();
+                }
+            }
             Loaded::Episodes(b) => self.accept(b),
             Loaded::Programme(data) => {
-                if let Some(channel) = self.browser.current().filter(|i| i.id == data.id).cloned() {
+                if let Some(channel) = self
+                    .browser
+                    .current()
+                    .filter(|i| {
+                        i.id == data.id
+                            || matches!(self.source.as_deref(), Some(Source::Playlist(_)))
+                    })
+                    .cloned()
+                {
                     let now = epoch() as i64;
+                    self.guide_retry.succeeded(&data.id, Instant::now());
                     self.guide.remember(data, now);
                     if !self.show_guide(&channel, now) {
                         self.note = "Aucun programme pour cette chaîne.".into();

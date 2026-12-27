@@ -1020,7 +1020,7 @@ impl App {
             }
             Page::About => {
                 m.head(
-                    "Dock IPTV Rust 0.2.7",
+                    "Dock IPTV Rust 0.2.8",
                     "Décodeur VLC pour ARM sous LGPL. Notices dans assets/licences.",
                 );
                 for s in [
@@ -1254,7 +1254,25 @@ impl App {
                         self.note = "Lien XMLTV invalide.".into();
                         return Ok(());
                     };
-                    return self.add_source(env, (*src).clone(), url, true);
+                    if self.house.current.child || url == self.guide_url {
+                        return Ok(());
+                    }
+                    // Older snapshots stored the override in place of the
+                    // provider value. Only a refresh can recover that value.
+                    if self.guide_url.is_some() && self.guide_url == self.root().catalog.guide_url {
+                        return self.add_source(env, (*src).clone(), url, true);
+                    }
+                    if let Some(slot) = self.house.slot {
+                        let dir = self.dir.clone();
+                        let mut vm = env.get_java_vm()?;
+                        self.loading = "Enregistrement du guide XMLTV…";
+                        self.waiting = worker(move || {
+                            let draft = cache::set_guide(&dir, slot, url.clone(), &mut vm)
+                                .map_err(|_| "Le guide précédent est conservé.")?;
+                            Ok(Loaded::GuideSetting(slot, url, draft))
+                        });
+                        self.timer_mode();
+                    }
                 }
             }
             Field::Unlock(i) => {
@@ -1500,10 +1518,10 @@ impl App {
             Play(resume) => self.play_item(env, resume)?,
             StartIndex(i) => self.switch_item(env, i)?,
             Guide => {
+                self.open_grid(env)?;
                 if self.play.is_some() {
-                    self.stop(env)?;
+                    self.open_archive(true);
                 }
-                self.open_grid()
             }
             Version(n) => {
                 if self
@@ -1849,6 +1867,7 @@ impl App {
             if key == 4 {
                 let movie = self.loading.contains("film");
                 self.waiting = None;
+                self.restoring = None;
                 self.lookup = None;
                 self.timer_mode();
                 self.note = "Chargement annulé.".into();
@@ -2144,7 +2163,7 @@ impl App {
                 35 | 165 | 172 => {
                     if let Some(item) = b.current().cloned() {
                         if item.kind == Kind::Live && self.selection.deck != Deck::Hidden {
-                            self.open_grid();
+                            self.open_grid(env)?;
                         } else {
                             self.details(&item);
                         }
@@ -2152,7 +2171,7 @@ impl App {
                 }
                 183 => match self.house.current.settings.red {
                     1 => self.edit(Field::Search),
-                    2 => self.open_grid(),
+                    2 => self.open_grid(env)?,
                     3 => self.home(),
                     _ => self.handle(env, Command::Favorite)?,
                 },

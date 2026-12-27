@@ -249,6 +249,7 @@ pub fn parse_m3u(text: &str, base_url: &str) -> Result<Catalog, String> {
             added_on: None,
             year: None,
             rating_milli: None,
+            guide_timezone: String::new(),
             channel_number: info
                 .get("tvg-chno")
                 .or_else(|| info.get("channel-number"))

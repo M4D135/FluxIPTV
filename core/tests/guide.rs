@@ -278,3 +278,82 @@ fn portal_can_be_empty_but_an_export_must_identify_its_rows() {
         ("Café", -60, 0)
     );
 }
+
+#[test]
+fn xtream_local_programmes_follow_dst_even_when_replay_is_disabled() {
+    let source = Source::parse("https://tv.invalid/get.php?username=u&password=p").unwrap();
+    let catalog = load_with(&source, |url| {
+        let body = if !url.contains("&action=") {
+            r#"{"user_info":{"auth":1},"server_info":{"timezone":"Europe/Paris"}}"#
+        } else if url.ends_with("action=get_live_streams") {
+            r#"[{"stream_id":42,"name":"News","tv_archive":0}]"#
+        } else {
+            "[]"
+        };
+        Ok((url.into(), body.as_bytes().into()))
+    })
+    .unwrap();
+    let cached = serde_json::to_vec(&catalog).unwrap();
+    let catalog: Catalog = serde_json::from_slice(&cached).unwrap();
+    let channel = &catalog.items[0];
+    assert!(channel.catchup.is_none());
+    let rows = channel_programmes_with(&source, channel, |url| {
+        let data = br#"{"epg_listings":[
+          {"title":"Edition speciale","start":"2026-03-29 01:45:00","end":"2026-03-29 03:15:00"},
+          {"title":"Le journal","start":"2026-03-29T03:15:00+02:00","end":"2026-03-29 04:00:00"}
+        ]}"#;
+        Ok((url.into(), data.to_vec()))
+    })
+    .unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].start, time("2026-03-29T00:45:00Z"));
+    assert_eq!(rows[0].end, time("2026-03-29T01:15:00Z"));
+    assert_eq!(rows[0].end, rows[1].start);
+    assert_eq!(rows[1].end, time("2026-03-29T02:00:00Z"));
+    assert!(replay_url(&source, channel, &rows[0], rows[0].end).is_none());
+}
+
+#[test]
+fn app_short_guide_keeps_24_entries_and_honours_explicit_offsets() {
+    let source = Source::parse("https://tv.invalid/get.php?username=u&password=p").unwrap();
+    let channel = Item {
+        id: format!("{}:live:42", source.id()),
+        guide_timezone: "GMT+05:30".into(),
+        ..Default::default()
+    };
+    let mut calls = 0;
+    let rows = channel_guide_with(&source, &channel, |url| {
+        calls += 1;
+        let body = if calls == 1 {
+            assert!(url.contains("action=get_simple_data_table"));
+            r#"{"epg_listings":[]}"#
+        } else {
+            assert!(url.ends_with("action=get_short_epg&stream_id=42&limit=24"));
+            r#"{"epg_listings":[
+                {"title":"Edition 1","start":"2026-03-29 06:15:00","end":"2026-03-29 01:15:00 UTC"},
+                {"title":"Edition 2","start":"2026-03-29t03:15:00.002+02:00","end":"2026-03-29T04:00:00 +0200"},
+                {"title":"Edition 3","start":"2026-03-29 02:00:00Z","end":"2026-03-29 02:15:00 GMT"},
+                {"title":"Invalid","start":"2026-03-29 02:15:00 +00:60","end":"2026-03-29 02:45:00 GMT"}
+            ]}"#
+        };
+        Ok((url.into(), body.as_bytes().into()))
+    }).unwrap();
+    assert_eq!(calls, 2);
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0].start, time("2026-03-29T00:45:00Z"));
+    assert_eq!(rows[0].end, rows[1].start);
+    assert_eq!(rows[1].end, rows[2].start);
+    assert_eq!(rows[2].end, time("2026-03-29T02:15:00Z"));
+}
+
+#[test]
+fn xmltv_accepts_prefixed_gmt_but_rejects_malformed_offsets() {
+    let xml=br#"<tv>
+        <programme channel="n" start="202612010900 GMT+01:00" stop="202612011000 UTC+0100"><title>Journal</title></programme>
+        <programme channel="n" start="202612011000 GMT+25:00" stop="202612011200 GMT"><title>Invalid</title></programme>
+    </tv>"#;
+    let rows = &parse_xmltv(xml).unwrap().schedules["n"];
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].start, time("2026-12-01T08:00:00Z"));
+    assert_eq!(rows[0].end, time("2026-12-01T09:00:00Z"));
+}

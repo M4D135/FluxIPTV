@@ -1682,6 +1682,7 @@ impl App {
         if self.clock != t / 60000 {
             self.clock = t / 60000;
             self.render_clock();
+            self.grid_tick();
             if self.decoder.is_none()
                 && !doc().hidden()
                 && self.loading.is_none()

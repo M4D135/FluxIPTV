@@ -287,6 +287,7 @@ impl App {
         self.release(env)?;
         self.suspended = false;
         self.play = None;
+        self.grid = None;
         self.preview = Preview::Blocked(self.browser.selected);
         self.sleep = None;
         self.timer_mode();
@@ -563,10 +564,7 @@ impl App {
                 self.seek(env, if matches!(key, 21 | 89) { -step } else { step })?;
             }
             82 | 186 | 20 | 19 => self.push(Page::Player),
-            35 | 165 | 172 if kind == Kind::Live => {
-                self.stop(env)?;
-                self.open_grid();
-            }
+            35 | 165 | 172 if kind == Kind::Live => self.open_grid(env)?,
             165 => self.push(Page::Player),
             183 => self.resync(env)?,
             184 | 185 => self.tracks(env, key == 185)?,
@@ -756,7 +754,7 @@ impl App {
             p.last_save = now;
             self.save();
         }
-        if self.menu.is_empty() {
+        if self.menu.is_empty() && self.grid.is_none() {
             self.hud(env)?;
         }
         Ok(())

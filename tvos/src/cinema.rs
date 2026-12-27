@@ -249,7 +249,7 @@ impl Tv {
         self.note = "Vidéo indisponible sur cet appareil.".into();
         self.draw(53)
     }
-    fn zap(&mut self, n: usize) {
+    pub(super) fn zap(&mut self, n: usize) {
         if let Some(&next) = self.cinema.channels.ids().get(n) {
             if next == self.selection {
                 self.banner(false);
@@ -545,13 +545,61 @@ impl Tv {
                 if arg("--test-player-guide") {
                     press(self, &[2, 2, 4]);
                     assert_eq!(self.cinema.controls.mode, 6);
+                    let playing = self.selection;
+                    let decoder = self.player.as_ref().unwrap().tray;
+                    let row = self.cinema.controls.guide.row;
                     press(self, &[1, 4]);
                     assert_eq!(self.cinema.controls.mode, 8);
+                    assert_eq!(self.cinema.controls.guide.row, row + 1);
                     press(self, &[5, 0]);
                     assert_eq!(self.cinema.controls.mode, 6);
+                    assert_eq!(self.selection, playing);
+                    assert_eq!(self.player.as_ref().unwrap().tray, decoder);
                     eprintln!("PASS guide et fiche programme sans fermer la chaîne");
                     if arg("--detail") {
                         self.control_key(4);
+                    }
+                    if arg("--test-guide-search") {
+                        press(self, &[6, 3, 3, 3, 4]);
+                        assert_eq!(self.cinema.controls.mode, 9);
+                        let input = o!(decoder,"viewWithTag:",isize=>-7100);
+                        assert!(!input.is_null());
+                        eprintln!("CHAMP actif {}", send!(input,"isFirstResponder";bool));
+                        v!(input,"setText:",Obj=>string("prisme ecran couleurs"));
+                        v!(input, "resignFirstResponder");
+                        self.controls_tick();
+                        assert_eq!(self.cinema.controls.mode, 9);
+                        self.control_key(4);
+                        assert_eq!(self.cinema.controls.mode, 8);
+                        assert_eq!(self.cinema.controls.guide.row, 1);
+                        assert_eq!(self.player.as_ref().unwrap().tray, decoder);
+                        assert_eq!(self.selection, playing);
+                        press(self, &[5, 5]);
+                        assert_eq!(self.cinema.controls.mode, 0);
+                        eprintln!("PASS recherche de programme dans le lecteur, accents, chaîne voisine et retour au direct");
+                    }
+                    if arg("--test-guide-zap") {
+                        let time = self.cinema.controls.guide.start;
+                        let paused = self.player.as_ref().unwrap().paused;
+                        press(self, &[6, 3, 4]);
+                        assert_eq!(self.cinema.controls.guide.start, time + epg::WINDOW);
+                        press(self, &[3, 4]);
+                        assert_eq!(
+                            self.cinema.controls.guide.start,
+                            day_offset(time + epg::WINDOW, 1)
+                        );
+                        press(self, &[2, 2, 4, 1, 3, 4]);
+                        assert_eq!(self.cinema.controls.guide.start, time);
+                        assert_eq!(self.cinema.controls.mode, 8);
+                        assert_eq!(self.player.as_ref().unwrap().paused, paused);
+                        press(self, &[6, 1, 4]);
+                        assert_eq!(self.cinema.controls.mode, 8);
+                        assert_eq!(self.player.as_ref().unwrap().tray, decoder);
+                        assert_eq!(self.selection, playing);
+                        assert_eq!(self.cinema.next, None);
+                        eprintln!("PASS créneaux, jour suivant, maintenant et fiche d’une autre chaîne sans couper le direct");
+                        self.control_key(4);
+                        assert_eq!(self.cinema.next, Some(self.cinema.channels.ids()[row + 1]));
                     }
                 } else if arg("--test-next") {
                     press(self, &[3, 3, 4]);
@@ -570,6 +618,15 @@ impl Tv {
                     }
                 }
                 return;
+            }
+            if self.cinema.test_step == 1 && arg("--test-guide-zap") && self.cinema.next.is_none() {
+                assert_eq!(self.selection, self.cinema.channels.ids()[1]);
+                assert_eq!(
+                    p.id,
+                    item_key(&self.source_id, &self.catalog.items[self.selection])
+                );
+                self.cinema.test_step = 2;
+                eprintln!("PASS changement de chaîne confirmé dans le guide en lecture");
             }
             if self.cinema.test_step == 1 && matches!(self.episode, Some(8 | 17)) {
                 let id = item_key(&self.source_id, &self.episodes[self.episode.unwrap()]);

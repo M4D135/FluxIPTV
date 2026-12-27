@@ -526,3 +526,76 @@ fn resume_keeps_the_completed_layout_and_publishes_changes_once() {
     assert!(frame.unchanged("Film"));
     assert!(!frame.unchanged("Home"));
 }
+
+#[test]
+fn normal_back_and_destroy_free_only_owned_boot_marker() {
+    use crate::import::{FirstLayout, Layout};
+    let dir = std::env::temp_dir().join(format!("dock-android-guard-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    // Interrupted process on an unrelated source.
+    start_restore(&dir, 1).unwrap();
+    for _ in 0..3 {
+        let waiting = RestoreMarker::automatic(&dir, 0).unwrap();
+        assert!(RestoreMarker::automatic(&dir, 0).is_err());
+        drop(waiting); // Back, worker error or normal onDestroy
+        assert!(RestoreMarker::automatic(&dir, 1).is_err());
+    }
+    let marker = RestoreMarker::manual(&dir, 1);
+    let mut layout = FirstLayout::default();
+    for ready in [true, false, true] {
+        assert_eq!(layout.poll(Some(ready)), Layout::Waiting);
+        assert!(RestoreMarker::automatic(&dir, 1).is_err());
+    }
+    assert_eq!(layout.poll(Some(true)), Layout::Ready);
+    drop(marker);
+    drop(RestoreMarker::automatic(&dir, 1).unwrap());
+    std::fs::remove_dir(dir).unwrap();
+}
+
+#[test]
+fn guide_override_and_reset_are_local_atomic_and_leave_provider_catalogue_unchanged() {
+    use crate::{house::Member, import::Catalogue};
+    let dir = std::env::temp_dir().join(format!("dock-android-override-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let mut vault = TestVault(None);
+    let list = "#EXTM3U url-tvg=\"https://guide.invalid/default.xml\"\n#EXTINF:-1 tvg-id=\"tv\",TV\nhttps://media.invalid/tv";
+    let header = Header {
+        source: Source::Playlist(list.into()),
+        guide: Some("https://guide.invalid/personal.xml".into()),
+        mpeg: false,
+        volatile: false,
+        saved: 101,
+    };
+    let member = Member::default();
+    let first = Catalogue::fetch(header, 1, &dir, &mut vault, &member).unwrap();
+    first.draft.unwrap().publish().unwrap();
+    let path = slot_file(&dir, 1);
+    let before = std::fs::read(&path).unwrap();
+    let saved_key = vault.0.clone();
+    drop(set_guide(&dir, 1, None, &mut vault).unwrap());
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    vault.0 = saved_key;
+    for url in [Some("https://guide.invalid/changed.xml"), None] {
+        set_guide(&dir, 1, url.map(str::to_owned), &mut vault)
+            .unwrap()
+            .publish()
+            .unwrap();
+        let data = std::fs::read(&path).unwrap();
+        assert!(!data.windows(7).any(|s| s == b"invalid"));
+        let restored = Catalogue::restore(&dir, 1, &mut vault, &member).unwrap();
+        assert_eq!(restored.header.saved, 101);
+        assert_eq!(restored.header.guide.as_deref(), url);
+        assert_eq!(
+            restored.browser.catalog.guide_url.as_deref(),
+            Some("https://guide.invalid/default.xml")
+        );
+        assert_eq!(restored.browser.catalog.items[0].guide_id, "tv");
+    }
+    let mut bad = std::fs::read(&path).unwrap();
+    bad.pop();
+    std::fs::write(&path, &bad).unwrap();
+    assert!(set_guide(&dir, 1, None, &mut vault).is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), bad);
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+    std::fs::remove_dir_all(dir).unwrap();
+}

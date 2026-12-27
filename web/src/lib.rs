@@ -366,7 +366,11 @@ struct App {
     guide_task: Option<AbortController>,
     follow_task: Option<AbortController>,
     guide: Guide,
-    channel_guide: HashMap<usize, (i64, Vec<Programme>)>,
+    channel_guide: HashMap<usize, epg::Listing>,
+    guide_limit: epg::Limit,
+    guide_file: Option<web_sys::File>,
+    guide_error: bool,
+    guide_english: bool,
     grid: epg::Grid,
     guide_expires: Option<i64>,
     epg_loaded: bool,
@@ -611,15 +615,21 @@ impl App {
         status("Chargement de la source…");
         self.last_refresh = now();
         spawn_local(async move {
-            let mut observe = false;
-            let answer = provider::catalogue(&source, &c)
-                .await
-                .map(|(catalog, complete)| {
-                    observe = complete && matches!(source, Source::Xtream { .. });
-                    let h = Header::new(source, guide.or_else(|| catalog.guide_url.clone()));
+            let result = provider::catalogue(&source, &c).await;
+            update(|a| {
+                if ticket != a.generation {
+                    return;
+                }
+                let mut observe = false;
+                let answer = result.map(|(mut catalog, sections)| {
+                    let mut h = Header::new(source, guide.or_else(|| catalog.guide_url.clone()));
+                    h.partial = sections.partial();
+                    if refresh && h.alias == a.alias() {
+                        sections.retain_missing(&mut catalog, &a.list);
+                    }
+                    observe = !h.partial && matches!(h.source, Source::Xtream { .. });
                     (h, catalog)
                 });
-            update(|a| {
                 let generation = a.save_generation;
                 a.received(ticket, answer, slot, refresh);
                 if observe && generation != a.save_generation {
@@ -677,6 +687,12 @@ impl App {
                     let removed = prev.iter().filter(|s| !fresh.contains(**s)).count();
                     if removed>prev.len()/2&&!confirm("Plus de la moitié de la liste a disparu. Remplacer le catalogue précédent ?"){status("Catalogue précédent conservé.");return}
                     delta = format!(" · +{added} / −{removed}");
+                }
+                if h.partial {
+                    delta.push_str(" · ");
+                    delta.push_str(&tr(
+                        "Catalogue partiel. Certaines rubriques n’ont pas pu être actualisées.",
+                    ));
                 }
                 shut("source-dialog");
                 for field in [
@@ -745,7 +761,9 @@ impl App {
                 };
                 match result {
                     Ok(Some((head, list))) => {
-                        let due = due(Date::now() - head.saved_at, &a.pref().frequency, startup);
+                        let pref = a.pref();
+                        let due = (head.partial && pref.frequency != "manual")
+                            || due(Date::now() - head.saved_at, &pref.frequency, startup);
                         shut("source-dialog");
                         a.install(head, list, Some(slot.clone()), false);
                         write(LAST, &slot);
@@ -808,7 +826,7 @@ impl App {
         self.guide_expires = None;
         self.epg_loaded = false;
         self.guide = Guide::default();
-        self.channel_guide.clear();
+        self.reset_guide_cache();
         self.details.clear();
         self.extras.clear();
         self.save_generation = self.save_generation.wrapping_add(1);
@@ -981,6 +999,7 @@ fn demo_catalog() -> (Header, Catalog) {
         guide: None,
         label: tr("Catalogue local de démonstration"),
         ts: false,
+        partial: false,
     };
     let mut list = Catalog::default();
     let groups = [

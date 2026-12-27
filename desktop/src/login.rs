@@ -15,6 +15,14 @@ pub(super) struct Prompt {
 
 impl Dock {
     pub(super) fn begin(&mut self, ctx: &Context, source: Source) {
+        self.begin_with(ctx, move || Ok(source));
+    }
+
+    pub(super) fn begin_with(
+        &mut self,
+        ctx: &Context,
+        resolve: impl FnOnce() -> Result<Source, String> + Send + 'static,
+    ) {
         self.notice.clear();
         let (send, requests) = channel();
         self.prompt = Prompt {
@@ -23,7 +31,7 @@ impl Dock {
         };
         let wake = ctx.clone();
         self.import = Some(task(ctx, move || {
-            dock_core::load_interactive(source, |from, to| {
+            dock_core::load_interactive(resolve()?, |from, to| {
                 let (answer, rx) = channel();
                 if send
                     .send(Request {

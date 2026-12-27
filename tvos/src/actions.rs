@@ -455,6 +455,7 @@ impl Tv {
                 self.switch(17)
             }
             8 | 40 => self.back(),
+            2000..=2225 if self.desk.screen == Panel::Studio => self.studio_action(tag),
             9..=16 | 66..=68 => self.switch(tag),
             19 => self.setup_guide(),
             21 => {

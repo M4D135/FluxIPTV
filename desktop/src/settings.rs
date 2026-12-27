@@ -923,6 +923,8 @@ impl Dock {
         if self.desk.transient {
             return;
         }
+        #[cfg(target_os = "macos")]
+        self.original_source_button(ui);
         for src in self.desk.home.sources.clone() {
             ui.horizontal_wrapped(|ui| {
                 ui.label(format!("{} · {} titres", src.name, src.titles));

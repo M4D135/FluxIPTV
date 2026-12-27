@@ -896,7 +896,7 @@ impl UI<'_> {
             _ => "État du lecteur, sans adresse ni mot de passe.",
         };
         let line = self.t(line);
-        let _=write!(panel,"<small class='version'>Dock IPTV 0.2.7 (10)</small></aside><section class='settings-panel glass'><header class='settings-heading'><h1>{}</h1><p>{line}</p></header>",escape(self.t(section)));
+        let _=write!(panel,"<small class='version'>Dock IPTV 0.2.8 (11)</small></aside><section class='settings-panel glass'><header class='settings-heading'><h1>{}</h1><p>{line}</p></header>",escape(self.t(section)));
         let mut cards = String::new();
         if preferences::cards(&mut cards, section, &self.member.settings, focused) {
             if crate::locale::english(self.member.settings.language) {
@@ -966,7 +966,7 @@ impl UI<'_> {
        Screen::Details(title,subtitle,rows,selected,hint,metadata)=>(ROOMS[room(self.browser)].0,"",None,self.film(title,subtitle,rows,selected,hint,metadata)),
        Screen::Source(format,sel)=>("reglages","",None,source_form(format,sel,None)),
        Screen::Options(format,sel,options)=>("reglages","",None,source_form(format,sel,Some(options))),
-       Screen::Loading(status)=>("accueil","",None,format!("<section class='welcome'><div class='list-panel glass'><h2>{}</h2><progress></progress><p>Retour   Annuler le chargement</p></div></section>",escape(status))),
+       Screen::Loading(status)=>("accueil","",None,format!("<section class='welcome'><div class='list-panel glass'><h2>{}</h2><progress></progress><p>{}</p></div></section>",escape(self.t(status)),self.t("Retour   Annuler le chargement"))),
        Screen::Typing(title,input,e)=>{
           let mut keyboard=format!("<section class='welcome'><div class='glass tv-typing'><h2>{}</h2><p>{}</p>",escape(title),escape(input));
           for row in 0..6{keyboard.push_str("<div>");for col in 0..if row==5{5}else{13}{
@@ -1025,7 +1025,10 @@ impl UI<'_> {
         let note = if self.note.is_empty() {
             String::new()
         } else {
-            format!("<div class='pill tv-note'>{}</div>", escape(self.note))
+            format!(
+                "<div class='pill tv-note'>{}</div>",
+                escape(self.t(self.note))
+            )
         };
         let quick = home.is_empty() && focus.is_some();
         let overlay = if quick { "remote-dock-open" } else { "" };
@@ -1158,7 +1161,7 @@ fn settings(title: &str, subtitle: &str, rows: &[&str], selected: usize, hint: &
             escape(row)
         );
     }
-    let _=write!(panel,"<small class='version'>Dock IPTV Rust 0.2.7</small></aside><section class='tv-choices glass'><h1>{}</h1><p class='eyebrow'>{}</p>{}<small>{}</small></section></section>",escape(title),escape(subtitle),buttons(rows,selected),escape(hint));
+    let _=write!(panel,"<small class='version'>Dock IPTV Rust 0.2.8</small></aside><section class='tv-choices glass'><h1>{}</h1><p class='eyebrow'>{}</p>{}<small>{}</small></section></section>",escape(title),escape(subtitle),buttons(rows,selected),escape(hint));
     panel
 }
 #[cfg(test)]

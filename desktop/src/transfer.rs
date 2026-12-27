@@ -15,14 +15,14 @@ use std::{
 pub struct Panel {
     path: String,
     data: Option<Value>,
-    marks: Option<BTreeMap<String, dock_playback::Bookmark>>,
+    marks: Option<legacy::History>,
     mapping: BTreeMap<String, String>,
     extras: BTreeSet<String>,
     pending: Pending<Outcome>,
 }
 enum Outcome {
     Preview(Value),
-    History(BTreeMap<String, dock_playback::Bookmark>),
+    History(legacy::History),
     Export(PathBuf, Vec<u8>),
     Restore(Value, Box<Directory>),
 }
@@ -53,7 +53,13 @@ impl Dock {
                     }
                     match outcome {
                         Outcome::History(mut marks) => {
-                            marks.retain(|id, _| !self.lib.history.contains_key(id));
+                            marks
+                                .marks
+                                .retain(|id, _| !self.lib.history.contains_key(id));
+                            marks.choices.retain(|id, _| {
+                                !self.desk.person.tracks.contains_key(id)
+                                    && !self.desk.person.imported_tracks.contains_key(id)
+                            });
                             self.desk.transfer.marks = Some(marks);
                             Ok(String::new())
                         }
@@ -146,17 +152,26 @@ impl Dock {
         let mut export = false;
         let mut restore = false;
         if let Some(marks) = panel.marks.as_ref() {
-            let count = marks.len();
+            let count = marks.marks.len();
+            let choices = marks.choices.len();
             ui.label(format!(
                 "{} · {} · {}",
                 self.profiles.current(),
                 count,
                 desk::translated(self.desk.home.english, "lectures sans doublon")
             ));
+            if choices > 0 {
+                let label = if self.desk.home.english {
+                    "Track selections"
+                } else {
+                    "Choix de pistes"
+                };
+                ui.label(format!("{label} · {choices}"));
+            }
             ui.small(desk::translated(self.desk.home.english,"Seules les correspondances exactes avec cette source seront ajoutées au profil ouvert. Les autres lectures restent inchangées."));
             if ui
                 .add_enabled(
-                    count > 0,
+                    count + choices > 0,
                     egui::Button::new(desk::translated(
                         self.desk.home.english,
                         "Ajouter à mon historique",
@@ -165,12 +180,22 @@ impl Dock {
                 .clicked()
             {
                 let mut next = self.lib.clone();
-                for (id, mark) in panel.marks.take().unwrap_or_default() {
+                let imported = panel.marks.take().unwrap_or_default();
+                let mut person = self.desk.person.clone();
+                for (id, pair) in imported.choices {
+                    person.imported_tracks.entry(id).or_insert(pair);
+                }
+                let mut home = self.desk.home.clone();
+                home.people
+                    .insert(self.profiles.current().into(), person.clone());
+                for (id, mark) in imported.marks {
                     next.history.entry(id).or_insert(mark);
                 }
                 let mut profiles = self.profiles.clone();
                 profiles.update(&next);
-                if self.desk.transient || storage::persist(&profiles, &self.desk.home).is_ok() {
+                if self.desk.transient || storage::persist(&profiles, &home).is_ok() {
+                    self.desk.home = home;
+                    self.desk.person = person;
                     self.profiles = profiles;
                     self.lib = next;
                     self.save_library();

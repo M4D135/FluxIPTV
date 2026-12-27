@@ -190,7 +190,7 @@ impl App {
         }
         entries
     }
-    fn art(&self, tile: &Element, item: Option<usize>) {
+    pub(super) fn channel_art(&self, tile: &Element, item: Option<usize>) {
         let Some(i) = item else { return };
         if self
             .family
@@ -303,7 +303,7 @@ impl App {
             let (name, glyph, index) = self.entry_info(item);
             let tile = screen::dock_item(dock, &item.id(), "", &name, glyph);
             if let Some(face) = tile.first_element_child() {
-                self.art(&face, index)
+                self.channel_art(&face, index)
             }
             if matches!(item, Entry::Title(..) | Entry::Folder(_)) {
                 attr(&tile, "draggable", "true")
@@ -357,7 +357,7 @@ impl App {
             let row = button(&panel, &id, "");
             row.set_class_name("dock-fan-item");
             attr(&row, "aria-label", &label);
-            self.art(&row, index);
+            self.channel_art(&row, index);
             icon(&row, glyph);
             attr(&append(&row, "span", &label), "dir", "auto");
         }

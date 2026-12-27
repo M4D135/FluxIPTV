@@ -69,6 +69,26 @@ pub fn finish_restore(dir: &Path, slot: u8) {
     let _ = std::fs::remove_file(marker(dir, slot));
 }
 
+/// A normal activity teardown or Back must not be mistaken for a crash.
+/// Only an abrupt process death leaves this file for the next cold start.
+pub struct RestoreMarker(PathBuf);
+impl RestoreMarker {
+    pub fn automatic(dir: &Path, slot: u8) -> io::Result<Self> {
+        start_restore(dir, slot)?;
+        Ok(Self(marker(dir, slot)))
+    }
+    /// A successful manual reopen may reclaim a marker from a previous crash.
+    pub fn manual(dir: &Path, slot: u8) -> Self {
+        let _ = start_restore(dir, slot);
+        Self(marker(dir, slot))
+    }
+}
+impl Drop for RestoreMarker {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
 /// Never replace a readable snapshot by one too large for the next launch.
 struct Limit<W> {
     target: W,
@@ -216,7 +236,50 @@ pub fn prepare(
     catalog: &Catalog,
     vault: &mut impl Vault,
 ) -> io::Result<Prepared> {
-    if slot >= 8 || catalog.items.is_empty() {
+    if catalog.items.is_empty() {
+        return Err(invalid());
+    }
+    prepare_snapshot(dir, slot, header, vault, |writer| {
+        let mut encoder = GzEncoder::new(writer, Compression::fast());
+        records::write(
+            &mut Limit {
+                target: &mut encoder,
+                left: MAX_RAW - 1,
+            },
+            catalog,
+        )?;
+        encoder.finish()?;
+        Ok(())
+    })
+}
+
+/// The XMLTV override belongs to this source only. Rewrap its compressed
+/// snapshot directly, without refetching or materializing a second catalogue.
+/// Publication is left to the activity so Back cancels the entire operation.
+pub fn set_guide(
+    dir: &Path,
+    slot: u8,
+    url: Option<String>,
+    vault: &mut impl Vault,
+) -> io::Result<Prepared> {
+    let (mut header, mut body) = read(dir, slot, vault)?;
+    header.guide = url;
+    prepare_snapshot(dir, slot, &header, vault, |writer| {
+        if io::copy(&mut body, writer)? == 0 || !body.end {
+            return Err(invalid());
+        }
+        Ok(())
+    })
+}
+
+fn prepare_snapshot(
+    dir: &Path,
+    slot: u8,
+    header: &Header,
+    vault: &mut impl Vault,
+    body: impl FnOnce(&mut Seal<BufWriter<File>>) -> io::Result<()>,
+) -> io::Result<Prepared> {
+    if slot >= 8 {
         return Err(invalid());
     }
     let mut secret = Zeroizing::new([0u8; 32]);
@@ -253,15 +316,7 @@ pub fn prepare(
         header_writer.flush()?;
     }
     writer.stream.seal(&mut writer.out, &mut writer.buf)?;
-    let mut encoder = GzEncoder::new(writer, Compression::fast());
-    records::write(
-        &mut Limit {
-            target: &mut encoder,
-            left: MAX_RAW - 1,
-        },
-        catalog,
-    )?;
-    let mut writer = encoder.finish()?;
+    body(&mut writer)?;
     writer.flush()?;
     writer.stream.seal(&mut writer.out, &mut writer.buf)?;
     writer.out.flush()?;

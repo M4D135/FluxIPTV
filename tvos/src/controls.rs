@@ -1,4 +1,6 @@
 mod content;
+mod guide_search;
+mod player_guide;
 mod settings_panel;
 use super::*;
 use desktop::TEAL;
@@ -6,6 +8,10 @@ use dock_tv::transport_bar::Bar;
 #[derive(Default)]
 pub struct Controls {
     pub mode: usize,
+    pub guide: dock_tv::epg_cursor::GuideCursor,
+    attempted: std::collections::BTreeSet<usize>,
+    query: String,
+    found: Vec<(usize, usize)>,
     at: usize,
     column: usize,
     until: i64,
@@ -59,6 +65,9 @@ impl Tv {
         self.cinema.controls.mode = 0;
     }
     pub fn controls_tick(&mut self) {
+        if self.cinema.controls.mode == 9 {
+            return self.guide_input_tick();
+        }
         self.player_guide_tick();
         if self.cinema.controls.mode == 0 {
             return;
@@ -69,6 +78,10 @@ impl Tv {
             && now() > self.cinema.controls.until
         {
             self.close_controls()
+        } else if matches!(self.cinema.controls.mode, 6 | 8) {
+            if self.cinema.controls.last / 60 != now() / 60 {
+                self.draw_controls();
+            }
         } else if self.cinema.controls.last != now() {
             self.draw_controls()
         }
@@ -112,6 +125,9 @@ impl Tv {
         let item = self.item().clone();
         let live = item.kind == Kind::Live;
         let col = settings::COLORS[self.library.settings.color % 8].1;
+        if hud.mode == 9 {
+            return self.draw_guide_matches();
+        }
         if matches!(hud.mode, 6..=8) {
             return self.draw_playback_content();
         }
@@ -631,7 +647,10 @@ impl Tv {
         let Some(p) = self.player.as_mut() else {
             return;
         };
-        if (6..=8).contains(&hud.mode) && key != 6 {
+        if hud.mode == 9 {
+            return self.guide_match_key(key);
+        }
+        if matches!(hud.mode, 6 | 8) || (hud.mode == 7 && key != 6) {
             return self.playback_content_key(key);
         }
         if key == 5 {

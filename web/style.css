@@ -1682,11 +1682,23 @@ html.windows-desktop .side-row.watched {
 .guide-rows {display:grid; grid-template-rows:repeat(9,minmax(3.2em,1fr)); gap:.32em; overflow-y:auto}
 .guide-row {display:grid; grid-template-columns:var(--channel-width) minmax(0,1fr); min-height:0}
 .guide-row>button {margin-right:.45em; overflow:hidden; text-align:left; justify-content:start; font-weight:600; font-size:.92em; padding:.5em}
+.guide-row>button strong {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.guide-row .guide-logo {display:grid;place-items:center;position:relative;flex:none;width:2.1em;height:2.1em;border-radius:.5em;overflow:hidden;font-size:.95em;font-weight:700;color:#d4eaff;background:#34516f}
+.guide-logo img {position:absolute;inset:0;object-fit:contain;background:#142b42;width:100%;height:100%}
+.guide-row .guide-star {color:#ffd74f;margin-left:auto}
+@media(max-width:600px){.guide-row .guide-logo{display:none}}
 .guide-row>button[aria-current="true"] {background:#0d78b5; border-color:#64dcff}
 .guide-track {position:relative; border-radius:.6em; background:#ffffff0b; overflow:hidden}
 .guide-track>span {display:block; padding:.9em; color:#bdd1e2}
 .guide-track button {position:absolute; inset-block:0; border-radius:.55em; flex-direction:column; gap:.1em; align-items:start; padding:.2em .6em; overflow:hidden; background:#43598066}
 .guide-track button.on-air {background:#26629299; border-color:#65d5fd9c}
+.guide-track button.on-air::after {content:"";position:absolute;inset:auto auto 0 0;width:var(--done);height:.19em;background:#65d5fd}
+.guide-track .guide-now {position:absolute;inset-block:0;width:2px;background:#ff6868df;pointer-events:none}
+#epg-preview {flex:1;min-width:0;white-space:pre-line;overflow:hidden;text-overflow:ellipsis;line-height:1.28;height:2.56em;color:#d9ebff;font-size:.92em;overflow-wrap:anywhere}
+#epg-preview::first-line {font-weight:600;color:white}
+@media(max-width:600px){#epg-preview{display:none}}
+.guide-track button :is(span,small) {position:relative;z-index:1}
+#modal:has(#epg-return) #close {display:none}
 .guide-track :is(span,small) {white-space:nowrap; text-overflow:ellipsis; max-width:100%; overflow:hidden}
 .guide-track small {color:#b4e2ff}
 @media(max-width:780px) {

@@ -73,8 +73,11 @@ https://media.invalid/live.ts"#;
     let data = read(
         &source,
         channel,
-        false,
-        catalog.guide_url.as_deref(),
+        Xml {
+            manual: false,
+            url: catalog.guide_url.as_deref(),
+            english: false,
+        },
         now,
         |_| panic!(),
         |url| {
@@ -171,8 +174,11 @@ fn xtream_full_to_short_guide_and_timezone_correct_replay() {
     let data = read(
         &src,
         tv,
-        false,
-        None,
+        Xml {
+            manual: false,
+            url: None,
+            english: false,
+        },
         now,
         |url| {
             calls += 1;
@@ -182,6 +188,7 @@ fn xtream_full_to_short_guide_and_timezone_correct_replay() {
                 return Ok((url.into(), br#"{"epg_listings":[]}"#.to_vec()));
             }
             assert!(url.contains("action=get_short_epg"));
+            assert!(url.contains("&limit=24"));
             Ok((
                 url.into(),
                 serde_json::to_vec(&serde_json::json!({"epg_listings":rows})).unwrap(),
@@ -195,8 +202,11 @@ fn xtream_full_to_short_guide_and_timezone_correct_replay() {
     let limited = read(
         &src,
         tv,
-        false,
-        Some("https://media.invalid/tv.xml"),
+        Xml {
+            manual: false,
+            url: Some("https://media.invalid/tv.xml"),
+            english: false,
+        },
         now,
         |_| {
             requests += 1;
@@ -244,8 +254,11 @@ fn xtream_full_to_short_guide_and_timezone_correct_replay() {
     let data = read(
         &src,
         tv,
-        false,
-        Some("https://media.invalid/tv.xml"),
+        Xml {
+            manual: false,
+            url: Some("https://media.invalid/tv.xml"),
+            english: false,
+        },
         later,
         |_| {
             count += 1;
@@ -274,8 +287,11 @@ fn explicit_xmltv_precedes_xtream_and_overlaps_do_not_label_the_past_as_next() {
     let data = read(
         &source,
         &tv,
-        true,
-        Some("https://media.invalid/override.xml"),
+        Xml {
+            manual: true,
+            url: Some("https://media.invalid/override.xml"),
+            english: false,
+        },
         now,
         |_| panic!("manual guide must win"),
         |_| Ok(raw.into()),
@@ -423,10 +439,254 @@ fn historical_multi_channel_guide_navigation_clips_rows_and_selects_replay() {
     assert_eq!(grid.key(&b, &g, now, 165), Action::Details);
     assert_eq!(grid.key(&b, &g, now, 4), Action::Close);
     grid.key(&b, &g, now, 184);
-    assert_eq!(grid.touch(&b, &g, now, 0.4, 0.336), Some(23));
+    assert_eq!(
+        grid.touch(&b, &g, now, 0.4, 0.336, (1600., false)),
+        Some(23)
+    );
     assert_eq!(grid.slot, 1);
     assert_eq!(grid.focus, Focus::Row(1));
-    assert_eq!(grid.touch(&b, &g, now, 0.08, 0.09), Some(23));
+    assert_eq!(
+        grid.touch(&b, &g, now, 0.08, 0.09, (1600., false)),
+        Some(23)
+    );
+    assert_eq!(grid.key(&b, &g, now, 23), Action::Close);
+    for (width, centres) in [
+        (960., [0.093, 0.173, 0.236, 0.303, 0.369, 0.435, 0.507]),
+        (1280., [0.091, 0.169, 0.230, 0.295, 0.359, 0.424, 0.493]),
+        (1600., [0.090, 0.166, 0.227, 0.290, 0.353, 0.416, 0.484]),
+        (1920., [0.129, 0.204, 0.263, 0.325, 0.387, 0.449, 0.516]),
+    ] {
+        for (day, x) in centres.into_iter().enumerate() {
+            assert_eq!(grid.touch(&b, &g, now, x, 0.155, (width, false)), Some(23));
+            assert_eq!(grid.focus, Focus::Day(day));
+            grid.key(&b, &g, now, 23);
+            assert_eq!(grid.day(), day);
+        }
+    }
+    let wheel = Instant::now();
+    assert_eq!(grid.wheel(20, wheel), Some(93));
+    assert_eq!(grid.wheel(20, wheel + Duration::from_millis(220)), None);
+    assert_eq!(grid.wheel(19, wheel + Duration::from_millis(241)), Some(92));
+    assert_eq!(grid.wheel(21, wheel + Duration::from_millis(242)), Some(21));
+    grid.start = days[0];
+    grid.focus = Focus::Header(2);
+    grid.key(&b, &g, now, 21);
+    assert_eq!(grid.focus, Focus::Header(0));
+    assert_eq!(grid.touch(&b, &g, now, 0.87, 0.09, (1600., false)), None);
+    assert_eq!(
+        grid.touch(&b, &g, now, 0.10, 0.09, (1920., false)),
+        Some(23)
+    );
     assert_eq!(grid.key(&b, &g, now, 23), Action::Close);
     assert_eq!(b.selected, 1);
+}
+
+#[test]
+fn partial_manual_xmltv_in_english_keeps_other_channels_and_non_replay_timezone() {
+    // The automatic guide for the first station is a local portal clock,
+    // while the manual bilingual XMLTV only covers the second station.
+    let src = Source::parse("https://media.invalid/get.php?username=test&password=test").unwrap();
+    let catalog = dock_core::load_with(&src, |url| {
+        let body = if !url.contains("&action=") {
+            r#"{"user_info":{"auth":1},"server_info":{"timezone":"Europe/Paris"}}"#
+        } else if url.ends_with("action=get_live_streams") {
+            r#"[{"stream_id":1,"name":"Paris TV","epg_channel_id":"Paris"},{"stream_id":2,"name":"City","epg_channel_id":"City"}]"#
+        } else {
+            "[]"
+        };
+        Ok((url.into(), body.as_bytes().into()))
+    })
+    .unwrap();
+    let now = ts("2026-12-27T20:10:00+01:00");
+    let channel = &catalog.items[0];
+    assert!(channel.catchup.is_none());
+    assert_eq!(channel.schedule_zone(), "Europe/Paris");
+    let raw = br#"<tv><programme channel="City" start="20261227190000 +0000" stop="20261227211500 +0100"><title lang="fr">La ville</title><title lang="en">City lights</title><desc lang="en">News &amp; culture &lt;live&gt;</desc></programme></tv>"#;
+    let (mut docs, mut calls) = (0, 0);
+    let response=read(&src,channel,Xml{english:true,manual:true,url:Some("https://guide.invalid/guide")},now,
+        |url| {
+            assert!(url.contains("stream_id=1"));
+            calls+=1;
+            Ok((url.into(),br#"{"epg_listings":[{"title":"Paris journal","start":"2026-12-27 20:00:00","end":"2026-12-27 21:00:00"}]}"#.to_vec()))
+        },
+        |_| { docs+=1; Ok(raw.to_vec()) }).unwrap();
+    assert_eq!((calls, docs), (1, 1));
+    let mut guide = Cache::default();
+    guide.remember(response, now);
+    assert!(guide.fresh_xml(now));
+    assert_eq!(guide.current(channel, now).unwrap().start, now - 600);
+    assert_eq!(
+        guide.current(&catalog.items[1], now).unwrap().title,
+        "City lights"
+    );
+    let mut browser = Browser::new(catalog, false);
+    browser.filter = 1;
+    let days = std::array::from_fn(|i| ts("2026-12-27T00:00:00+01:00") + 86400 * i as i64);
+    let grid = grid::Grid::new(&browser, now, days).unwrap();
+    assert_eq!(grid.pending(&browser, &guide, now), None);
+    let html = render(
+        &browser,
+        &guide,
+        now,
+        Screen::Timeline(&grid, |stamp| {
+            let date = chrono::DateTime::from_timestamp(stamp + 3600, 0).unwrap();
+            (date.format("%A").to_string(), paris(stamp).1)
+        }),
+        "EPG-Fuseau-EN",
+    );
+    assert!(html.contains("City lights") && html.contains("Paris journal"));
+    assert!(html.contains("News &amp; culture &lt;live&gt;") && !html.contains("<live>"));
+    assert_eq!(html.matches("class='on-air ").count(), 2);
+}
+
+#[test]
+fn guide_failure_retry_is_per_station_unless_the_provider_is_throttled() {
+    let now = Instant::now();
+    let sec = |n| now + Duration::from_secs(n);
+    let mut retry = Retries::default();
+    retry.failed(Some("a"), now);
+    assert!(retry.blocked("a", sec(119)));
+    assert!(!retry.blocked("b", sec(119)));
+    assert!(!retry.blocked("a", sec(120)));
+    retry.failed(Some("a"), sec(120));
+    retry.failed(None, sec(130));
+    retry.succeeded("other", sec(135));
+    assert!(retry.blocked("other", sec(249)));
+    assert!(!retry.blocked("other", sec(250)));
+    assert!(retry.blocked("a", sec(359)));
+    assert!(!retry.blocked("a", sec(360)));
+    retry.succeeded("a", sec(360));
+    assert!(retry.0.is_empty());
+    for i in 0..200 {
+        retry.failed(Some(&format!("ch{i}")), sec(500));
+    }
+    assert_eq!(retry.0.len(), 128);
+}
+
+fn live_archive_fixture() -> (Source, Browser, Cache, i64) {
+    let list = r#"#EXTM3U
+#EXTINF:-1 tvg-id="FR1",Direct
+https://media.invalid/one.ts
+#EXTINF:-1 tvg-id="FR2" catchup="append" catchup-days="1" catchup-source="?from={utc}&to={utcend}&request={now}",Archives
+https://media.invalid/two.ts"#;
+    let catalog = dock_core::parse_m3u(list, "").unwrap();
+    let now = ts("2026-12-27T21:15:00+01:00");
+    let mut cache = Cache::default();
+    let rows = [
+        (-3000, -1200, "Journal"),
+        (-1200, 1800, "Émission"),
+        (1800, 5400, "Film"),
+    ]
+    .map(|(a, z, name)| Programme {
+        start: now + a,
+        end: now + z,
+        title: name.into(),
+        ..Default::default()
+    });
+    cache.remember(
+        Download {
+            id: catalog.items[1].id.clone(),
+            data: Data::Channel(rows.into()),
+        },
+        now,
+    );
+    (
+        Source::Playlist(list.into()),
+        Browser::new(catalog, false),
+        cache,
+        now,
+    )
+}
+
+#[test]
+fn live_sheet_waits_for_selected_row_and_keeps_catalogue_and_grid_cursors() {
+    use grid::{Focus, Grid};
+    let (source, browser, cache, now) = live_archive_fixture();
+    let playing = browser.current().unwrap();
+    let days = std::array::from_fn(|i| ts("2026-12-27T00:00:00+01:00") + 86400 * i as i64);
+    let mut grid = Grid::new(&browser, now, days).unwrap();
+    grid.slot = 1;
+    grid.start = now - 3600;
+    grid.focus = Focus::Row(1);
+    grid.details(&browser, &cache, playing, now, false);
+    let empty = Cache::default();
+    assert_eq!(grid.pending(&browser, &empty, now), Some(1));
+    let detail = grid.archive.as_mut().unwrap();
+    assert!(!detail.from_player);
+    assert!(!detail.refresh(&source, &empty, now, false).unwrap());
+    assert!(detail.list.is_none());
+    assert!(detail.refresh(&source, &cache, now, false).unwrap());
+    assert_eq!(detail.list.as_ref().unwrap().selected, 0);
+    detail.navigate(184, now, |t| t / 86400);
+    assert_eq!(detail.list.as_ref().unwrap().selected, 1);
+    detail.navigate(20, now, |t| t / 86400);
+    assert_eq!(detail.list.as_ref().unwrap().selected, 2);
+    assert_eq!(detail.touch(0.65, 0.19), Some(23));
+    assert_eq!(detail.list.as_ref().unwrap().selected, 0);
+    assert_eq!(detail.touch(0.02, 0.12), Some(4));
+    assert_eq!(grid.pending(&browser, &cache, now), None);
+    drop(grid.archive.take());
+    assert_eq!(
+        (grid.slot, grid.focus, browser.selected),
+        (1, Focus::Row(1), 0)
+    );
+    assert!(browser.broadcasts.is_empty());
+    assert_eq!(browser.current().unwrap().title, "Direct");
+    grid.slot = 0;
+    grid.details(&browser, &empty, playing, now, true);
+    let detail = grid.archive.as_mut().unwrap();
+    assert!(detail.from_player);
+    assert!(detail.refresh(&source, &empty, now, true).is_err());
+    assert_eq!(browser.selected, 0);
+}
+
+#[test]
+fn live_sheet_confirmation_rechecks_source_access_replay_window_and_dynamic_url() {
+    let (source, browser, cache, now) = live_archive_fixture();
+    let playing = browser.current().unwrap();
+    let channel = &browser.catalog.items[1];
+    let mut profile = Member::new("Maison", false);
+    let mut detail = archive::Archive::new(channel.clone(), playing, false, None);
+    assert!(detail
+        .confirm(&source, channel, playing, &profile, "demo", now)
+        .is_err());
+    detail.refresh(&source, &cache, now, false).unwrap();
+    let current = detail
+        .confirm(&source, channel, playing, &profile, "demo", now)
+        .unwrap();
+    assert_eq!(current.id, channel.id);
+    assert_eq!(current.kind, Kind::Live);
+    detail.navigate(20, now, |t| t / 86400);
+    assert!(detail
+        .confirm(&source, channel, playing, &profile, "demo", now)
+        .is_err());
+    detail.navigate(92, now, |t| t / 86400);
+    let replay = detail
+        .confirm(&source, channel, playing, &profile, "demo", now + 30)
+        .unwrap();
+    assert!(replay.url.ends_with(&format!("request={}", now + 30)));
+    assert_eq!(replay.kind, Kind::Movie);
+    profile.hidden.insert(channel.id.clone());
+    assert!(detail
+        .confirm(&source, channel, playing, &profile, "demo", now + 31)
+        .is_err());
+    profile.hidden.clear();
+    assert!(detail
+        .confirm(&source, playing, playing, &profile, "demo", now + 32)
+        .is_err());
+    assert!(detail
+        .confirm(&source, channel, channel, &profile, "demo", now + 33)
+        .is_err());
+    assert!(detail
+        .confirm(&source, channel, playing, &profile, "demo", now + 86400)
+        .is_err());
+    assert!(detail
+        .list
+        .as_ref()
+        .unwrap()
+        .current()
+        .unwrap()
+        .url
+        .is_empty());
+    assert_eq!(browser.selected, 0);
 }

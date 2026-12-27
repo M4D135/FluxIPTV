@@ -87,6 +87,7 @@ pub struct Desk {
     pub shortcut: Option<String>,
     pub reorder: usize,
     pub theme_space: usize,
+    pub studio: studio::Studio,
     pub last_tag: isize,
     pub trailer: Option<Item>,
     pub cursor: Point,
@@ -187,6 +188,9 @@ impl Tv {
         self.switch(9)
     }
     pub fn back(&mut self) {
+        if self.desk.screen == Panel::Studio && self.studio_back() {
+            return;
+        }
         if self.layout.inline.is_some() {
             self.close_inline();
             return;
@@ -421,13 +425,17 @@ impl Tv {
         self.busy("Chargement du guide…", self.guide_task());
     }
     pub fn guide_task(&self) -> Receiver<Reply> {
+        self.guide_task_for(self.selection)
+    }
+    pub fn guide_task_for(&self, id: usize) -> Receiver<Reply> {
         let url = self
             .guide_override
             .clone()
             .or_else(|| self.catalog.guide_url.clone());
         let custom = self.guide_override.is_some();
         let source = self.source.clone();
-        let item = self.catalog.items[self.selection].clone();
+        let item = self.catalog.items[id].clone();
+        let english = language::english();
         task(move || {
             if !custom {
                 if let Some(src @ Source::Xtream { .. }) = source {
@@ -440,7 +448,7 @@ impl Tv {
             }
             Reply::Guide(
                 url.ok_or_else(String::new)
-                    .and_then(|u| dock_core::load_guide(&u)),
+                    .and_then(|u| dock_core::load_guide_language(&u, english)),
             )
         })
     }

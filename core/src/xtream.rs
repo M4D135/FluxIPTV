@@ -195,6 +195,11 @@ fn json(data: &[u8]) -> Result<Value, String> {
         .map_err(|_| INVALID.into())
 }
 
+/// Distinguish an empty section from a broken response before replacing cached data.
+pub fn valid_xtream_rows(data: &[u8]) -> bool {
+    rows(data, |_| {}).is_ok()
+}
+
 fn rows(data: &[u8], mut push: impl FnMut(Value)) -> Result<(), String> {
     let data = data.strip_prefix(b"\xef\xbb\xbf").unwrap_or(data);
     if data.iter().find(|c| !c.is_ascii_whitespace()) == Some(&b'[') {
@@ -296,6 +301,7 @@ fn http_status(message: &str) -> Option<u16> {
 
 pub(super) fn catalog(
     source: &Source,
+    live_only: bool,
     mut get: impl FnMut(&str) -> Bytes,
 ) -> Result<Catalog, String> {
     let login = Login::new(source)?;
@@ -337,6 +343,9 @@ pub(super) fn catalog(
             "get_series_categories",
         ),
     ] {
+        if live_only && kind != Kind::Live {
+            break;
+        }
         let mut groups = HashMap::new();
         if let Err(e) = login.request(&mut get, categories, &[]).and_then(|data| {
             rows(&data, |row| {
@@ -395,6 +404,11 @@ pub(super) fn catalog(
                     title,
                     group,
                     kind,
+                    guide_timezone: if kind == Kind::Live && catchup.is_none() {
+                        zone.clone()
+                    } else {
+                        String::new()
+                    },
                     catchup,
                     logo: direct(&row["stream_icon"])
                         .or_else(|| direct(&row["cover"]))
@@ -581,8 +595,13 @@ fn epg_text(row: &Value, key: &str, max: usize) -> String {
     text[..end].to_owned()
 }
 
-fn epg_time(row: &Value, timestamps: &[&str], dates: &[&str], tz: chrono_tz::Tz) -> Option<i64> {
-    use chrono::{DateTime, NaiveDateTime, TimeZone};
+fn epg_time(
+    row: &Value,
+    timestamps: &[&str],
+    dates: &[&str],
+    tz: guide::ProviderZone,
+) -> Option<i64> {
+    use chrono::NaiveDateTime;
     if let Some(seconds) = field(row, timestamps)
         .parse::<f64>()
         .ok()
@@ -594,15 +613,19 @@ fn epg_time(row: &Value, timestamps: &[&str], dates: &[&str], tz: chrono_tz::Tz)
         .iter()
         .find_map(|key| {
             let text = row[key].as_str()?.trim();
-            if let Ok(date) = DateTime::parse_from_rfc3339(text) {
-                return Some(date.timestamp());
+            // Parse the civil time first, preserving the T in a trailing UTC.
+            let (mut local, suffix) =
+                NaiveDateTime::parse_and_remainder(text, "%Y-%m-%d %H:%M:%S%.f")
+                    .or_else(|_| NaiveDateTime::parse_and_remainder(text, "%Y-%m-%dT%H:%M:%S%.f"))
+                    .or_else(|_| NaiveDateTime::parse_and_remainder(text, "%Y-%m-%dt%H:%M:%S%.f"))
+                    .ok()?;
+            let suffix = suffix.trim();
+            if !suffix.is_empty() {
+                local = local
+                    .checked_sub_signed(chrono::TimeDelta::seconds(guide::zone_seconds(suffix)?))?;
+                return Some(local.and_utc().timestamp());
             }
-            let local = text.replace(['T', 't'], " ");
-            if let Ok(date) = DateTime::parse_from_str(&local, "%Y-%m-%d %H:%M:%S%.f%z") {
-                return Some(date.timestamp());
-            }
-            let d = NaiveDateTime::parse_from_str(&local, "%Y-%m-%d %H:%M:%S%.f").ok()?;
-            tz.from_local_datetime(&d).earliest().map(|t| t.timestamp())
+            tz.timestamp(local)
         })
         .filter(|s| (-62135596800..253402300800).contains(s))
 }
@@ -615,7 +638,7 @@ pub fn parse_xtream_guide(data: &[u8]) -> Result<Vec<Programme>, String> {
 
 fn parse_xtream_guide_in(
     data: &[u8],
-    provider_zone: Option<chrono_tz::Tz>,
+    provider_zone: Option<guide::ProviderZone>,
 ) -> Result<Vec<Programme>, String> {
     if data.len() > 4 * 1024 * 1024 {
         return Err("Guide de chaîne trop volumineux.".into());
@@ -640,7 +663,7 @@ fn parse_xtream_guide_in(
         Value::Object(o) if provider_zone.is_some() && o.is_empty() => return Ok(vec![]),
         _ => return Err(INVALID.into()),
     };
-    let tz = provider_zone.unwrap_or(chrono_tz::UTC);
+    let tz = provider_zone.unwrap_or(guide::ProviderZone::Named(chrono_tz::UTC));
     let mut list = Vec::new();
     for row in &entries {
         let Some(start) = epg_time(row, &["start_timestamp"], &["start"], tz) else {
@@ -691,9 +714,28 @@ fn parse_xtream_guide_in(
     Ok(list)
 }
 
+/// Preserve the original SDK contract for callers supplying their own transport.
 pub fn channel_programmes_with(
     source: &Source,
     channel: &Item,
+    get: impl FnMut(&str) -> Bytes,
+) -> Result<Vec<Programme>, String> {
+    fetch_guide(source, channel, "12", get)
+}
+
+/// Match the app's XtreamGuide.defaultShortLimit when the full table is absent.
+pub fn channel_guide_with(
+    source: &Source,
+    channel: &Item,
+    get: impl FnMut(&str) -> Bytes,
+) -> Result<Vec<Programme>, String> {
+    fetch_guide(source, channel, "24", get)
+}
+
+fn fetch_guide(
+    source: &Source,
+    channel: &Item,
+    limit: &str,
     mut get: impl FnMut(&str) -> Bytes,
 ) -> Result<Vec<Programme>, String> {
     let login = Login::new(source)?;
@@ -702,11 +744,8 @@ pub fn channel_programmes_with(
         .strip_prefix(&format!("{}:live:", login.scope))
         .filter(|s| !s.is_empty() && channel.kind == Kind::Live)
         .ok_or("Chaîne invalide pour cette source.")?;
-    let tz = channel
-        .catchup
-        .as_ref()
-        .and_then(|c| c.timezone.parse().ok())
-        .unwrap_or(chrono_tz::UTC);
+    let tz = guide::ProviderZone::parse(channel.schedule_zone())
+        .unwrap_or(guide::ProviderZone::Named(chrono_tz::UTC));
     let full = login
         .request(&mut get, "get_simple_data_table", &[("stream_id", stream)])
         .and_then(|data| parse_xtream_guide_in(&data, Some(tz)));
@@ -721,7 +760,7 @@ pub fn channel_programmes_with(
         .request(
             &mut get,
             "get_short_epg",
-            &[("stream_id", stream), ("limit", "12")],
+            &[("stream_id", stream), ("limit", limit)],
         )
         .and_then(|data| parse_xtream_guide_in(&data, Some(tz)));
     match (full, short) {

@@ -54,9 +54,22 @@ fn main() -> io::Result<()> {
         .args([
             "rustc", "--bin", "dock-tv", "--locked", "-j", "2", "--target", arch,
         ]);
-    if !sim {
+    // Cross-target Cargo builds can otherwise hold the host workspace lock.
+    // The optional isolated profile inherits the exact release settings.
+    let profile = if sim {
+        "debug"
+    } else if env::args().nth(2).as_deref() == Some("--dist") {
+        cargo.args([
+            "--profile",
+            "tvosdist",
+            "--config",
+            r#"profile.tvosdist.inherits="release""#,
+        ]);
+        "tvosdist"
+    } else {
         cargo.arg("--release");
-    }
+        "release"
+    };
     cargo.args([
         "--",
         "-C",
@@ -88,10 +101,7 @@ fn main() -> io::Result<()> {
     }
     run(&mut cargo)?;
     fs::copy(
-        target
-            .join(arch)
-            .join(if sim { "debug" } else { "release" })
-            .join("dock-tv"),
+        target.join(arch).join(profile).join("dock-tv"),
         bundle.join("dock-tv"),
     )?;
     for f in [

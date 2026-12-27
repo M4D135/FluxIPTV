@@ -4,6 +4,9 @@ use presentation::{destination, space};
 #[derive(Default)]
 pub struct Layout {
     pub custom: bool,
+    pub space: usize,
+    pub picture: Option<&'static str>,
+    pub wall_second: i64,
     pub case_scene: Option<inspector::Display>,
     pub inline: Option<player::Preview>,
     pub countdown: Option<Obj>,
@@ -156,6 +159,7 @@ impl Tv {
         }
     }
     pub fn tick_desktop(&mut self) {
+        self.slide_tick();
         if let Some(art) = self.layout.art {
             self.layout.ink.update(art, &self.layout.headline, false);
         }
@@ -270,6 +274,8 @@ impl Tv {
         };
         v!(self.banner,"setText:",Obj=>if tag>=500{string(&heading)}else{ui(&heading)});
         v!(self.subhead,"setText:",Obj=>if tag>=500{string(&subtitle)}else{ui(&subtitle)});
+        self.layout.space = space(tag);
+        self.layout.picture = self.background_name(space(tag), now());
         v!(self.wall,"setImage:",Obj=>self.background(space(tag)));
         if let Some(label) = self.layout.summary {
             v!(label,"setText:",Obj=>ui(caption));
@@ -432,7 +438,7 @@ impl Tv {
         };
         self.layout.plate = Some(plate);
         if skin.0 != "Sans fond" {
-            let bar = glass(
+            let bar = chrome(
                 c,
                 plate,
                 if home { 0x150f12 } else { 0x142130 },

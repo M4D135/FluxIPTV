@@ -108,6 +108,41 @@ impl Tv {
         THEMES[n % THEMES.len()]
     }
     pub fn background(&self, which: usize) -> Obj {
+        self.background_name(which, now())
+            .map_or(NIL, |name| asset(&format!("Backdrops/{name}.jpg")))
+    }
+    pub fn slide_tick(&mut self) {
+        let t = now();
+        if self.wall.is_null()
+            || self.layout.wall_second == t
+            || self.player.is_some()
+            || self.desk.screen == Panel::Studio && !self.desk.studio.full
+            || send!(o!(class("UIApplication"),"sharedApplication"),"applicationState";isize) != 0
+        {
+            return;
+        }
+        self.layout.wall_second = t;
+        let space = self.layout.space;
+        let Some(plan) = self.library.settings.plan(space) else {
+            return;
+        };
+        let picture = self.background_name(space, t);
+        if picture == self.layout.picture {
+            return;
+        }
+        if !plan.cut && !is_hd() && !unsafe { UIAccessibilityIsReduceMotionEnabled() } {
+            let fade = o!(class("CATransition"), "animation");
+            v!(fade,"setType:",Obj=>string("fade"));
+            v!(fade,"setDuration:",f64=>1.4);
+            v!(o!(self.wall,"layer"),"addAnimation:forKey:",Obj=>fade,Obj=>string("slideshow"));
+        }
+        self.layout.picture = picture;
+        v!(self.wall,"setImage:",Obj=>self.background(space));
+    }
+    pub fn background_name(&self, which: usize, t: i64) -> Option<&'static str> {
+        if let Some(plan) = self.library.settings.plan(which) {
+            return plan.picture(which, t);
+        }
         let scenes = SCENES[which % 7];
         let s = &self.library.settings;
         let n = s
@@ -117,9 +152,9 @@ impl Tv {
             .unwrap_or(s.backdrop)
             % (scenes.len() + 1);
         if n == scenes.len() {
-            return NIL;
+            return None;
         }
-        asset(&format!("Backdrops/{}.jpg", scenes[n]))
+        Some(scenes[n])
     }
     pub fn draw(&mut self, tag: isize) {
         let host = o!(self.root, "view");
@@ -142,6 +177,8 @@ impl Tv {
         let scene = self.scene();
         let themed = self.theme();
         v!(c,"setBackgroundColor:",Obj=>color(themed.1));
+        self.layout.space = scene;
+        self.layout.picture = self.background_name(scene, now());
         self.wall = image(c, bounds, self.background(scene), false);
         let home = self.desk.screen == Panel::Home;
         let form = matches!(
@@ -168,7 +205,11 @@ impl Tv {
                 bounds,
                 0x061021,
                 if self.desk.screen == Panel::Studio {
-                    0.51
+                    if self.desk.studio.advanced {
+                        0.51
+                    } else {
+                        0.
+                    }
                 } else {
                     0.68
                 },
@@ -217,7 +258,8 @@ impl Tv {
                     | Panel::Case
                     | Panel::Settings
                     | Panel::Guide
-            ) {
+            ) && (self.desk.screen != Panel::Studio || self.desk.studio.advanced)
+            {
                 self.header();
             }
             match self.desk.screen {

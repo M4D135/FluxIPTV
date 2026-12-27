@@ -203,6 +203,9 @@ impl Tv {
         if self.desk.screen == Panel::Home {
             self.update_home(tag)
         }
+        if self.desk.screen == Panel::Studio && !self.desk.studio.advanced {
+            self.studio_focus(tag);
+        }
         if self.layout.custom {
             self.highlight();
             return;

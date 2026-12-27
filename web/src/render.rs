@@ -459,27 +459,9 @@ impl App {
         match it.kind {
             Kind::Live => {
                 self.play_selected(false);
-                if self.xml_due() && self.guide_task.is_none() {
-                    self.load_guide(h.guide.clone(), None);
-                }
-                if self.channel_due(i) && xtream {
-                    self.detail_note = "Guide en cours…".into();
-                    spawn_local(async move {
-                        let data = provider::epg(&h.source, &it, &c).await;
-                        update(|a| {
-                            if a.selected != Some(i) || a.detail_task.as_ref() != Some(&c) {
-                                return;
-                            }
-                            match data {
-                                Ok(v) => {
-                                    a.cache_channel(i, v);
-                                    a.detail_note.clear()
-                                }
-                                Err(e) => a.detail_note = e,
-                            }
-                            a.draw_detail()
-                        });
-                    });
+                self.ensure_guide();
+                if self.guide_task.is_none() {
+                    self.load_selected_guide();
                 }
             }
             Kind::Series => {
@@ -731,6 +713,46 @@ impl App {
             });
         });
     }
+    // A configured XMLTV schedule has priority. Ask the channel endpoint
+    // only after it becomes clear the selected channel is missing.
+    fn load_selected_guide(&mut self) {
+        let Some(i) = self
+            .selected
+            .filter(|&i| self.visible(i) && self.list.items[i].kind == Kind::Live)
+        else {
+            return;
+        };
+        let Some(source @ Source::Xtream { .. }) = self.head.as_ref().map(|h| h.source.clone())
+        else {
+            return;
+        };
+        let Some(c) = self.detail_task.clone() else {
+            return;
+        };
+        if !self.channel_due(i) {
+            self.detail_note = if self.programmes(i).is_empty() {
+                self.channel_failure(i)
+            } else {
+                String::new()
+            };
+            return;
+        }
+        let it = self.list.items[i].clone();
+        self.detail_note = tr("Guide en cours…");
+        spawn_local(async move {
+            let data = provider::epg(&source, &it, &c).await;
+            update(|a| {
+                if a.selected != Some(i) || a.detail_task.as_ref() != Some(&c) {
+                    return;
+                }
+                a.cache_channel(i, data);
+                a.detail_note = a.channel_failure(i);
+                a.draw_detail();
+                a.grid_redraw();
+                a.refresh_query();
+            });
+        });
+    }
     pub fn load_guide(&mut self, url: Option<String>, file: Option<web_sys::File>) {
         cancel(&mut self.guide_task);
         let c = ctrl();
@@ -739,13 +761,14 @@ impl App {
             self.detail_note = "Chargement du guide…".into();
         }
         let url = if file.is_some() { None } else { url };
+        let english = self.language() == "en";
         spawn_local(async move {
-            let result = if let Some(f) = file {
+            let result = if let Some(f) = file.clone() {
                 provider::file(f, provider::MAX_LIST)
                     .await
-                    .and_then(|data| dock_core::parse_xmltv(&data))
+                    .and_then(|data| dock_core::parse_xmltv_language(&data, english))
             } else if let Some(s) = &url {
-                provider::guide(s, &c).await
+                provider::guide(s, &c, english).await
             } else {
                 Err("Aucun guide associé.".into())
             };
@@ -757,6 +780,9 @@ impl App {
                 match result {
                     Ok(g) => {
                         a.epg_loaded = true;
+                        a.guide_file = file;
+                        a.guide_english = english;
+                        a.guide_error = false;
                         a.guide_expires = url.as_ref().map(|_| now() + 3_600_000);
                         a.guide = g;
                         a.guide_day.clear();
@@ -778,14 +804,28 @@ impl App {
                         a.render()
                     }
                     Err(e) => {
+                        if url.is_some()
+                            && url.as_ref() == a.head.as_ref().and_then(|h| h.guide.as_ref())
+                        {
+                            a.guide_error = true;
+                            a.guide_english = english;
+                            a.guide_expires = Some(now() + 60_000);
+                            if e.contains("HTTP 429") {
+                                a.guide_limit.throttle(now());
+                            }
+                        }
                         status(&e);
                         if a.item().is_some_and(|it| it.kind == Kind::Live) {
                             a.detail_note = e
                         }
                     }
                 }
-                a.grid_redraw();
-                a.grid_fetch();
+                if shown("guide-grid") {
+                    a.grid_redraw();
+                    a.grid_fetch();
+                } else {
+                    a.load_selected_guide();
+                }
                 a.refresh_query();
                 a.draw_detail()
             });
@@ -798,7 +838,7 @@ impl App {
         }
         self.channel_guide
             .get(&i)
-            .map(|(_, rows)| rows.as_slice())
+            .map(|listing| listing.events.as_slice())
             .unwrap_or_default()
     }
     pub fn replay(&self, i: usize, p: &Programme) -> Option<String> {

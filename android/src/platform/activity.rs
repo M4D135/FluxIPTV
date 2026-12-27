@@ -43,6 +43,10 @@ unsafe extern "C" fn on_input(_: i32, _: i32, data: *mut c_void) -> i32 {
         if AInputQueue_preDispatchEvent(queue, event) != 0 {
             continue;
         }
+        if (*(*a).instance.cast::<App>()).inactive {
+            AInputQueue_finishEvent(queue, event, 0);
+            continue;
+        }
         let mut handled = false;
         if AInputEvent_getType(event) == AINPUT_EVENT_TYPE_KEY as i32 {
             let code = AKeyEvent_getKeyCode(event);
@@ -114,10 +118,17 @@ unsafe extern "C" fn on_input(_: i32, _: i32, data: *mut c_void) -> i32 {
                     handled = true;
                     dispatch(a, |app, env| {
                         if app.bind_key.is_some() {
-                            Ok(())
-                        } else {
-                            app.key(env, key, true)
+                            return Ok(());
                         }
+                        let key = if let Some(grid) = app.grid.as_mut() {
+                            let Some(key) = grid.wheel(key, Instant::now()) else {
+                                return Ok(());
+                            };
+                            key
+                        } else {
+                            key
+                        };
+                        app.key(env, key, true)
                     });
                 }
             } else if handled {
@@ -140,13 +151,23 @@ unsafe extern "C" fn on_input(_: i32, _: i32, data: *mut c_void) -> i32 {
                         remote::Gesture::Swipe(k) => k,
                         remote::Gesture::Tap(x, y, long) => {
                             if let Some(grid) = app.grid.as_mut() {
-                                let Some(key) =
-                                    grid.touch(&app.browser, &app.guide, epoch() as i64, x, y)
-                                else {
+                                let Some(key) = grid.touch(
+                                    &app.browser,
+                                    &app.guide,
+                                    epoch() as i64,
+                                    x,
+                                    y,
+                                    (
+                                        width / app.view.density,
+                                        crate::locale::english(app.house.current.settings.language),
+                                    ),
+                                ) else {
                                     return Ok(());
                                 };
-                                return app
-                                    .grid_key(env, if long && key == 23 { 186 } else { key });
+                                let details = long
+                                    && matches!(grid.focus, crate::epg::grid::Focus::Row(_))
+                                    && key == 23;
+                                return app.grid_key(env, if details { 186 } else { key });
                             }
                             let content =
                                 app.menu.is_empty() && app.waiting.is_none() && app.entry.is_none();
@@ -239,19 +260,22 @@ unsafe extern "C" fn tick(fd: i32, _: i32, data: *mut c_void) -> i32 {
 }
 unsafe extern "C" fn pause(a: *mut ANativeActivity) {
     dispatch(a, |app, env| {
+        app.inactive = true;
+        app.set_timer(false);
+        app.held = false;
         app.touch = Default::default();
         app.bind_key = None;
         app.images.cancel();
         if app.preview.take(None) == Take::Release {
             app.release(env)?;
         }
-        app.set_timer(false);
         // Save the last highlighted tile on suspension, without writing the
         // profile file on every arrow repeat.
         app.save();
         if app.play.is_some() {
             app.release(env)?;
             app.suspended = true;
+            app.grid = None;
             app.menu.clear();
             if let Some(p) = &mut app.play {
                 p.paused = true;
@@ -263,6 +287,8 @@ unsafe extern "C" fn pause(a: *mut ANativeActivity) {
 }
 unsafe extern "C" fn resume(a: *mut ANativeActivity) {
     dispatch(a, |app, env| {
+        app.inactive = false;
+        app.poll_loaded(env)?;
         app.timer_mode();
         app.draw(env)
     });
@@ -380,7 +406,8 @@ pub unsafe extern "C" fn ANativeActivity_onCreate(
             env.exception_clear()?;
         }
         if let Some(slot) = app.house.slot {
-            if cache::start_restore(&app.dir, slot).is_ok() {
+            if let Ok(marker) = cache::RestoreMarker::automatic(&app.dir, slot) {
+                app.restoring = Some(marker);
                 app.restore(env, slot, false)?;
             } else {
                 app.note =

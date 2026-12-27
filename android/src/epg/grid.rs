@@ -2,7 +2,10 @@
 //! not nine catalogue items. Grid actions never bypass the profile filter.
 use super::{Cache, Item, Kind, Programme};
 use crate::browse::Browser;
-use std::collections::BTreeSet;
+use std::{
+    collections::BTreeSet,
+    time::{Duration, Instant},
+};
 
 const PAGE: usize = 9;
 const HOUR: i64 = 3600;
@@ -56,6 +59,8 @@ pub struct Grid {
     pub days: [i64; 8],
     pub start: i64,
     pub failed: BTreeSet<usize>,
+    pub archive: Option<Box<super::archive::Archive>>,
+    last_wheel: Option<Instant>,
 }
 impl Grid {
     pub fn new(browser: &Browser, now: i64, days: [i64; 8]) -> Option<Self> {
@@ -77,6 +82,8 @@ impl Grid {
             focus: Focus::Row(0),
             start: Self::now(now),
             failed: Default::default(),
+            archive: None,
+            last_wheel: None,
         })
     }
     fn now(now: i64) -> i64 {
@@ -100,6 +107,12 @@ impl Grid {
             .get(*b.matches.get(*self.channels.get(slot)?)?)
     }
     pub fn pending(&self, b: &Browser, g: &Cache, now: i64) -> Option<usize> {
+        if let Some(detail) = &self.archive {
+            return (detail.list.is_none()
+                && !self.failed.contains(&self.slot)
+                && g.rows(&detail.channel, now, true).is_none())
+            .then_some(self.slot);
+        }
         std::iter::once(self.slot)
             .chain(self.first()..self.last())
             .find(|&slot| {
@@ -108,6 +121,25 @@ impl Grid {
                         .item(b, slot)
                         .is_some_and(|it| g.rows(it, now, true).is_none())
             })
+    }
+    pub fn details(&mut self, b: &Browser, g: &Cache, playing: &Item, now: i64, from_player: bool) {
+        let Some(channel) = self.item(b, self.slot) else {
+            return;
+        };
+        let stamp = match self.focus {
+            Focus::Row(n) if n > 0 => {
+                cells(g.rows(channel, now, false).unwrap_or_default(), self.start)
+                    .nth(n - 1)
+                    .map(|c| c.row.start)
+            }
+            _ => None,
+        };
+        self.archive = Some(Box::new(super::archive::Archive::new(
+            channel.clone(),
+            playing,
+            from_player,
+            stamp,
+        )));
     }
     fn shift(&mut self, hours: i64) {
         self.start = (self.start + hours * HOUR).clamp(self.days[0], self.days[7] - HOUR);
@@ -119,27 +151,93 @@ impl Grid {
             self.slot -= PAGE
         }
     }
-    /// Normalized 16:9 touch positions. Do not let a tap through to the
-    /// channel grid underneath the open dialog.
-    pub fn touch(&mut self, b: &Browser, g: &Cache, now: i64, x: f32, y: f32) -> Option<i32> {
-        if !(0.04..=0.96).contains(&x) || !(0.05..=0.95).contains(&y) {
+    /// Vertical wheel gestures page by nine channels just like the original
+    /// guide. Never reinterpret physical D-pad arrows as wheel events.
+    pub fn wheel(&mut self, arrow: i32, now: Instant) -> Option<i32> {
+        if !matches!(arrow, 19 | 20) {
+            return Some(arrow);
+        }
+        if self
+            .last_wheel
+            .is_some_and(|last| now.saturating_duration_since(last) <= Duration::from_millis(240))
+        {
             return None;
         }
+        self.last_wheel = Some(now);
+        Some(if arrow == 19 { 92 } else { 93 })
+    }
+    pub fn enabled(&self, n: usize) -> bool {
+        match n {
+            1 => self.start > self.days[0],
+            3 => self.start < self.days[7] - HOUR,
+            _ => true,
+        }
+    }
+
+    /// The local WebView has no scripts or input. Mirror the dialog's
+    /// min(94vw,1650px) width, padding and 18% channel column in CSS pixels.
+    pub fn touch(
+        &mut self,
+        b: &Browser,
+        g: &Cache,
+        now: i64,
+        x: f32,
+        y: f32,
+        viewport: (f32, bool),
+    ) -> Option<i32> {
+        if let Some(detail) = &mut self.archive {
+            return detail.touch(x, y);
+        }
+        let (width, english) = viewport;
+        let inset = (0.03 * width).max((width - 1650.) / 2.) + (width * 0.017).clamp(12., 32.) + 1.;
+        let left = inset / width;
+        let right = 1. - left;
+        if !(left..=right).contains(&x) || !(0.05..=0.95).contains(&y) {
+            return None;
+        }
+        let em = 0.0112;
         if y < 0.121 {
-            let n = if x < 0.085 {
+            let n = if x < left + 0.038 {
                 0
-            } else if x < 0.855 {
+            } else if x < right - 0.098 {
                 return None;
-            } else if x < 0.887 {
+            } else if x < right - 0.064 {
                 1
-            } else if x < 0.919 {
+            } else if x < right - 0.031 {
                 2
             } else {
                 3
             };
+            if !self.enabled(n) {
+                return None;
+            }
             self.focus = Focus::Header(n);
             return Some(23);
         }
+        if (0.132..0.185).contains(&y) {
+            // Advance widths in em for the localized day labels. Include
+            // the gap between adjacent buttons in their touch targets.
+            let mut end = left;
+            for day in 0..7 {
+                let weekday =
+                    ((self.days[day] + 12 * HOUR).div_euclid(86400) + 4).rem_euclid(7) as usize;
+                let label = match (day, english) {
+                    (0, false) => 5.0,
+                    (0, true) => 2.9,
+                    (1, false) => 3.0,
+                    (1, true) => 4.4,
+                    (_, false) => [4.55, 2.4, 2.5, 4., 2.3, 4., 3.3][weekday],
+                    (_, true) => [3.4, 3.55, 3.85, 5.25, 4.2, 2.8, 4.1][weekday],
+                };
+                end += (label + 2.35) * em + 5. / width;
+                if x < end {
+                    self.focus = Focus::Day(day);
+                    return Some(23);
+                }
+            }
+            return None;
+        }
+        let x = 0.048 + (x - left) * 0.904 / (right - left);
         if y > 0.88 {
             return if x < 0.2 {
                 Some(92)
@@ -222,7 +320,17 @@ impl Grid {
                     }
                 };
                 focus = match focus {
-                    Header(n) => Header(offset(n, 3)),
+                    Header(n) => {
+                        let adjacent = offset(n, 3);
+                        let skip = offset(adjacent, 3);
+                        Header(if self.enabled(adjacent) {
+                            adjacent
+                        } else if self.enabled(skip) {
+                            skip
+                        } else {
+                            n
+                        })
+                    }
                     Day(n) => Day(offset(n, 6)),
                     Row(0) if left => Day(self.day()),
                     Row(n) if !left && n >= count => {
@@ -259,6 +367,9 @@ impl Grid {
                 }
             },
             _ => {}
+        }
+        if matches!(focus,Header(n) if !self.enabled(n)) {
+            focus = Header(2);
         }
         self.focus = focus;
         Action::Draw

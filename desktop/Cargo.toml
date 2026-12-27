@@ -1,6 +1,6 @@
 [package]
 name = "dock-iptv"
-version = "0.2.7"
+version = "0.2.8"
 edition = "2021"
 publish = false
 
@@ -23,7 +23,7 @@ flate2="1"
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework="3"
 objc2-app-kit={version="0.2.2",default-features=false,features=["std","NSBitmapImageRep","NSImage","NSImageRep","NSFontDescriptor"]}
-objc2-foundation={version="0.2.2", features=["NSGeometry"]}
+objc2-foundation={version="0.2.2", features=["NSGeometry","NSData"]}
 objc2="0.5.3"
 raw-window-handle="0.6.2"
 [target.'cfg(windows)'.dependencies]

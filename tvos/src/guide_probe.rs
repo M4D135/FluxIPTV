@@ -1,7 +1,7 @@
 //! Offline tvOS simulator fixture. Parse actual API formats and exercise the
 //! guide actions with native focus. Playback always uses the local test MOV.
 use super::*;
-use dock_core::{channel_programmes_with, load_with, parse_xmltv};
+use dock_core::{channel_guide_with, load_with, parse_xmltv};
 use serde_json::json;
 
 const SHOWS: [[&str; 4]; 7] = [
@@ -134,13 +134,14 @@ impl Tv {
             }
             if xtream {
                 let mut count = 0;
-                let rows = channel_programmes_with(&s, item, |url| {
+                let rows = channel_guide_with(&s, item, |url| {
                     count += 1;
                     let reply = if count == 1 {
                         assert!(url.contains("action=get_simple_data_table"));
                         json!({"epg_listings":[]})
                     } else {
                         assert!(url.contains("action=get_short_epg"));
+                        assert!(url.contains("limit=24"));
                         json!({"epg_listings":list})
                     };
                     Ok((url.into(), serde_json::to_vec(&reply).unwrap()))
@@ -149,7 +150,7 @@ impl Tv {
                 assert_eq!(count, 2);
                 if i == 0 {
                     let mut attempts = 0;
-                    let result = channel_programmes_with(&s, item, |url| {
+                    let result = channel_guide_with(&s, item, |url| {
                         assert!(url.contains("action=get_simple_data_table"));
                         attempts += 1;
                         Err("HTTP 429".into())

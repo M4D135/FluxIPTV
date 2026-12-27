@@ -5,11 +5,13 @@ pub mod catalog_cache;
 pub mod cinema_info;
 pub mod editions;
 pub mod epg;
+pub mod epg_cursor;
 pub mod language;
 pub mod live;
 pub mod quality;
 pub mod selection_ink;
 pub mod sleep;
+pub mod slides;
 pub mod transport;
 pub mod transport_bar;
 use dock_core::{Catalog, Item, Kind};
@@ -227,6 +229,7 @@ pub struct Options {
     pub search_history: Vec<String>,
     pub custom_themes: BTreeMap<usize, usize>,
     pub custom_backdrops: BTreeMap<usize, usize>,
+    pub slides: BTreeMap<usize, slides::Plan>,
 }
 impl Default for Options {
     fn default() -> Self {
@@ -280,6 +283,7 @@ impl Default for Options {
             search_history: vec![],
             custom_themes: Default::default(),
             custom_backdrops: Default::default(),
+            slides: Default::default(),
         }
     }
 }

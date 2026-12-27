@@ -105,42 +105,7 @@ pub fn cursor(rows: &[Programme], at: i64) -> usize {
 /// Last-starting entry takes priority on overlapping provider schedules.
 /// All spans are clipped to the time axis, with half-open end dates.
 pub fn spans(rows: &[Programme], start: i64) -> Vec<(usize, i64, i64)> {
-    let end = start.saturating_add(WINDOW);
-    // Split around shorter nested entries, then restore the long entry.
-    // The highest active index is the most recently started programme.
-    let mut edges = Vec::new();
-    for (n, p) in rows.iter().enumerate().take_while(|(_, p)| p.start < end) {
-        let left = p.start.max(start);
-        let right = p.end.min(end);
-        if left < right {
-            edges.extend([(left, true, n), (right, false, n)]);
-        }
-    }
-    edges.sort_unstable();
-    let mut result: Vec<(usize, i64, i64)> = Vec::new();
-    let mut active = std::collections::BTreeSet::new();
-    let mut last = start;
-    for (at, opening, n) in edges {
-        if at > last {
-            if let Some(&top) = active.last() {
-                if let Some(entry) = result
-                    .last_mut()
-                    .filter(|entry| entry.0 == top && entry.2 == last)
-                {
-                    entry.2 = at;
-                } else {
-                    result.push((top, last, at));
-                }
-            }
-        }
-        if opening {
-            active.insert(n);
-        } else {
-            active.remove(&n);
-        }
-        last = at;
-    }
-    result
+    dock_core::programme_spans(rows, start, WINDOW)
 }
 /// Keep the same bounded programme search as the native TV guide.
 pub const SEARCH_CHANNELS: usize = 80;

@@ -14,6 +14,8 @@ mod live;
 mod login;
 mod magnifier;
 mod multitrack;
+#[cfg(target_os = "macos")]
+mod original;
 mod personal;
 mod player_ui;
 mod preview;
@@ -263,8 +265,12 @@ impl Dock {
             s.visuals.window_fill = INK;
         });
         let transient = cfg!(test)
-            || std::env::args()
-                .any(|a| matches!(a.as_str(), "--demo" | "--preview" | "--verify-embed"));
+            || std::env::args().any(|a| {
+                matches!(
+                    a.as_str(),
+                    "--demo" | "--preview" | "--verify-embed" | "--verify-original-epg"
+                )
+            });
         let loaded = if transient {
             Ok(Default::default())
         } else {
@@ -309,6 +315,13 @@ impl Dock {
             ..Default::default()
         };
         ctx.set_zoom_factor(d.desk.person.scale.clamp(100, 160) as f32 / 100.);
+        #[cfg(target_os = "macos")]
+        if std::env::args().nth(1).as_deref() == Some("--verify-original-epg") {
+            d.desk.home.auto_preview = false;
+            d.desk.person.still = true;
+            d.desk.preview_path = std::env::args_os().nth(2).map(PathBuf::from);
+            return d;
+        }
         if !cfg!(test) && transient {
             if std::env::args().nth(1).as_deref() == Some("--preview") {
                 if let Some(mode @ ("studio" | "fonds")) = std::env::args().nth(4).as_deref() {
@@ -1063,6 +1076,8 @@ impl Dock {
                 self.loading_form = false
             }
         });
+        #[cfg(target_os = "macos")]
+        self.original_source_button(ui);
         ui.add_space(18.);
         ui.separator();
         ui.add_space(10.);
@@ -1589,12 +1604,14 @@ impl Dock {
                             .map(String::as_str)
                             .unwrap_or_default()
                     };
+                    let role_font = egui::FontId::proportional(20. * u);
+                    let card_width = 148. * u;
                     let role_lines = p
                         .layout(
                             role.into(),
-                            egui::FontId::proportional(19. * u),
+                            role_font.clone(),
                             Color::LIGHT_GRAY,
-                            145. * u,
+                            card_width,
                         )
                         .rows
                         .len();
@@ -1639,9 +1656,10 @@ impl Dock {
                     let mut top = r.left_bottom() + egui::vec2(0., 6. * u);
                     for (line, font, c) in [
                         (*name, chrome::bold(19. * u), Color::WHITE),
-                        (role, egui::FontId::proportional(19. * u), Color::LIGHT_GRAY),
+                        (role, role_font, Color::LIGHT_GRAY),
                     ] {
-                        let mut job = egui::text::LayoutJob::simple(line.into(), font, c, 145. * u);
+                        let mut job =
+                            egui::text::LayoutJob::simple(line.into(), font, c, card_width);
                         job.wrap.max_rows = 2;
                         let g = p.layout_job(job);
                         let dy = g.size().y + 4. * u;
@@ -1763,19 +1781,11 @@ impl Dock {
         let s = self.session.as_mut().unwrap();
         let ended = s.update(ctx, &self.lib);
         if !s.tracks_applied && s.stats.0 >= 5 {
-            let choices = self
-                .desk
-                .person
-                .tracks
-                .get(&s.item.id)
-                .copied()
-                .unwrap_or_default();
-            for (sub, chosen, lang) in [
-                (false, choices.0, &self.desk.person.audio),
-                (true, choices.1, &self.desk.person.sub),
-            ] {
+            for sub in [false, true] {
                 let tracks = s.player.tracks(sub);
-                if let Some(id) = session::preferred_track(&tracks, chosen, lang) {
+                if let Some(id) =
+                    session::playback_track(&tracks, &self.desk.person, &s.item.id, sub)
+                {
                     s.player.select(sub, id)
                 }
             }
@@ -2447,6 +2457,19 @@ fn main() -> eframe::Result {
         }
         return Ok(());
     }
+    #[cfg(target_os = "macos")]
+    let check = if std::env::args().nth(1).as_deref() == Some("--verify-original-epg") {
+        match original::verify() {
+            Ok(data) if std::env::args_os().nth(2).is_some() => Some(data),
+            Ok(_) => return Ok(()),
+            Err(error) => {
+                eprintln!("{error}");
+                std::process::exit(1);
+            }
+        }
+    } else {
+        None
+    };
     let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png"))
         .expect("Icône intégrée");
     let opts = eframe::NativeOptions {
@@ -2455,7 +2478,7 @@ fn main() -> eframe::Result {
             .with_title("Dock IPTV")
             .with_active(!matches!(
                 std::env::args().nth(1).as_deref(),
-                Some("--preview" | "--verify-embed")
+                Some("--preview" | "--verify-embed" | "--verify-original-epg")
             ))
             .with_inner_size(if cfg!(target_os = "macos") {
                 [1440., 900.]
@@ -2468,7 +2491,20 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "Dock IPTV Rust",
         opts,
-        Box::new(|cc| Ok(Box::new(Dock::new(&cc.egui_ctx)))),
+        Box::new(move |cc| {
+            let dock = Dock::new(&cc.egui_ctx);
+            #[cfg(target_os = "macos")]
+            if let Some((catalog, guide)) = check {
+                let mut live = dock;
+                live.desk.index(&catalog);
+                live.catalog = catalog;
+                live.guide = Some(guide);
+                live.go(7);
+                live.loading_form = false;
+                return Ok(Box::new(live));
+            }
+            Ok(Box::new(dock))
+        }),
     )
 }
 

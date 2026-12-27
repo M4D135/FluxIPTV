@@ -33,7 +33,7 @@ impl View {
         }
         self.preview_alpha(env, if cell.is_some() { 0. } else { 1. })
     }
-    fn preview_alpha(&self, env: &mut JNIEnv, a: f32) -> Result<()> {
+    pub(super) fn preview_alpha(&self, env: &mut JNIEnv, a: f32) -> Result<()> {
         for v in [&self.floating.video, &self.floating.sub] {
             env.call_method(v, "setAlpha", "(F)V", &[a.into()])?;
         }

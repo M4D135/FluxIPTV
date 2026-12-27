@@ -1,7 +1,7 @@
 //! Browser transport for dock-core. All URLs are produced by the shared core.
 use crate::{status, window};
 use dock_core::{
-    channel_programmes_with, episodes_with, load_with, movie_info_with, parse_xmltv, Catalog,
+    channel_guide_with, episodes_with, load_with, movie_info_with, parse_xmltv_language, Catalog,
     Guide, Item, Kind, MovieInfo, Programme, Source,
 };
 use js_sys::{Reflect, Uint8Array};
@@ -223,7 +223,68 @@ pub fn parts(source: &Source, account: &[u8]) -> Result<Vec<String>, String> {
     Ok(parts)
 }
 
-pub async fn catalogue(source: &Source, ctrl: &AbortController) -> Result<(Catalog, bool), String> {
+const SECTIONS: [Kind; 3] = [Kind::Live, Kind::Movie, Kind::Series];
+
+#[derive(Default)]
+pub struct Sections {
+    failed: [bool; 3],
+    large: [bool; 3],
+}
+impl Sections {
+    fn record(&mut self, i: usize, reply: &Reply) {
+        let n = i / 2;
+        match reply {
+            // Validate small responses, which include [] and error envelopes.
+            // Avoid parsing large catalogues twice. If a large stream array
+            // produces no usable items it must not replace a cached section.
+            Ok((_, body)) if i % 2 == 1 && body.len() > 65536 => self.large[n] = true,
+            Ok((_, body)) => self.failed[n] |= !dock_core::valid_xtream_rows(body),
+            Err(_) => self.failed[n] = true,
+        }
+    }
+    fn finish(&mut self, catalog: &Catalog) {
+        for (n, kind) in SECTIONS.into_iter().enumerate() {
+            if self.large[n] && !catalog.items.iter().any(|it| it.kind == kind) {
+                self.failed[n] = true;
+            }
+        }
+    }
+    pub fn partial(&self) -> bool {
+        self.failed.contains(&true)
+    }
+    pub fn retain_missing(&self, fresh: &mut Catalog, before: &Catalog) {
+        if !self.partial() {
+            return;
+        }
+        let mut rows = std::mem::take(&mut fresh.items).into_iter().peekable();
+        for (n, kind) in SECTIONS.into_iter().enumerate() {
+            let previous = before.items.iter().filter(|it| it.kind == kind);
+            let reuse = self.failed[n] && previous.clone().next().is_some();
+            if reuse {
+                fresh.items.extend(previous.cloned());
+            }
+            while let Some(row) = rows.next_if(|it| it.kind == kind) {
+                if !reuse {
+                    fresh.items.push(row);
+                }
+            }
+        }
+        fresh.items.extend(rows);
+    }
+}
+fn retry_categories(reply: &Reply) -> bool {
+    match reply {
+        Ok((_, body)) => !dock_core::valid_xtream_rows(body),
+        Err(error) => !["HTTP 521", "HTTP 429"]
+            .iter()
+            .any(|code| error.contains(code)),
+    }
+}
+
+pub async fn catalogue(
+    source: &Source,
+    ctrl: &AbortController,
+) -> Result<(Catalog, Sections), String> {
     let root = addresses(|get| load_with(source, get))?.remove(0);
     let limit = if matches!(source, Source::Xtream { .. }) {
         MAX_DETAIL
@@ -232,7 +293,7 @@ pub async fn catalogue(source: &Source, ctrl: &AbortController) -> Result<(Catal
     };
     let answer = fetch(&root, limit, ctrl).await?;
     let mut replies = BTreeMap::new();
-    let mut complete = true;
+    let mut sections = Sections::default();
     if matches!(source, Source::Xtream { .. }) {
         let urls = parts(source, &answer.1)?;
         let mut total = answer.1.len();
@@ -252,16 +313,29 @@ pub async fn catalogue(source: &Source, ctrl: &AbortController) -> Result<(Catal
                 .get(i)
                 .unwrap_or(&"Chargement…"),
             );
-            let reply = fetch(&url, MAX_LIST, ctrl).await;
+            let mut reply = fetch(&url, MAX_LIST, ctrl).await;
+            // Keep the original single 500 ms retry for failed country and
+            // category lists. Do not retry if the provider asks us to wait.
+            let retry = i % 2 == 0 && !ctrl.signal().aborted() && retry_categories(&reply);
+            if retry {
+                let (done, wait) = futures_channel::oneshot::channel();
+                crate::events::defer(
+                    move || {
+                        let _ = done.send(());
+                    },
+                    500,
+                );
+                let _ = wait.await;
+                reply = fetch(&url, MAX_LIST, ctrl).await;
+            }
             if let Ok((_, body)) = &reply {
                 total += body.len();
                 if total > 2 * MAX_LIST {
                     return Err(LIMIT.into());
                 }
             }
-            // Optional category endpoints may fail on otherwise valid accounts.
-            if i % 2 == 1 && reply.is_err() {
-                complete = false;
+            if retry || i % 2 == 1 || reply.is_err() {
+                sections.record(i, &reply);
             }
             replies.insert(url, reply);
         }
@@ -270,7 +344,10 @@ pub async fn catalogue(source: &Source, ctrl: &AbortController) -> Result<(Catal
     load_with(source, |url| {
         replies.remove(url).ok_or("Réponse manquante.")?
     })
-    .map(|catalog| (catalog, complete))
+    .map(|catalog| {
+        sections.finish(&catalog);
+        (catalog, sections)
+    })
 }
 pub async fn public_json(address: &str, c: &AbortController) -> Option<serde_json::Value> {
     let u = url::Url::parse(address).ok()?;
@@ -330,35 +407,32 @@ pub async fn epg(
     if it.kind != Kind::Live {
         return Ok(vec![]);
     }
-    let urls = addresses(|get| channel_programmes_with(source, it, get))?;
+    let urls = addresses(|get| channel_guide_with(source, it, get))?;
+    let mut replies = BTreeMap::new();
     for url in urls {
         if ctrl.signal().aborted() {
             break;
         }
-        // The core chooses whether to request its fallback, including HTTP
-        // throttling, and interprets local programme times in the source zone.
-        let mut reply = Some(fetch(&url, MAX_DETAIL, ctrl).await);
-        let mut fallback = false;
-        let guide = channel_programmes_with(source, it, |address| {
-            if address == url {
-                return reply.take().ok_or(INVALID)?;
-            }
-            fallback = reply.is_none();
-            Err(INVALID.into())
+        let reply = fetch(&url, MAX_DETAIL, ctrl).await;
+        replies.insert(url, reply);
+        // Replay the full response only if the core actually asks for the
+        // short guide. Keep the distinction between an empty guide, a 404
+        // on the optional endpoint and a provider asking us to slow down.
+        let mut missing = false;
+        let guide = channel_guide_with(source, it, |address| {
+            replies.get(address).cloned().unwrap_or_else(|| {
+                missing = true;
+                Err(INVALID.into())
+            })
         });
-        if let Ok(rows) = guide {
-            if !rows.is_empty() {
-                return Ok(rows);
-            }
-        }
-        if !fallback {
-            break;
+        if !missing {
+            return guide;
         }
     }
     Err("Guide de cette chaîne indisponible.".into())
 }
-pub async fn guide(url: &str, ctrl: &AbortController) -> Result<Guide, String> {
-    parse_xmltv(&fetch(url, MAX_LIST, ctrl).await?.1)
+pub async fn guide(url: &str, ctrl: &AbortController, english: bool) -> Result<Guide, String> {
+    parse_xmltv_language(&fetch(url, MAX_LIST, ctrl).await?.1, english)
 }
 
 pub async fn tmdb(
@@ -436,4 +510,45 @@ pub async fn tmdb(
         rating: data["vote_average"].as_f64().map(|n| n as f32),
         ..Default::default()
     })
+}
+
+#[test]
+fn refresh_keeps_unavailable_sections_but_accepts_valid_empty_ones() {
+    let item = |kind, title: &str| Item {
+        kind,
+        title: title.into(),
+        ..Default::default()
+    };
+    let previous = Catalog {
+        items: vec![
+            item(Kind::Live, "live"),
+            item(Kind::Movie, "film"),
+            item(Kind::Series, "old"),
+        ],
+        ..Default::default()
+    };
+    let mut fresh = Catalog {
+        items: vec![item(Kind::Series, "series")],
+        ..Default::default()
+    };
+    let mut sections = Sections::default();
+    sections.record(1, &Ok((String::new(), b"[{".to_vec())));
+    sections.record(3, &Ok((String::new(), b"[]".to_vec())));
+    sections.record(5, &Ok((String::new(), br#"[{"name":"series"}]"#.to_vec())));
+    assert!(sections.partial());
+    sections.retain_missing(&mut fresh, &previous);
+    assert_eq!(
+        fresh
+            .items
+            .iter()
+            .map(|it| it.title.as_str())
+            .collect::<Vec<_>>(),
+        ["live", "series"]
+    );
+    sections.record(4, &Err("HTTP 521".into()));
+    sections.retain_missing(&mut fresh, &previous);
+    assert_eq!(fresh.items[1].title, "old");
+    assert!(!retry_categories(&Err("HTTP 521".into())));
+    assert!(!retry_categories(&Err("HTTP 429".into())));
+    assert!(retry_categories(&Err("HTTP 502".into())));
 }

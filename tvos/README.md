@@ -1,8 +1,18 @@
 # Dock IPTV Rust pour tvOS
 
-Version de travail 0.2.7, build 10, pour tvOS 17 ou supérieur.
+Version de travail 0.2.8, build 11, pour tvOS 17 ou supérieur.
 
 Le code applicatif et l’outil d’assemblage sont en Rust. UIKit, SceneKit, AVKit, AVFoundation, Security et le décodeur tiers VLCKit sont appelés avec leur ABI native arm64. La version d’essai utilise son propre identifiant `com.m4d135.FluxIPTV.RustTV`. Elle ne lit pas le trousseau de la version historique.
+
+## Changements de la 0.2.8
+
+**Guide TV pendant la lecture.** Ouvrir les commandes du direct avec OK, choisir Guide TV, puis déplacer le focus entre les chaînes avec Haut et Bas, ou entre les programmes avec Gauche et Droite. La grille de sept chaînes sur deux heures reprend celle du catalogue. Lecture/pause passe de la grille aux commandes de date, de recherche et de rechargement. Le guide conserve le programme choisi à mesure que les autres chaînes se chargent. Au début d’une ligne, Gauche rejoint le nom de la chaîne. OK sur ce nom lance le direct. Sur une émission, OK affiche la fiche, puis les actions disponibles. Le rattrapage reste conditionné aux archives du fournisseur. Retour referme la fiche puis la grille. La touche Lecture/pause conserve sa fonction de lecture en dehors du guide.
+
+La recherche utilise le clavier du système et les programmes déjà chargés autour du créneau choisi. Naviguer et consulter les détails laisse le décodeur actif jusqu’à la confirmation du changement de chaîne ou du replay. Les chaînes visibles autorisées sont chargées une par une, avec priorité à la sélection. Les refus 429 suspendent les demandes automatiques. Le repli court Xtream demande 24 programmes. Les fichiers XMLTV multilingues utilisent la langue de l’interface à leur chargement.
+
+**Studio.** Dans Réglages, Apparence, choisir Essayer en plein écran. Les deux onglets donnent accès aux 26 fonds et aux 20 thèmes. Choisir Tous les écrans ou une destination. Le focus montre un fond, puis OK l’ajoute à la sélection ou le retire. Dans Ordre du diaporama, sélectionner une image, puis sa nouvelle place. Les cinq intervalles vont de 15 secondes à 15 minutes. Le choix au hasard reprend le mélange déterministe de la version Swift. La coupe reste active sur Apple TV HD ou avec Réduire les animations. Le mode Automatique reste disponible. Les anciens profils gardent leur réglage de fond avant la première personnalisation. Le bouton Réglages donne accès aux commandes complémentaires du dock.
+
+Les panneaux du catalogue, des réglages et du dock utilisent le verre natif quand le système le propose à partir de la deuxième Apple TV 4K. Sur les autres modèles ou quand la transparence est réduite, les matériaux de repli restent disponibles.
 
 ## Changements de la 0.2.7
 
@@ -36,6 +46,8 @@ rustc --edition 2021 package.rs -o ../build/tvos/package
 ../build/tvos/package sim
 ../build/tvos/package device
 ```
+
+Quand une autre cible monopolise le profil Cargo partagé, la commande `../build/tvos/package device --dist` utilise le profil `tvosdist`, qui hérite de `release` dans le même dossier de construction. Choisir une seule des deux commandes pour le matériel.
 
 Le simulateur reçoit une app signée ad hoc. L’archive pour matériel réel est `../build/tvos/appletvos/Dock-IPTV-Rust-tvOS.ipa`, pour tvOS 17 ou plus récent. La signature et le profil de provisionnement de développement restent nécessaires avant installation. L’outil ne publie et n’installe rien.
 
@@ -83,6 +95,9 @@ Les autres scénarios utilisent les mêmes vues et les mêmes lecteurs que le cl
 | `--test-video --test-engine --simulate-hd` | Passage d’AVPlayer à VLC puis retour à AVPlayer, avec mesure du temps repris |
 | `--test-video --test-scenes --simulate-hd`, avec ou sans `--vlc` | Double saut de 120 s, pause, changement de moteur en pause, reprise puis recul de 120 s. Préparer la mire de six minutes ci-dessous |
 | `--test-video --test-film --test-long --simulate-hd --vlc` | Mesure VLC de seize secondes sur la même mire de six minutes |
+| `--test-studio-art` ou `--test-studio-dock` | Ajout et déplacement d’images, diaporama, plein écran, réglage par écran et retour au thème global |
+| `--test-live --test-player-guide --test-theatre --test-guide-zap` | Changement de jour et de créneau, retour à maintenant, conservation du lecteur puis changement de chaîne confirmé |
+| `--test-live --test-player-guide --test-theatre --test-guide-search` | Recherche d’un programme dans la grille du lecteur et retour à la chaîne initiale |
 | `--test-live --test-player-guide`, avec ou sans `--detail` | Parcours du guide TV et de la fiche du programme au-dessus du direct |
 | `--test-episode-player` | Sélection d’un autre épisode de la saison suivante sans couper le titre. Ajouter `--test-choose` pour ouvrir ce titre, `--test-next` pour le bouton Suivant ou `--test-hud` pour le bandeau |
 | `--test-video --test-hud` et `--test-live --test-hud` | Commandes sur la mire en cours de lecture |

@@ -186,6 +186,8 @@ pub struct Header {
     pub label: String,
     #[serde(default)]
     pub ts: bool,
+    #[serde(default)]
+    pub partial: bool,
 }
 impl Header {
     pub fn new(source: Source, guide: Option<String>) -> Self {
@@ -196,6 +198,7 @@ impl Header {
             saved_at: js_sys::Date::now(),
             label: String::new(),
             ts: false,
+            partial: false,
         }
     }
 }

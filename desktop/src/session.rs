@@ -405,6 +405,53 @@ pub fn verify(url: &str) -> Result<(), String> {
     Err("La mire ne reprend pas au repère de 64 secondes.".into())
 }
 
+pub fn playback_track(
+    tracks: &[(i32, String, bool)],
+    person: &crate::personal::Person,
+    item: &str,
+    sub: bool,
+) -> Option<i32> {
+    let ids = person.tracks.get(item).copied().unwrap_or_default();
+    let (saved, lang) = if sub {
+        (ids.1, &person.sub)
+    } else {
+        (ids.0, &person.audio)
+    };
+    if saved.is_none() {
+        let choice = |key: &str| {
+            person
+                .imported_tracks
+                .get(key)?
+                .get(usize::from(sub))?
+                .as_ref()
+        };
+        let fallback = item
+            .split_once(":episode:")
+            .and_then(|(series, _)| choice(series));
+        if let Some(selected) = choice(item).or(fallback) {
+            if selected.off {
+                return preferred_track(tracks, None, "off");
+            }
+            if !selected.label.is_empty() {
+                let mut exact = tracks
+                    .iter()
+                    .filter(|(id, name, _)| *id >= 0 && name.trim() == selected.label);
+                if let Some((id, _, _)) = exact.next() {
+                    if exact.next().is_none() {
+                        return Some(*id);
+                    }
+                }
+            }
+            if !selected.language.is_empty() {
+                if let Some(id) = preferred_track(tracks, None, &selected.language) {
+                    return Some(id);
+                }
+            }
+        }
+    }
+    preferred_track(tracks, saved, lang)
+}
+
 pub fn preferred_track(
     tracks: &[(i32, String, bool)],
     saved: Option<i32>,
@@ -427,11 +474,61 @@ pub fn preferred_track(
     tracks
         .iter()
         .find(|(i, name, _)| {
+            let lower = name.to_lowercase();
             *i >= 0
-                && name
-                    .to_lowercase()
+                && !["commentar", "commentaire", "audio descr", "audiodescr"]
+                    .iter()
+                    .any(|t| lower.contains(t))
+                && lower
                     .split(|c: char| !c.is_alphabetic())
                     .any(|s| words.contains(&s))
         })
         .map(|t| t.0)
+}
+
+#[cfg(test)]
+mod track_tests {
+    use super::*;
+    use crate::personal::{Person, TrackChoice};
+
+    #[test]
+    fn prefer_the_local_choice_then_the_episode_then_its_series() {
+        let mut person = Person::default();
+        let tracks = [
+            (-1, "Désactivé".into(), false),
+            (23, "Français commentaire".into(), false),
+            (42, "English".into(), false),
+            (51, "Français".into(), true),
+        ];
+        let episode = "show:episode:3";
+        person.imported_tracks.insert(
+            "show".into(),
+            [
+                Some(TrackChoice {
+                    language: "fr".into(),
+                    ..Default::default()
+                }),
+                Some(TrackChoice {
+                    off: true,
+                    ..Default::default()
+                }),
+            ],
+        );
+        assert_eq!(playback_track(&tracks, &person, episode, false), Some(51));
+        person.imported_tracks.insert(
+            episode.into(),
+            [
+                Some(TrackChoice {
+                    label: "English".into(),
+                    ..Default::default()
+                }),
+                None,
+            ],
+        );
+        assert_eq!(playback_track(&tracks, &person, episode, false), Some(42));
+        assert_eq!(playback_track(&tracks, &person, episode, true), Some(-1));
+        person.tracks.insert(episode.into(), (Some(23), None));
+        assert_eq!(playback_track(&tracks, &person, episode, false), Some(23));
+        assert_eq!(playback_track(&tracks, &person, "unrelated", false), None);
+    }
 }

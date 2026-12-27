@@ -1,6 +1,6 @@
-# Dock IPTV pour navigateur 0.2.7 (10)
+# Dock IPTV pour navigateur 0.2.8 (11)
 
-Depuis le dossier de travail, ouvrir `outputs/suite-rust/Dock-IPTV-Web.html` dans un navigateur moderne. Aucun serveur local n’est nécessaire. Dans **Réglages → Sources**, lancer **Catalogue local de démonstration** pour tester sans abonnement. La vidéo de démonstration est une mire muette.
+Depuis le dossier de travail, ouvrir `outputs/abonnement/Dock-IPTV-Web.html` dans un navigateur moderne. Aucun serveur local n’est nécessaire. Dans **Réglages → Sources**, lancer **Catalogue local de démonstration** pour tester sans abonnement. La vidéo de démonstration est une mire muette.
 
 ## Ce que contient le fichier
 
@@ -10,13 +10,13 @@ Le paquet complet contient aussi **deux bibliothèques JavaScript tierces conser
 
 ## Utilisation
 
-- **Sources** accepte un fichier M3U/M3U8, du texte, un lien de liste ou un compte Xtream. Un lien `get.php` complet peut être collé dans le champ serveur Xtream. Le chargement gère l’annulation, la comparaison des mises à jour et les listes de chaînes, films et séries. Une disparition de plus de la moitié des titres demande confirmation.
+- **Sources** accepte un fichier M3U/M3U8, du texte, un lien de liste ou un compte Xtream. Un lien `get.php` complet peut être collé dans le champ serveur Xtream. Le chargement gère l’annulation, la comparaison des mises à jour et les listes de chaînes, films et séries. Après un échec temporaire, les catégories sont redemandées une fois au bout de 500 ms, sauf refus HTTP 429 ou 521. En cas d’actualisation partielle d’un compte Xtream, les anciennes rubriques indisponibles restent affichées. Les autres sont remplacées. Un catalogue partiel mémorisé est redemandé à la prochaine ouverture, sauf en mode manuel. Une disparition de plus de la moitié des titres demande confirmation.
 - **Accueil** présente des chaînes du profil, les reprises, une sélection quotidienne, les séries suivies, les collections et les dossiers automatiques en fonction des rubriques activées. En passant sur Recherche, on retrouve les six dernières recherches ayant mené à un titre. Ces termes restent sur ce navigateur, séparés par profil et exclus des sauvegardes. « Effacer l’historique » les supprime aussi.
 - **Réglages** reprend les onze pages d’origine. Les titres Vidéo, Réseau et Bibliothèque s’ouvrent pour afficher les commandes complémentaires. Les préférences des pistes du profil se trouvent sous Audio et sous-titres. Le code parental, l’import et l’export sont accessibles via Profils.
 - **Catalogue** propose les catégories, filtres de pays et de langues, la recherche sans accents, les critères de genre, durée, année, personne ou visionnage et les versions alternatives. La grille virtuelle prend en charge les deux axes. Les paramètres du dock permettent de modifier ordre, apparence, position et raccourcis.
 - **Réglages → Apparence** reprend le Studio du client Web d’origine. Fonds et Thème proposent un choix commun et une exception par écran. « Comme tous les écrans » supprime l’exception. Revenir au thème Verre s’effectue dans ce panneau. Les 20 thèmes, les 26 fonds, les huit couleurs de sélection et les dessins d’icônes proviennent de la référence. Le diaporama accepte des intervalles de 15 ou 30 secondes, 1, 5 ou 15 minutes. Il peut mélanger les fonds et effectuer un fondu. Le préréglage Fluide utilise une seule image légère.
 - **Réglages → Dock** regroupe les emplacements, les cinq réglages de la loupe, les trois modes de sélection, l’ordre des icônes et les dossiers. La barre ajoutée dans une version intermédiaire du portage a été retirée. Les thèmes inconnus enregistrés dans les anciens profils reprennent Verre au démarrage. La case « Liquid Glass » de Graphismes est celle du client Web d’origine. Elle règle le flou des panneaux indépendamment du choix du thème.
-- **Direct** ouvre la chaîne. La touche **G** dans la liste des chaînes, le bouton **Guide TV** de la recherche avancée ou le guide du lecteur ouvrent la grille. Les flèches parcourent les émissions et les touches Page précédente et Page suivante changent les neuf chaînes affichées. Les sept jours suivent l’heure locale, y compris les changements d’heure. Le choix d’une émission terminée lance le replay si la chaîne le propose. La recherche par nom et date porte sur le guide XMLTV et les chaînes Xtream déjà consultées. Les données distantes expirent après une heure. Trois chaînes Xtream au plus se chargent en parallèle, avec un repli vers le guide court. Les données proviennent du fournisseur ou d’un guide XMLTV explicite. L’aperçu TV muet se règle dans **Graphismes**. Sur un profil neuf, il se déclenche au bout d’une seconde comme dans le client Web historique. Quand l’utilisateur valide la chaîne prévisualisée, le lecteur reprend l’élément vidéo, le décodeur et le tampon existants si la session est encore utilisable. Un changement de chaîne ou une erreur libère la session.
+- **Direct** ouvre la chaîne. La touche **G** dans la liste des chaînes, le bouton **Guide TV** de la recherche avancée ou le guide du lecteur ouvrent la grille. Les flèches parcourent les émissions et les touches Page précédente et Page suivante changent les neuf chaînes affichées. Les sept jours suivent l’heure locale, y compris les changements d’heure. Le choix d’une émission ouvre sa fiche. **Regarder la chaîne** lance le direct et **Revoir** apparaît pour les émissions terminées si la chaîne le permet. **Retour au guide** referme la fiche. Le trait rouge et la barre de progression suivent le direct chaque minute. Un jour choisi manuellement reste affiché. La recherche par nom et date porte sur le guide XMLTV et les chaînes Xtream déjà consultées. Les données distantes expirent après une heure. Le guide XMLTV donne priorité au français ou à l’anglais selon la langue de l’interface. Les chaînes sans grille XMLTV peuvent recevoir le guide Xtream, avec au plus trois demandes simultanées dans la grille et un repli vers le guide court de 24 émissions. Une réponse vide reste en cache 30 minutes. Une erreur conserve le dernier horaire disponible. Un refus HTTP 429 suspend les autres demandes de la grille pendant 20 secondes puis jusqu’à 160 secondes en cas de refus répétés. Les données proviennent du fournisseur ou d’un guide XMLTV explicite. L’aperçu TV muet se règle dans **Graphismes**. Sur un profil neuf, il se déclenche au bout d’une seconde comme dans le client Web historique. Quand l’utilisateur valide la chaîne prévisualisée, le lecteur reprend l’élément vidéo, le décodeur et le tampon existants si la session est encore utilisable. Un changement de chaîne ou une erreur libère la session.
 - **Différé du direct** devient disponible après 30 secondes continues réellement accessibles depuis le début de la chaîne. Le délai et la position reflètent la réserve locale. Un glissement conserve la cible pendant que le direct avance. Le bouton Revenir au direct ou la touche Fin relance la lecture au bord de la réserve. La touche Début rejoint le point le plus ancien. Le réglage de durée limite le retour, sans pouvoir obliger le navigateur ou le fournisseur à conserver les images. Changer de chaîne ou rouvrir le décodeur remet cette fenêtre à zéro.
 - **Continuité** essaie le premier décodeur de chaque adresse avant le deuxième et adapte le délai à la présence de données. Le lecteur retient par profil les méthodes qui ont démarré avec une image, pour 500 chaînes et 500 catégories au plus, sous des identifiants hachés. Si une liste en direct se termine, il réessaie avec la méthode qui fonctionnait, sous réserve du réglage de reconnexion. Lors d’un blocage, un trou de 750 ms au plus peut être franchi quand le segment suivant est déjà disponible. Un recalage au cours du différé vise la position regardée. Le diagnostic comprend réserve utile, retard et nombre de coupures courtes franchies.
 - **Graphismes** propose Automatique, Fluide, Équilibré et Qualité, avec réglages détaillés du flou et des animations. Le mode automatique sur ordinateur choisit Qualité. Sur navigateur de télévision, le choix dépend de la mémoire, des cœurs et d’une mesure locale de tri. Les mesures TV incomplètes conduisent à Fluide. La sélection du préréglage Fluide sur un téléviseur désactive l’aperçu.
@@ -45,24 +45,25 @@ Le navigateur et la machine déterminent les codecs, pistes, fenêtres de retour
 
 ## Construire
 
-Depuis `parite/web`, utiliser Rust avec la cible `wasm32-unknown-unknown`, wasm-bindgen CLI **0.2.130**, `base64` et `shasum`. Les commandes supposent les dépendances Cargo disponibles localement. Adapter `old` pour une autre copie de la référence.
+Depuis `parite/web`, utiliser Rust avec la cible `wasm32-unknown-unknown`, wasm-bindgen-cli-support **0.2.130**, `base64` et `shasum`. Les commandes supposent les dépendances Cargo disponibles localement. Adapter `old` pour une autre copie de la référence.
 
 ```sh
 export base="$(cd ../.. && pwd)"
 export old="$base/nanolize-runs/dock/state/input/9def6735/dock"
-export out="$base/outputs/suite-rust"
-export logs="$base/work/suite-rust/web"
+export out="$base/outputs/abonnement"
+export logs="$base/work/abonnement/web"
 export CARGO_TARGET_DIR="$base/parite/build/cargo"
 mkdir -p "$base/parite/build/web" "$logs" "$out"
 test -e "$logs/build" || ln -s "$base/parite/build/web" "$logs/build"
 rustc --edition 2021 pack.rs -o "$logs/build/pack"
+cargo build --locked --offline --manifest-path "$logs/bindings/Cargo.toml" --profile webtool -j 2
 
 construire_dock_web() {
   destination="$1"
   shift
-  cargo build --locked --offline --target wasm32-unknown-unknown --release -j 2 "$@" &&
-  wasm-bindgen --target no-modules --no-typescript --out-dir "$logs/build" \
-    "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/dock_web.wasm" &&
+  cargo build --locked --offline --target wasm32-unknown-unknown --profile webdist --config 'profile.webdist.inherits="release"' -j 2 "$@" &&
+  "$CARGO_TARGET_DIR/webtool/web-bindings" \
+    "$CARGO_TARGET_DIR/wasm32-unknown-unknown/webdist/dock_web.wasm" "$logs/build" &&
   "$logs/build/pack" "$logs/build" "$destination" "$old/web"
 }
 
@@ -74,21 +75,23 @@ construire_dock_web "$out/Dock-IPTV-Web.html"
 Depuis le même terminal, avec un profil de navigateur temporaire réservé aux essais, la variante **smoke** crée uniquement des données fictives. Son résultat est indiqué par `data-check="pass"` sur le corps de la page. La distribution finale doit être reconstruite sans l’option.
 
 ```sh
-cargo test --locked --offline --release --lib -j 2
-cargo clippy --locked --offline --target wasm32-unknown-unknown --release \
+cargo test --locked --offline --profile webdist --config 'profile.webdist.inherits="release"' --lib -j 2
+cargo clippy --locked --offline --target wasm32-unknown-unknown --profile webdist --config 'profile.webdist.inherits="release"' \
   --all-features -j 2 --no-deps -- -D warnings
 rustfmt --check --edition 2021 src/*.rs pack.rs
 construire_dock_web "$logs/build/smoke.html" --features smoke
 construire_dock_web "$out/Dock-IPTV-Web.html"
 ```
 
-Le dossier de travail de cette évaluation conserve les scripts de pilotage Chrome hors du code applicatif, dans `work/suite-rust/web/tools`. Ils nécessitent Chrome sur macOS, Node.js, Playwright Core et pngjs. Pour répéter ces essais dans ce dossier avec les variables précédentes, conserver aussi la sauvegarde fictive `work/parite/synthetic.json`, la mire locale de `parite/desktop/assets`, les mires `tvos-scenes.mov` et `tvos-scenes-hd.mov` et le fichier autonome Web 0.2.3 dans `outputs/finalisation/` ainsi que la référence originale. La réinstallation des dépendances de test peut nécessiter un accès au registre npm.
+Le dossier de travail de cette évaluation conserve les scripts de pilotage Chrome hors du code applicatif, dans `work/abonnement/web/tools`. Ils nécessitent Chrome sur macOS, Node.js, Playwright Core et pngjs. Pour répéter ces essais dans ce dossier avec les variables précédentes, conserver aussi la sauvegarde fictive `work/parite/synthetic.json`, la mire locale de `parite/desktop/assets`, les mires `tvos-scenes.mov` et `tvos-scenes-hd.mov` et le fichier autonome Web 0.2.3 dans `outputs/finalisation/` ainsi que la référence originale. La réinstallation des dépendances de test peut nécessiter un accès au registre npm.
 
 ```sh
-npm ci --prefix "$logs/tools" --ignore-scripts --no-audit --no-fund
+cp "$logs/tools"/package*.json "$logs/build/"
+npm ci --prefix "$logs/build" --ignore-scripts --no-audit --no-fund
+export NODE_PATH="$logs/build/node_modules"
 node "$logs/tools/series-runner.cjs" smoke reference reference-studio reference-home ref-settings series \
   after studio after-series after-home settings metrics boxes flows cancel viewport \
-  epg epg-timeout xtream-errors profiles follow dock commands cadence cadence-hd direct route refusal \
+  epg epg-timeout epg-local degraded xtream-errors profiles follow dock commands cadence cadence-hd direct route refusal \
   graphics playback migration tv remote regions language resources discovery tracks preview interop \
   geometry ink performance preferences player-match
 cp "$logs/pixel-metrics.json" "$out/Web-comparaison.json"
@@ -97,7 +100,7 @@ cp "$logs/geometry-390-player.png" "$out/Web-Lecteur-390.png"
 
 Les scénarios bloquent les requêtes externes. Le lanceur séquentiel réutilise un navigateur à la fois avec un contexte vierge pour chaque scénario. Les journaux détaillés sont placés dans `$logs`. Pour répéter un seul scénario, transmettre son nom au lanceur. Le test de lecture répond en mémoire aux URL de `test.invalid` avec un catalogue fictif et les vidéos de test locales. Le test de navigation vérifie une liste synthétique de 30 000 titres, son stockage, les profils et la navigation clavier. La comparaison d’images porte sur 28 écrans de démonstration à 1 440 × 900 pixels. Le navigateur fixe la même heure pour les deux versions pendant les captures de comparaison. Aucune zone de l’image n’est exclue. Le pied de page conserve la version réelle du moteur Rust. Le scénario de migration utilise une instance 0.2.3 isolée et un profil de démonstration créé pendant le test. L’ancienne application nécessite l’autorisation des imports de modules locaux dans le navigateur isolé. Le paquet Rust est ouvert directement, sans cette option. Les captures de lecture et du panneau de liste en fichier local sont hors mesure, car la vidéo de démonstration de la référence ne démarre pas dans cette configuration. Le scénario supplémentaire `player-match` intercepte localement les ressources de cette référence dans Chrome et lui fournit la mire du client Rust. Il vérifie une pause des deux lecteurs à 20 secondes puis mesure les écrans de lecture et de liste séparément.
 
-Les scénarios `epg` et `epg-timeout` vérifient la grille XMLTV compressée et Xtream sur onze chaînes, le changement d’heure à Paris, la lecture différée et le retour au direct, le délai de réponse, les replis et le cache. Les scénarios `profiles` et `follow` vérifient les collections, la validation des critères, les filtres multilingues et les alertes sur les épisodes apparus depuis la précédente actualisation.
+Le test `degraded` simule une coupure puis un rétablissement des rubriques. Le scénario `epg-local` vérifie le changement de langue, la reprise après une erreur XMLTV et l’horloge de Katmandou. Les scénarios `epg` et `epg-timeout` vérifient la grille XMLTV compressée et Xtream sur onze chaînes, le changement d’heure à Paris, la lecture différée et le retour au direct, le délai de réponse, les replis et le cache. Les scénarios `profiles` et `follow` vérifient les collections, la validation des critères, les filtres multilingues et les alertes sur les épisodes apparus depuis la précédente actualisation.
 
 ### Correspondance des vérifications historiques
 

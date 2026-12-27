@@ -25,6 +25,9 @@ impl Tv {
         if self.desk.screen == Panel::Settings {
             return self.section_header();
         }
+        if self.desk.screen == Panel::Studio && !self.desk.studio.advanced {
+            return self.studio();
+        }
         let s = &self.library.settings;
         let space = self.desk.theme_space % 7;
         let title = self.theme().0;
@@ -316,7 +319,11 @@ impl Tv {
         match tag {
             200 => return self.go(Panel::Playback, 53),
             201 => return self.go(Panel::Network, 220),
-            202 => return self.go(Panel::Studio, 230),
+            202 => {
+                self.desk.studio = Default::default();
+                self.desk.theme_space = 6;
+                return self.go(Panel::Studio, 2000);
+            }
             203 => return self.go(Panel::Remote, 250),
             204 => s.history = !s.history,
             205 => return self.confirm(205),
@@ -366,6 +373,7 @@ impl Tv {
                     .unwrap_or(s.backdrop);
                 s.custom_backdrops
                     .insert(space, (old + 1) % (SCENES[space].len() + 1));
+                s.slides.remove(&space);
             }
             233 => {
                 s.theme = THEMES
@@ -385,6 +393,7 @@ impl Tv {
             242 => {
                 s.custom_themes.remove(&space);
                 s.custom_backdrops.remove(&space);
+                s.slides.remove(&space);
             }
             243 => s.hide_sidebar = !s.hide_sidebar,
             245 => s.catalog_frequency = s.catalog_frequency.next(),
@@ -494,7 +503,7 @@ impl Tv {
         let height = if edge == 0 || edge == 1 { 834. } else { 960. };
         let x = left + 355.;
         let w = right - x;
-        glass(
+        chrome(
             c,
             rect(left, top, 327., height),
             0x100b0e,
@@ -552,7 +561,7 @@ impl Tv {
                 1,
             );
         }
-        let info = format!("Dock IPTV {} · build 10", env!("CARGO_PKG_VERSION"));
+        let info = format!("Dock IPTV {} · build 11", env!("CARGO_PKG_VERSION"));
         label(
             c,
             rect(left + 26., top + height - 44., 282., 32.),
@@ -561,7 +570,7 @@ impl Tv {
             0.07,
             MUTE,
         );
-        let panel_title = glass(c, rect(x, top, w, height), 0x170e0e, 0.27, 32., !is_hd());
+        let panel_title = chrome(c, rect(x, top, w, height), 0x170e0e, 0.27, 32., !is_hd());
         gradient(
             panel_title,
             rect(0., 0., w, 120.),

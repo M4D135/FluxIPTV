@@ -6,7 +6,40 @@ use std::collections::{HashMap, HashSet};
 
 const BAD: &str = "Historique PC invalide ou incompatible.";
 const MAX: u64 = 16 * 1024 * 1024;
-type Marks = BTreeMap<String, Bookmark>;
+#[derive(Default)]
+pub(super) struct History {
+    pub marks: BTreeMap<String, Bookmark>,
+    pub choices: personal::ImportedTracks,
+}
+
+fn track(value: &Value) -> Option<personal::TrackChoice> {
+    let mut choice: personal::TrackChoice = serde_json::from_value(value.clone()).ok()?;
+    if choice.off {
+        return Some(personal::TrackChoice {
+            off: true,
+            ..Default::default()
+        });
+    }
+    choice.label = choice.label.trim().to_owned();
+    if choice.label.len() > 160
+        || choice.label.chars().any(char::is_control)
+        || choice.label.contains(['/', '@', '?', '='])
+    {
+        return None;
+    }
+    choice.language = choice
+        .language
+        .split(['-', '_'])
+        .next()?
+        .to_ascii_lowercase();
+    if !(2..=3).contains(&choice.language.len())
+        || !choice.language.bytes().all(|c| c.is_ascii_lowercase())
+        || choice.language == "und"
+    {
+        choice.language.clear();
+    }
+    (!choice.label.is_empty() || !choice.language.is_empty()).then_some(choice)
+}
 
 fn digest(prefix: &str, id: &str) -> String {
     use ring::digest::{Context, SHA256};
@@ -28,7 +61,7 @@ fn seconds(value: &Value) -> Option<u64> {
         .then(|| (s * 1000.).round() as u64)
 }
 
-fn convert(doc: &Value, source: &Source, cat: &Catalog) -> Result<Marks, String> {
+fn convert(doc: &Value, source: &Source, cat: &Catalog) -> Result<History, String> {
     let dict = doc.as_object().ok_or(BAD)?;
     for (name, value) in dict {
         match name.as_str() {
@@ -68,6 +101,17 @@ fn convert(doc: &Value, source: &Source, cat: &Catalog) -> Result<Marks, String>
             keys.extend(fields.keys().map(String::as_str));
         }
     }
+    let saved = doc["trackChoices"].as_object();
+    if let Some(tracks) = saved {
+        if tracks.len() > 200 {
+            return Err(BAD.into());
+        }
+        keys.extend(
+            tracks
+                .keys()
+                .map(|k| k.strip_prefix("series:").unwrap_or(k)),
+        );
+    }
     if keys.is_empty() {
         return Err(BAD.into());
     }
@@ -93,7 +137,7 @@ fn convert(doc: &Value, source: &Source, cat: &Catalog) -> Result<Marks, String>
                 .or_insert(Some(&it.id));
         }
     }
-    let mut out = Marks::new();
+    let mut out = History::default();
     let mut index = HashMap::new();
     for reference in refs.keys() {
         if let Some((_, tail)) = reference.split_once(':') {
@@ -139,6 +183,20 @@ fn convert(doc: &Value, source: &Source, cat: &Catalog) -> Result<Marks, String>
         } else {
             continue;
         };
+        if let Some(saved) = saved {
+            let series_key = format!("series:{k}");
+            let key = if series.contains(id.as_str()) {
+                series_key.as_str()
+            } else {
+                k
+            };
+            if let Some(entry) = saved.get(key) {
+                let pair = [track(&entry["audio"]), track(&entry["subtitles"])];
+                if pair.iter().any(Option::is_some) {
+                    out.choices.insert(id.clone(), pair);
+                }
+            }
+        }
         let v = &doc["viewed"][k];
         let length = seconds(&v["duration"])
             .or_else(|| seconds(&doc["measuredDurations"][reference]))
@@ -161,8 +219,8 @@ fn convert(doc: &Value, source: &Source, cat: &Catalog) -> Result<Marks, String>
             .filter(|s| *s <= now() + 86400)
             .or_else(|| recent.get(k).copied())
             .unwrap_or_default();
-        if out.get(&id).is_none_or(|old| old.seen < seen) {
-            out.insert(id, Bookmark { at, length, seen });
+        if out.marks.get(&id).is_none_or(|old| old.seen < seen) {
+            out.marks.insert(id, Bookmark { at, length, seen });
         }
     }
     Ok(out)
@@ -213,15 +271,52 @@ mod tests {
         let doc = json!({"viewed":{&movie:{"duration":90,"completed":true},"orphan":{"duration":100}},
             "progress":{&ep:32},"episodeRefs":{&ep:format!("{scope}:episode-2-9")},
             "measuredDurations":{format!("{scope}:episode-2-9"):120},"recents":[key("live-3")]});
-        let marks = convert(&doc, &src, &cat).unwrap();
+        let marks = convert(&doc, &src, &cat).unwrap().marks;
         assert_eq!(marks.len(), 3);
         assert_eq!(marks[&cat.items[0].id].at, 90000);
         assert_eq!(marks[&format!("{}:episode:9", cat.items[1].id)].at, 32000);
         cat.items.remove(1);
-        assert_eq!(convert(&doc, &src, &cat).unwrap().len(), 2);
+        assert_eq!(convert(&doc, &src, &cat).unwrap().marks.len(), 2);
         let other =
             Source::parse("https://other.invalid/get.php?username=test&password=example").unwrap();
-        assert!(convert(&doc, &other, &cat).unwrap().is_empty());
+        assert!(convert(&doc, &other, &cat).unwrap().marks.is_empty());
         assert!(convert(&json!({"recents":{} }), &src, &cat).is_err());
+    }
+
+    #[test]
+    fn track_only_snapshot_obeys_scope_and_does_not_create_history() {
+        let source =
+            Source::parse("https://tv.invalid/get.php?username=test&password=example").unwrap();
+        let other =
+            Source::parse("https://tv.invalid/get.php?username=other&password=example").unwrap();
+        let cat = Catalog {
+            items: [(Kind::Movie, "movie:1"), (Kind::Series, "series:2")]
+                .into_iter()
+                .map(|(kind, id)| Item {
+                    kind,
+                    id: format!("{}:{id}", source.id()),
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let movie = digest("xtream:https://tv.invalid/:test", "movie-1");
+        let series = format!(
+            "series:{}",
+            digest("xtream:https://tv.invalid/:test", "series-2")
+        );
+        let doc = json!({"trackChoices":{
+            &movie:{"audio":{"language":"fr-CA","label":"Français","off":false},"subtitles":{"off":true}},
+            &series:{"subtitles":{"language":"en","label":"English"}},
+            "unrelated":{"audio":{"language":"de"}}
+        }});
+        let data = convert(&doc, &source, &cat).unwrap();
+        assert!(data.marks.is_empty());
+        assert_eq!(data.choices.len(), 2);
+        let pair = &data.choices[&cat.items[0].id];
+        assert_eq!(pair[0].as_ref().unwrap().language, "fr");
+        assert!(pair[1].as_ref().unwrap().off);
+        assert!(convert(&doc, &other, &cat).unwrap().choices.is_empty());
+        assert!(track(&json!({"label":"https://tv.invalid/","language":"fr"})).is_none());
     }
 }

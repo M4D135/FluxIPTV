@@ -38,6 +38,19 @@ pub struct Item {
     pub description: String,
     #[serde(default)]
     pub catchup: Option<Catchup>,
+    /// A live station can supply local schedule times without offering replay.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub guide_timezone: String,
+}
+
+impl Item {
+    pub fn schedule_zone(&self) -> &str {
+        if self.guide_timezone.is_empty() {
+            self.catchup.as_ref().map_or("", |c| &c.timezone)
+        } else {
+            &self.guide_timezone
+        }
+    }
 }
 
 fn channel_number(kind: Kind, raw: &str) -> Option<u32> {
@@ -395,6 +408,14 @@ fn local_playlist(raw: &str) -> Result<Catalog, String> {
     parse_m3u(&String::from_utf8_lossy(&data), "")
 }
 
+/// Request the live section only when checking programme availability.
+/// This uses the same credentials, limits and redirect policy as the player.
+#[cfg(feature = "network")]
+pub fn live_catalog(source: &Source) -> Result<Catalog, String> {
+    let client = client()?;
+    xtream::catalog(source, true, |url| fetch(&client, url, MAX_LIST))
+}
+
 pub fn load(source: &Source) -> Result<Catalog, String> {
     if let Source::Playlist(path) = source {
         if !path.contains("://") {
@@ -449,7 +470,7 @@ pub fn load_with(
             }
             parse_m3u(&String::from_utf8_lossy(&bytes), final_url.as_str())
         }
-        Source::Xtream { .. } => xtream::catalog(source, get),
+        Source::Xtream { .. } => xtream::catalog(source, false, get),
     }
 }
 
@@ -475,7 +496,8 @@ mod m3u;
 pub use m3u::parse_m3u;
 mod xtream;
 pub use xtream::{
-    channel_programmes_with, movie_info, movie_info_with, parse_xtream_guide, MovieInfo,
+    channel_guide_with, channel_programmes_with, movie_info, movie_info_with, parse_xtream_guide,
+    valid_xtream_rows, MovieInfo,
 };
 
 /// Fetch one channel on demand instead of downloading a full XMLTV feed.
@@ -483,7 +505,7 @@ pub fn channel_programmes(source: &Source, channel: &Item) -> Result<Vec<Program
     #[cfg(feature = "network")]
     {
         let client = client()?;
-        channel_programmes_with(source, channel, |url| fetch(&client, url, 4 * 1024 * 1024))
+        channel_guide_with(source, channel, |url| fetch(&client, url, 4 * 1024 * 1024))
     }
     #[cfg(not(feature = "network"))]
     {
@@ -494,8 +516,8 @@ pub fn channel_programmes(source: &Source, channel: &Item) -> Result<Vec<Program
 
 mod guide;
 pub use guide::{
-    load_guide, load_guide_language, parse_xmltv, parse_xmltv_language, replay_url, Guide,
-    Programme,
+    load_guide, load_guide_language, parse_xmltv, parse_xmltv_language, programme_spans,
+    replay_url, Guide, Programme,
 };
 
 mod locale;

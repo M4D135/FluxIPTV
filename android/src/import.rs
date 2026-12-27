@@ -61,9 +61,8 @@ impl Catalogue {
                 }
             }
         }
-        if let Some(url) = &header.guide {
-            catalog.guide_url = Some(url.clone());
-        }
+        // Preserve the playlist's original guide. The source-specific override
+        // lives in the header and can be removed entirely offline.
         let mut batch = Self::index(header, slot, catalog, member)?;
         if batch.header.volatile {
             batch.stored = false;

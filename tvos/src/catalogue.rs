@@ -138,7 +138,7 @@ impl Tv {
         let left = g.left + 13.;
         let top = g.top + 13.;
         let small = s.hide_sidebar;
-        glass(
+        chrome(
             self.canvas,
             rect(
                 g.left,
@@ -609,7 +609,7 @@ impl Tv {
                 self.headline(id, None);
             }
         } else {
-            glass(
+            chrome(
                 c,
                 rect(x - 9., g.top + 76., width + 8., g.bottom - g.top - 76.),
                 0x17131f,

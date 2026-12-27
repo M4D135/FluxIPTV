@@ -165,6 +165,18 @@ impl Shelf {
         }
     }
 }
+// A previous player used language and display name. Its numeric track IDs
+// are not portable across media engines.
+#[derive(Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct TrackChoice {
+    pub off: bool,
+    pub language: String,
+    pub label: String,
+}
+
+pub type ImportedTracks = BTreeMap<String, [Option<TrackChoice>; 2]>;
+
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Person {
@@ -193,6 +205,8 @@ pub struct Person {
     pub available_minutes: u16,
     pub home_sections: Option<Vec<String>>,
     pub tracks: BTreeMap<String, (Option<i32>, Option<i32>)>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub imported_tracks: ImportedTracks,
 }
 impl Person {
     pub fn permits(&self, it: &Item) -> bool {

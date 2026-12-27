@@ -14,10 +14,6 @@ struct Entry {
 type Snapshot = HashMap<String, Entry>;
 type File = Arc<storage::GuideFile>;
 
-fn zone(it: &Item) -> &str {
-    it.catchup.as_ref().map_or("", |c| &c.timezone)
-}
-
 fn restore(
     mut saved: Snapshot,
     catalog: &Catalog,
@@ -31,7 +27,8 @@ fn restore(
         let Some(mut item) = saved.remove(&it.id) else {
             continue;
         };
-        if item.title != it.title || item.guide_id != it.guide_id || item.zone != zone(it) {
+        if item.title != it.title || item.guide_id != it.guide_id || item.zone != it.schedule_zone()
+        {
             continue;
         }
         let row = &mut item.schedule;
@@ -68,7 +65,7 @@ fn snapshot(catalog: &Catalog, rows: &HashMap<String, Schedule>) -> Snapshot {
             Entry {
                 title: it.title.clone(),
                 guide_id: it.guide_id.clone(),
-                zone: zone(it).to_owned(),
+                zone: it.schedule_zone().to_owned(),
                 schedule: row.clone(),
             },
         );

@@ -447,6 +447,7 @@ enum Loaded {
     Catalog(Catalogue),
     Episodes(Browser),
     Programme(crate::epg::Download),
+    GuideSetting(u8, Option<String>, cache::Prepared),
     Movie(
         String,
         dock_core::MovieInfo,
@@ -469,9 +470,7 @@ struct App {
     guide: crate::epg::Cache,
     guide_background: Pending<Loaded>,
     guide_pending_id: String,
-    guide_retry: Option<Instant>,
-    guide_cooldown: Option<Instant>,
-    guide_delay: u64,
+    guide_retry: crate::epg::Retries,
     guide_tick: i64,
     guide_url: Option<String>,
     selection: Selection,
@@ -509,7 +508,9 @@ struct App {
     art: std::collections::BTreeMap<String, String>,
     bar: Bar,
     staged_bar: Option<Bar>,
-    layout: Option<(u8, FirstLayout)>,
+    inactive: bool,
+    restoring: Option<cache::RestoreMarker>,
+    layout: Option<(cache::RestoreMarker, FirstLayout)>,
     shelf: Option<usize>,
     art_order: std::collections::VecDeque<String>,
     images: art::Images,
@@ -544,9 +545,7 @@ impl App {
             guide: Default::default(),
             guide_background: None,
             guide_pending_id: String::new(),
-            guide_retry: None,
-            guide_cooldown: None,
-            guide_delay: 120,
+            guide_retry: Default::default(),
             guide_tick: 0,
             guide_url: None,
             selection: Default::default(),
@@ -584,6 +583,8 @@ impl App {
             art: Default::default(),
             bar: Bar::default(),
             staged_bar: None,
+            inactive: false,
+            restoring: None,
             layout: None,
             shelf: None,
             art_order: Default::default(),
@@ -609,6 +610,9 @@ impl App {
             .and_then(|w| w.slides.borrow().next)
     }
     fn timer_mode(&self) {
+        if self.inactive {
+            return self.set_timer(false);
+        }
         let active = self.waiting.is_some()
             || self.closing.is_some()
             || self.play.is_some()
@@ -690,12 +694,24 @@ impl App {
         }
     }
     fn draw(&mut self, env: &mut JNIEnv) -> Result<()> {
+        if self.inactive {
+            return Ok(());
+        }
+        if self.grid.is_some() && self.view.web.as_ref().is_none_or(|w| w.broken.get()) {
+            self.grid = None;
+        }
         self.preview_focus(env)?;
         self.artwork(env)?;
         let member = &self.house.current;
         let overlay = self.play.is_some();
         let v = &self.view;
+        if overlay {
+            // Promoted VLC previews use TextureViews above the WebView.
+            // Alpha changes preserve their decoder and surface attachments.
+            v.preview_alpha(env, if self.grid.is_some() { 0. } else { 1. })?;
+        }
         if self.play.is_some()
+            && self.grid.is_none()
             && self.menu.is_empty()
             && self.entry.is_none()
             && self.waiting.is_none()
@@ -883,23 +899,44 @@ impl App {
         if self.web_draw(env, &lines, selected)? {
             return Ok(());
         }
+        if self.grid.take().is_some() {
+            // Renderer died while opening. The native fallback must also
+            // release guide input capture.
+            self.timer_mode();
+            return self.draw(env);
+        }
         for (i, s) in lines.iter().enumerate() {
             v.line(env, i, s, selected == Some(i), &member.settings, overlay)?;
         }
         Ok(())
     }
-    fn tick(&mut self, env: &mut JNIEnv) -> Result<()> {
+    // Also called before the first frame after onResume. A completed file
+    // pick must go straight to the catalogue, never back to "Loading".
+    fn poll_loaded(&mut self, env: &mut JNIEnv) -> Result<bool> {
         if let Some(result) = take_finished(&mut self.waiting) {
             self.lookup = None;
             match result {
                 Ok(data) => self.loaded(env, data)?,
                 Err(e) => {
-                    if self.loading.contains("guide") && crate::epg::throttled(&e) {
-                        self.guide_cooldown = Some(Instant::now() + Duration::from_secs(120));
+                    self.restoring = None;
+                    if self.loading == provider::GUIDE_LOADING
+                        && (crate::epg::throttled(&e)
+                            || matches!(self.source.as_deref(), Some(Source::Playlist(_))))
+                    {
+                        self.guide_retry.failed(None, Instant::now());
                     }
                     self.note = e;
                 }
             }
+            return Ok(true);
+        }
+        Ok(false)
+    }
+    fn tick(&mut self, env: &mut JNIEnv) -> Result<()> {
+        if self.inactive {
+            return Ok(());
+        }
+        if self.poll_loaded(env)? {
             self.timer_mode();
             return self.draw(env);
         }
@@ -927,7 +964,7 @@ impl App {
                 }
             }
         }
-        if let Some((slot, layout)) = &mut self.layout {
+        if let Some((_, layout)) = self.layout.as_mut().filter(|_| self.waiting.is_none()) {
             let web = self
                 .view
                 .web
@@ -945,15 +982,13 @@ impl App {
                 read(env, "getProgress") == 100 && read(env, "getContentHeight") > 0
             }));
             if status != Layout::Waiting {
-                let slot = *slot;
-                self.layout = None;
                 if status == Layout::Native {
                     if let Some(w) = web {
                         w.broken.set(true);
                     }
                     self.draw(env)?;
                 }
-                cache::finish_restore(&self.dir, slot);
+                self.layout = None;
                 self.timer_mode();
             }
         }

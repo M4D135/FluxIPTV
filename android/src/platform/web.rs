@@ -229,7 +229,8 @@ impl App {
         let Some(web) = self.view.web.as_ref() else {
             return Ok(false);
         };
-        let visible = !(self.blocked || self.play.is_some() || web.broken.get());
+        let visible =
+            !self.blocked && !web.broken.get() && (self.play.is_none() || self.grid.is_some());
         if web
             .loading
             .unchanged((visible && self.waiting.is_some()).then_some(self.loading))
@@ -243,11 +244,14 @@ impl App {
             return Ok(false);
         }
         let member = &self.house.current;
+        let archive = self.grid.as_ref().and_then(|g| g.archive.as_deref());
         let ui = UI {
             guide: Some((&self.guide, epoch() as i64)),
             bar: &self.bar,
             member,
-            browser: &self.browser,
+            browser: archive
+                .and_then(|a| a.list.as_ref())
+                .unwrap_or(&self.browser),
             scope: &self.scope,
             note: &self.note,
             art: &self.art,
@@ -285,6 +289,20 @@ impl App {
         let localized_rows;
         let screen = if self.waiting.is_some() {
             Screen::Loading(self.loading)
+        } else if let Some(detail) = archive {
+            if detail.list.is_none() {
+                Screen::Loading(provider::GUIDE_LOADING)
+            } else {
+                Screen::Guide(
+                    &detail.channel,
+                    epoch() as i64,
+                    if english {
+                        |t| programme_time(t, true)
+                    } else {
+                        guide_time
+                    },
+                )
+            }
         } else if let Some(grid) = &self.grid {
             Screen::Timeline(
                 grid,
