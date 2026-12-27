@@ -1,0 +1,83 @@
+name: Vérifier Dock IPTV Rust distribué
+on:
+  workflow_dispatch:
+  push:
+    branches: [port/dock-iptv-parite]
+    paths:
+      - .github/workflows/rust-distribution.yml
+      - deploy/rust/SHA256SUMS
+
+permissions:
+  contents: read
+
+jobs:
+  bureau:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            package: Dock-IPTV-Linux-x64.zip
+          - os: windows-2025
+            package: Dock-IPTV-Windows-x64.zip
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    env:
+      PACKAGE: ${{ matrix.package }}
+      RELEASE: https://flux.estrasse.fr/telechargements/rust-0.2.12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Contrôler et ouvrir le paquet téléchargé
+        run: |
+          curl -fsS --retry 3 "$RELEASE/$PACKAGE" -o "$PACKAGE"
+          grep -F "  $PACKAGE" deploy/rust/SHA256SUMS | sha256sum -c -
+          python -m zipfile -e "$PACKAGE" test
+      - name: Vérifier et installer le paquet Debian et les modules de lecture
+        if: runner.os == 'Linux'
+        run: |
+          name=Dock-IPTV-Linux-amd64.deb
+          curl -fsS --retry 3 "$RELEASE/$name" -o "$name"
+          grep -F "  $name" deploy/rust/SHA256SUMS | sha256sum -c -
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends "./$name" xvfb xauth libgl1-mesa-dri vlc-plugin-base
+          cmp test/dock-iptv /opt/dock-iptv-rust/dock-iptv
+          echo "APP=/opt/dock-iptv-rust/dock-iptv" >> "$GITHUB_ENV"
+      - name: Préparer VLC pour Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (!(Test-Path "$env:ProgramFiles\VideoLAN\VLC\libvlc.dll")) {
+            choco install vlc --yes --no-progress --limit-output
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          "APP=test/Dock-IPTV-Windows-x64.exe" >> $env:GITHUB_ENV
+      - name: Lecture de la mire locale, reprise et aperçu
+        run: '"$APP" --verify-playback'
+      - name: Choix des pistes et réouverture de la série
+        if: (success() || failure()) && env.APP != ''
+        run: '"$APP" --verify-tracks'
+      - name: Vérifier le différé sur la mire MPEG-TS
+        if: (success() || failure()) && env.APP != ''
+        run: '"$APP" --verify-timeshift'
+      - name: Afficher le dock et la fiche sous Linux
+        if: runner.os == 'Linux' && (success() || failure()) && env.APP != ''
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          xvfb-run -a -s '-screen 0 1600x1000x24' "$APP" --preview dock.png 0 home-films
+          xvfb-run -a -s '-screen 0 1600x1000x24' "$APP" --preview fiche.png 2 detail
+          test -s dock.png && test -s fiche.png
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux' && success()
+        with:
+          name: dock-iptv-rust-linux
+          path: |
+            dock.png
+            fiche.png
+          if-no-files-found: error
+          retention-days: 7
