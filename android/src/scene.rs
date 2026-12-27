@@ -3,6 +3,7 @@
 //! Markup and presentation constants follow desktop.mjs and appearance.mjs.
 mod film;
 mod preferences;
+pub mod studio;
 use super::{
     browse::{Browser, Entry, PAGE},
     dock::{self, Bar, Key},
@@ -45,8 +46,8 @@ pub const THEMES: [(&str, &str); 20] = [
     ("neon90", "Néon 90"),
     ("nightGlass", "Verre nocturne"),
     ("artDeco", "Art déco"),
-    ("amber", "Ambre"),
-    ("ceramic", "Céramique"),
+    ("amber", "Verre ambré"),
+    ("ceramic", "Bleu céramique"),
 ];
 pub const COLORS: [&str; 8] = [
     "red", "orange", "yellow", "green", "blue", "violet", "pink", "white",
@@ -157,6 +158,7 @@ pub enum Screen<'a> {
     Guide(&'a Item, i64, fn(i64) -> (String, String)),
     Quick(usize, Option<(&'a [&'a str], usize)>),
     Preferences(&'a str, &'a [&'a str], usize),
+    Studio(studio::Studio),
     Focused(&'a str, usize),
     Settings(&'a str, &'a str, &'a [&'a str], usize, &'a str),
     Details(
@@ -861,7 +863,7 @@ impl UI<'_> {
             _ => "État du lecteur, sans adresse ni mot de passe.",
         };
         let line = self.t(line);
-        let _=write!(panel,"<small class='version'>Dock IPTV 0.2.4 (6)</small></aside><section class='settings-panel glass'><header class='settings-heading'><h1>{}</h1><p>{line}</p></header>",escape(self.t(section)));
+        let _=write!(panel,"<small class='version'>Dock IPTV 0.2.6 (9)</small></aside><section class='settings-panel glass'><header class='settings-heading'><h1>{}</h1><p>{line}</p></header>",escape(self.t(section)));
         let mut cards = String::new();
         if preferences::cards(&mut cards, section, &self.member.settings, focused) {
             if crate::locale::english(self.member.settings.language) {
@@ -890,7 +892,15 @@ impl UI<'_> {
         panel.push_str("</section></section>");
         panel
     }
+    #[cfg(test)]
     pub fn render(&self, screen: Screen) -> String {
+        self.document(screen, &mut studio::Slides::default())
+    }
+    pub fn document(&self, screen: Screen, slides: &mut studio::Slides) -> String {
+        let studio = match &screen {
+            Screen::Studio(value) => Some(*value),
+            _ => None,
+        };
         let s = &self.member.settings;
         let english = crate::locale::english(s.language);
         let locale = if english { "en" } else { "fr" };
@@ -912,6 +922,7 @@ impl UI<'_> {
        Screen::Episodes(series)=>("series","",None,self.episodes(series)),
        Screen::Catalog=>(if self.folder.is_some(){"favoris"}else{ROOMS[room(self.browser)].0},"",None,self.catalog()),
        Screen::Preferences(source,rows,selected)=>("reglages","",None,self.preferences(source,rows,selected)),
+       Screen::Studio(_)=>("reglages","",None,String::new()),
        Screen::Focused(title,index)=>{
            let rows=["Sources","Apparence","Graphismes","Dock","Télécommande","Vidéo","Réseau","Audio et sous-titres","Bibliothèque","Profils","Diagnostic"];
            let current=rows.iter().position(|k|*k==title).unwrap_or_default();
@@ -934,42 +945,34 @@ impl UI<'_> {
         if english && translatable {
             content = crate::locale::static_labels(&content);
         }
-        let default = ROOMS
-            .iter()
-            .find(|r| r.0 == room)
-            .map_or("favoris-festival", |r| r.4);
-        let wall = WALLS
-            .get(s.art as usize)
-            .copied()
-            .filter(|s| !s.is_empty())
-            .unwrap_or(default);
-        let dir = if matches!(
-            wall,
-            "direct-stade"
-                | "direct-regie"
-                | "direct-studio"
-                | "films-nocturne"
-                | "series-enquete"
-                | "series-cosmos"
-                | "favoris-vinyles"
-                | "favoris-festival"
-                | "favoris-bibliotheque"
-                | "reglages-patch"
-        ) {
-            "walls"
+        let scope = studio::scope(room);
+        let (picture, fade) = if studio.is_some() {
+            *slides = Default::default();
+            (None, false)
         } else {
-            "walls-tv"
+            slides.picture(s, scope, std::time::Instant::now())
         };
-        let theme = THEMES[s.theme.min(19) as usize].0;
+        let wall = picture
+            .map(|id| {
+                // Fluid chooses the small asset before decoding. Older views
+                // without srcset support can still display the TV original.
+                let path = studio::image_path(id);
+                let lightweight = if s.level() == 2 {
+                    format!(" srcset='assets/{}.jpg 1x'", WALLS[id as usize])
+                } else {
+                    String::new()
+                };
+                format!(
+                    "<img class='{}' src='{path}'{lightweight} alt=''>",
+                    if fade { "tv-wall-fade" } else { "" }
+                )
+            })
+            .unwrap_or_default();
+        let choice = studio.map_or_else(|| s.room_theme(scope), |v| v.theme(s));
+        let dialog = studio.map(|v| v.render(s)).unwrap_or_default();
+        let theme = THEMES[choice as usize].0;
         let mut style = format!("--profile-text:{}", s.size as f32 / 100.);
-        let pack = if (15..=19).contains(&s.theme) {
-            let pack = [
-                "neon-90",
-                "verre-nocturne",
-                "art-deco",
-                "ambre",
-                "ceramique",
-            ][(s.theme - 15) as usize];
+        let pack = if let Some(pack) = studio::pack(choice) {
             let _ = write!(style, ";--pack-plate:url(assets/dock/plate-{pack}.png)");
             for (i, ic) in ["live", "movie", "series", "search", "favorites", "settings"]
                 .iter()
@@ -992,7 +995,7 @@ impl UI<'_> {
         };
         let quick = home.is_empty() && focus.is_some();
         let overlay = if quick { "remote-dock-open" } else { "" };
-        let dock = if home.is_empty() && !s.dock_visible && !quick {
+        let dock = if studio.is_some() || home.is_empty() && !s.dock_visible && !quick {
             String::new()
         } else {
             self.dock(focus, !home.is_empty())
@@ -1011,7 +1014,12 @@ impl UI<'_> {
         let selection = COLORS[s.selection.min(7) as usize];
         let motion = if s.no_motion { "off" } else { "on" };
         let high = if s.contrast { "tv-high" } else { "" };
-        format!("<!doctype html><html lang='{locale}'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'><meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; style-src file: 'unsafe-inline'; img-src file: data:; form-action 'none'\"><link rel='stylesheet' href='style.css'><style>{}</style></head><body data-quality='{quality}' data-motion='{motion}' data-glass='{glass}' data-theme='{theme}' data-selection='{selection}' data-dock='{visible}' data-dock-position='{position}' data-magnify='{magnify}' data-focus-look='{look}' data-space='{room}' class='android-tv tv-remote {home} {pack} {high} {overlay}' style='{style}'><div id='wall' aria-hidden='true'><img src='assets/{dir}/{wall}.jpg'></div><div id='shade' aria-hidden='true'></div><main id='main'>{content}</main>{dock}{note}</body></html>",include_str!("tv.css"))
+        let studio_class = if studio.is_some() {
+            " class='tv-studio'"
+        } else {
+            ""
+        };
+        format!("<!doctype html><html lang='{locale}'{studio_class}><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'><meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; style-src file: 'unsafe-inline'; img-src file: data:; form-action 'none'\"><link rel='stylesheet' href='style.css'><style>{}</style></head><body data-quality='{quality}' data-motion='{motion}' data-glass='{glass}' data-theme='{theme}' data-selection='{selection}' data-dock='{visible}' data-dock-position='{position}' data-magnify='{magnify}' data-focus-look='{look}' data-space='{room}' class='android-tv tv-remote {home} {pack} {high} {overlay}' style='{style}'><div id='wall' aria-hidden='true'>{wall}</div><div id='shade' aria-hidden='true'></div><main id='main'>{content}</main>{dock}{dialog}{note}</body></html>",include_str!("tv.css"))
     }
 }
 fn escape_url(s: &str) -> &str {
@@ -1116,7 +1124,7 @@ fn settings(title: &str, subtitle: &str, rows: &[&str], selected: usize, hint: &
             escape(row)
         );
     }
-    let _=write!(panel,"<small class='version'>Dock IPTV Rust 0.2.4</small></aside><section class='tv-choices glass'><h1>{}</h1><p class='eyebrow'>{}</p>{}<small>{}</small></section></section>",escape(title),escape(subtitle),buttons(rows,selected),escape(hint));
+    let _=write!(panel,"<small class='version'>Dock IPTV Rust 0.2.6</small></aside><section class='tv-choices glass'><h1>{}</h1><p class='eyebrow'>{}</p>{}<small>{}</small></section></section>",escape(title),escape(subtitle),buttons(rows,selected),escape(hint));
     panel
 }
 #[cfg(test)]

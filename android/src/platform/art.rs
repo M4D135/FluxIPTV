@@ -177,7 +177,7 @@ impl App {
                 }
             }
             Some((Page::Item, _)) => {
-                if let Some(it) = b.current() {
+                if let Some(it) = b.effective(&self.house.current, &self.scope) {
                     consider(it);
                 }
             }

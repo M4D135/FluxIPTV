@@ -341,105 +341,120 @@ pub const FOLDERS: [(&str, &str); 26] = [
     ("book.fill", "Livres"),
     ("crown.fill", "Couronne"),
 ];
+mod portable;
+fn symbol_key(n: usize) -> Option<&'static str> {
+    Some(match n {
+        69 => "xmark",
+        70 => "pip.enter",
+        71 => "pip.exit",
+        72 => "text.alignleft",
+        73 => "checkmark.circle",
+        74 => "checkmark.circle.fill",
+        75 => "paintpalette.fill",
+        76 => "photo.on.rectangle.angled",
+        77 => "paintbrush",
+        78 => "tv",
+        79 => "film",
+        80 => "film.stack",
+        81 => "checkmark",
+        82 => "arrow.uturn.backward",
+        83 => "equal.circle",
+        84 => "timer",
+        85 => "list.number",
+        86 => "shuffle",
+        87 => "circle.lefthalf.filled",
+        88 => "rectangle.split.2x1",
+        89 => "rectangle.on.rectangle",
+        90 => "captions.bubble.fill",
+        91 => "calendar.day.timeline.left",
+        92 => "gearshape",
+        93 => "speaker.slash.fill",
+        94 => "arrow.down.right.and.arrow.up.left",
+        95 => "arrow.up.arrow.down",
+        96 => "arrow.left.arrow.right",
+        97 => "character.bubble",
+        98 => "chevron.up.chevron.down",
+        99 => "rectangle.bottomthird.inset.filled",
+        100 => "list.bullet.rectangle",
+        101 => "arrow.right",
+        102 => "arrow.left",
+        103 => "keyboard",
+        104 => "arrowtriangle.up.fill",
+        _ => [
+            "house.fill",
+            "tv.fill",
+            "film.fill",
+            "square.stack.3d.up.fill",
+            "magnifyingglass",
+            "star.fill",
+            "gearshape.fill",
+            "chevron.left",
+            "arrow.clockwise",
+            "list.bullet",
+            "chevron.right",
+            "play.fill",
+            "pause.fill",
+            "person.crop.circle",
+            "speaker.wave.2.fill",
+            "sidebar.left",
+            "globe",
+            "rectangle.stack",
+            "plus",
+            "ellipsis",
+            "square.grid.2x2",
+            "square.stack",
+            "paintpalette",
+            "gauge.with.dots.needle.67percent",
+            "dock.rectangle",
+            "keyboard",
+            "play.rectangle",
+            "wifi",
+            "speaker.wave.2",
+            "books.vertical",
+            "waveform.path.ecg",
+            "gobackward.15",
+            "goforward.15",
+            "captions.bubble",
+            "arrow.up.left.and.arrow.down.right",
+            "star",
+            "chevron.right",
+            "forward.end.fill",
+            "backward.end.fill",
+            "folder",
+            "clock.arrow.circlepath",
+            "calendar",
+            "clock",
+        ]
+        .get(n)
+        .copied()
+        .or_else(|| FOLDERS.get(n.checked_sub(43)?).map(|p| p.0))?,
+    })
+}
 impl Art {
     pub fn symbol(&mut self, ctx: &Context, n: usize) -> Option<(TextureId, Vec2)> {
-        let key = match n {
-            69 => "xmark",
-            70 => "pip.enter",
-            71 => "pip.exit",
-            72 => "text.alignleft",
-            73 => "checkmark.circle",
-            74 => "checkmark.circle.fill",
-            75 => "paintpalette.fill",
-            76 => "photo.on.rectangle.angled",
-            77 => "paintbrush",
-            78 => "tv",
-            79 => "film",
-            80 => "film.stack",
-            81 => "checkmark",
-            82 => "arrow.uturn.backward",
-            83 => "equal.circle",
-            84 => "timer",
-            85 => "list.number",
-            86 => "shuffle",
-            87 => "circle.lefthalf.filled",
-            88 => "rectangle.split.2x1",
-            89 => "rectangle.on.rectangle",
-            90 => "captions.bubble.fill",
-            91 => "calendar.day.timeline.left",
-            92 => "gearshape",
-            93 => "speaker.slash.fill",
-            94 => "arrow.down.right.and.arrow.up.left",
-            95 => "arrow.up.arrow.down",
-            96 => "arrow.left.arrow.right",
-            97 => "character.bubble",
-            98 => "chevron.up.chevron.down",
-            99 => "rectangle.bottomthird.inset.filled",
-            100 => "list.bullet.rectangle",
-            101 => "arrow.right",
-            102 => "arrow.left",
-            103 => "keyboard",
-            104 => "arrowtriangle.up.fill",
-            _ => [
-                "house.fill",
-                "tv.fill",
-                "film.fill",
-                "square.stack.3d.up.fill",
-                "magnifyingglass",
-                "star.fill",
-                "gearshape.fill",
-                "chevron.left",
-                "arrow.clockwise",
-                "list.bullet",
-                "chevron.right",
-                "play.fill",
-                "pause.fill",
-                "person.crop.circle",
-                "speaker.wave.2.fill",
-                "sidebar.left",
-                "globe",
-                "rectangle.stack",
-                "plus",
-                "ellipsis",
-                "square.grid.2x2",
-                "square.stack",
-                "paintpalette",
-                "gauge.with.dots.needle.67percent",
-                "dock.rectangle",
-                "keyboard",
-                "play.rectangle",
-                "wifi",
-                "speaker.wave.2",
-                "books.vertical",
-                "waveform.path.ecg",
-                "gobackward.15",
-                "goforward.15",
-                "captions.bubble",
-                "arrow.up.left.and.arrow.down.right",
-                "star",
-                "chevron.right",
-                "forward.end.fill",
-                "backward.end.fill",
-                "folder",
-                "clock.arrow.circlepath",
-                "calendar",
-                "clock",
-            ]
-            .get(n)
-            .copied()
-            .or_else(|| FOLDERS.get(n.checked_sub(43)?).map(|p| p.0))?,
-        };
+        let key = symbol_key(n)?;
         if let Some(t) = self.bank.get(key) {
             return Some((t.id(), t.size_vec2()));
         }
         #[cfg(target_os = "macos")]
-        if !cfg!(test) {
-            let t = ctx.load_texture(key, system_icon(key)?, egui::TextureOptions::LINEAR);
-            let tex = (t.id(), t.size_vec2());
-            self.bank.insert(key.to_string(), t);
-            return Some(tex);
-        }
-        let _ = ctx;
-        None
+        let native = if cfg!(test) { None } else { system_icon(key) };
+        #[cfg(not(target_os = "macos"))]
+        let native = None;
+        let image = native.or_else(|| portable::icon(key))?;
+        let t = ctx.load_texture(key, image, egui::TextureOptions::LINEAR);
+        let tex = (t.id(), t.size_vec2());
+        self.bank.insert(key.to_string(), t);
+        Some(tex)
     }
+}
+
+#[test]
+fn desktop_controls_and_folder_symbols_have_portable_masks() {
+    for n in 0..=104 {
+        let key = symbol_key(n).unwrap();
+        let mask = portable::icon(key).unwrap_or_else(|| panic!("missing symbol {n} {key}"));
+        let visible = mask.pixels.iter().filter(|p| p.a() > 127).count();
+        assert!((30..mask.pixels.len()).contains(&visible), "{n} {key}");
+    }
+    assert!(symbol_key(105).is_none());
 }

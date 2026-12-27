@@ -843,7 +843,7 @@ pub fn archive_stream(id: &str, v: &Value) -> Option<Route> {
     Some(Route::Stream(u.into()))
 }
 
-fn fold(s: &str) -> String {
+pub(crate) fn fold(s: &str) -> String {
     s.nfkd()
         .filter(|c| !is_combining_mark(*c))
         .flat_map(char::to_lowercase)
@@ -851,7 +851,7 @@ fn fold(s: &str) -> String {
         .replace('œ', "oe")
         .replace('ß', "ss")
 }
-fn year(detail: &str) -> Option<u16> {
+pub(crate) fn year(detail: &str) -> Option<u16> {
     detail
         .split(|c: char| !c.is_ascii_digit())
         .filter(|v| v.len() == 4)

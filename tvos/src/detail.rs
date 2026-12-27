@@ -14,6 +14,8 @@ impl Tv {
                 cast: "Camille Morel, Gabriel Martin, Louise Perrin".into(),
                 genre: "Aventure, Drame".into(),
                 release_date: "18 mars 2026".into(),
+                country: "France".into(),
+                duration: "1 h 58 min".into(),
                 rating: Some(8.4),
                 ..Default::default()
             }
@@ -26,23 +28,7 @@ impl Tv {
             let im = image(c, rect(0., 0., 1920., 1080.), NIL, false);
             self.art.show(im, &item.logo);
         }
-        gradient(
-            c,
-            rect(0., 0., 1920., 1080.),
-            &[
-                (0x05080c, 0.89),
-                (0x08131f, 0.74),
-                (0x151d27, 0.26),
-                (0x151d27, 0.06),
-            ],
-            true,
-        );
-        gradient(
-            c,
-            rect(0., 0., 1920., 1080.),
-            &[(0, 0.05), (0, 0.11), (0, 0.55)],
-            false,
-        );
+        reading_scrim(c);
         self.glyph(rect(42., 62., 48., 66.), 8, "Retour", "chevron.left");
         image(
             c,
@@ -76,22 +62,35 @@ impl Tv {
             1,
         );
         let mut badges = vec![];
-        if !info.release_date.is_empty() {
-            badges.push((info.release_date.clone(), "calendar"));
+        if !matches!(info.release_date.trim(), "" | "0") {
+            badges.push((info.release_date.trim().to_owned(), "calendar"));
         }
-        if demo {
-            badges.push(("1 h 58 min".into(), "clock"))
+        let length = dock_core::enrichment::title_duration(&info.duration);
+        if !length.is_empty() {
+            badges.push((length, "clock"))
         }
-        if let Some(rating) = info.rating {
-            badges.push((format!("{rating:.1}").replace('.', ","), "star.fill"));
+        if let Some(rating) = cinema_info::rating(&info) {
+            badges.push((rating, "star.fill"));
         }
         if item.kind == Kind::Live {
             badges.push(("En direct".into(), "tv.fill"));
         }
-        if demo {
-            badges.extend([("France".into(), "globe"), ("4K".into(), "format")]);
+        if !matches!(info.country.trim(), "" | "0") {
+            badges.push((info.country.trim().to_owned(), "globe"));
         }
-        let at = self.library.data.resume(&key) / 1000;
+        if demo {
+            badges.push(("4K".into(), "format"));
+        }
+        let preferred = if item.kind == Kind::Movie {
+            self.playback_urls(&item)
+                .first()
+                .map(|url| self.playback_key(&item, url))
+                .filter(|edition| self.library.data.history.contains_key(edition))
+                .unwrap_or(key)
+        } else {
+            key
+        };
+        let at = self.library.data.resume(&preferred) / 1000;
         if at > 0 && item.kind != Kind::Live {
             badges.push((format!("Reprendre à {}", duration(at)), "play.fill"))
         }
@@ -149,12 +148,9 @@ impl Tv {
                 ("5.1".into(), "format"),
             ]);
         }
-        let genres: Vec<_> = info
-            .genre
-            .split(',')
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-            .map(|s| (String::from(s), ""))
+        let genres: Vec<_> = cinema_info::names(&info.genre)
+            .take(5)
+            .map(|name| (name.to_string(), ""))
             .collect();
         badge_line(&genres);
         if y < 243. {
@@ -211,10 +207,10 @@ impl Tv {
         };
         let l = lines(
             c,
-            rect(42., y + 109., 675., 250.),
+            rect(42., y + 109., 671., 260.),
             &synopsis,
-            24.5,
-            0.08,
+            25.8,
+            0.,
             INK,
             8,
         );
@@ -267,6 +263,7 @@ impl Tv {
         }
         if !self.inline_video() {
             let poster = panel(c, rect(1054., 65., 502., 710.), 0x0d1017, 1., 13.);
+            sleeve_perspective(poster);
             shadow(poster);
             stroke(poster, 0xffffff, 0.26, 1.);
             desktop::tile(

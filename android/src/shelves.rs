@@ -23,6 +23,7 @@ struct Facts {
     genre: String,
     people: String,
     year: Option<u16>,
+    minutes: Option<u64>,
 }
 #[derive(Default)]
 pub struct Details(BTreeMap<String, Facts>);
@@ -42,6 +43,7 @@ impl Details {
                     m.cast.chars().take(2048).collect::<String>()
                 ),
                 year,
+                minutes: crate::film::minutes(&m.duration),
             },
         );
     }
@@ -60,7 +62,8 @@ impl Criteria {
                 .get(&item.id)
                 .map(|h| h.length)
                 .filter(|v| *v > 0)
-                .map(|v| v.div_ceil(60000));
+                .map(|v| v.div_ceil(60000))
+                .or_else(|| details.0.get(&item.id).and_then(|f| f.minutes));
             if !between(time, self.min_minutes, self.max_minutes) {
                 return false;
             }
@@ -95,5 +98,36 @@ impl Criteria {
                     .to_lowercase()
                     .contains(&self.person.to_lowercase())
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn opened_duration_filters_unseen_films_but_measured_length_wins() {
+        let mut p = Member::new("Maison", false);
+        let item = Item {
+            id: "movie:42".into(),
+            kind: dock_core::Kind::Movie,
+            ..Default::default()
+        };
+        let mut details = Details::default();
+        let short = Criteria {
+            min_minutes: Some(90),
+            max_minutes: Some(95),
+            ..Default::default()
+        };
+        assert!(!short.matches(&item, &p, &details));
+        details.remember(
+            &item.id,
+            &MovieInfo {
+                duration: "01:32:10".into(),
+                ..Default::default()
+            },
+        );
+        assert!(short.matches(&item, &p, &details));
+        p.record(&item, 90_000, 6_000_000, 1715840000);
+        assert!(!short.matches(&item, &p, &details));
     }
 }

@@ -351,6 +351,10 @@ impl Dock {
         }
     }
     pub fn enter(&mut self, loc: Place) {
+        if loc.space != 6 {
+            self.tmdb_input.clear();
+            self.tmdb_status.clear();
+        }
         self.dismiss_details();
         self.resume = None;
         self.desk.manage = None;

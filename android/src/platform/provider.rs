@@ -211,6 +211,10 @@ impl App {
         self.timer_mode();
     }
     pub(super) fn details(&mut self, item: &Item) {
+        let item = self
+            .browser
+            .preferred(&self.house.current, &self.scope)
+            .unwrap_or(item);
         if item.kind != Kind::Movie
             || self.browser.episodes
             || !matches!(self.source.as_deref(), Some(Source::Xtream { .. }))
@@ -238,6 +242,7 @@ impl App {
         self.loading = "Chargement de la fiche du film…";
         self.waiting = worker(move || {
             Ok(Loaded::Movie(
+                item.id.clone(),
                 network::Http::api(&src, 4 * 1024 * 1024)
                     .and_then(|http| dock_core::movie_info_with(&src, &item, |u| http.fetch(u)))
                     .unwrap_or_default(),
@@ -332,9 +337,13 @@ impl App {
                 }
                 self.accept(b);
             }
-            Loaded::Movie(m) => {
-                if let Some(item) = self.browser.current() {
-                    let id = item.id.clone();
+            Loaded::Movie(id, m) => {
+                if self
+                    .browser
+                    .effective(&self.house.current, &self.scope)
+                    .is_some_and(|item| item.id == id)
+                {
+                    let trailer = m.trailer.is_some();
                     self.browser.details.remember(&id, &m);
                     self.movie = Some((id, m));
                     if self
@@ -343,7 +352,12 @@ impl App {
                         .is_some_and(|m| matches!(m.page, Page::Item))
                     {
                         self.menu.pop();
-                        self.note = "Fiche complétée. Choisissez Bande-annonce.".into();
+                        self.note = if trailer {
+                            "Fiche complétée. Choisissez Bande-annonce."
+                        } else {
+                            "Fiche complétée."
+                        }
+                        .into();
                     }
                     self.push(Page::Item);
                 }
@@ -373,11 +387,18 @@ impl App {
         self.parent = Some(std::mem::replace(&mut self.browser, b));
     }
     pub(super) fn search_film(&mut self) {
-        let Some(item) = self.browser.current().filter(|i| i.kind == Kind::Movie) else {
+        let profile = &self.house.current;
+        let Some(item) = self
+            .browser
+            .effective(profile, &self.scope)
+            .filter(|i| i.kind == Kind::Movie)
+        else {
             return;
         };
-        let profile = &self.house.current;
-        if profile.child || profile.settings.private {
+        let id = item.id.clone();
+        let trailers = profile.settings.trailers;
+        let facts = profile.settings.film_facts;
+        if profile.child || profile.settings.private || !(trailers || facts) {
             return;
         }
         let mut info = self
@@ -394,13 +415,24 @@ impl App {
         self.loading = "Recherche Apple demandée…";
         self.waiting = worker(move || {
             let http = network::Http::store()?;
-            crate::film::search(film, info, english, |url| http.fetch(url).map(|(_, b)| b))
-                .map(Loaded::Movie)
+            crate::film::search_options(film, info, english, trailers, facts, |url| {
+                http.fetch(url).map(|(_, b)| b)
+            })
+            .map(|m| Loaded::Movie(id, m))
         });
         self.timer_mode();
     }
     pub(super) fn trailer(&mut self, env: &mut JNIEnv) -> Result<()> {
-        let Some(url) = self.movie.as_ref().and_then(|(_, m)| m.trailer.as_deref()) else {
+        let Some(url) = self
+            .movie
+            .as_ref()
+            .filter(|(id, _)| {
+                self.browser
+                    .effective(&self.house.current, &self.scope)
+                    .is_some_and(|it| &it.id == id)
+            })
+            .and_then(|(_, m)| m.trailer.as_deref())
+        else {
             return Ok(());
         };
         if url.starts_with("https://www.youtube.com/")

@@ -24,7 +24,7 @@ extern "C" {
 extern "C" {}
 #[link(name = "QuartzCore", kind = "framework")]
 extern "C" {
-    static kCAGradientLayerRadial: Obj;
+    pub static kCAGradientLayerRadial: Obj;
 }
 #[link(name = "Foundation", kind = "framework")]
 extern "C" {}
@@ -313,8 +313,25 @@ pub fn dock_halo(button: Obj, side: f64, tint: u32) {
     v!(o!(dot,"layer"),"addSublayer:",Obj=>layer);
 }
 pub fn gradient(host: Obj, frame: Rect, stops: &[(u32, f64)], horizontal: bool) {
+    positioned_gradient(host, frame, stops, &[], horizontal)
+}
+pub fn positioned_gradient(
+    host: Obj,
+    frame: Rect,
+    stops: &[(u32, f64)],
+    locations: &[f64],
+    horizontal: bool,
+) {
     let layer = o!(class("CAGradientLayer"), "layer");
     v!(layer,"setFrame:",Rect=>frame);
+    if !locations.is_empty() {
+        debug_assert_eq!(locations.len(), stops.len());
+        let positions = o!(class("NSMutableArray"), "array");
+        for &at in locations {
+            v!(positions,"addObject:",Obj=>o!(class("NSNumber"),"numberWithDouble:",f64=>at));
+        }
+        v!(layer,"setLocations:",Obj=>positions);
+    }
     let colors = o!(class("NSMutableArray"), "array");
     for &(rgb, a) in stops {
         v!(colors,"addObject:",Obj=>o!(opacity(rgb,a),"CGColor"));
@@ -367,4 +384,24 @@ pub fn shadow(view: Obj) {
 pub fn time_clock() -> String {
     let time = local_time(crate::now());
     time.split_whitespace().last().unwrap_or("").into()
+}
+
+pub fn sleeve_perspective(poster: Obj) {
+    // The original sleeve recedes along its left spine. CATransform3D is
+    // a 4x4 row-major matrix of CGFloat on arm64.
+    let turn = [
+        1., 0., 0., -0.000061, 0., 1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1.,
+    ];
+    v!(o!(poster,"layer"),"setTransform:",[f64;16]=>turn);
+}
+
+pub fn reading_scrim(c: Obj) {
+    positioned_gradient(
+        c,
+        rect(0., 0., 1920., 1080.),
+        &[(0, 0.86), (0, 0.73), (0, 0.22), (0, 0.12)],
+        &[0., 0.38, 0.72, 1.],
+        true,
+    );
+    gradient(c, rect(0., 540., 1920., 540.), &[(0, 0.), (0, 0.48)], false);
 }

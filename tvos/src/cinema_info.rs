@@ -19,10 +19,59 @@ use std::{
 };
 use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
 
+fn field(value: &str) -> &str {
+    match value.trim() {
+        "0" => "",
+        text => text,
+    }
+}
 pub fn names(cast: &str) -> impl Iterator<Item = &str> {
-    cast.split([',', ';', '|', '\n'])
+    let mut seen = std::collections::BTreeSet::new();
+    field(cast)
+        .split([',', ';', '|', '/', '·', '\n'])
         .map(str::trim)
-        .filter(|s| !s.is_empty())
+        .filter(move |s| !s.is_empty() && seen.insert(*s))
+}
+
+/// The title sheet keeps the release date. The selection banner uses its year.
+pub fn year(value: &str) -> &str {
+    let date = field(value);
+    date.as_bytes()
+        .windows(4)
+        .find_map(|s| {
+            let n = std::str::from_utf8(s).ok()?;
+            (1800..2200).contains(&n.parse::<u16>().ok()?).then_some(n)
+        })
+        .unwrap_or(date)
+}
+pub fn rating(info: &MovieInfo) -> Option<String> {
+    info.rating
+        .filter(|v| v.is_finite() && *v > 0.)
+        .map(|v| format!("{v:.1}").replace('.', ","))
+}
+pub fn facts(info: &MovieInfo) -> String {
+    [
+        year(&info.release_date).into(),
+        dock_core::enrichment::title_duration(&info.duration),
+        names(&info.genre).take(3).collect::<Vec<_>>().join(", "),
+    ]
+    .into_iter()
+    .filter(|s| !s.is_empty())
+    .collect::<Vec<_>>()
+    .join("  ·  ")
+}
+pub fn credits(info: &MovieInfo) -> String {
+    [
+        ("Avec ", &info.cast, 3),
+        ("Réalisation : ", &info.director, 2),
+    ]
+    .into_iter()
+    .filter_map(|(prefix, list, n)| {
+        let names = names(list).take(n).collect::<Vec<_>>().join(", ");
+        (!names.is_empty()).then(|| format!("{prefix}{names}"))
+    })
+    .collect::<Vec<_>>()
+    .join("   ·   ")
 }
 pub fn stream(address: &str) -> Option<String> {
     match discovery::route(address)? {
@@ -82,6 +131,15 @@ fn complete(f: &Film, info: &mut MovieInfo, answer: &Value) -> bool {
             .chars()
             .take(10)
             .collect();
+    }
+    if info.duration.is_empty() {
+        if let Some(minutes) = row["trackTimeMillis"]
+            .as_u64()
+            .map(|t| t / 60000)
+            .filter(|m| (1..1000).contains(m))
+        {
+            info.duration = minutes.to_string();
+        }
     }
     info.trailer = Some(url);
     true
@@ -297,6 +355,40 @@ mod tests {
     use super::*;
     use serde_json::json;
     #[test]
+    fn original_banner_keeps_only_the_year_first_genres_and_unique_names() {
+        let info = MovieInfo {
+            release_date: "19 mars 2026".into(),
+            duration: "01:48:00".into(),
+            genre: "Aventure | Drame,Drame/ Mystère · Fantastique".into(),
+            cast: "Rose | Rose / Tom ; Lou, Jan".into(),
+            director: "Alex · Léa · Jo".into(),
+            rating: Some(8.43),
+            ..Default::default()
+        };
+        assert_eq!(facts(&info), "2026  ·  1 h 48  ·  Aventure, Drame, Mystère");
+        assert_eq!(
+            credits(&info),
+            "Avec Rose, Tom, Lou   ·   Réalisation : Alex, Léa"
+        );
+        assert_eq!(rating(&info).as_deref(), Some("8,4"));
+        assert_eq!(year(" été 2001 "), "2001");
+        assert_eq!(year("  à venir "), "à venir");
+        assert!(rating(&MovieInfo {
+            rating: Some(0.),
+            ..Default::default()
+        })
+        .is_none());
+        assert_eq!(
+            facts(&MovieInfo {
+                release_date: "0".into(),
+                duration: "0".into(),
+                genre: "0".into(),
+                ..Default::default()
+            }),
+            ""
+        );
+    }
+    #[test]
     fn only_a_single_exact_safe_portrait_is_accepted() {
         let path = "https://static.tvmaze.com/uploads/face.jpg";
         let person =
@@ -345,7 +437,7 @@ mod tests {
             ..Default::default()
         };
         let f = film("Les couleurs (2024) HD", &m);
-        let row = |year: u16, host: &str| json!({"kind":"feature-movie","trackName":"Les couleurs","releaseDate":format!("{year}-02-01"),"artistName":"Autre","primaryGenreName":"Drame","longDescription":"Résumé","previewUrl":format!("https://{host}/video.mp4")});
+        let row = |year: u16, host: &str| json!({"kind":"feature-movie","trackName":"Les couleurs","trackTimeMillis":6480000,"releaseDate":format!("{year}-02-01"),"artistName":"Autre","primaryGenreName":"Drame","longDescription":"Résumé","previewUrl":format!("https://{host}/video.mp4")});
         for v in [
             json!([row(1981, "video.apple.com")]),
             json!([row(2024, "video.apple.com.invalid")]),
@@ -358,6 +450,7 @@ mod tests {
             &mut m,
             &json!({"results":[row(2024,"video.apple.com")]})
         ));
+        assert_eq!(m.duration, "108");
         assert_eq!(
             (&*m.director, &*m.genre, &*m.description),
             ("Décor", "Drame", "Résumé")

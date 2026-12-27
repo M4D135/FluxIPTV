@@ -10,6 +10,7 @@ pub struct Cinema {
     pub timer: sleep::Timer,
     pub routes: Routes,
     pub resume: f64,
+    pub timeline: Option<editions::Timeline>,
     pub resume_paused: bool,
     pub waiting: bool,
     resume_tick: bool,
@@ -83,6 +84,20 @@ impl Tv {
         }
         urls
     }
+    pub(super) fn playback_key(&self, item: &Item, url: &str) -> String {
+        if item.kind == Kind::Movie && self.desk.trailer.is_none() && self.replay.is_none() {
+            if let Some(n) = self.index.edition_for_address(
+                &self.catalog,
+                &self.source_id,
+                &self.library,
+                self.selection,
+                url,
+            ) {
+                return self.index.keys[n].clone();
+            }
+        }
+        item_key(&self.source_id, item)
+    }
     pub fn start_video(&mut self, from_start: bool) {
         if self.desk.screen == Panel::Detail {
             self.sleeve.cancel_countdown();
@@ -112,6 +127,8 @@ impl Tv {
         );
         self.cinema.routes = Routes::new(&urls, vlc, retries);
         self.cinema.resume = resume;
+        self.cinema.timeline =
+            (!live && !from_start).then(|| editions::Timeline::saved(&self.library, key));
         self.cinema.resume_paused = false;
         self.cinema.next = None;
         self.cinema.guide_task = None;
@@ -155,7 +172,6 @@ impl Tv {
         self.cinema.waiting = false;
         let mut item = self.item().clone();
         let live = item.kind == Kind::Live;
-        let key = item_key(&self.source_id, &item);
         let prefs = self
             .library
             .tracks_key(&self.source_id, &self.catalog.items[self.selection]);
@@ -188,16 +204,25 @@ impl Tv {
             self.library.data.delay_ms,
         );
         while let Some((url, vlc)) = self.cinema.routes.pop() {
+            let key = self.playback_key(&item, &url);
+            let (resume, reference_length) = self
+                .cinema
+                .timeline
+                .as_ref()
+                .map_or((self.cinema.resume, None), |t| {
+                    t.on(&self.library, &key, self.cinema.resume)
+                });
             item.url = url;
             self.player = Player::start(
                 self.root,
                 &item,
                 player::Start {
-                    id: key.clone(),
+                    id: key,
                     vlc,
                     settings: &settings,
                     requested: tracks.clone(),
-                    resume: self.cinema.resume,
+                    resume,
+                    reference_length,
                     resume_paused: self.cinema.resume_paused,
                     profile,
                     preview: self.preview.take(),
@@ -205,7 +230,7 @@ impl Tv {
             );
             if self.player.is_some() {
                 self.cinema.controls = Default::default();
-                if self.cinema.resume > 0. {
+                if resume > 0. {
                     self.schedule_resume();
                 }
                 if live {
@@ -373,6 +398,7 @@ impl Tv {
         }
         if matches!(state, Status::Software) && self.cinema.routes.retry_software() {
             self.cinema.resume = p.current_position();
+            self.cinema.timeline = Some(editions::Timeline::new(p.id.clone(), p.length));
             if self.smoke {
                 eprintln!(
                     "TRANSITION décodage logiciel à {:.3} s, affichées {}, pertes {}",
@@ -739,8 +765,9 @@ impl Tv {
                 self.library.settings.reconnect_vod
             };
             if !p.ready || reconnect {
-                if p.ready && !live && p.current_position() > 0. {
+                if p.presenting() && !live && p.current_position() > 0. {
                     self.cinema.resume = p.current_position();
+                    self.cinema.timeline = Some(editions::Timeline::new(p.id.clone(), p.length));
                     self.cinema.resume_paused = p.wants_pause();
                 }
                 let at = now();

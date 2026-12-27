@@ -110,3 +110,17 @@ body[data-quality=fluid] .tv-focus{box-shadow:none!important}
  padding:.3em .65em;border-radius:.5em;background:#101317f2;color:#fff;box-shadow:0 .2em .8em #0009;
  font-size:.85em;font-weight:600;line-height:1.25;text-align:center;animation:key-name 2.5s ease-out both;
 }
+/* Local TV dialog. The remote moves the viewport with the focus. */
+body.android-tv dialog.studio[open]{position:fixed;top:3vh;bottom:auto;left:2vw;right:2vw;margin:0;height:94vh;max-height:94vh;overflow:hidden;z-index:60}
+body.android-tv .studio .tv-focus{outline:3px solid var(--selection)!important;outline-offset:2px!important;box-shadow:0 0 0 6px #162735!important}
+body.android-tv .studio button{min-width:0}
+html.tv-studio body::after{content:"";position:fixed;inset:0;z-index:59;background:#0009}
+body.android-tv .studio-slides:not([hidden]){display:flex;gap:1vw;align-items:center;margin-top:1vh}
+body.android-tv .studio-slides h3{margin:0}
+body.android-tv .studio-slides .setting-row{gap:1vw;padding:.3em .6em}
+body.android-tv .studio-slides select{font-size:1em;padding:.35em}
+body.tv-high .studio{background-image:none!important}
+@media(max-width:1249px){html.tv-studio{font-size:1.12vw}}
+body.android-tv .tv-sheet-options .setting-row{padding:.55em .85em}
+@keyframes tv-wall-in{from{opacity:.25}to{opacity:1}}
+@media(prefers-reduced-motion:no-preference){#wall img.tv-wall-fade{animation:tv-wall-in .55s}}

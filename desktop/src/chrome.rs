@@ -4,7 +4,7 @@ pub fn unit(size: Vec2) -> f32 {
     (((size.x / 1920.).min(size.y / 1080.) * 100.).round() / 100.).clamp(0.5, 1.8)
 }
 pub fn bold(size: f32) -> FontId {
-    if cfg!(target_os = "macos") && !cfg!(test) {
+    if !cfg!(test) {
         FontId::new(size, egui::FontFamily::Name("heavy".into()))
     } else {
         FontId::proportional(size)
@@ -2176,44 +2176,7 @@ pub fn fact_chip(ui: &mut Ui, art: &mut art::Art, text: &str, symbol: Option<usi
     );
 }
 
-pub fn title_duration(raw: &str) -> String {
-    let s = raw.trim();
-    if matches!(s, "" | "0" | "00:00:00") {
-        return String::new();
-    }
-    let minutes = if s.contains(':') {
-        let fields = s
-            .split(':')
-            .map(str::parse::<u32>)
-            .collect::<Result<Vec<_>, _>>()
-            .unwrap_or_default();
-        match fields.as_slice() {
-            [h, m, ss] if *h <= 24 && *m < 60 && *ss < 60 => h * 60 + m,
-            [m, ss] if *m <= 1440 && *ss < 60 => *m,
-            _ => 0,
-        }
-    } else {
-        let digits = s.trim_end_matches(|c: char| !c.is_ascii_digit());
-        let suffix = s[digits.len()..]
-            .trim()
-            .trim_end_matches('.')
-            .to_ascii_lowercase();
-        if matches!(suffix.as_str(), "" | "min" | "mn" | "mins" | "minutes") {
-            digits
-                .parse::<u32>()
-                .ok()
-                .filter(|n| *n < 1000)
-                .unwrap_or_default()
-        } else {
-            0
-        }
-    };
-    match minutes {
-        0 | 1441.. => s.into(),
-        1..=59 => format!("{minutes} min"),
-        _ => format!("{} h {:02}", minutes / 60, minutes % 60),
-    }
-}
+pub use dock_core::enrichment::title_duration;
 
 pub fn release_label(raw: &str, english: bool) -> String {
     use chrono::Datelike;

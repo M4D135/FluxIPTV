@@ -85,6 +85,63 @@ impl Index {
     }
 }
 
+/// A key names a catalogue item, never a provider address. Different cuts
+/// must not overwrite one another's progress when an alternate URL wins.
+#[derive(Clone, Default)]
+pub struct Timeline {
+    key: String,
+    length: f64,
+}
+impl Timeline {
+    pub fn new(key: String, length: f64) -> Self {
+        Self { key, length }
+    }
+
+    pub fn saved(profile: &Personal, key: String) -> Self {
+        let length = profile
+            .data
+            .history
+            .get(&key)
+            .map_or(0., |entry| entry.length as f64 / 1000.);
+        Self::new(key, length)
+    }
+
+    /// The second return value requests a decoder duration check *before*
+    /// seeking. A same-edition engine change always uses the precise position
+    /// held in memory, even with no persistent profile history.
+    pub fn on(&self, profile: &Personal, key: &str, position: f64) -> (f64, Option<f64>) {
+        if self.key == key {
+            return (position, None);
+        }
+        if profile.data.history.contains_key(key) {
+            return (profile.data.resume(key) as f64 / 1000., None);
+        }
+        if position > 0. && self.length > 0. && self.length.is_finite() {
+            (position, Some(self.length))
+        } else {
+            (0., None)
+        }
+    }
+}
+
+impl Index {
+    pub fn edition_for_address(
+        &self,
+        c: &Catalog,
+        source: &str,
+        p: &Personal,
+        row: usize,
+        url: &str,
+    ) -> Option<usize> {
+        if c.items.get(row)?.url == url {
+            return None;
+        }
+        self.editions_for(c, source, p, row)
+            .into_iter()
+            .find(|&n| c.items[n].url == url)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -112,6 +169,46 @@ mod tests {
         }
         let i = Index::from_catalog(&c, "a");
         (c, i)
+    }
+    #[test]
+    fn sidebar_counts_exclude_hidden_groups_before_a_category_is_selected() {
+        let (c, i) = films();
+        let mut profile = Personal::default();
+        for n in 0..2 {
+            profile.data.favorites.insert(i.keys[n].clone());
+            profile.record(&i.keys[n], 1100., 7200., 123);
+        }
+        profile.hidden.insert(digest("a/G1"));
+        let query = Query {
+            tab: 2,
+            text: "".into(),
+            scope: 0,
+            source: "a".into(),
+            facet: None,
+            group: Some("G0".into()),
+            list: None,
+        };
+        let shown = search(&c, &i, &profile, &query);
+        assert_eq!(shown.matches, [0]);
+        assert_eq!(
+            shown.sidebar,
+            crate::SidebarCounts {
+                all: 4,
+                favorites: 1,
+                continue_watching: 1
+            }
+        );
+        profile.child = true;
+        profile.allowed.insert(i.keys[4].clone());
+        let shown = search(&c, &i, &profile, &query);
+        assert!(shown.matches.is_empty());
+        assert_eq!(
+            shown.sidebar,
+            crate::SidebarCounts {
+                all: 1,
+                ..Default::default()
+            }
+        );
     }
     #[test]
     fn version_playback_and_fallback_stay_inside_the_movie() {
@@ -181,5 +278,51 @@ mod tests {
         assert_eq!(matches("unclassified,ES"), [2, 3]);
         assert!(matches_filter("vo,en", "en"));
         assert!(!matches_filter("vo,en", "e"));
+    }
+    #[test]
+    fn version_resumes_the_right_timeline_and_preserves_old_history() {
+        let (c, i) = films();
+        let mut profile = Personal::default();
+        profile.record(&i.keys[0], 1100., 7200., 1);
+        let source = Timeline::saved(&profile, i.keys[0].clone());
+        let target = i
+            .edition_for_address(&c, "a", &profile, 0, &c.items[1].url)
+            .unwrap();
+        assert_eq!(target, 1);
+        assert_eq!(
+            source.on(&profile, &i.keys[target], 1100.),
+            (1100., Some(7200.))
+        );
+        assert_eq!(
+            i.edition_for_address(&c, "a", &profile, 0, &c.items[3].url),
+            None
+        );
+        profile.record(&i.keys[target], 332., 8100., 2);
+        assert_eq!(source.on(&profile, &i.keys[target], 1100.), (332., None));
+        assert_eq!(source.on(&profile, &i.keys[0], 1103.45), (1103.45, None));
+        assert_eq!(profile.data.resume(&i.keys[0]), 1100000);
+        profile.hidden.insert(digest("a/G1"));
+        assert_eq!(
+            i.edition_for_address(&c, "a", &profile, 0, &c.items[1].url),
+            None
+        );
+        profile.clear_history();
+        assert_eq!(
+            Timeline::saved(&profile, i.keys[0].clone()).on(&profile, &i.keys[target], 1100.),
+            (0., None)
+        );
+    }
+    #[test]
+    fn switching_engines_keeps_the_successful_fallback_first() {
+        let mut routes = crate::Routes::new(&["a".into(), "b".into()], false, 4);
+        routes.pop();
+        routes.pop();
+        assert_eq!(routes.pop(), Some(("b".to_string(), false)));
+        let mut list = vec!["a".to_string(), "b".to_string()];
+        routes.prefer_playing(&mut list);
+        assert_eq!(list, ["b", "a"]);
+        let mut removed = vec!["a".to_string()];
+        routes.prefer_playing(&mut removed);
+        assert_eq!(removed, ["a"]);
     }
 }

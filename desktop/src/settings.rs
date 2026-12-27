@@ -626,6 +626,35 @@ impl Dock {
                 if ui.checkbox(&mut covers,tx("Afficher les jaquettes")).changed(){h.hide_artwork = !covers;}
                 let mut lookup = !h.no_trailer_search;
                 if ui.checkbox(&mut lookup,tx("Chercher les bandes-annonces en ligne")).changed(){h.no_trailer_search = !lookup;}
+                if !self.desk.transient && !self.desk.person.child {
+                    let t = |fr: &'static str, eng: &'static str| if en { eng } else { fr };
+                    ui.weak(t("La recherche en ligne transmet le titre, l’année, les identifiants du film et les noms des interprètes aux services de fiches et de bandes-annonces. La clé TMDB facultative est conservée dans le trousseau de cet appareil.",
+                        "Online searches share the title, year, movie IDs and cast names with metadata and trailer services. Your optional TMDB key is stored in this device’s keychain."));
+                    ui.horizontal_wrapped(|ui|{
+                        let field = ui.add(egui::TextEdit::singleline(&mut self.tmdb_input)
+                            .password(true).hint_text(t("Clé API The Movie Database (TMDB)", "The Movie Database API key (TMDB)"))
+                            .char_limit(64).desired_width(355. * u));
+                        let save = ui.add_enabled(!self.tmdb_input.trim().is_empty(), egui::Button::new(t("Enregistrer", "Save"))).clicked()
+                            || field.lost_focus() && ui.input(|i|i.key_pressed(egui::Key::Enter)) && !self.tmdb_input.trim().is_empty();
+                        let remove = h.tmdb && ui.button(t("Effacer","Clear")).clicked();
+                        if save || remove {
+                            let draft = std::mem::take(&mut self.tmdb_input);
+                            match storage::save_tmdb((!remove).then_some(draft.as_str())) {
+                                Ok(()) => {
+                                    h.tmdb = !remove;
+                                    self.desk.changed = true;
+                                    self.tmdb_status.clear();
+                                }
+                                Err(e) => self.tmdb_status = e,
+                            }
+                        }
+                        if !self.tmdb_status.is_empty() {
+                            ui.label(&self.tmdb_status);
+                        } else if h.tmdb {
+                            ui.label(t("Clé TMDB enregistrée","TMDB key saved"));
+                        }
+                    });
+                }
                 ui.checkbox(&mut h.grid,tx("Affichage en grille"));
                 ui.checkbox(&mut self.desk.show_titles,tx("Titres sous les jaquettes"));
                 ui.horizontal_wrapped(|ui|{

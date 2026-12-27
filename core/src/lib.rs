@@ -250,6 +250,67 @@ fn bounded(reader: impl Read, max: usize) -> Result<Vec<u8>, String> {
 }
 
 #[cfg(feature = "network")]
+fn redirect_allowed(previous: &[Url], next: &Url) -> bool {
+    let Some(first) = previous.first() else {
+        return false;
+    };
+    if previous.len() > 5
+        || !approved(next)
+        || previous
+            .last()
+            .is_some_and(|last| last.scheme() == "https" && next.scheme() != "https")
+    {
+        return false;
+    }
+    // A public M3U may be served by a CDN. Never forward a provider login
+    // automatically to a new host, port, script or a changed set of parameters.
+    if !first
+        .query_pairs()
+        .any(|(k, _)| k.eq_ignore_ascii_case("password") || k.eq_ignore_ascii_case("username"))
+    {
+        return true;
+    }
+    let upgrade = first.scheme() == "http"
+        && next.scheme() == "https"
+        && next.host() == first.host()
+        && first.port().is_none()
+        && next.port().is_none();
+    let path = next.path().to_ascii_lowercase();
+    (first.origin() == next.origin() || upgrade)
+        && next.query() == first.query()
+        && next.fragment().is_none()
+        && !path.contains("%2f")
+        && !path.contains("%5c")
+        && next.path().rsplit('/').next() == first.path().rsplit('/').next()
+}
+
+#[cfg(feature = "network")]
+fn connection_error(err: reqwest::Error) -> &'static str {
+    use std::{error::Error, io};
+    if err.is_timeout() {
+        return "Délai de connexion dépassé.";
+    }
+    let mut cause = err.source();
+    while let Some(inner) = cause {
+        if let Some(io) = inner.downcast_ref::<io::Error>() {
+            match io.kind() {
+                io::ErrorKind::ConnectionRefused => return "Le serveur refuse la connexion.",
+                io::ErrorKind::TimedOut => return "Délai de connexion dépassé.",
+                io::ErrorKind::ConnectionAborted
+                | io::ErrorKind::ConnectionReset
+                | io::ErrorKind::UnexpectedEof => return "Connexion interrompue.",
+                io::ErrorKind::InvalidData if err.is_connect() => {
+                    return "Connexion sécurisée impossible."
+                }
+                _ => {}
+            }
+        }
+        cause = inner.source();
+    }
+    "Serveur inaccessible."
+}
+
+#[cfg(feature = "network")]
 fn client() -> Result<reqwest::blocking::Client, String> {
     use reqwest::redirect::Policy;
     reqwest::blocking::Client::builder()
@@ -258,15 +319,10 @@ fn client() -> Result<reqwest::blocking::Client, String> {
         .connect_timeout(Duration::from_secs(12))
         .referer(false)
         .redirect(Policy::custom(|attempt| {
-            let new = attempt.url();
-            let downgrade = attempt
-                .previous()
-                .last()
-                .is_some_and(|url| url.scheme() == "https" && new.scheme() != "https");
-            if attempt.previous().len() >= 6 || !approved(new) || downgrade {
-                attempt.stop()
-            } else {
+            if redirect_allowed(attempt.previous(), attempt.url()) {
                 attempt.follow()
+            } else {
+                attempt.stop()
             }
         }))
         .build()
@@ -279,19 +335,19 @@ fn fetch(
     address: &str,
     max: usize,
 ) -> Result<(String, Vec<u8>), String> {
-    let response = client.get(remote(address)?).send().map_err(|err| {
-        if err.is_timeout() {
-            "Délai de connexion dépassé."
-        } else {
-            "Serveur inaccessible."
-        }
-    })?;
-    if !response.status().is_success() || response.status() == reqwest::StatusCode::PARTIAL_CONTENT
-    {
+    let response = client
+        .get(remote(address)?)
+        .send()
+        .map_err(connection_error)?;
+    let status = response.status();
+    if status.is_redirection() {
         return Err(format!(
-            "Le serveur a répondu HTTP {}.",
-            response.status().as_u16()
+            "Redirection refusée (HTTP {}). Vérifiez l’adresse de votre fournisseur.",
+            status.as_u16()
         ));
+    }
+    if !status.is_success() || matches!(status.as_u16(), 204..=206) {
+        return Err(format!("Le serveur a répondu HTTP {}.", status.as_u16()));
     }
     if response
         .content_length()
@@ -411,6 +467,38 @@ pub use guide::{load_guide, parse_xmltv, replay_url, Guide, Programme};
 mod locale;
 pub use locale::{country, country_name, language, language_name, locale_index, title_label};
 pub mod discovery;
+pub mod enrichment;
 pub mod portable;
 
 pub mod versions;
+
+#[cfg(all(test, feature = "network"))]
+#[test]
+fn provider_redirects_require_same_origin_script_and_query() {
+    fn u(s: &str) -> Url {
+        Url::parse(s).unwrap()
+    }
+    let login = [u("https://tv.invalid/player_api.php?username=test")];
+    assert!(redirect_allowed(
+        &login,
+        &u("https://tv.invalid/proxy/player_api.php?username=test")
+    ));
+    for target in [
+        "https://other.invalid/player_api.php?username=test",
+        "https://tv.invalid:8800/player_api.php?username=test",
+        "http://tv.invalid/player_api.php?username=test",
+        "https://tv.invalid/other.php?username=test",
+        "https://tv.invalid/%2f/player_api.php?username=test",
+        "https://tv.invalid/player_api.php?username=changed",
+    ] {
+        assert!(!redirect_allowed(&login, &u(target)));
+    }
+    assert!(redirect_allowed(
+        &[u("https://tv.invalid/list.m3u")],
+        &u("https://cdn.invalid/list.m3u")
+    ));
+    assert!(!redirect_allowed(
+        &[u("https://tv.invalid/list.m3u")],
+        &u("http://cdn.invalid/list.m3u")
+    ));
+}

@@ -205,6 +205,15 @@ pub struct Play {
 }
 
 impl Play {
+    /// Share the same retry budget across transport, decoder and stall failures.
+    /// A rejected address must never be resubmitted without an alternative.
+    pub fn failure(&mut self, can_retry: bool) -> Pulse {
+        if self.retries >= 2 || !can_retry {
+            return Pulse::Abort;
+        }
+        self.retries += 1;
+        Pulse::Retry
+    }
     pub fn new(item: Item, position: i32, now: Instant) -> Self {
         Self {
             item,
@@ -266,10 +275,9 @@ impl Play {
         {
             return Pulse::Continue;
         }
-        if self.retries >= 2 {
+        if matches!(self.failure(true), Pulse::Abort) {
             return Pulse::Abort;
         }
-        self.retries += 1;
         self.changed = now;
         self.ready = false;
         if self.item.kind == Kind::Live {
@@ -768,6 +776,42 @@ impl Browser {
 }
 
 impl Browser {
+    /// Versions are stored in catalogue order. Use the smallest index only
+    /// as a group key, never to display a filtered or unauthorised title.
+    pub fn movie_group(&self, n: usize) -> Option<usize> {
+        if self.episodes || self.catalog.items.get(n)?.kind != Kind::Movie {
+            return None;
+        }
+        self.versions.others(n).next().map(|other| n.min(other))
+    }
+    pub fn work_position(&self, n: usize) -> Option<usize> {
+        self.matches.iter().position(|&i| i == n).or_else(|| {
+            let key = self.movie_group(n)?;
+            self.matches
+                .iter()
+                .position(|&i| self.movie_group(i) == Some(key))
+        })
+    }
+    /// The last recorded progress wins even if a different encode is now
+    /// preferred. Do not copy records or look at another profile's grants.
+    pub fn resume(&self, p: &crate::house::Member, scope: &str, item: &Item) -> u64 {
+        if item.kind != Kind::Movie || p.settings.private {
+            return p.resume(&item.id);
+        }
+        let group = self.variants(p, scope);
+        let id = if group.iter().any(|&i| self.catalog.items[i].id == item.id) {
+            group
+                .into_iter()
+                .map(|i| &self.catalog.items[i].id)
+                .filter_map(|id| p.library.history.get(id).map(|book| (book.seen, id)))
+                .max_by_key(|(seen, _)| *seen)
+                .map(|(_, id)| id)
+                .unwrap_or(&item.id)
+        } else {
+            &item.id
+        };
+        p.resume(id)
+    }
     /// Alternatives are catalogue positions; only the provider-scoped IDs are
     /// persisted. Recheck permissions after a profile or source change.
     pub fn variants(&self, p: &crate::house::Member, scope: &str) -> Vec<usize> {
@@ -806,6 +850,11 @@ impl Browser {
             p.versions.insert(self.catalog.items[n].id.clone());
         }
         true
+    }
+    /// The visible title is the catalogue anchor. The selected version owns
+    /// its synopsis, artwork, resume point and playback URLs.
+    pub fn effective(&self, p: &crate::house::Member, scope: &str) -> Option<&Item> {
+        self.preferred(p, scope).or_else(|| self.current())
     }
     pub fn preferred(&self, p: &crate::house::Member, scope: &str) -> Option<&Item> {
         if p.versions.is_empty() {

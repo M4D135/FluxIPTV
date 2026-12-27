@@ -1,6 +1,20 @@
 //! tvOS episode browser. The empty parent series remains the library key,
 //! while playback and resume use the provider's exact episode identifier.
 use super::*;
+const SEASON_SLOTS: usize = 9;
+
+fn episode_name(title: &str, n: usize) -> String {
+    let own = title
+        .strip_prefix(&format!("E{n} · "))
+        .unwrap_or(title)
+        .trim();
+    let label = own.to_lowercase().replace('é', "e");
+    if label == format!("episode {n}") || label == n.to_string() {
+        String::new()
+    } else {
+        own.to_owned()
+    }
+}
 
 impl Tv {
     pub fn select_clip(&mut self, n: usize) {
@@ -66,7 +80,8 @@ impl Tv {
                     let i = range.start;
                     self.select_clip(i);
                     self.draw(
-                        900 + (next - strip_first(next, 0, self.desk.seasons.len(), 8)) as isize,
+                        900 + (next - strip_first(next, 0, self.desk.seasons.len(), SEASON_SLOTS))
+                            as isize,
                     );
                 }
             }
@@ -103,28 +118,14 @@ impl Tv {
             demo::scenery(sky, 2);
             scale(sky, 0.84);
             v!(sky,"setCenter:",Point=>Point{x:1248.,y:454.});
-        } else if !series.logo.is_empty() {
-            let bg = image(panel_wall, rect(444., 0., 1612., 905.), NIL, false);
+        }
+        let bg = image(panel_wall, rect(441.6, 0., 1612.8, 907.2), NIL, false);
+        if !demo && !series.logo.is_empty() {
             self.art.show(bg, &series.logo);
         }
-        gradient(
-            panel_wall,
-            rect(0., 0., 1920., 1080.),
-            &[(0, 1.), (0, 0.91), (0, 0.41), (0, 0.10)],
-            true,
-        );
-        gradient(
-            panel_wall,
-            rect(0., 0., 1920., 190.),
-            &[(0x0d1118, 0.96), (0x0d1118, 0.90), (0x0d1118, 0.)],
-            false,
-        );
-        gradient(
-            panel_wall,
-            rect(0., 398., 1920., 580.),
-            &[(0x0c1016, 0.), (0x0c1016, 0.48), (0x0c1016, 1.)],
-            false,
-        );
+        self.layout.art = Some(bg);
+        self.layout.ink.update(bg, &[], true);
+        reading_scrim(c);
         self.glyph(rect(42., 70., 48., 64.), 8, "Retour", "chevron.left");
         image(
             c,
@@ -202,7 +203,11 @@ impl Tv {
             (51, if fav { "star.fill" } else { "star" }, "Favori"),
             (
                 59,
-                if self.library.watched.contains(&self.catalog_key()) {
+                if self
+                    .library
+                    .watched
+                    .contains(&item_key(&self.source_id, &item))
+                {
                     "checkmark.circle.fill"
                 } else {
                     "checkmark.circle"
@@ -247,7 +252,7 @@ impl Tv {
                 1,
             );
         }
-        panel(c, rect(42., 353., 1042., 1.), 0xffffff, 0.43, 0.);
+        panel(c, rect(42., 353., 900., 1.), 0xffffff, 0.43, 0.);
         let name = if demo && index == 11 {
             format!("{season_title} — La dernière tournée")
         } else {
@@ -262,15 +267,8 @@ impl Tv {
             0xd1d2d7,
             1,
         );
-        lines(
-            c,
-            rect(42., 395., 1080., 44.),
-            &item.title,
-            29.,
-            0.46,
-            INK,
-            1,
-        );
+        let own = episode_name(&item.title, number);
+        lines(c, rect(42., 395., 900., 44.), &own, 29., 0.46, INK, 1);
         let synopsis = lines(
             c,
             rect(42., 445., 1080., 133.),
@@ -285,6 +283,7 @@ impl Tv {
         let text_bounds = send!(synopsis,"bounds";Rect);
         v!(synopsis,"setFrame:",Rect=>rect(limit.x,limit.y,limit.w,limit.h.min(text_bounds.h)));
         let poster = panel(c, rect(1211., 69., 428., 600.), 0x16131e, 1., 9.);
+        sleeve_perspective(poster);
         shadow(poster);
         stroke(poster, INK, 0.24, 1.);
         desktop::tile(poster, &series, rect(31., 6., 393., 589.), &mut self.art);
@@ -306,138 +305,219 @@ impl Tv {
         center(spine);
         v!(spine,"setTransform:",Scale=>Scale{a:0.,b:-1.,c:1.,d:0.,tx:0.,ty:0.});
         self.hit(rect(1211., 69., 428., 600.), 950, "Examiner le boîtier 3D");
-        self.desk.season_start = strip_first(index, 0, self.desk.seasons.len(), 8);
-        self.glyph(
-            rect(42., 703., 46., 47.),
-            55,
-            "Saison précédente",
-            "chevron.left",
-        );
-        for (j, range) in self
+        // SwiftUI centres a selection when possible and clamps the ends of
+        // the scroll view. Keep the same spacing and show adjacent slivers.
+        let season_count = self.desk.seasons.len();
+        self.desk.season_start = strip_first(index, 0, season_count, SEASON_SLOTS);
+        let tabs: Vec<_> = self
             .desk
             .seasons
             .iter()
             .skip(self.desk.season_start)
-            .take(8)
+            .take(SEASON_SLOTS)
             .cloned()
-            .collect::<Vec<_>>()
-            .into_iter()
-            .enumerate()
-        {
+            .collect();
+        let first_season = self.desk.season_start;
+        let has_cover = |n: usize| demo && (n + 1).is_multiple_of(2);
+        // Keep nine tabs reachable. A cover and a two-digit season each
+        // get their own space, without shrinking names on short tabs.
+        let tab_width =
+            |n: usize| 169. + if has_cover(n) { 31. } else { 0. } + if n >= 9 { 12. } else { 0. };
+        let run: f64 = (first_season..first_season + tabs.len())
+            .map(|n| tab_width(n) + 10.)
+            .sum();
+        let mut x = if first_season + tabs.len() == season_count && first_season > 0 {
+            1888. - run
+        } else {
+            42.
+        };
+        for (j, range) in tabs.into_iter().enumerate() {
             let title = self.episodes[range.start]
                 .group
                 .rsplit(" · ")
                 .next()
                 .unwrap_or("")
                 .to_string();
-            let b = self.hit(
-                rect(98. + 216. * j as f64, 704., 204., 46.),
-                900 + j as isize,
-                &title,
-            );
             let active = range.contains(&k);
+            let seen = self.episodes[range.clone()]
+                .iter()
+                .filter(|episode| {
+                    self.library
+                        .watched
+                        .contains(&item_key(&self.source_id, episode))
+                })
+                .count();
+            let n = first_season + j;
+            let w = tab_width(n);
+            let b = self.hit(rect(x, 702., w, 46.), 900 + j as isize, &title);
             let back = panel(
                 b,
-                rect(0., 0., 204., 46.),
-                if active { 0x9b90df } else { 0xffffff },
-                if active { 0.51 } else { 0.08 },
+                rect(0., 0., w, 46.),
+                if active { 0xad9bff } else { 0xffffff },
+                if active { 0.30 } else { 0.08 },
                 23.,
             );
             if active {
-                stroke(back, 0xd4caff, 0.56, 2.)
+                stroke(back, 0xad9bff, 0.75, 2.);
             }
-            lines(b, rect(16., 0., 132., 46.), &title, 22., 0.19, INK, 1);
-            panel(b, rect(152., 8., 39., 30.), 0xffffff, 0.11, 15.);
-            center(lines(
+            let tally = if seen == 0 {
+                range.len().to_string()
+            } else {
+                format!("{seen}/{}", range.len())
+            };
+            let whole = seen == range.len();
+            let badge = if whole {
+                24.
+            } else if seen == 0 {
+                40.
+            } else {
+                57.
+            };
+            let leading = if has_cover(n) {
+                let cover = panel(b, rect(18., 7., 22., 32.), 0, 1., 3.);
+                v!(cover,"setClipsToBounds:",bool=>true);
+                let still = panel(cover, rect(0., 0., 1920., 1080.), 0, 0., 0.);
+                demo::scenery(still, (n + 1) % 3);
+                scale(still, 32. / 1080.);
+                v!(still,"setCenter:",Point=>Point{x:11.,y:16.});
+                49.
+            } else {
+                18.
+            };
+            lines(
                 b,
-                rect(152., 8., 39., 30.),
-                &range.len().to_string(),
-                17.,
-                0.23,
+                rect(leading, 0., w - leading - 20. - badge, 46.),
+                &title,
+                24.,
+                if active { 0.30 } else { 0.23 },
                 INK,
                 1,
-            ));
+            );
+            if whole {
+                image(
+                    b,
+                    rect(w - 36., 11., 24., 24.),
+                    symbol("checkmark.circle.fill", 0xad9bff),
+                    true,
+                );
+            } else {
+                let r = rect(w - 12. - badge, 10., badge, 26.);
+                panel(b, r, 0xffffff, 0.12, 13.);
+                center(lines(b, r, &tally, 18., 0.30, INK, 1));
+            }
+            x += w + 10.;
         }
-        self.glyph(
-            rect(1828., 703., 47., 47.),
-            56,
-            "Saison suivante",
-            "chevron.right",
-        );
         let first = strip_first(k, range.start, range.end, 5);
         self.desk.episode_start = first;
-        if first > range.start {
-            self.glyph(
-                rect(21., 868., 68., 75.),
-                920,
-                "Épisode précédent",
-                "chevron.left",
-            );
-        }
-        if first + 5 < range.end {
-            self.glyph(
-                rect(1834., 868., 68., 75.),
-                921,
-                "Épisode suivant",
-                "chevron.right",
-            );
-        }
-        for (j, n) in (first..range.end.min(first + 5)).enumerate() {
+        let origin = if first == range.start {
+            42.
+        } else if first + 5 == range.end {
+            126.
+        } else {
+            84.
+        };
+        let lo = first.saturating_sub(1).max(range.start);
+        for n in lo..range.end.min(first + 6) {
             let item = &self.episodes[n];
-            let title = item.title.clone();
+            let number = n - range.start + 1;
+            let name = episode_name(&item.title, number);
+            let title = if name.is_empty() {
+                format!("Épisode {number}")
+            } else {
+                format!("{number}  {name}")
+            };
             let logo = item.logo.clone();
-            let at = self.library.data.resume(&item_key(&self.source_id, item));
-            let x = 110. + j as f64 * 342.;
-            let b = self.hit(rect(x, 774., 325., 253.), 940 + j as isize, &title);
-            let base = panel(b, rect(0., 0., 325., 253.), 0x10121a, 0.89, 14.);
-            stroke(base, INK, 0.18, 1.);
-            let clip = panel(base, rect(0., 0., 325., 184.), 0x232531, 1., 13.);
+            let id = item_key(&self.source_id, item);
+            let at = self.library.data.resume(&id);
+            let progress = self
+                .library
+                .data
+                .history
+                .get(&id)
+                .filter(|b| b.length > 0)
+                .map(|b| (b.at as f64 / b.length as f64).clamp(0., 1.));
+            let watched = self.library.watched.contains(&id);
+            let x = origin + (n as f64 - first as f64) * 354.;
+            let r = rect(x, 772., 336., 259.);
+            let b = if (first..first + 5).contains(&n) {
+                self.hit(r, 940 + (n - first) as isize, &title)
+            } else {
+                panel(c, r, 0, 0., 0.)
+            };
+            let base = panel(b, rect(0., 0., 336., 259.), 0x0b0c10, 0.92, 16.);
+            stroke(base, INK, 0.15, 1.);
+            let clip = panel(base, rect(0., 0., 336., 189.), 0x232531, 1., 16.);
             v!(clip,"setClipsToBounds:",bool=>true);
             if demo {
                 let still = panel(clip, rect(0., 0., 1920., 1080.), 0, 0., 0.);
-                demo::scenery(still, (n + 2) % 3);
-                scale(still, 0.171);
-                v!(still,"setCenter:",Point=>Point{x:162.5,y:92.});
+                demo::scenery(still, (index + 1 + number) % 3);
+                scale(still, 336. / 1920.);
+                v!(still,"setCenter:",Point=>Point{x:168.,y:94.5});
             } else if !logo.is_empty() || !series.logo.is_empty() {
-                let im = image(clip, rect(0., 0., 325., 184.), NIL, false);
+                let im = image(clip, rect(0., 0., 336., 189.), NIL, false);
                 self.art
                     .show(im, if logo.is_empty() { &series.logo } else { &logo });
             }
             if k == n {
-                panel(clip, rect(7., 7., 35., 35.), 0, 0.83, 18.);
+                panel(clip, rect(8., 8., 33., 33.), 0, 0.65, 16.5);
                 image(
                     clip,
-                    rect(14., 13., 20., 20.),
+                    rect(15., 15., 19., 19.),
                     symbol("play.fill", INK),
                     true,
                 );
             }
+            if watched {
+                image(
+                    clip,
+                    rect(294., 10., 29., 29.),
+                    symbol("checkmark.circle.fill", 0xad9bff),
+                    true,
+                );
+            } else if let Some(p) = progress.filter(|_| at > 0) {
+                panel(clip, rect(0., 184., 336. * p, 5.), 0xad9bff, 1., 2.);
+            }
+            let caption = if name.is_empty() { &title } else { &name };
+            let indent = if name.is_empty() {
+                10.
+            } else {
+                let width = number.to_string().len() as f64 * 14.;
+                label(
+                    b,
+                    rect(10., 196., width + 4., 28.),
+                    &number.to_string(),
+                    22.,
+                    0.4,
+                    if n == k { 0xad9bff } else { 0xa0a0a0 },
+                );
+                width + 18.
+            };
+            label(
+                b,
+                rect(indent, 196., 326. - indent, 28.),
+                caption,
+                22.,
+                0.30,
+                INK,
+            );
+            let mut facts = Vec::new();
+            if demo {
+                facts.push("42 min".into())
+            }
+            if watched {
+                facts.push("Vu".into());
+            } else if let Some(p) = progress.filter(|_| at > 0) {
+                facts.push(format!("{:.0} %", p * 100.));
+            }
             lines(
                 b,
-                rect(12., 190., 302., 34.),
-                &format!("{}  {title}", n - range.start + 1),
-                20.,
-                0.36,
-                INK,
+                rect(10., 229., 316., 25.),
+                &facts.join("  ·  "),
+                19.,
+                0.,
+                MUTE,
                 1,
             );
-            let caption = if at > 0 {
-                format!("Reprendre à {}", duration(at / 1000))
-            } else if demo {
-                "42 min".into()
-            } else {
-                season_title.into()
-            };
-            lines(b, rect(12., 222., 302., 26.), &caption, 17., 0.12, MUTE, 1);
         }
-        self.layout.summary = Some(lines(
-            c,
-            rect(42., 606., 1065., 54.),
-            "",
-            20.,
-            0.12,
-            MUTE,
-            1,
-        ));
     }
 }

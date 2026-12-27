@@ -167,34 +167,88 @@ struct Dock {
     cycle: studio::Cycle,
     remote: remote::Remote,
     trailer: trailer::Trailer,
+    tmdb_input: String,
+    tmdb_status: String,
     versions: dock_core::versions::Versions,
     year: u64,
+}
+fn desktop_fonts(ctx: &Context) {
+    // Match the system fonts used by the original Mac and Electron clients.
+    // Always register a bold family, even on a minimal Linux installation.
+    #[cfg(target_os = "macos")]
+    let faces = [(
+        "/System/Library/Fonts/SFNS.ttf",
+        "/System/Library/Fonts/HelveticaNeue.ttc",
+        1,
+    )];
+    #[cfg(windows)]
+    let faces = [
+        (
+            r"C:\Windows\Fonts\arial.ttf",
+            r"C:\Windows\Fonts\arialbd.ttf",
+            0,
+        ),
+        (
+            r"C:\Windows\Fonts\segoeui.ttf",
+            r"C:\Windows\Fonts\segoeuib.ttf",
+            0,
+        ),
+    ];
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let faces = [
+        (
+            "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf",
+            "/usr/share/fonts/truetype/liberation2/LiberationSans-Bold.ttf",
+            0,
+        ),
+        (
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+            0,
+        ),
+        (
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+            0,
+        ),
+    ];
+    let mut fonts = egui::FontDefinitions::default();
+    let mut heavy = Vec::new();
+    for (plain, bold, index) in faces {
+        let Ok(bytes) = std::fs::read(plain) else {
+            continue;
+        };
+        fonts
+            .font_data
+            .insert("ui".into(), egui::FontData::from_owned(bytes).into());
+        fonts
+            .families
+            .get_mut(&egui::FontFamily::Proportional)
+            .unwrap()
+            .insert(0, "ui".into());
+        if let Ok(bytes) = std::fs::read(bold) {
+            let mut font = egui::FontData::from_owned(bytes);
+            font.index = index;
+            fonts.font_data.insert("heavy".into(), font.into());
+            heavy.push("heavy".into());
+        }
+        break;
+    }
+    heavy.extend(
+        fonts.families[&egui::FontFamily::Proportional]
+            .iter()
+            .cloned(),
+    );
+    fonts
+        .families
+        .insert(egui::FontFamily::Name("heavy".into()), heavy);
+    ctx.set_fonts(fonts);
 }
 impl Dock {
     fn new(ctx: &Context) -> Self {
         ctx.set_theme(egui::Theme::Dark);
         ctx.set_visuals(egui::Visuals::dark());
-        if let Ok(bytes) = std::fs::read("/System/Library/Fonts/SFNS.ttf") {
-            let mut fonts = egui::FontDefinitions::default();
-            fonts
-                .font_data
-                .insert("SF".into(), egui::FontData::from_owned(bytes).into());
-            fonts
-                .families
-                .get_mut(&egui::FontFamily::Proportional)
-                .unwrap()
-                .insert(0, "SF".into());
-            if let Ok(bytes) = std::fs::read("/System/Library/Fonts/HelveticaNeue.ttc") {
-                let mut font = egui::FontData::from_owned(bytes);
-                font.index = 1;
-                fonts.font_data.insert("heavy".into(), font.into());
-                fonts.families.insert(
-                    egui::FontFamily::Name("heavy".into()),
-                    vec!["heavy".into(), "SF".into()],
-                );
-            }
-            ctx.set_fonts(fonts);
-        }
+        desktop_fonts(ctx);
         ctx.style_mut(|s| {
             s.spacing.item_spacing = egui::vec2(10., 10.);
             s.spacing.button_padding = egui::vec2(12., 7.);
@@ -205,8 +259,9 @@ impl Dock {
             s.visuals.widgets.active.bg_fill = MINT;
             s.visuals.window_fill = INK;
         });
-        let transient =
-            cfg!(test) || std::env::args().any(|a| matches!(a.as_str(), "--demo" | "--preview"));
+        let transient = cfg!(test)
+            || std::env::args()
+                .any(|a| matches!(a.as_str(), "--demo" | "--preview" | "--verify-embed"));
         let loaded = if transient {
             Ok(Default::default())
         } else {
@@ -260,7 +315,7 @@ impl Dock {
                     d.desk.home.remote = true;
                 }
                 d.desk.preview_path = std::env::args_os().nth(2).map(PathBuf::from);
-                d.desk.person.still = true;
+                d.desk.person.still = !d.studio.open;
                 d.desk.settings = match std::env::args().nth(4).as_deref() {
                     Some("live-settings") => 9,
                     Some("versions") => 11,
@@ -323,6 +378,8 @@ impl Dock {
         self.saved = Some(Instant::now());
     }
     fn switch(&mut self, name: &str, authorized: bool) {
+        self.tmdb_input.clear();
+        self.tmdb_status.clear();
         if name.trim() == self.profiles.current() {
             return;
         }
@@ -649,7 +706,10 @@ impl Dock {
                 }
             }
         }
-        if let Some(Ok(info)) = finished(&mut self.movie) {
+        if let Some(Ok(mut info)) = finished(&mut self.movie) {
+            if let Some(extra) = self.metadata.take() {
+                dock_core::enrichment::merge(&mut info, extra);
+            }
             self.metadata = Some(info);
         }
         if let Some(result) = finished(&mut self.channel) {
@@ -666,6 +726,7 @@ impl Dock {
                         self.desk.changed = true;
                     }
                     self.episodes = v;
+                    trailer::fill_episodes(&mut self.episodes, &self.trailer.extra);
                 }
                 Err(e) => self.notice = e,
             }
@@ -1006,7 +1067,7 @@ impl Dock {
     }
     fn details(&mut self, ctx: &Context, i: usize) {
         let mut other = None;
-        self.trailer.poll(ctx, &self.lib);
+
         if !self.desk.sleeve.back() {
             if let Some(s) = self.trailer.session.as_mut().filter(|s| !s.paused) {
                 s.pause();
@@ -1039,8 +1100,16 @@ impl Dock {
                     .strip_prefix("demo-movie-")
                     .and_then(|v| v.parse::<usize>().ok())
                     .map(|n| format!("demo-landscape-{}", n % 3));
-                if let Some(texture) = self.desk.art.get(ctx, key.as_deref().unwrap_or(&item.logo))
-                {
+                if let Some(texture) = self.desk.art.get(
+                    ctx,
+                    key.as_deref().unwrap_or_else(|| {
+                        if self.trailer.extra.backdrop.is_empty() {
+                            &item.logo
+                        } else {
+                            &self.trailer.extra.backdrop
+                        }
+                    }),
+                ) {
                     art::paint(&p, region, texture, true);
                 }
             }
@@ -1091,7 +1160,14 @@ impl Dock {
                     image: if self.desk.home.hide_artwork {
                         None
                     } else {
-                        self.desk.art.get(ctx, &item.logo)
+                        self.desk.art.get(
+                            ctx,
+                            if item.logo.is_empty() {
+                                &self.trailer.extra.art
+                            } else {
+                                &item.logo
+                            },
+                        )
                     },
                 },
                 region,
@@ -1263,49 +1339,15 @@ impl Dock {
                 ) {
                     self.desk.full_description = true;
                 }
-                if item.kind == Kind::Movie
-                    && self.trailer.stream.is_none()
-                    && self
-                        .metadata
-                        .as_ref()
-                        .and_then(|m| m.trailer.as_ref())
-                        .is_none_or(|url| url.starts_with("https://www.youtube.com/watch?v="))
-                {
-                    if item.id.starts_with("demo-movie-")
-                        || self.desk.person.child
-                        || self.desk.home.no_trailer_search
-                    {
-                        chrome::detail_key(
-                            ui,
-                            &mut self.desk.art,
-                            26,
-                            "Pas de bande-annonce",
-                            Color::WHITE,
-                            false,
-                        );
-                        ui.label(
-                            RichText::new(self.desk.t("Pas de bande-annonce"))
-                                .font(chrome::bold(21. * u))
-                                .color(Color::WHITE.gamma_multiply(0.43)),
-                        );
-                    } else if self.trailer.lookup.is_some() {
-                        ui.spinner();
-                        if ui.button("Annuler").clicked() {
-                            self.trailer.lookup = None;
-                        }
-                    } else if !self.desk.person.child
-                        && ui
-                            .button("Chercher une bande-annonce")
-                            .on_hover_text("Rechercher le titre et l’année sur l’iTunes Store")
-                            .clicked()
-                    {
-                        self.trailer.start_search(
-                            ctx,
-                            item,
-                            self.metadata.as_ref(),
-                            self.desk.home.english,
-                        );
-                    }
+                if matches!(item.kind, Kind::Movie | Kind::Series) {
+                    self.trailer.control(
+                        ui,
+                        &mut self.desk,
+                        item,
+                        self.metadata.as_ref(),
+                        &self.lib,
+                        self.movie.is_some(),
+                    );
                 }
                 if chrome::detail_key(
                     ui,
@@ -1319,46 +1361,21 @@ impl Dock {
                     self.desk.edit_title = self.desk.person.caption(item).into();
                 }
             });
-            if let Some(trailer) = self
-                .trailer
-                .stream
-                .clone()
-                .or_else(|| self.metadata.as_ref()?.trailer.clone())
-                .filter(|url| !url.starts_with("https://www.youtube.com/watch?v="))
-            {
+            if let Some(s) = &mut self.trailer.session {
                 ui.horizontal_wrapped(|ui| {
-                    if let Some(s) = &mut self.trailer.session {
-                        if ui
-                            .button(if s.paused {
-                                "Reprendre au verso"
-                            } else {
-                                "Pause"
-                            })
-                            .clicked()
-                        {
-                            self.desk.sleeve.show_back();
-                            s.pause();
-                        }
-                        if ui.button("Arrêter").clicked() {
-                            self.trailer.session = None;
-                        }
-                    } else if ui.button("Aperçu au verso").clicked() {
+                    if ui
+                        .button(if s.paused {
+                            "Reprendre au verso"
+                        } else {
+                            "Pause"
+                        })
+                        .clicked()
+                    {
                         self.desk.sleeve.show_back();
-                        self.trailer.start(
-                            ctx,
-                            item,
-                            trailer.clone(),
-                            &self.lib,
-                            self.desk.home.cache,
-                        );
+                        s.pause();
                     }
                     if ui.button("Voir la bande-annonce").clicked() {
-                        selected = Some(Item {
-                            title: format!("Bande-annonce · {}", item.title),
-                            url: trailer,
-                            id: format!("trailer-{}", item.id),
-                            ..item.clone()
-                        });
+                        selected = Some(s.item.clone());
                     }
                 });
             }
@@ -1538,7 +1555,12 @@ impl Dock {
                     let role = if demo {
                         ["La projectionniste", "Le musicien", "L’ancienne comédienne"][index]
                     } else {
-                        ""
+                        self.trailer
+                            .extra
+                            .roles
+                            .get(*name)
+                            .map(String::as_str)
+                            .unwrap_or_default()
                     };
                     let role_lines = p
                         .layout(
@@ -1554,9 +1576,14 @@ impl Dock {
                             * u;
                     let r = egui::Rect::from_min_size(origin, Vec2::splat(108. * u));
                     p.circle_filled(r.center(), 54. * u, Color::WHITE.gamma_multiply(0.13));
-                    if let Some((id, _)) = (demo && index == 0)
-                        .then(|| self.desk.art.get(ctx, "demo-film-11"))
-                        .flatten()
+                    let headshot = if demo && index == 0 {
+                        Some("demo-film-11")
+                    } else {
+                        self.trailer.extra.credits.get(*name).map(String::as_str)
+                    };
+                    if let Some((id, _)) = headshot
+                        .filter(|_| !self.desk.home.hide_artwork)
+                        .and_then(|key| self.desk.art.get(ctx, key))
                     {
                         p.add(
                             egui::epaint::RectShape::filled(r, r.width() / 2., Color::WHITE)
@@ -2079,10 +2106,28 @@ impl Dock {
 }
 impl eframe::App for Dock {
     fn raw_input_hook(&mut self, _: &Context, raw: &mut egui::RawInput) {
-        self.remote.inject(raw)
+        // A preview captures one requested navigation state. Keystrokes and
+        // clicks arriving while the new window opens belong to the desktop.
+        if self.desk.preview_path.is_some() {
+            raw.events
+                .retain(|e| matches!(e, egui::Event::Screenshot { .. }));
+            raw.modifiers = egui::Modifiers::NONE;
+            raw.dropped_files.clear();
+        } else {
+            self.remote.inject(raw)
+        }
     }
-    fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
+    fn update(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
         self.poll(ctx);
+        #[cfg(target_os = "macos")]
+        if self.trailer.embedded(
+            ctx,
+            _frame,
+            std::env::args().nth(1).as_deref() == Some("--verify-embed"),
+            self.desk.home.english,
+        ) {
+            return;
+        }
         if let Some(path) = &self.desk.preview_path {
             if !self.catalog.items.is_empty() && !self.desk.preview_sent {
                 // Loading time varies independently of mouse activity. Only
@@ -2166,6 +2211,16 @@ impl eframe::App for Dock {
             self.update_preview(ctx);
             self.studio_page(ctx);
             return;
+        }
+        if let Some(item) = self.selected.and_then(|i| self.catalog.items.get(i)) {
+            self.trailer.poll(
+                ctx,
+                &self.lib,
+                &mut self.metadata,
+                &mut self.episodes,
+                self.desk.home.english,
+                &item.description,
+            );
         }
         self.wallpaper(ctx);
         self.shortcuts(ctx);
@@ -2343,7 +2398,15 @@ fn main() -> eframe::Result {
         viewport: egui::ViewportBuilder::default()
             .with_icon(icon)
             .with_title("Dock IPTV")
-            .with_inner_size([1440., 900.])
+            .with_active(!matches!(
+                std::env::args().nth(1).as_deref(),
+                Some("--preview" | "--verify-embed")
+            ))
+            .with_inner_size(if cfg!(target_os = "macos") {
+                [1440., 900.]
+            } else {
+                [1280., 820.]
+            })
             .with_min_inner_size([720., 510.]),
         ..Default::default()
     };

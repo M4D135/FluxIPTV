@@ -362,3 +362,123 @@ fn network_preset_bounds_retry_without_expiring_an_active_pause() {
         ));
     }
 }
+
+#[test]
+fn selected_version_owns_the_media_and_preflight_errors_share_the_player_budget() {
+    use crate::house::Member;
+    let items = ["Été 2001 HD", "Été (2001) 4K VF"]
+        .into_iter()
+        .enumerate()
+        .map(|(i, name)| Item {
+            id: format!("movie:{i}"),
+            title: name.into(),
+            kind: Kind::Movie,
+            url: format!("https://example.invalid/list-{i}.mp4"),
+            ..Default::default()
+        })
+        .collect();
+    let b = Browser::new(
+        Catalog {
+            items,
+            guide_url: None,
+        },
+        false,
+    );
+    let mut m = Member::new("Adulte", false);
+    let info = (
+        "movie:1".to_string(),
+        dock_core::MovieInfo {
+            playback_urls: vec![
+                "file:///invalid".into(),
+                "https://example.invalid/direct.mp4".into(),
+                "https://example.invalid/direct.mp4".into(),
+                "https://example.invalid/movie.mkv".into(),
+            ],
+            ..Default::default()
+        },
+    );
+    let mut original = b.effective(&m, "one").unwrap().clone();
+    assert!(crate::film::playback(&mut original, Some(&info)).is_empty());
+    assert_eq!(original.url, "https://example.invalid/list-0.mp4");
+    assert!(b.choose_variant(&mut m, "one", Some(1)));
+    let mut item = b.effective(&m, "one").unwrap().clone();
+    assert_eq!(item.id, "movie:1");
+    assert_eq!(
+        crate::film::playback(&mut item, Some(&info)),
+        [
+            "https://example.invalid/movie.mkv",
+            "https://example.invalid/list-1.mp4"
+        ]
+    );
+    assert_eq!(item.url, "https://example.invalid/direct.mp4");
+    m.hidden.insert("movie:1".to_string());
+    assert_eq!(b.effective(&m, "one").unwrap().id, "movie:0");
+    let now = Instant::now();
+    let mut p = Play::new(item, 85_000, now);
+    assert!(matches!(p.failure(false), Pulse::Abort));
+    assert_eq!(p.retries, 0);
+    assert!(matches!(p.failure(true), Pulse::Retry));
+    assert!(matches!(
+        p.pulse(false, 0, 0, now + Duration::from_secs(30)),
+        Pulse::Retry
+    ));
+    assert_eq!(p.position, 85_000);
+    assert!(matches!(p.failure(true), Pulse::Abort));
+}
+
+#[test]
+fn collapse_after_permissions_and_filters_preserves_remakes_and_latest_progress() {
+    use crate::{
+        dock::Bar,
+        house::{Member, Selection},
+    };
+    let items = [
+        "Été 2001 HD",
+        "Été (2001) 4K VF",
+        "Été 2002",
+        "Été 2001 IMAX",
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(i, name)| Item {
+        id: format!("movie:{i}"),
+        title: name.into(),
+        kind: Kind::Movie,
+        group: format!("G{i}"),
+        ..Default::default()
+    })
+    .collect();
+    let mut b = Browser::new(
+        Catalog {
+            items,
+            guide_url: None,
+        },
+        false,
+    );
+    let mut p = Member::new("Maison", false);
+    let one = Selection::default();
+    one.apply(&mut b, &p, "one");
+    assert_eq!(b.matches, [0, 2, 3]);
+    assert_eq!(b.work_position(1), Some(0));
+    assert_eq!(Bar::build(&b, &p, "one").tiles[1].total, 3);
+    let hd = &b.catalog.items[0];
+    let uhd = &b.catalog.items[1];
+    p.record(hd, 60_000, 600_000, 11);
+    assert_eq!(b.resume(&p, "one", uhd), 60_000);
+    p.record(uhd, 125_000, 600_000, 12);
+    assert_eq!(b.resume(&p, "one", hd), 125_000);
+    p.hidden.insert(uhd.id.clone());
+    assert_eq!(b.resume(&p, "one", hd), 60_000);
+    p.hidden.clear();
+    Selection {
+        group: "G1".into(),
+        ..Default::default()
+    }
+    .apply(&mut b, &p, "one");
+    assert_eq!(b.matches, [1]);
+    p.child = true;
+    p.allowed.insert("movie:1".into());
+    one.apply(&mut b, &p, "one");
+    assert_eq!(b.matches, [1]);
+    assert_eq!(b.current().unwrap().id, "movie:1");
+}

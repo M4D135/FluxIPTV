@@ -8,7 +8,7 @@ Ouvrir « Découvrir Dock IPTV » pour naviguer dans le catalogue local du banc 
 
 - Déposer une liste M3U sur la fenêtre ou ouvrir Réglages › Sources. Xtream accepte une URL de liste ou un serveur avec ses identifiants. Préférer HTTPS. Une actualisation manquée conserve le dernier catalogue valide.
 - La mémorisation est facultative. Le trousseau macOS, Credential Manager sous Windows ou le service de secrets Linux via `/usr/bin/secret-tool` conservent la source et la clé du catalogue local. Le catalogue est compressé puis chiffré avec AES-GCM. Un coffre indisponible empêche la mémorisation.
-- Le clic droit sur une vignette donne accès aux listes, aux favoris et à la fiche. Les informations, le guide et le rattrapage dépendent de la source. Une bande-annonce YouTube s’ouvre sur demande dans le navigateur.
+- Le clic droit sur une vignette donne accès aux listes, aux favoris et à la fiche. Les informations, le guide et le rattrapage dépendent de la source. Sur Mac, le lecteur YouTube intégré ouvre la vidéo à la demande dans la fenêtre de la fiche.
 - Le menu du profil se trouve dans Réglages. Réglages › Bibliothèque donne accès aux profils enfants, aux listes, à l’historique et à la sauvegarde v1. Créer le code parental avant l’import d’un enfant. Associer explicitement l’alias de source. L’import crée de nouveaux profils. Les références absentes ou ambiguës sont ignorées.
 - Les profils et la progression sont enregistrés dans `Dock IPTV Rust/household.json` sous le dossier des données utilisateur. Ils ne sont pas chiffrés. Une erreur de lecture suspend les écritures. Les anciens profils du premier port Rust sont lus à la première ouverture.
 - Tab et Maj+Tab parcourent les zones du catalogue. Les flèches déplacent la sélection, Entrée ouvre et Échap revient en arrière. Maintenir Échap ramène à l’accueil. Les icônes du dock peuvent être déplacées.
@@ -21,6 +21,14 @@ L’accueil affiche les six destinations avec leurs noms et les raccourcis du pr
 En direct, l’aperçu apparaît dans la vignette après une seconde sur un profil neuf. Réglages → Vidéo permet de l’arrêter ou de choisir un autre délai. L’ouverture du même flux reprend la session VLC de la vignette. Le test `--verify-playback` vérifie le changement de position et le passage de la vignette au lecteur sur une mire locale.
 
 Sur la fiche d’un film, cliquer sur le boîtier ou appuyer sur R le retourne. Le glisser horizontalement le fait pivoter et le glisser verticalement l’incline. Les titres antérieurs à 2000 utilisent un boîtier VHS quand une année est connue. Le verso reprend le titre et le résumé. Le bouton « Aperçu au verso » lit une bande-annonce directe sur le boîtier. La retourner suspend la vidéo. « Voir la bande-annonce » agrandit la même session, sans enregistrer le clip dans la progression du film. Pour les profils adultes, la recherche facultative transmet le titre nettoyé à l’iTunes Store et vérifie les résultats avec l’année disponible. Les étuis de collection restent à compléter.
+
+## Bureau 0.2.6
+
+- Les paquets Windows et Linux livrés avec le client Web incluent aussi `Dock-IPTV-Web.html`. Ce fichier contient l’interface WebAssembly de la version Web, dont les anciens clients PC reprenaient la présentation. Il s’ouvre localement dans le navigateur. Les comptes et profils du navigateur sont distincts. Les serveurs qui refusent les requêtes du navigateur et les formats nécessitant VLC requièrent le client natif.
+- Les icônes du bureau sont dessinées à partir des ressources du client Web lorsque les symboles système manquent. La disposition du Studio reprend les intervalles des cellules du dock d’origine.
+- Sur une fiche de film, la touche vidéo permet de chercher une bande-annonce ou de lancer celle du fournisseur. Les extraits directs peuvent se lire au dos du boîtier. Leur agrandissement réutilise le lecteur en cours. Les contrôles de recherche sont également accessibles dans Ma bibliothèque et les options de saison.
+- Sur un profil adulte, « Compléter la fiche » recherche les renseignements absents. Seuls les noms publics, les identifiants du titre et sa date sont utilisés pour les recherches. Les sources possibles incluent Wikidata, Wikipédia, TVmaze, KinoCheck, iTunes Store et Internet Archive. Une clé facultative de The Movie Database se configure dans Réglages → Apparence → Fiches et jaquettes. Le coffre système la conserve hors des sauvegardes. Une réponse arrivée après fermeture de la fiche est ignorée.
+- Si le catalogue Xtream est vide après une ou plusieurs erreurs, les diagnostics conservent les différents statuts HTTP. Le client natif ne transmet pas automatiquement les paramètres de connexion à un autre hôte.
 
 ## Bureau 0.2.5
 

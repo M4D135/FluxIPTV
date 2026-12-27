@@ -17,7 +17,18 @@ pub fn switch(root: &Element, id: &str, key: &str, name: &str, on: bool) {
     attr(&el, "data-pref", key);
     input(id).set_checked(on)
 }
-fn choice(root: &Element, key: &str, name: &str, items: &[(&str, &str)], value: &str) {
+pub fn seconds(root: &Element, key: &str, label: &str, seconds: &[u32], value: u32) {
+    let labels: Vec<_> = seconds
+        .iter()
+        .map(|n| (n.to_string(), format!("{n} s")))
+        .collect();
+    let options: Vec<_> = labels
+        .iter()
+        .map(|(n, name)| (n.as_str(), name.as_str()))
+        .collect();
+    choice(root, key, label, &options, &value.to_string());
+}
+pub fn choice(root: &Element, key: &str, name: &str, items: &[(&str, &str)], value: &str) {
     let field = styled(root, "fieldset", "prefs-choice", "");
     append(&field, "legend", &tr(name));
     for (id, label) in items {
@@ -291,6 +302,13 @@ impl App {
         let p = self.family.options();
         match kind {
             "device" => p.device = value.into(),
+            "step" => p.step = value.parse().unwrap_or(15),
+            "timeout" => p.connection.timeout = value.parse().unwrap_or(20),
+            "retention" => p.connection.live_minutes = value.parse().unwrap_or(15),
+            "axis" => p.horizontal = value == "horizontal",
+            "start" => p.wait_play = value == "off",
+            "muted" => p.muted = value == "on",
+            "captions" => p.subtitles = value.into(),
             "graphics" => self.family.me_mut().preferences.reduce_motion = device::apply(p, value),
             "position" => p.position = value.into(),
             "zoom" => p.zoom = value.into(),

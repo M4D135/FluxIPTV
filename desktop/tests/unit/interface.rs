@@ -540,3 +540,28 @@ fn desktop_dock_preserves_labels_without_a_full_width_background_and_clicks_the_
     }
     assert_eq!(d.desk.space, 2);
 }
+
+#[test]
+fn preview_ignores_live_input_without_disabling_normal_navigation() {
+    use eframe::App;
+    let mut dock = Dock::default();
+    let mut input = egui::RawInput::default();
+    let enter = egui::Event::Key {
+        key: Key::Enter,
+        physical_key: Some(Key::Enter),
+        pressed: true,
+        repeat: false,
+        modifiers: Default::default(),
+    };
+    input.events.push(enter.clone());
+    let ctx = Context::default();
+    dock.raw_input_hook(&ctx, &mut input);
+    assert_eq!(input.events.len(), 1);
+    dock.desk.preview_path = Some("preview.png".into());
+    input
+        .events
+        .push(egui::Event::PointerMoved(egui::pos2(12., 17.)));
+    input.dropped_files.push(Default::default());
+    dock.raw_input_hook(&ctx, &mut input);
+    assert!(input.events.is_empty() && input.dropped_files.is_empty());
+}

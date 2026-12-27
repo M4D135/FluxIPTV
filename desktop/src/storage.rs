@@ -218,3 +218,19 @@ pub fn persist(p: &Profiles, h: &personal::Home) -> std::io::Result<()> {
         &serde_json::to_vec(&(p, h))?,
     )
 }
+
+const TMDB_SLOT: &str = "tmdb-v3";
+pub fn valid_tmdb(value: &str) -> bool {
+    value.len() == 32 && value.bytes().all(|b| b.is_ascii_hexdigit())
+}
+pub fn read_tmdb() -> Option<String> {
+    let s = String::from_utf8(vault::read(TMDB_SLOT).ok()?).ok()?;
+    valid_tmdb(s.trim()).then(|| s.trim().into())
+}
+pub fn save_tmdb(value: Option<&str>) -> Result<(), String> {
+    match value {
+        Some(s) if valid_tmdb(s.trim()) => vault::write(TMDB_SLOT, s.trim().as_bytes()),
+        Some(_) => Err("Format de clé TMDB incorrect.".into()),
+        None => vault::remove(TMDB_SLOT),
+    }
+}

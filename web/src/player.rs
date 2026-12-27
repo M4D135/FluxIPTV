@@ -239,6 +239,26 @@ fn track_signature(t: &Track) -> String {
     );
     format!("{:x}", Sha256::digest(text.as_bytes()))
 }
+// Per-title track selections take priority. The general switch applies
+// only to the automatic profile policy, as in the original browser client.
+fn subtitle_mode<'a>(mode: &'a str, visibility: &str) -> &'a str {
+    match (mode, visibility) {
+        ("auto", "off") => "off",
+        ("auto", "on") => "always",
+        _ => mode,
+    }
+}
+#[test]
+fn subtitle_switch_honours_explicit_profile_or_saved_auto_policy() {
+    for mode in ["off", "forced", "always"] {
+        for visible in ["on", "off", "auto"] {
+            assert_eq!(subtitle_mode(mode, visible), mode);
+        }
+    }
+    assert_eq!(subtitle_mode("auto", "auto"), "auto");
+    assert_eq!(subtitle_mode("auto", "on"), "always");
+    assert_eq!(subtitle_mode("auto", "off"), "off");
+}
 fn track_index(rows: &[Track], preferred: &str, mode: &str, audio: bool) -> Option<usize> {
     let tag = preferred.split(['-', '_']).next().unwrap_or_default();
     let allowed = |t: &Track| {
@@ -705,7 +725,7 @@ impl Playback {
                 subtitles,
                 self.manual_sub,
                 &languages.subtitle_language,
-                languages.subtitle_mode.as_str(),
+                subtitle_mode(&languages.subtitle_mode, &pref.subtitles),
             ),
         ] {
             let current = val(id);
@@ -752,7 +772,15 @@ impl Playback {
             };
             if let Some(v) = pick {
                 choose_track(&obj, hls, sound, v);
-                set(id, &v.to_string())
+                // The inherited visibility applies to the decoder. Keep “Auto”
+                // selected until a title or a profile explicitly picks a track.
+                let inherited = !sound
+                    && remembered.is_none()
+                    && languages.subtitle_mode == "auto"
+                    && lang == "auto";
+                if !inherited {
+                    set(id, &v.to_string())
+                }
             }
         }
         element("quality").set_text_content(None);
@@ -2124,6 +2152,28 @@ impl App {
     }
     pub fn diagnostics(&self) {
         let root = dialog("Diagnostic de lecture");
+        if self.decoder.is_none() {
+            append(
+                &root,
+                "p",
+                &tr("WebAssembly · HTML5 · Media Source Extensions"),
+            );
+            append(
+                &root,
+                "p",
+                &element("stats").text_content().unwrap_or_default(),
+            );
+            append(
+                &root,
+                "p",
+                &format!(
+                    "{} · {}",
+                    tr("Version Web de référence"),
+                    release::REFERENCE
+                ),
+            );
+            button(&root, "licenses", "Licences des décodeurs intégrés");
+        }
         let Some(report) = &self.report else {
             append(&root, "p", &tr("Aucune session de lecture."));
             return;

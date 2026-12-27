@@ -5,8 +5,8 @@ use dock_playback::{Action, Sample, Watch};
 use dock_tv::{
     live::{Range, Window},
     quality::{
-        resume_decision, Decoder, FilterGuard, Picture, PictureWatch, Profile, ResumeDecision,
-        SeekIntent,
+        compatible_duration, resume_decision, Decoder, FilterGuard, OpeningPicture, Picture,
+        PictureWatch, Profile, ResumeDecision, SeekIntent,
     },
     track_language, Options, Stall,
 };
@@ -130,6 +130,8 @@ pub struct Player {
     resume_mask: Obj,
     seek_clock: u64,
     seek_frames: u64,
+    opening: OpeningPicture,
+    reference_length: Option<f64>,
     hd: bool,
     watch: Watch,
     pictures: PictureWatch,
@@ -159,6 +161,7 @@ pub struct Start<'a> {
     pub settings: &'a Options,
     pub requested: [String; 2],
     pub resume: f64,
+    pub reference_length: Option<f64>,
     pub resume_paused: bool,
     pub profile: Profile,
     pub preview: Option<Preview>,
@@ -171,6 +174,7 @@ impl Player {
             settings,
             requested,
             resume,
+            reference_length,
             resume_paused,
             profile,
             preview,
@@ -259,7 +263,7 @@ impl Player {
             };
             v!(media,"setPreferredForwardBufferDuration:",f64=>settings.cache as f64/1000.);
             v!(media,"setPreferredPeakBitRate:",f64=>settings.bitrate as f64*1_000_000.);
-            if hd && !live {
+            if (hd || resume > 0.) && !live {
                 output = o!(o!(class("AVPlayerItemVideoOutput"),"alloc"),"initWithPixelBufferAttributes:",Obj=>NIL);
                 v!(media,"addOutput:",Obj=>output);
             }
@@ -364,7 +368,7 @@ impl Player {
         let probe =
             (crate::arg("--test-sync") && !vlc).then(|| super::media_probe::Probe::new(decoder));
         if existing.is_none() {
-            if !vlc && !live && resume > 0. {
+            if !vlc && !live && resume > 0. && reference_length.is_none() {
                 let zero = Time::at(0.);
                 v!(decoder,"seekToTime:toleranceBefore:toleranceAfter:",Time=>Time::at(resume),Time=>zero,Time=>zero);
             }
@@ -411,13 +415,15 @@ impl Player {
             live,
             transport,
             resume,
-            resume_sent: !vlc && resume > 0.,
+            resume_sent: !vlc && resume > 0. && reference_length.is_none(),
             resume_retried: false,
             resume_paused,
             requested_seek: Default::default(),
             resume_mask,
             seek_clock: 0,
             seek_frames: 0,
+            opening: OpeningPicture::default(),
+            reference_length,
             position: 0.,
             length: 0.,
             ready: false,
@@ -503,6 +509,22 @@ impl Player {
             _ => {}
         }
         self.overlay_until = self.elapsed() + 3500;
+    }
+
+    fn frame_time(&self, time: Time) -> Option<f64> {
+        if self.output.is_null()
+            || !send!(self.output,"hasNewPixelBufferForItemTime:",Time=>time;bool)
+        {
+            return None;
+        }
+        let mut stamp = Time::default();
+        let buffer = o!(self.output,"copyPixelBufferForItemTime:itemTimeForDisplay:",Time=>time,*mut Time=>&mut stamp);
+        if buffer.is_null() {
+            return None;
+        }
+        unsafe { CFRelease(buffer) };
+        // CMTime valid, excluding infinities and indefinite time.
+        (stamp.scale > 0 && stamp.flags & 0x1d == 1).then(|| stamp.seconds())
     }
 
     pub fn tick(&mut self, root: Obj) -> Status {
@@ -665,8 +687,14 @@ impl Player {
             let time = send!(self.decoder,"currentTime";Time);
             self.position = time.seconds();
             self.length = send!(media,"duration";Time).seconds();
+            let first_picture = !self.ready;
             self.ready |=
                 send!(if self.live{self.live_layer}else{self.modal},"isReadyForDisplay";bool);
+            if first_picture && self.ready {
+                // Leave the opening buffer budget to AVFoundation once the
+                // first picture arrives. Its adaptive buffer can grow again.
+                v!(media,"setPreferredForwardBufferDuration:",f64=>0.);
+            }
             self.paused = send!(self.decoder,"timeControlStatus";isize) == 0;
             if self.ready && self.paused && self.length > 0. && self.position + 0.12 >= self.length
             {
@@ -707,19 +735,11 @@ impl Player {
                 && self.corrections < 2
                 && self.position + 5. < self.length
                 && send!(self.decoder,"rate";f32) == 1.
-                && send!(self.output,"hasNewPixelBufferForItemTime:",Time=>time;bool)
             {
-                let mut stamp = Time::default();
-                let buffer = o!(self.output,"copyPixelBufferForItemTime:itemTimeForDisplay:",Time=>time,*mut Time=>&mut stamp);
-                if !buffer.is_null() {
-                    unsafe { CFRelease(buffer) };
-                    if stamp.scale > 0 && stamp.flags & 1 != 0 {
-                        if self.pictures.stamp(now, self.position, stamp.seconds()) {
-                            self.sync();
-                            self.next_native_seek = now + 60_000;
-                        }
-                    } else {
-                        self.pictures.interrupt();
+                if let Some(stamp) = self.frame_time(time) {
+                    if self.pictures.stamp(now, self.position, stamp) {
+                        self.sync();
+                        self.next_native_seek = now + 60_000;
                     }
                 } else {
                     self.pictures.interrupt();
@@ -757,15 +777,39 @@ impl Player {
                     Status::Failed
                 };
             }
+            if self
+                .reference_length
+                .take()
+                .is_some_and(|old| !compatible_duration(old, self.length))
+            {
+                // A different cut keeps a separate bookmark. No seek has yet
+                // been sent. Restart at its beginning behind the same cover.
+                self.resume = 0.001;
+                self.resume_sent = false;
+            }
             if self.resume >= self.length {
                 // A shortened source cannot honour the stored position.
                 return Status::Failed;
             }
+            let distance = self.position - self.resume;
+            let fresh = if self.vlc {
+                self.opening.vlc(
+                    distance.abs() <= 1.5,
+                    self.shown,
+                    self.seek_frames,
+                    self.resume_paused,
+                )
+            } else if send!(self.decoder,"isExternalPlaybackActive";bool) {
+                true
+            } else {
+                let stamp = self.frame_time(send!(self.decoder,"currentTime";Time));
+                self.opening.native(self.resume, stamp)
+            };
             let decision = resume_decision(
-                self.position - self.resume,
+                if fresh { distance } else { f64::INFINITY },
                 now.saturating_sub(self.seek_clock),
                 self.vlc,
-                self.shown > self.seek_frames,
+                fresh,
                 self.resume_retried,
             );
             if !self.resume_sent || decision == ResumeDecision::Retry {
@@ -778,6 +822,7 @@ impl Player {
                 self.resume_retried = self.resume_sent;
                 self.seek_clock = now;
                 self.seek_frames = self.shown;
+                self.opening = OpeningPicture::default();
                 self.seek(self.resume);
                 self.resume_sent = true;
                 return Status::Active;
@@ -793,6 +838,11 @@ impl Player {
                 }
                 v!(self.decoder, "pause");
                 return Status::Active;
+            }
+            if !self.hd && !self.output.is_null() {
+                v!(o!(self.decoder,"currentItem"),"removeOutput:",Obj=>self.output);
+                v!(self.output, "release");
+                self.output = NIL;
             }
             self.resume_paused = false;
             v!(self.resume_mask, "removeFromSuperview");

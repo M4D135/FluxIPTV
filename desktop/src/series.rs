@@ -198,6 +198,7 @@ impl Dock {
             |key| available && !ctx.wants_keyboard_input() && ctx.input(|s| s.key_pressed(key));
         let mut leave = key(Key::Escape);
         let mut play = key(Key::Space);
+        let mut play_clip = None;
         let mut mark = key(Key::V);
         let mut favorite = key(Key::F);
         if key(Key::Slash) || key(Key::S) {
@@ -251,6 +252,8 @@ impl Dock {
         if !self.desk.person.contrast && !self.desk.home.hide_artwork {
             let key = if demo {
                 "demo-landscape-2"
+            } else if !self.trailer.extra.backdrop.is_empty() {
+                &self.trailer.extra.backdrop
             } else {
                 item.logo.as_str()
             };
@@ -279,7 +282,14 @@ impl Dock {
                 image: if self.desk.home.hide_artwork {
                     None
                 } else {
-                    self.desk.art.get(&ctx, &item.logo)
+                    self.desk.art.get(
+                        &ctx,
+                        if item.logo.is_empty() {
+                            &self.trailer.extra.art
+                        } else {
+                            &item.logo
+                        },
+                    )
                 },
             },
             body,
@@ -367,7 +377,18 @@ impl Dock {
                             0.75 * k,
                         );
                     }
-                    chrome::fact_chip(ui, &mut self.desk.art, &item.group, None, 0.75 * k);
+                    if let Some(info) = &self.metadata {
+                        chrome::fact_chip(
+                            ui,
+                            &mut self.desk.art,
+                            &chrome::release_label(&info.release_date, self.desk.home.english),
+                            Some(41),
+                            0.75 * k,
+                        );
+                        chrome::fact_chip(ui, &mut self.desk.art, &info.genre, None, 0.75 * k);
+                    } else {
+                        chrome::fact_chip(ui, &mut self.desk.art, &item.group, None, 0.75 * k);
+                    }
                 }
             },
         );
@@ -795,6 +816,32 @@ impl Dock {
                     browser.search = Some(String::new());
                     return true;
                 }
+                self.trailer.choices(
+                    ui,
+                    item,
+                    self.metadata.as_ref(),
+                    &self.desk.home,
+                    self.desk.person.child,
+                );
+                if let Some(url) = &self.trailer.stream {
+                    if ui
+                        .button(if self.desk.home.english {
+                            "Play trailer"
+                        } else {
+                            "Voir la bande-annonce"
+                        })
+                        .clicked()
+                    {
+                        play_clip = Some(Item {
+                            kind: Kind::Movie,
+                            title: format!("Bande-annonce · {}", item.title),
+                            id: format!("trailer-{}", item.id),
+                            url: url.clone(),
+                            ..Default::default()
+                        });
+                        return true;
+                    }
+                }
                 ui.label("↑ ↓  Saisons ou épisodes     ← →  Choisir");
                 ui.label("Entrée  Lire      V  Vu      F  Favori      R  Retourner");
                 ui.button("Fermer").clicked()
@@ -861,6 +908,8 @@ impl Dock {
         let index = browser.current;
         if leave {
             self.dismiss_details()
+        } else if let Some(clip) = play_clip {
+            self.watch(&ctx, clip, 0);
         } else if play {
             self.episode(&ctx, index)
         }

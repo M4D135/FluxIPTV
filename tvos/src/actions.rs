@@ -588,7 +588,11 @@ impl Tv {
                 self.draw(57)
             }
             59 => {
-                let id = self.catalog_key();
+                let id = if self.episode.is_some() {
+                    item_key(&self.source_id, self.item())
+                } else {
+                    self.catalog_key()
+                };
                 if !self.library.watched.remove(&id) {
                     self.library.watched.insert(id);
                 }

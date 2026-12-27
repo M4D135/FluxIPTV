@@ -104,6 +104,21 @@ pub(super) fn cards(
                 let _=write!(out,"<button aria-pressed='{}'><span class='selection-swatch' style='--selection:{c}'></span><span>{label} {}</span></button>",n==s.selection as usize,icon("check").replace("class='symbol'","class='symbol check'"));
             }
             out.push_str("</fieldset></section>");
+            if selected.is_some_and(|n| n >= 4) {
+                out.clear();
+            }
+            out.push_str("<section class='prefs-card'><h2>Fiches</h2><p>Dans les fiches de films, choisir les informations à rechercher sur Apple.</p><hr>");
+            out.push_str(&checkbox(
+                "Chercher les bandes-annonces en ligne",
+                s.trailers,
+                4,
+            ));
+            out.push_str(&checkbox(
+                "Compléter les fiches avec des sources extérieures",
+                s.film_facts,
+                5,
+            ));
+            out.push_str("</section>");
         }
         "Graphismes" => {
             let _=write!(out,"<section class='prefs-card'><h2>Qualité graphique</h2><p>Comme dans un jeu : un préréglage règle d’un coup le verre, les mouvements, le repère du panneau actif, les fonds et l’aperçu des chaînes. Automatique suit l’appareil.</p><hr><div class='quality-presets {}'>",focus(0));

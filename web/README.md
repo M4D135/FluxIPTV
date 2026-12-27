@@ -1,16 +1,18 @@
-# Dock IPTV pour navigateur 0.2.4 (6)
+# Dock IPTV pour navigateur 0.2.6 (9)
 
-Depuis le dossier de travail, ouvrir `outputs/reprise/Dock-IPTV-Web.html` dans un navigateur moderne. Aucun serveur local n’est nécessaire. Dans **Réglages → Sources**, lancer **Catalogue local de démonstration** pour tester sans abonnement. La vidéo de démonstration est une mire muette.
+Depuis le dossier de travail, ouvrir `outputs/multiplateforme/Dock-IPTV-Web.html` dans un navigateur moderne. Aucun serveur local n’est nécessaire. Dans **Réglages → Sources**, lancer **Catalogue local de démonstration** pour tester sans abonnement. La vidéo de démonstration est une mire muette.
 
 ## Ce que contient le fichier
 
 Le code applicatif Rust compilé en WebAssembly pilote l’interface, le catalogue, les profils et le lecteur. Le fichier contient le HTML, le CSS historique, les icônes SVG, les fonds, les thèmes du dock, la mire, le module Wasm, les liaisons JavaScript générées par wasm-bindgen et leur appel de démarrage.
 
-Le paquet complet contient aussi **deux bibliothèques JavaScript tierces conservées telles quelles**, hls.js 1.7.4 et mpegts.js 1.8.2. Elles proviennent du répertoire `web/vendor` de la version de référence b6b76be. L’assembleur vérifie leurs empreintes SHA-256 et incorpore les licences et mentions d’origine, consultables sous **Réglages → Diagnostic**. Aucun CDN n’est nécessaire. En l’absence du troisième argument de l’assembleur, seules les capacités multimédias natives du navigateur sont disponibles.
+Le paquet complet contient aussi **deux bibliothèques JavaScript tierces conservées telles quelles**, hls.js 1.7.4 et mpegts.js 1.8.2. Elles proviennent du répertoire `web/vendor` de la version de référence b6b76be. L’assembleur vérifie leurs empreintes SHA-256 et incorpore les licences et mentions d’origine, consultables sous **Réglages → Diagnostic → Diagnostic de lecture**. Aucun CDN n’est nécessaire. En l’absence du troisième argument de l’assembleur, seules les capacités multimédias natives du navigateur sont disponibles.
 
 ## Utilisation
 
 - **Sources** accepte un fichier M3U/M3U8, du texte, un lien de liste ou un compte Xtream. Un lien `get.php` complet peut être collé dans le champ serveur Xtream. Le chargement gère l’annulation, la comparaison des mises à jour et les listes de chaînes, films et séries. Une disparition de plus de la moitié des titres demande confirmation.
+- **Accueil** présente des chaînes du profil, les reprises, une sélection quotidienne, les séries suivies, les collections et les dossiers automatiques en fonction des rubriques activées. En passant sur Recherche, on retrouve les six dernières recherches ayant mené à un titre. Ces termes restent sur ce navigateur, séparés par profil et exclus des sauvegardes. « Effacer l’historique » les supprime aussi.
+- **Réglages** reprend les onze pages d’origine. Les titres Vidéo, Réseau et Bibliothèque s’ouvrent pour afficher les commandes complémentaires. Les préférences des pistes du profil se trouvent sous Audio et sous-titres. Le code parental, l’import et l’export sont accessibles via Profils.
 - **Catalogue** propose les catégories, filtres de pays et de langues, la recherche sans accents, les critères de genre, durée, année, personne ou visionnage et les versions alternatives. La grille virtuelle prend en charge les deux axes. Les paramètres du dock permettent de modifier ordre, apparence, position et raccourcis.
 - **Réglages → Apparence** reprend le Studio du client Web d’origine. Fonds et Thème proposent un choix commun et une exception par écran. « Comme tous les écrans » supprime l’exception. Revenir au thème Verre s’effectue dans ce panneau. Les 20 thèmes, les 26 fonds, les huit couleurs de sélection et les dessins d’icônes proviennent de la référence. Le diaporama accepte des intervalles de 15 ou 30 secondes, 1, 5 ou 15 minutes. Il peut mélanger les fonds et effectuer un fondu. Le préréglage Fluide utilise une seule image légère.
 - **Réglages → Dock** regroupe les emplacements, les cinq réglages de la loupe, les trois modes de sélection, l’ordre des icônes et les dossiers. La barre ajoutée dans une version intermédiaire du portage a été retirée. Les thèmes inconnus enregistrés dans les anciens profils reprennent Verre au démarrage. La case « Liquid Glass » de Graphismes est celle du client Web d’origine. Elle règle le flou des panneaux indépendamment du choix du thème.
@@ -48,18 +50,19 @@ Depuis `parite/web`, utiliser Rust avec la cible `wasm32-unknown-unknown`, wasm-
 ```sh
 export base="$(cd ../.. && pwd)"
 export old="$base/nanolize-runs/dock/state/input/9def6735/dock"
-export out="$base/outputs/reprise"
-export logs="$base/work/reprise/web"
+export out="$base/outputs/multiplateforme"
+export logs="$base/work/multiplateforme/web"
 export CARGO_TARGET_DIR="$base/parite/build/cargo"
-mkdir -p "$logs/build" "$out"
+mkdir -p "$base/parite/build/web" "$logs" "$out"
+test -e "$logs/build" || ln -s "$base/parite/build/web" "$logs/build"
 rustc --edition 2021 pack.rs -o "$logs/build/pack"
 
 construire_dock_web() {
   destination="$1"
   shift
-  cargo --config 'profile.webrelease.inherits="release"' build --locked --offline --target wasm32-unknown-unknown --profile webrelease -j 2 "$@" &&
+  cargo build --locked --offline --target wasm32-unknown-unknown --release -j 2 "$@" &&
   wasm-bindgen --target no-modules --no-typescript --out-dir "$logs/build" \
-    "$CARGO_TARGET_DIR/wasm32-unknown-unknown/webrelease/dock_web.wasm" &&
+    "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/dock_web.wasm" &&
   "$logs/build/pack" "$logs/build" "$destination" "$old/web"
 }
 
@@ -71,19 +74,19 @@ construire_dock_web "$out/Dock-IPTV-Web.html"
 Depuis le même terminal, avec un profil de navigateur temporaire réservé aux essais, la variante **smoke** crée uniquement des données fictives. Son résultat est indiqué par `data-check="pass"` sur le corps de la page. La distribution finale doit être reconstruite sans l’option.
 
 ```sh
-cargo --config 'profile.webrelease.inherits="release"' test --locked --offline --profile webrelease --lib -j 2
-cargo clippy --config 'profile.webrelease.inherits="release"' --locked --offline --target wasm32-unknown-unknown --profile webrelease \
+cargo test --locked --offline --release --lib -j 2
+cargo clippy --locked --offline --target wasm32-unknown-unknown --release \
   --all-features -j 2 --no-deps -- -D warnings
 rustfmt --check --edition 2021 src/*.rs pack.rs
 construire_dock_web "$logs/build/smoke.html" --features smoke
 construire_dock_web "$out/Dock-IPTV-Web.html"
 ```
 
-Le dossier de travail de cette évaluation conserve les scripts de pilotage Chrome hors du code applicatif, dans `work/reprise/web/tools`. Ils nécessitent Chrome sur macOS, Node.js, Playwright Core et pngjs. Pour répéter ces essais dans ce dossier avec les variables précédentes, conserver aussi la sauvegarde fictive `work/parite/synthetic.json`, la mire locale de `parite/desktop/assets`, les mires `tvos-scenes.mov` et `tvos-scenes-hd.mov` et le fichier autonome Web 0.2.3 dans `outputs/finalisation/` ainsi que la référence originale. La réinstallation des dépendances de test peut nécessiter un accès au registre npm.
+Le dossier de travail de cette évaluation conserve les scripts de pilotage Chrome hors du code applicatif, dans `work/multiplateforme/web/tools`. Ils nécessitent Chrome sur macOS, Node.js, Playwright Core et pngjs. Pour répéter ces essais dans ce dossier avec les variables précédentes, conserver aussi la sauvegarde fictive `work/parite/synthetic.json`, la mire locale de `parite/desktop/assets`, les mires `tvos-scenes.mov` et `tvos-scenes-hd.mov` et le fichier autonome Web 0.2.3 dans `outputs/finalisation/` ainsi que la référence originale. La réinstallation des dépendances de test peut nécessiter un accès au registre npm.
 
 ```sh
 npm ci --prefix "$logs/tools" --ignore-scripts --no-audit --no-fund
-for suite in smoke dock commands cadence direct route refusal graphics cancel flows playback viewport migration tv remote regions language resources discovery tracks preview interop geometry ink performance reference reference-studio after studio series after-series metrics boxes
+for suite in smoke dock commands cadence direct route refusal graphics cancel flows playback viewport migration tv remote regions language resources discovery tracks preview interop geometry ink performance preferences reference reference-studio reference-home ref-settings after studio series after-series after-home settings metrics boxes player-match
 do
   node "$logs/tools/$suite.cjs" || break
 done
@@ -92,7 +95,7 @@ cp "$logs/pixel-metrics.json" "$out/Web-comparaison.json"
 cp "$logs/geometry-390-player.png" "$out/Web-Lecteur-390.png"
 ```
 
-Les scénarios bloquent les requêtes externes. Le test de lecture répond en mémoire aux URL de `test.invalid` avec un catalogue fictif et les vidéos de test locales. Le test de navigation vérifie une liste synthétique de 30 000 titres, son stockage, les profils et la navigation clavier. La comparaison d’images porte sur 18 écrans de démonstration à 1 440 × 900 pixels. Le navigateur fixe la même heure pour les deux versions pendant les captures de comparaison. Aucune zone de l’image n’est exclue. Le pied de page conserve la version réelle du moteur Rust. Le scénario de migration utilise une instance 0.2.3 isolée et un profil de démonstration créé pendant le test. L’ancienne application nécessite l’autorisation des imports de modules locaux dans le navigateur isolé. Le paquet Rust est ouvert directement, sans cette option. Les captures de lecture et du panneau de liste sont fournies à titre indicatif, hors mesure, car la vidéo de démonstration de la référence ne démarre pas dans cette configuration.
+Les scénarios bloquent les requêtes externes. Le test de lecture répond en mémoire aux URL de `test.invalid` avec un catalogue fictif et les vidéos de test locales. Le test de navigation vérifie une liste synthétique de 30 000 titres, son stockage, les profils et la navigation clavier. La comparaison d’images porte sur 28 écrans de démonstration à 1 440 × 900 pixels. Le navigateur fixe la même heure pour les deux versions pendant les captures de comparaison. Aucune zone de l’image n’est exclue. Le pied de page conserve la version réelle du moteur Rust. Le scénario de migration utilise une instance 0.2.3 isolée et un profil de démonstration créé pendant le test. L’ancienne application nécessite l’autorisation des imports de modules locaux dans le navigateur isolé. Le paquet Rust est ouvert directement, sans cette option. Les captures de lecture et du panneau de liste en fichier local sont hors mesure, car la vidéo de démonstration de la référence ne démarre pas dans cette configuration. Le scénario supplémentaire `player-match` intercepte localement les ressources de cette référence dans Chrome et lui fournit la mire du client Rust. Il vérifie une pause des deux lecteurs à 20 secondes puis mesure les écrans de lecture et de liste séparément.
 
 ### Correspondance des vérifications historiques
 

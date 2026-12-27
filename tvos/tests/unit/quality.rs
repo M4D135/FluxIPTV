@@ -200,3 +200,42 @@ fn restart_needs_a_fresh_vlc_picture_and_a_matching_time_and_retries_only_once()
         assert_eq!(resume_decision(error, 5000, true, true, true), Fail);
     }
 }
+
+#[test]
+fn matching_media_cursor_cannot_release_an_unrelated_picture() {
+    let mut frame = OpeningPicture::default();
+    for stamp in [None, Some(0.), Some(30.), Some(2100.), Some(f64::NAN), None] {
+        assert!(!frame.native(1200., stamp));
+    }
+    assert!(frame.native(1200., Some(1199.96)));
+    assert!(frame.native(1200., None));
+    assert!(!frame.native(1200., Some(16.)));
+    assert!(!frame.native(1200., None));
+    assert!(!OpeningPicture::default().native(0.1, Some(-0.2)));
+}
+
+#[test]
+fn vlc_keeps_the_cover_until_a_post_seek_picture_is_shown() {
+    let mut frame = OpeningPicture::default();
+    assert!(!frame.vlc(false, 40, 35, false));
+    assert!(!frame.vlc(true, 43, 35, false));
+    assert!(!frame.vlc(true, 43, 35, false));
+    assert!(frame.vlc(true, 44, 35, false));
+    assert!(!frame.vlc(false, 48, 35, false));
+    assert!(!frame.vlc(true, 51, 35, false));
+    assert!(!frame.vlc(true, 80, 80, true));
+    assert!(frame.vlc(true, 81, 80, true));
+}
+
+#[test]
+fn movie_edits_use_the_original_duration_tolerance() {
+    for (duration, tolerance) in [(90., 2.), (7200., 7.2), (45000., 10.)] {
+        assert!(compatible_duration(duration, duration + tolerance - 0.01));
+        assert!(!compatible_duration(duration, duration - tolerance - 0.01));
+    }
+    assert!(compatible_duration(7202., 7200.));
+    assert!(!compatible_duration(7200., 8100.));
+    assert!(!compatible_duration(f64::NAN, 7200.));
+    assert!(!compatible_duration(7200., f64::INFINITY));
+    assert!(!compatible_duration(0., 2.));
+}

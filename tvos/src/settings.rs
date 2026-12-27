@@ -549,7 +549,7 @@ impl Tv {
                 1,
             );
         }
-        let info = format!("Dock IPTV {} · build 6", env!("CARGO_PKG_VERSION"));
+        let info = format!("Dock IPTV {} · build 9", env!("CARGO_PKG_VERSION"));
         label(
             c,
             rect(left + 26., top + height - 44., 282., 32.),

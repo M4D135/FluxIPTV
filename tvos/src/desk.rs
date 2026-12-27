@@ -46,6 +46,7 @@ pub struct Desk {
     pub episode_start: usize,
     pub stack: Vec<(Panel, isize, usize)>,
     pub nav: Navigation,
+    pub sidebar_counts: SidebarCounts,
     pub result_counts: [usize; 3],
     pub test_step: usize,
     pub section: usize,

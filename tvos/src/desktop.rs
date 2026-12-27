@@ -13,6 +13,8 @@ pub struct Layout {
     pub clock: Option<Obj>,
     pub clock_min: i64,
     pub headline: Vec<Obj>,
+    pub rating: Option<(Obj, Obj)>,
+    pub ink: banner_ink::BannerInk,
     pub summary: Option<Obj>,
     pub scene: Option<(Instant, usize, Obj)>,
     pub art: Option<Obj>,
@@ -84,7 +86,7 @@ impl Tv {
     }
     pub fn glyph(&mut self, r: Rect, tag: isize, text: &str, sys: &str) -> Obj {
         let b = self.hit(r, tag, text);
-        let detail = self.desk.screen == Panel::Detail;
+        let detail = matches!(self.desk.screen, Panel::Detail | Panel::Episodes);
         let plate = panel(
             b,
             rect(0., 0., r.w, r.h),
@@ -141,6 +143,9 @@ impl Tv {
         }
     }
     pub fn tick_desktop(&mut self) {
+        if let Some(art) = self.layout.art {
+            self.layout.ink.update(art, &self.layout.headline, false);
+        }
         self.tick_clock();
         if let Some(scene) = self.layout.case_scene.as_mut() {
             scene.tick();
@@ -642,7 +647,7 @@ impl Tv {
                         if live {
                             1.08
                         } else {
-                            1.12
+                            1.18
                         }
                     } else {
                         1.
@@ -678,7 +683,7 @@ impl Tv {
             }
         }
         if matches!(self.desk.screen, Panel::Detail | Panel::Episodes) {
-            let hint=match tag{950=>"Boîtier 3D     ·     OK pour examiner les deux faces".into(),57=>format!("Enchaîner les épisodes   ·   {}",if self.library.settings.autoplay{"Activé"}else{"Désactivé"}),53=>format!("Lecteur   ·   {}",ENGINES[self.library.engine%3]),51=>"Ajouter aux favoris ou retirer le titre".into(),26=>"Lire la description complète".into(),23=>"Favoris, listes et dock".into(),52=>"Recommencer au début".into(),59=>"Marquer comme vu ou non vu".into(),280=>"Accès enfants".into(),27=>if self.sleeve.show{"Revoir la jaquette".into()}else{"Bande-annonce".into()},_=>"Directions · choisir     ›     Valider · ouvrir     ›     Lecture · regarder     ›     Retour · fermer".into()};
+            let hint=match tag{950=>"Boîtier 3D     ·     OK pour examiner les deux faces".into(),57=>format!("Enchaîner les épisodes   ·   {}",if self.library.settings.autoplay{"Activé"}else{"Désactivé"}),53=>format!("Lecteur   ·   {}",ENGINES[self.library.engine%3]),51=>"Ajouter aux favoris ou retirer le titre".into(),26=>"Lire la description complète".into(),23=>"Favoris, listes et dock".into(),52=>"Recommencer au début".into(),59=>"Marquer comme vu ou non vu".into(),280=>"Accès enfants".into(),27=>if self.sleeve.show{"Revoir la jaquette".into()}else{"Bande-annonce".into()},_=>"Directions : choisir   ·   Valider : ouvrir   ·   Lecture : regarder   ·   Retour : fermer".into()};
             if let Some(note) = self.layout.summary {
                 v!(note,"setText:",Obj=>ui(&hint));
             }

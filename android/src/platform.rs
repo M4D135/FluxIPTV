@@ -446,7 +446,7 @@ enum Loaded {
     Catalog(Catalogue),
     Episodes(Browser),
     Programme(Browser, Option<dock_core::Guide>),
-    Movie(dock_core::MovieInfo),
+    Movie(String, dock_core::MovieInfo),
 }
 struct App {
     view: View,
@@ -573,24 +573,53 @@ impl App {
         app.home();
         app
     }
+    fn slide_time(&self) -> Option<Instant> {
+        self.view
+            .web
+            .as_ref()
+            .filter(|w| {
+                !w.broken.get()
+                    && self.play.is_none()
+                    && self.waiting.is_none()
+                    && self.entry.is_none()
+            })
+            .and_then(|w| w.slides.borrow().next)
+    }
     fn timer_mode(&self) {
-        self.set_timer(
-            self.waiting.is_some()
-                || self.closing.is_some()
-                || self.play.is_some()
-                || self.preview.timed()
-                || self.layout.is_some()
-                || self.images.active(),
-        );
+        let active = self.waiting.is_some()
+            || self.closing.is_some()
+            || self.play.is_some()
+            || self.preview.timed()
+            || self.layout.is_some()
+            || self.images.active();
+        // An idle slideshow needs one wake-up at its actual deadline, not
+        // repeated video polling during a 15-minute interval.
+        if !active {
+            if let Some(deadline) = self.slide_time() {
+                let delay = deadline
+                    .saturating_duration_since(Instant::now())
+                    .max(Duration::from_millis(1));
+                self.program_timer(delay, Duration::ZERO);
+                return;
+            }
+        }
+        self.set_timer(active);
     }
     fn set_timer(&self, active: bool) {
-        let delay = libc::timespec {
-            tv_sec: 0,
-            tv_nsec: crate::import::poll_nanos(active, self.waiting.is_some() || self.opening) as _,
+        let delay = Duration::from_nanos(crate::import::poll_nanos(
+            active,
+            self.waiting.is_some() || self.opening,
+        ) as u64);
+        self.program_timer(delay, delay);
+    }
+    fn program_timer(&self, after: Duration, repeat: Duration) {
+        let stamp = |d: Duration| libc::timespec {
+            tv_sec: d.as_secs() as _,
+            tv_nsec: d.subsec_nanos() as _,
         };
         let spec = libc::itimerspec {
-            it_interval: delay,
-            it_value: delay,
+            it_interval: stamp(repeat),
+            it_value: stamp(after),
         };
         unsafe {
             libc::timerfd_settime(self.timer, 0, &spec, std::ptr::null_mut());
@@ -871,7 +900,9 @@ impl App {
                 self.timer_mode();
             }
         }
-        if self.images_ready() && self.play.is_none() {
+        if self.images_ready() && self.play.is_none()
+            || self.slide_time().is_some_and(|due| Instant::now() >= due)
+        {
             self.draw(env)?;
         }
         if take_finished(&mut self.closing).is_some() {

@@ -13,6 +13,21 @@ struct Grid {
     x: f64,
 }
 impl Tv {
+    fn search_scope(&self) -> usize {
+        if self.desk.scope > 0 {
+            return self.desk.scope;
+        }
+        let mut available = self
+            .desk
+            .result_counts
+            .iter()
+            .enumerate()
+            .filter(|(_, count)| **count > 0);
+        match (available.next(), available.next()) {
+            (Some((index, _)), None) => index + 1,
+            _ => 0,
+        }
+    }
     fn grid(&self) -> Grid {
         let opt = &self.library.settings;
         let edge = opt.edge % 5;
@@ -25,7 +40,7 @@ impl Tv {
         };
         let bottom = if edge == 0 { 890. } else { 1050. };
         let x = left + if opt.hide_sidebar { 86. } else { 345. };
-        let live = self.desk.tab == 1 || self.desk.tab == 0 && self.desk.scope == 1;
+        let live = self.desk.tab == 1 || self.desk.tab == 0 && self.search_scope() == 1;
         let columns = if live {
             if opt.hide_sidebar {
                 6
@@ -184,14 +199,29 @@ impl Tv {
             y += 36.;
             for (n, title) in ["Chaînes", "Films", "Séries"].iter().enumerate() {
                 let count = self.desk.result_counts[n];
-                self.line_choice(
+                let row = self.line_choice(
                     rect(left, y, 304., 50.),
-                    &format!("{title}     {count}"),
+                    title,
                     460 + n as isize,
                     destination(11 + n as isize).1,
                     TEAL,
-                    self.desk.scope == n + 1,
+                    self.search_scope() == n + 1,
                 );
+                let x = if self.search_scope() == n + 1 {
+                    214.
+                } else {
+                    232.
+                };
+                let number = lines(
+                    row,
+                    rect(x, 0., 60., 50.),
+                    &count.to_string(),
+                    16.,
+                    0.12,
+                    TEAL,
+                    1,
+                );
+                v!(number,"setTextAlignment:",isize=>2);
                 y += 56.;
             }
             self.line_choice(
@@ -311,33 +341,33 @@ impl Tv {
         } else {
             "Toutes les séries"
         };
-        self.line_choice(
-            rect(left, y, 304., 49.),
-            title,
-            36,
-            "square.grid.2x2",
-            TEAL,
-            self.desk.group.is_none(),
-        );
-        y += 55.;
-        self.line_choice(
-            rect(left, y, 304., 49.),
-            "Favoris",
-            14,
-            "star.fill",
-            TEAL,
-            false,
-        );
-        y += 55.;
-        if !g.live {
-            self.line_choice(
-                rect(left, y, 304., 49.),
+        let count = self.desk.sidebar_counts;
+        for (text, tag, icon, total) in [
+            (title, 36, "square.grid.2x2", count.all),
+            ("Favoris", 14, "star.fill", count.favorites),
+            (
                 "À reprendre",
                 66,
                 "clock.arrow.circlepath",
+                count.continue_watching,
+            ),
+        ] {
+            if tag == 66 && g.live {
+                continue;
+            }
+            let selected = tag == 36 && self.desk.group.is_none();
+            let button =
+                self.line_choice(rect(left, y, 304., 49.), text, tag, icon, TEAL, selected);
+            let number = lines(
+                button,
+                rect(if selected { 214. } else { 232. }, 0., 60., 49.),
+                &total.to_string(),
+                16.,
+                0.12,
                 TEAL,
-                false,
+                1,
             );
+            v!(number,"setTextAlignment:",isize=>2);
             y += 55.;
         }
         label(
@@ -398,7 +428,8 @@ impl Tv {
         let tab = self.desk.tab;
         let title = if tab == 2 { "Cinéma" } else { TABS[tab] };
         let y = g.top - 7.;
-        let prefix = match tab {
+        let category = if tab == 0 { self.search_scope() } else { tab };
+        let prefix = match category {
             1 => "chaîne",
             2 => "film",
             3 => "série",
@@ -486,6 +517,7 @@ impl Tv {
         let spread = self.library.settings.spacing % 3;
         let gap = [4., 8., 15.][spread];
         let demo = self.source_id == "demo";
+        let search = self.desk.tab == 0;
         if !g.live {
             let backdrop = panel(c, rect(0., 0., 1920., 1080.), 0x1a232e, 1., 0.);
             let area = rect(441.6, 0., 1612.8, 907.2);
@@ -497,67 +529,75 @@ impl Tv {
             }
             let art = image(backdrop, area, NIL, false);
             self.layout.art = Some(art);
-            gradient(
-                backdrop,
-                rect(0., 0., 1590., 1080.),
-                &[
-                    (0x141b25, 1.),
-                    (0x141b25, 1.),
-                    (0x141b25, 0.8),
-                    (0x141b25, 0.36),
-                    (0x141b25, 0.05),
-                    (0x141b25, 0.),
-                ],
-                true,
-            );
-            gradient(
-                backdrop,
-                rect(0., 0., 1920., 164.),
-                &[(0x1a232f, 1.), (0x1a232f, 0.94), (0x1a232f, 0.)],
-                false,
-            );
-            gradient(
-                backdrop,
-                rect(0., 250., 1920., 660.),
-                &[
-                    (0x1a232f, 0.),
-                    (0x1a232f, 0.1),
-                    (0x1a232f, 0.72),
-                    (0x1a232f, 0.95),
-                    (0x1a232f, 1.),
-                ],
-                false,
-            );
+            self.layout.ink.update(art, &[], true);
             if let Some(&id) = self.matches.get(self.desk.page * slots) {
-                let y = g.top + 72.;
+                let y = g.top + if search { 82. } else { 72. };
                 for (offset, h, size, weight, lines_n) in [
                     (0., 32., 18., 0.46, 1),
-                    (32., 52., 40., 0.45, 1),
-                    (86., 34., 22., 0.29, 1),
+                    (32., 52., 39., 0.42, 1),
+                    (86., 34., 22., 0.23, 1),
                     (
                         122.,
-                        if g.rows == 1 { 264. } else { 86. },
-                        21.,
-                        0.07,
-                        if g.rows == 1 { 9 } else { 3 },
+                        if g.rows == 1 {
+                            264.
+                        } else if search {
+                            110.
+                        } else {
+                            86.
+                        },
+                        22.,
+                        0.,
+                        if g.rows == 1 {
+                            9
+                        } else if search {
+                            4
+                        } else {
+                            3
+                        },
                     ),
-                    (if g.rows == 1 { 390. } else { 209. }, 31., 18., 0.17, 1),
+                    (
+                        if g.rows == 1 {
+                            390.
+                        } else if search {
+                            235.
+                        } else {
+                            209.
+                        },
+                        31.,
+                        19.,
+                        0.,
+                        1,
+                    ),
                 ] {
                     let l = lines(
                         c,
-                        rect(x, y + offset, width.min(946.), h),
+                        rect(x, y + offset, width.min(901.), h),
                         "",
                         size,
                         weight,
                         INK,
                         lines_n,
                     );
-                    shadow(l);
+                    if offset == 32. {
+                        v!(l,"setMinimumScaleFactor:",f64=>0.55);
+                    }
                     if lines_n > 1 {
                         v!(l,"setAdjustsFontSizeToFitWidth:",bool=>false);
                     }
                     self.layout.headline.push(l);
                 }
+                let score = lines(c, rect(x, y + 86., 104., 34.), "", 22., 0.23, INK, 1);
+                center(score);
+                v!(score,"setBackgroundColor:",Obj=>opacity(0,0.65));
+                v!(score,"setClipsToBounds:",bool=>true);
+                v!(o!(score,"layer"),"setCornerRadius:",f64=>17.);
+                let star = image(
+                    c,
+                    rect(x, y + 90., 26., 26.),
+                    symbol("star.fill", GOLD),
+                    true,
+                );
+                self.layout.rating = Some((score, star));
                 self.headline(id, None);
             }
         } else {
@@ -581,6 +621,8 @@ impl Tv {
                 }
             } else if g.rows == 1 {
                 504.
+            } else if search {
+                378.
             } else if self.library.settings.edge % 5 == 4 {
                 361.
             } else {
@@ -590,11 +632,17 @@ impl Tv {
         let has_next = (self.desk.page + 1) * slots < self.matches.len();
         let paging = self.desk.page > 0 || has_next;
         let pitch = (height - if paging && !g.live { 57. } else { 0. }) / g.rows as f64;
-        let w = (width - 22. - gap * (g.columns - 1) as f64) / g.columns as f64;
+        let w = (width - if g.live { 22. } else { 15. } - gap * (g.columns - 1) as f64)
+            / g.columns as f64;
         let h = if g.live {
             (pitch - 55.).min(w * 9. / 16.)
         } else {
             (w * 1.50).min(pitch - 7.)
+        };
+        let w = if search && !g.live {
+            w.min(h * 2. / 3.)
+        } else {
+            w
         };
         let first = self.desk.page * slots;
         let ids = self
@@ -623,7 +671,7 @@ impl Tv {
             let item = self.catalog.items[id].clone();
             let b = self.hit(
                 rect(
-                    x + 12. + col as f64 * (w + gap),
+                    x + if g.live { 12. } else { 8. } + col as f64 * (w + gap),
                     top + row as f64 * pitch,
                     w,
                     h + if g.live { 50. } else { 0. },
@@ -716,36 +764,47 @@ impl Tv {
             item.description.clone(),
             String::new(),
         ];
+        let mut rating = None;
         if demo {
             if !lines[0].contains("AVENTURE") {
                 lines[0].push_str(" · AVENTURE");
             }
-            lines[2] = "2024  ·  1 h 58 min  ·  Aventure, Drame     Note 8,4".into();
-            lines[4]="Avec Camille Morel, Gabriel Martin, Louise Perrin     ·     Réalisation  Alexandre Laurent".into();
+            lines[2] = "2024  ·  1 h 58 min  ·  Aventure, Drame".into();
+            rating = Some("8,4".into());
+            lines[4]="Avec Camille Morel, Gabriel Martin, Louise Perrin   ·   Réalisation : Alexandre Laurent".into();
         }
         if let Some(m) = m {
-            lines[2] = [
-                m.release_date.clone(),
-                m.genre.clone(),
-                m.rating
-                    .map_or_else(String::new, |v| format!("Note {v:.1}")),
-            ]
-            .into_iter()
-            .filter(|s| !s.is_empty())
-            .collect::<Vec<_>>()
-            .join("   ·   ");
+            lines[2] = cinema_info::facts(m);
             if !m.description.is_empty() {
                 lines[3] = m.description.clone();
             }
-            lines[4] = [&m.cast, &m.director]
-                .into_iter()
-                .filter(|s| !s.is_empty())
-                .cloned()
-                .collect::<Vec<_>>()
-                .join("    ·    ");
+            lines[4] = cinema_info::credits(m);
+            rating = cinema_info::rating(m);
         }
         for (&label, text) in self.layout.headline.iter().zip(lines) {
             v!(label,"setText:",Obj=>string(&text));
+        }
+        if let Some((score, star)) = self.layout.rating {
+            let facts = self.layout.headline[2];
+            let mut r = send!(facts,"frame";Rect);
+            let fav = self.library.data.favorites.contains(&self.index.keys[id]);
+            let has = rating.is_some();
+            let reserve = if has { 119. } else { 0. } + if fav { 41. } else { 0. };
+            r.w = 901. - reserve;
+            v!(facts,"setFrame:",Rect=>r);
+            let size = send!(facts,"intrinsicContentSize";Point);
+            let mut x = r.x + size.x.clamp(0., r.w) + if size.x > 0. { 14. } else { 0. };
+            v!(score,"setHidden:",bool=>!has);
+            if let Some(rating) = rating {
+                v!(score,"setText:",Obj=>string(&format!("Note {rating}")));
+                v!(score,"setFrame:",Rect=>rect(x,r.y,105.,34.));
+                x += 119.;
+            }
+            v!(star,"setHidden:",bool=>!fav);
+            v!(star,"setFrame:",Rect=>rect(x,r.y+4.,26.,26.));
+        }
+        if let Some(art) = self.layout.art {
+            self.layout.ink.update(art, &self.layout.headline, true);
         }
         if self.layout.focus_index != Some(id) {
             self.layout.focus_index = Some(id);

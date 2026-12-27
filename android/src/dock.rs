@@ -205,6 +205,8 @@ impl Bar {
         }
         let mut known = HashMap::new();
         let mut recent = Vec::new();
+        let mut listed_films = HashSet::new();
+        let mut favorite_films = HashSet::new();
         let settings = &m.settings;
         let history = !settings.private && (settings.dock_resume || settings.dock_recent > 0);
         for (i, it) in items.iter().enumerate() {
@@ -220,9 +222,18 @@ impl Bar {
                 Kind::Series => 2,
                 _ => continue,
             };
+            let group = b.movie_group(i);
             let favorite = m.library.favorites.contains(&it.id);
-            if favorite {
+            if favorite && group.is_none_or(|key| favorite_films.insert(key)) {
                 push(&mut rooms[4], i);
+            }
+            if history {
+                if let Some(mark) = m.library.history.get(&it.id) {
+                    recent.push((std::cmp::Reverse(mark.seen), i));
+                }
+            }
+            if group.is_some_and(|key| !listed_films.insert(key)) {
+                continue;
             }
             rooms[index].total += 1;
             if index == 0 {
@@ -238,11 +249,6 @@ impl Bar {
                 }
             } else if rooms[index].items.len() < 16 && !adult(&it.group) && !separator(&it.title) {
                 rooms[index].items.push(i)
-            }
-            if history {
-                if let Some(mark) = m.library.history.get(&it.id) {
-                    recent.push((std::cmp::Reverse(mark.seen), i));
-                }
             }
         }
         let live = &mut rooms[0].items;
@@ -316,6 +322,8 @@ impl Bar {
             });
         }
         recent.sort_unstable();
+        let mut recent_films = HashSet::new();
+        recent.retain(|&(_, i)| b.movie_group(i).is_none_or(|key| recent_films.insert(key)));
         if settings.dock_resume {
             if let Some(&(_, i)) = recent
                 .iter()

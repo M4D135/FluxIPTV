@@ -73,6 +73,9 @@ pub struct Settings {
     pub magnify: u8,
     pub zoom: u8,
     pub theme: u8,
+    pub looks: [crate::scene::studio::Look; 8],
+    pub trailers: bool,
+    pub film_facts: bool,
     pub size: u8,
     pub contrast: bool,
     pub no_motion: bool,
@@ -137,6 +140,9 @@ impl Default for Settings {
             magnify: 2,
             zoom: 0,
             theme: 0,
+            looks: Default::default(),
+            trailers: true,
+            film_facts: true,
             size: 100,
             contrast: false,
             no_motion: crate::quality::automatic() == 2,
@@ -414,6 +420,14 @@ impl Selection {
             _ if b.filter == 5 || self.deck == Deck::Recent => b.matches.sort_by_key(seen),
             _ => {}
         }
+        // Filter and sort real versions first. Hidden entries stay separate
+        // so an adult may independently restore each version.
+        if self.deck != Deck::Hidden {
+            let mut shown = std::collections::HashSet::new();
+            let mut matches = std::mem::take(&mut b.matches);
+            matches.retain(|&i| b.movie_group(i).is_none_or(|key| shown.insert(key)));
+            b.matches = matches;
+        }
         b.selected = b.selected.min(b.matches.len().saturating_sub(1));
     }
     pub fn apply(&self, b: &mut Browser, p: &Member, scope: &str) {
@@ -425,7 +439,7 @@ impl Selection {
         self.refine(b, p, scope);
         // Keep the title, not the ordinal, when sorting or closing a detail.
         if let Some(i) = selected.filter(|i| b.matches.get(b.selected) != Some(i)) {
-            if let Some(position) = b.matches.iter().position(|&n| n == i) {
+            if let Some(position) = b.work_position(i) {
                 b.selected = position
             }
         }

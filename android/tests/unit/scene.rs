@@ -598,3 +598,57 @@ fn english_translation_keeps_source_names_and_provider_titles_intact() {
     capture("Options", &form);
     assert_eq!(crate::locale::label(2, "Réglages"), "Réglages");
 }
+
+#[test]
+fn studio_uses_packaged_assets_and_focused_film_preferences() {
+    use studio::Studio;
+    let mut p = Member::new("Maison", false);
+    let b = Browser::new(showroom(), false);
+    let art = Map::new();
+    let draw = |p: &Member, screen| {
+        UI {
+            bar: &Bar::build(&b, p, "demo"),
+            member: p,
+            browser: &b,
+            scope: "demo",
+            note: "",
+            art: &art,
+            group: "",
+            folder: None,
+        }
+        .render(screen)
+    };
+    let mut studio = Studio::new(&p.settings, false);
+    let walls = draw(&p, Screen::Studio(studio));
+    assert!(walls.contains("assets/direct.jpg") && walls.contains("Diaporama"));
+    assert!(!walls.contains("<script") && !walls.contains("class='dock-item "));
+    capture("Studio-fonds", &walls);
+    for key in [22, 22, 23, 22, 22, 23] {
+        studio.key(key, &mut p.settings);
+    }
+    let slides = draw(&p, Screen::Studio(studio));
+    assert!(slides.contains("Intervalle") && slides.contains("Transition"));
+    capture("Studio-diaporama", &slides);
+    for key in [20, 20, 20] {
+        studio.key(key, &mut p.settings);
+    }
+    let end = draw(&p, Screen::Studio(studio));
+    assert!(end.contains("assets/store-3.jpg"));
+    capture("Studio-fin", &end);
+    for key in [20, 22, 22] {
+        studio.key(key, &mut p.settings);
+    }
+    capture("Studio-controles", &draw(&p, Screen::Studio(studio)));
+    let themes = draw(&p, Screen::Studio(Studio::new(&p.settings, true)));
+    assert_eq!(themes.matches("data-choice=").count(), THEMES.len());
+    assert!(themes.contains("assets/dock/ceramique-movie.png"));
+    capture("Studio-themes", &themes);
+    let infos = draw(&p, Screen::Focused("Apparence", 4));
+    assert!(infos.contains("Chercher les bandes-annonces en ligne"));
+    capture("Fiches", &infos);
+    p.settings.language = 1;
+    capture(
+        "Studio-en",
+        &draw(&p, Screen::Studio(Studio::new(&p.settings, true))),
+    );
+}

@@ -260,10 +260,17 @@ impl App {
                     self.open(i)
                 } else if id.starts_with("open-c-") || id.starts_with("open-s-") {
                     self.library_action(&id.replacen("open-", "view-", 1));
+                } else if let Some(i) = index(id, "search-again-") {
+                    if let Some(term) = self.pref().searches.get(i).cloned() {
+                        self.category.clear();
+                        self.change_room("all");
+                        set("search", &term);
+                        self.filter()
+                    }
                 } else if let Some(n) =
                     index(id, "home-page-").filter(|n| *n < 11 && (!self.me().is_child || *n == 9))
                 {
-                    self.navigate("settings");
+                    self.change_room("settings");
                     self.settings_tab = n;
                     self.settings()
                 } else if let Some(i) = index(id, "row-")
@@ -279,7 +286,8 @@ impl App {
                     index(id, "page-").filter(|n| *n < 11 && (!self.me().is_child || *n == 9))
                 {
                     self.settings_tab = n;
-                    self.settings()
+                    self.settings();
+                    element("preferences").set_scroll_top(0)
                 } else if let Some(n) = index(id, "group-") {
                     if let Some(g) = self.groups.get(n) {
                         set("group", g);
@@ -322,6 +330,83 @@ impl App {
                 }
             }
         }
+    }
+    fn dock_focus(&mut self, el: &Element) {
+        let id = el.id();
+        self.highlight(&id);
+        if self.mode != "home" {
+            return;
+        }
+        if !MODES.contains(&id.as_str()) {
+            self.hover_personal(&id);
+            return;
+        }
+        // Opening Home uses its own picture. Moving to a destination
+        // selects that destination’s wallpaper and any Studio override.
+        if self.home_room != id || element("home-strip").has_attribute("data-hovered") {
+            self.home_room = id.clone();
+            if let Some(room) = el.get_attribute("data-room") {
+                self.apply_room(&doc().body().unwrap(), &self.pref(), &room);
+            }
+            self.render_home(&id);
+        }
+    }
+    // Keep the row when crossing groups, including the last one-item column.
+    // A held arrow stops at the end. A new press wraps to the opposite end.
+    fn shelf_key(&self, key: &str, active: &Element, repeated: bool) -> bool {
+        if self.mode != "home" || element("home-shelf").hidden() {
+            return false;
+        }
+        let strip = element("home-strip");
+        let tile = active.class_list().contains("home-tile");
+        let lower = active.previous_element_sibling().is_some();
+        let target = match key {
+            "ArrowUp" if active.class_list().contains("dock-item") => {
+                let left = strip
+                    .get_attribute("data-last")
+                    .and_then(|id| doc().get_element_by_id(&id));
+                left.or_else(|| strip.query_selector(".home-tile").ok().flatten())
+            }
+            "ArrowUp" if tile => active.previous_element_sibling(),
+            "ArrowDown" if tile => active
+                .next_element_sibling()
+                .or_else(|| doc().get_element_by_id(&self.home_room)),
+            "ArrowRight" | "ArrowLeft" if tile => {
+                let Some(column) = active.parent_element() else {
+                    return false;
+                };
+                let columns = strip.query_selector_all(".home-column").unwrap();
+                let n = columns.length();
+                let Some(x) = (0..n).find(|&x| column.is_same_node(columns.get(x).as_ref())) else {
+                    return false;
+                };
+                let going_right = key == "ArrowRight";
+                if repeated && (going_right && x + 1 == n || !going_right && x == 0) {
+                    return true;
+                }
+                let next = if going_right {
+                    (x + 1) % n
+                } else {
+                    (x + n - 1) % n
+                };
+                let col: Element = columns.get(next).unwrap().unchecked_into();
+                if lower {
+                    col.last_element_child()
+                } else {
+                    col.first_element_child()
+                }
+            }
+            _ => return false,
+        };
+        if let Some(target) = target {
+            let _ = target.unchecked_ref::<HtmlElement>().focus();
+            if target.class_list().contains("home-tile") {
+                self.describe_tile(&target);
+            } else if MODES.contains(&self.home_room.as_str()) {
+                self.render_home(&self.home_room);
+            }
+        }
+        true
     }
     fn switch_zone(&self) {
         let active = doc().active_element();
@@ -597,7 +682,7 @@ impl App {
             _ => &raw,
         };
         if let Some(active) = active.as_ref() {
-            if self.grid_key(key, active) {
+            if self.shelf_key(key, active, event.repeat()) || self.grid_key(key, active) {
                 return true;
             }
         }
@@ -653,7 +738,16 @@ impl App {
                 }
             }
             "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown" if !playing || pref.remote => {
-                move_focus(key)
+                move_focus(key);
+                if self.mode == "home" {
+                    if let Some(el) = doc().active_element() {
+                        if el.class_list().contains("dock-item") {
+                            self.dock_focus(&el);
+                        } else if el.class_list().contains("home-tile") {
+                            self.describe_tile(&el);
+                        }
+                    }
+                }
             }
             "ArrowLeft" | "MediaRewind" if playing => self.seek(-(pref.step as f64)),
             "ArrowRight" | "MediaFastForward" if playing => self.seek(pref.step as f64),
@@ -887,14 +981,10 @@ pub fn start() {
                 {
                     a.active_episode = i;
                     a.preview_episode(i)
+                } else if a.mode == "home" && el.class_list().contains("home-tile") {
+                    a.describe_tile(&el);
                 } else if el.class_list().contains("dock-item") {
-                    a.highlight(&id);
-                    if a.mode == "home" && MODES.contains(&id.as_str()) && a.home_room != id {
-                        a.home_room = id.clone();
-                        a.render_home(&id)
-                    } else if !MODES.contains(&id.as_str()) {
-                        a.hover_personal(&id)
-                    }
+                    a.dock_focus(&el);
                 }
             });
         });

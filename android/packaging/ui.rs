@@ -10,6 +10,15 @@ pub fn stage(pkg: &Path) -> io::Result<PathBuf> {
     fs::create_dir_all(&dest)?;
     fs::copy(root.join("style.css"), dest.join("style.css"))?;
     fs::copy("tv-compat.css", dest.join("tv-compat.css"))?;
+    // The Studio grid and the fluid preset use the small originals.
+    let assets = dest.join("assets");
+    fs::create_dir_all(&assets)?;
+    for item in fs::read_dir(root.join("assets"))? {
+        let path = item?.path();
+        if path.extension().is_some_and(|e| e == "jpg") {
+            fs::copy(&path, assets.join(path.file_name().unwrap()))?;
+        }
+    }
     for dir in ["demo", "dock", "walls", "walls-tv"] {
         let source = root.join("assets").join(dir);
         let output = dest.join("assets").join(dir);

@@ -1,60 +1,11 @@
 //! Parse optional sheet fields without allowing external lookups to overwrite provider facts.
 use super::discovery::*;
-use crate::{
-    model::{episode_numbers, fold, year},
-    provider,
-};
+use crate::{model::episode_numbers, provider};
 use dock_core::{Item, MovieInfo};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
-#[derive(Default, Clone)]
-pub struct Season {
-    pub name: String,
-    pub image: String,
-    pub summary: String,
-    pub released: String,
-}
-#[derive(Default, Clone)]
-pub struct Episode {
-    pub image: String,
-    pub summary: String,
-    pub name: String,
-}
-#[derive(Default, Clone)]
-pub struct Extra {
-    pub art: String,
-    pub backdrop: String,
-    pub credits: BTreeMap<String, String>,
-    pub roles: BTreeMap<String, String>,
-    pub tags: Vec<String>,
-    pub seasons: BTreeMap<u32, Season>,
-    pub episodes: BTreeMap<(u32, u32), Episode>,
-    pub clips: Vec<Clip>,
-    pub searched: bool,
-    pub source: String,
-    pub original_language: String,
-}
-pub fn strip_tags(s: &str) -> String {
-    let mut hidden = false;
-    let mut text = String::new();
-    for c in s.chars() {
-        if c == '<' {
-            hidden = true;
-            text.push(' ')
-        } else if c == '>' {
-            hidden = false
-        } else if !hidden {
-            text.push(c)
-        }
-    }
-    text.split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .replace("&amp;", "&")
-        .replace("&#39;", "'")
-        .replace("&quot;", "\"")
-}
+pub use dock_core::enrichment::*;
 fn field(v: &Value, names: &[&str]) -> String {
     names
         .iter()
@@ -282,89 +233,6 @@ pub fn provider_sheet(raw: &[u8]) -> (MovieInfo, Extra) {
     }
     (data, extra)
 }
-pub fn merge(info: &mut MovieInfo, extra: MovieInfo) {
-    for (field, new) in [
-        (&mut info.description, extra.description),
-        (&mut info.original_title, extra.original_title),
-        (&mut info.director, extra.director),
-        (&mut info.cast, extra.cast),
-        (&mut info.genre, extra.genre),
-        (&mut info.release_date, extra.release_date),
-    ] {
-        if field.is_empty() {
-            *field = new
-        }
-    }
-    if info.tmdb_id.is_none() {
-        info.tmdb_id = extra.tmdb_id
-    }
-    if info.rating.is_none() {
-        info.rating = extra.rating
-    }
-    if info.trailer.is_none() {
-        info.trailer = extra.trailer
-    }
-}
-pub fn public_summary(v: &Value) -> Option<String> {
-    let summary = text(&v["extract"]);
-    (v["type"] == "standard" && summary.chars().count() >= 80)
-        .then(|| summary.chars().take(4000).collect())
-}
-pub fn portrait(v: &Value, name: &str) -> Option<String> {
-    let key = |s: &str| {
-        fold(s)
-            .chars()
-            .filter(|c| c.is_alphanumeric())
-            .collect::<String>()
-    };
-    let who = key(name);
-    if who.is_empty() {
-        return None;
-    }
-    let mut hits = list(v)
-        .iter()
-        .map(|r| &r["person"])
-        .filter(|r| key(&text(&r["name"])) == who);
-    let url = text(&hits.next()?["image"]["medium"]);
-    (hits.next().is_none() && image_host(&url, "static.tvmaze.com")).then_some(url)
-}
-pub fn people(v: &str) -> impl Iterator<Item = &str> {
-    v.split(',').map(str::trim).filter(|s| {
-        !s.is_empty()
-            && s.len() <= 100
-            && !s.contains(['/', '@', '?', '=', ':', '#'])
-            && !s.chars().any(char::is_control)
-    })
-}
-pub fn tvmaze(v: &Value, language: &str) -> BTreeMap<(u32, u32), Episode> {
-    let mut out = BTreeMap::new();
-    for item in list(v).iter().take(20000) {
-        let Some(s) = integer(&item["season"]).filter(|n| *n <= 10000) else {
-            continue;
-        };
-        let Some(n) = integer(&item["number"]).filter(|n| *n <= 100000) else {
-            continue;
-        };
-        let image = field(&item["image"], &["medium", "original"]);
-        if !image_host(&image, "static.tvmaze.com") {
-            continue;
-        }
-        let summary = if language == "en" {
-            strip_tags(&text(&item["summary"]))
-        } else {
-            String::new()
-        };
-        out.insert(
-            (s as u32, n as u32),
-            Episode {
-                image,
-                summary,
-                name: text(&item["name"]),
-            },
-        );
-    }
-    out
-}
 pub fn enrich_episodes(items: &mut [Item], details: &Extra) {
     if details.episodes.is_empty() {
         return;
@@ -388,74 +256,5 @@ pub fn enrich_episodes(items: &mut [Item], details: &Extra) {
                 i.logo.clone_from(&row.image)
             }
         }
-    }
-}
-fn tmdb_image(path: &Value, size: &str) -> String {
-    let path = text(path);
-    if !path.starts_with('/')
-        || path.len() < 5
-        || !path[1..]
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
-    {
-        return String::new();
-    }
-    format!("https://image.tmdb.org/t/p/{size}{path}")
-}
-pub fn tmdb(v: &Value, details: &mut Extra) -> MovieInfo {
-    let back = tmdb_image(&v["backdrop_path"], "w1280");
-    if details.backdrop.is_empty() {
-        details.backdrop = back
-    }
-    if details.art.is_empty() {
-        details.art = tmdb_image(&v["poster_path"], "w500")
-    }
-    let names = list(&v["credits"]["cast"])
-        .iter()
-        .take(16)
-        .filter_map(|row| {
-            let name = text(&row["name"]);
-            if name.is_empty() {
-                return None;
-            }
-            let art = tmdb_image(&row["profile_path"], "w185");
-            if !art.is_empty() {
-                details.credits.insert(name.clone(), art);
-            }
-            let role = text(&row["character"]);
-            if !role.is_empty() {
-                details.roles.insert(name.clone(), role);
-            }
-            Some(name)
-        })
-        .collect::<Vec<_>>()
-        .join(", ");
-    let released = field(v, &["release_date", "first_air_date"]);
-    MovieInfo {
-        description: text(&v["overview"]),
-        original_title: field(v, &["original_name", "original_title"]),
-        director: list(&v["credits"]["crew"])
-            .iter()
-            .find(|r| r["job"] == "Director")
-            .map(|r| text(&r["name"]))
-            .unwrap_or_default(),
-        cast: names,
-        genre: list(&v["genres"])
-            .iter()
-            .map(|r| text(&r["name"]))
-            .filter(|s| !s.is_empty())
-            .collect::<Vec<_>>()
-            .join(" · "),
-        release_date: if year(&released).is_some() {
-            released
-        } else {
-            String::new()
-        },
-        tmdb_id: movie_id(&v["id"]),
-        rating: text(&v["vote_average"])
-            .parse::<f32>()
-            .ok()
-            .filter(|n| *n > 0. && *n <= 10. && integer(&v["vote_count"]).unwrap_or(0) > 20),
-        ..Default::default()
     }
 }

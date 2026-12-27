@@ -77,6 +77,7 @@ pub(super) enum Page {
     Profile(usize),
     Settings,
     Appearance,
+    Studio(crate::scene::studio::Studio),
     Graphics,
     DockPreferences,
     Order,
@@ -267,6 +268,13 @@ impl App {
                         self.bar.index(p.dock.focus.as_ref()) + 1
                     };
                 }
+            }
+            Page::Studio(state) => {
+                m.head(
+                    "Studio d’apparence",
+                    "Flèches   Choisir    OK   Valider     Retour   Fermer",
+                );
+                m.row(state.focus_label(), Back);
             }
             Page::Order => {
                 self.bar = Bar::build(self.root(), p, &self.scope);
@@ -599,21 +607,22 @@ impl App {
             Page::Item | Page::Text | Page::Tools => {
                 if let Some(it) = active {
                     let hidden = self.selection.deck == Deck::Hidden;
+                    let chosen = self.browser.preferred(p, &self.scope).unwrap_or(it);
                     let info = self
                         .movie
                         .as_ref()
-                        .filter(|(id, _)| id == &it.id)
+                        .filter(|(id, _)| id == &chosen.id)
                         .map(|(_, m)| m);
                     let description = info
                         .map(|v| v.description.as_str())
                         .filter(|s| !s.is_empty())
-                        .unwrap_or(&it.description);
-                    let spoiler = p.settings.spoilers && !p.completed(&it.id);
+                        .unwrap_or(&chosen.description);
+                    let spoiler = p.settings.spoilers && !p.completed(&chosen.id);
                     m.head(
                         if spoiler && it.kind == Kind::Episode {
                             "Épisode"
                         } else {
-                            p.title(it)
+                            p.title(chosen)
                         },
                         if spoiler {
                             "Résumé masqué"
@@ -621,7 +630,7 @@ impl App {
                             description
                         },
                     );
-                    m.subtitle = it.group.clone();
+                    m.subtitle = chosen.group.clone();
                     if let Some(x) = info {
                         let tags = crate::film::tags(x);
                         if !tags.is_empty() {
@@ -671,8 +680,7 @@ impl App {
                                 Follow,
                             );
                         } else {
-                            let pos =
-                                p.resume(&self.browser.preferred(p, &self.scope).unwrap_or(it).id);
+                            let pos = self.browser.resume(p, &self.scope, chosen);
                             if pos > 0 {
                                 m.row(
                                     format!(
@@ -709,10 +717,17 @@ impl App {
                             && !p.settings.private
                             && self.source.is_some()
                         {
-                            m.row(
-                                "Rechercher la bande-annonce et la fiche sur Apple",
-                                SearchFilm,
-                            );
+                            match (p.settings.trailers, p.settings.film_facts) {
+                                (true, true) => m.row(
+                                    "Rechercher la bande-annonce et la fiche sur Apple",
+                                    SearchFilm,
+                                ),
+                                (true, false) => {
+                                    m.row("Rechercher la bande-annonce sur Apple", SearchFilm)
+                                }
+                                (false, true) => m.row("Rechercher la fiche sur Apple", SearchFilm),
+                                _ => {}
+                            }
                         }
                         if !description.is_empty() || info.is_some() {
                             m.open("Synopsis et distribution", Page::Text);
@@ -981,7 +996,7 @@ impl App {
             }
             Page::About => {
                 m.head(
-                    "Dock IPTV Rust 0.2.4",
+                    "Dock IPTV Rust 0.2.6",
                     "Décodeur VLC pour ARM sous LGPL. Notices dans assets/licences.",
                 );
                 for s in [
@@ -1367,8 +1382,7 @@ impl App {
         }
         if let Some(item) = self
             .browser
-            .preferred(&self.house.current, &self.scope)
-            .or_else(|| self.browser.current())
+            .effective(&self.house.current, &self.scope)
             .cloned()
         {
             if item.kind == Kind::Series {
@@ -1435,7 +1449,16 @@ impl App {
                 {
                     self.save();
                     self.menu.pop();
-                    self.rebuild();
+                    while self
+                        .menu
+                        .last()
+                        .is_some_and(|m| matches!(m.page, Page::Tools | Page::Item))
+                    {
+                        self.menu.pop();
+                    }
+                    if let Some(item) = self.browser.current().cloned() {
+                        self.details(&item);
+                    }
                 }
             }
             Trailer => self.trailer(env)?,
@@ -1605,7 +1628,7 @@ impl App {
         };
         self.shelf = None;
         self.reset(kind_filter(item.kind), Deck::All);
-        if let Some(at) = self.browser.matches.iter().position(|&i| i == index) {
+        if let Some(at) = self.browser.work_position(index) {
             self.browser.selected = at;
             if play || item.kind == Kind::Live {
                 self.play_item(env, true)?;
@@ -1771,6 +1794,20 @@ impl App {
                 return self.draw(env);
             }
             return Ok(());
+        }
+        if let Some(Page::Studio(mut state)) = self.menu.last().map(|m| m.page) {
+            use crate::scene::studio::Event;
+            let event = state.key(key, &mut self.house.current.settings);
+            if event == Event::Close {
+                self.back(env)?;
+            } else {
+                self.menu.pop();
+                self.push(Page::Studio(state));
+                if event == Event::Save {
+                    self.save();
+                }
+            }
+            return self.draw(env);
         }
         if self.entry.is_none() && self.play.is_none() {
             if let (Some(source), Some(ch)) = (

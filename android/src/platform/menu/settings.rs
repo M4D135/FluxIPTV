@@ -34,6 +34,8 @@ pub(in crate::platform) enum Preference {
     Theme,
     Color,
     Wall,
+    Trailers,
+    FilmFacts,
     Magnify,
     Size,
     Contrast,
@@ -365,10 +367,11 @@ impl App {
                     m,
                     Wall,
                     "Fond",
-                    if s.art == 0 {
-                        "Par défaut".into()
-                    } else {
-                        crate::scene::WALLS[s.art.min(26) as usize].to_string()
+                    match s.art {
+                        1..=26 => crate::scene::WALLS[s.art as usize].to_string(),
+                        27 => "Aucun".into(),
+                        28 => "Diaporama".into(),
+                        _ => "Par défaut".into(),
                     },
                 );
                 row(
@@ -385,6 +388,18 @@ impl App {
                         "Rouge", "Orange", "Jaune", "Vert", "Bleu", "Violet", "Rose", "Blanc",
                     ][s.selection.min(7) as usize]
                         .into(),
+                );
+                row(
+                    m,
+                    Trailers,
+                    "Chercher les bandes-annonces en ligne",
+                    on(s.trailers).into(),
+                );
+                row(
+                    m,
+                    FilmFacts,
+                    "Compléter les fiches avec des sources extérieures",
+                    on(s.film_facts).into(),
                 );
                 row(
                     m,
@@ -535,9 +550,15 @@ impl App {
                 p.dock.order.clear();
                 p.dock.focus = None;
             }
-            Theme => s.theme = (s.theme + 1) % 20,
+            Theme | Wall => {
+                let studio = crate::scene::studio::Studio::new(s, matches!(k, Theme));
+                self.push(Page::Studio(studio));
+                return Ok(());
+            }
+            Trailers => s.trailers = !s.trailers,
+            FilmFacts => s.film_facts = !s.film_facts,
             Color => s.selection = (s.selection + 1) % 8,
-            Wall => s.art = (s.art + 1) % 27,
+
             Magnify => s.magnify = (s.magnify + 1) % 5,
             Size => s.size = next(s.size, &[100, 110, 120, 130, 140, 150, 160]),
             Contrast => s.contrast = !s.contrast,

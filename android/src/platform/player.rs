@@ -2,6 +2,7 @@ use super::provider::remote;
 use super::*;
 impl App {
     pub(super) fn start(&mut self, env: &mut JNIEnv, mut item: Item, resume: bool) -> Result<()> {
+        let alternatives = crate::film::playback(&mut item, self.movie.as_ref());
         if !local(&item.url) && !remote(&item.url) {
             self.note = if item.url.is_empty() {
                 "Ce programme n’a pas encore commencé.".into()
@@ -35,17 +36,8 @@ impl App {
         }
         self.menu.clear();
         self.recent_zap = None;
-        self.alternatives.clear();
+        self.alternatives = alternatives;
         self.note.clear();
-        if let Some((id, m)) = &self.movie {
-            if item.id == *id && item.kind == Kind::Movie {
-                let mut urls = m.playback_urls.iter().filter(|s| remote(s)).cloned();
-                if let Some(first) = urls.next() {
-                    item.url = first;
-                    self.alternatives = urls.collect();
-                }
-            }
-        }
         if self.house.current.settings.engine == Engine::Auto {
             if let Some(ts) = self
                 .source
@@ -57,7 +49,9 @@ impl App {
         }
         let member = &mut self.house.current;
         let at = if resume && item.kind != Kind::Live {
-            member.resume(&item.id).min(i32::MAX as u64) as i32
+            self.browser
+                .resume(member, &self.scope, &item)
+                .min(i32::MAX as u64) as i32
         } else {
             0
         };
@@ -124,6 +118,9 @@ impl App {
             match take_finished(&mut self.relay_pending) {
                 Some(Ok(relay)) => Some(relay),
                 Some(Err(message)) => {
+                    if matches!(p.failure(!self.alternatives.is_empty()), Pulse::Retry) {
+                        return self.retry(env);
+                    }
                     self.note = message;
                     return self.stop(env);
                 }
@@ -133,6 +130,9 @@ impl App {
             match network::permit(&mut self.permit, &p.item.url, self.source.as_deref()) {
                 None => return Ok(()),
                 Some(false) => {
+                    if matches!(p.failure(!self.alternatives.is_empty()), Pulse::Retry) {
+                        return self.retry(env);
+                    }
                     self.note =
                         "Adresse vidéo inaccessible ou privée en dehors du fournisseur.".into();
                     return self.stop(env);
@@ -627,12 +627,7 @@ impl App {
             }
         }
         let pulse = if error || action == Action::Reopen {
-            if p.retries >= 2 {
-                Pulse::Abort
-            } else {
-                p.retries += 1;
-                Pulse::Retry
-            }
+            p.failure(true)
         } else if action == Action::Stop {
             Pulse::Abort
         } else if ended {

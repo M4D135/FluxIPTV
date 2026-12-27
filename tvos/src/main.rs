@@ -3,6 +3,7 @@
 mod apple;
 mod actions;
 mod artwork;
+mod banner_ink;
 mod catalog_flow;
 mod catalogue;
 mod cinema;
@@ -303,6 +304,7 @@ impl Tv {
             }
             Reply::Found(result, tag) => {
                 self.desk.result_counts = result.counts;
+                self.desk.sidebar_counts = result.sidebar;
                 self.matches = result.matches;
                 self.desk.groups = result.groups;
                 self.desk.facets = result.facets;

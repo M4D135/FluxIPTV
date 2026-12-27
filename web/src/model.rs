@@ -721,10 +721,28 @@ pub struct Appearance {
     pub routes: crate::broadcast::Routes,
     pub regions: BTreeMap<String, String>,
     pub remembered: BTreeMap<String, String>,
+    pub searches: Vec<String>,
     pub orders: BTreeMap<String, String>,
     pub step: u32,
 }
 impl Appearance {
+    /// Only successful searches are kept, locally and separately for each viewer.
+    pub fn record_search(&mut self, value: &str) -> bool {
+        let term = value.trim();
+        if term.chars().count() < 2
+            || !readable(term, 256)
+            || term.chars().any(char::is_control)
+            || self.searches.first().is_some_and(|s| s == term)
+        {
+            return false;
+        }
+        let key = fold(term);
+        self.searches.retain(|s| fold(s) != key);
+        self.searches.insert(0, term.into());
+        self.searches.truncate(6);
+        true
+    }
+
     // All imported and stored choices must refer to a theme in the original Web catalogue.
     pub fn restore_web_theme(&mut self) -> bool {
         let mut changed = false;
@@ -758,7 +776,7 @@ impl Default for Appearance {
             effect: "normal".into(),
             last_room: "home".into(),
             selection: "#ff3338".into(),
-            subtitles: "auto".into(),
+            subtitles: "off".into(),
             lang: "system".into(),
             online_facts: false,
             online_clips: false,
@@ -793,6 +811,7 @@ impl Default for Appearance {
             routes: Default::default(),
             regions: BTreeMap::new(),
             remembered: BTreeMap::new(),
+            searches: Vec::new(),
             orders: BTreeMap::new(),
             step: 15,
         }

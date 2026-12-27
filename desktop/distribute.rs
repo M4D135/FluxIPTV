@@ -77,10 +77,27 @@ fn main() -> io::Result<()> {
     fs::copy(out.join(linux), app.join("dock-iptv"))?;
     fs::copy("desktop/assets/icon.png", app.join("icon.png"))?;
     fs::copy(out.join(windows), win.join(windows))?;
+    // The historical PC frontend was the Web client. Keep its self-contained
+    // Wasm build available alongside the native VLC and system-keychain client.
+    let web = "Dock-IPTV-Web.html";
+    let include_web = out.join(web).is_file();
     for dest in [&app, &win] {
+        let target = dest.join(web);
+        if include_web {
+            fs::copy(out.join(web), target)?;
+        } else if target.exists() {
+            fs::remove_file(target)?;
+        }
         fs::copy("README.md", dest.join("README.md"))?;
     }
     fs::write(entry.join("dock-iptv-rust.desktop"),"[Desktop Entry]\nType=Application\nName=Dock IPTV Rust\nComment=Lire vos listes et vidéos\nExec=/opt/dock-iptv-rust/dock-iptv\nIcon=/opt/dock-iptv-rust/icon.png\nTerminal=false\nCategories=AudioVideo;Player;Video;\n")?;
+    if include_web {
+        use std::fs::OpenOptions;
+        let mut menu = OpenOptions::new()
+            .append(true)
+            .open(entry.join("dock-iptv-rust.desktop"))?;
+        writeln!(menu, "Actions=Web;\n\n[Desktop Action Web]\nName=Interface Web de Dock IPTV\nExec=xdg-open /opt/dock-iptv-rust/{web}")?;
+    }
     let version = include_str!("Cargo.toml")
         .lines()
         .find_map(|s| s.strip_prefix("version = "))
@@ -99,10 +116,13 @@ fn main() -> io::Result<()> {
     for path in ["control.tar.gz", "data.tar.gz"] {
         member(&mut deb, path, &fs::read(build.join(path))?)?
     }
-    for (name, dir, entries) in [
+    for (name, dir, mut entries) in [
         ("Windows", &win, vec![windows, "README.md"]),
         ("Linux", &app, vec!["dock-iptv", "icon.png", "README.md"]),
     ] {
+        if include_web {
+            entries.push(web);
+        }
         let archive = out.join(format!("Dock-IPTV-{name}-x64.zip"));
         let temp = build.join(format!("{name}.zip"));
         if temp.exists() {

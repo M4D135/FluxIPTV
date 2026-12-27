@@ -488,3 +488,37 @@ fn profiles_are_independent_conflicts_disable_only_the_preceding_action() {
     assert!(assign(&mut p, "films", "Letter:m"));
     assert_eq!(custom(&p, "ArrowDown"), None);
 }
+
+#[test]
+fn recent_searches_are_local_to_each_viewer_and_bounded() {
+    let mut family = Family::restore(LEGACY).unwrap();
+    let options = family.options();
+    for invalid in [
+        " ",
+        "x",
+        "https://example.invalid",
+        "api_key=ignored",
+        "a\nb",
+    ] {
+        assert!(!options.record_search(invalid));
+    }
+    for i in 0..7 {
+        assert!(options.record_search(&format!("Recherche {i}")));
+    }
+    assert!(options.record_search("  récherche 3  "));
+    assert_eq!(
+        options.searches,
+        [
+            "récherche 3",
+            "Recherche 6",
+            "Recherche 5",
+            "Recherche 4",
+            "Recherche 2",
+            "Recherche 1"
+        ]
+    );
+    assert!(!options.record_search("récherche 3"));
+    family.active = 1 - family.active;
+    assert!(family.options().searches.is_empty());
+    assert!(!family.backup(1700000000000).unwrap().contains("récherche"));
+}

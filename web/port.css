@@ -96,3 +96,14 @@ body.contrast #shade{background:#000c}
 #channel-rows button[aria-pressed=true]{background:var(--selection,#fa3551);color:white}
 @keyframes wall-fade{from{opacity:.25}to{opacity:1}}
 @media (prefers-reduced-motion: reduce){#wall{animation:none!important}}
+
+/* The settings title remains in its original place, with a disclosure
+   for the additional Rust controls. No extra block in the main panel. */
+.advanced-settings > summary {display:flex; align-items:center; gap:.55em; cursor:pointer; width:fit-content}
+.advanced-settings > summary::-webkit-details-marker {display:none}
+.advanced-settings > summary::after {content:""; width:.48em; height:.48em; border:solid currentColor; border-width:0 .12em .12em 0; transform:rotate(45deg); opacity:.65}
+.advanced-settings[open] > summary::after {transform:rotate(225deg)}
+.advanced-settings[open] > .rust-panel {margin-bottom:1em}
+@media (hover: hover) {
+  .advanced-settings:not([open]) > summary:not(:hover):not(:focus-visible)::after {opacity:0}
+}

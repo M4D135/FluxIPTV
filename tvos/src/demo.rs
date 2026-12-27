@@ -30,7 +30,7 @@ const CATEGORIES: [&str; 6] = [
     "Musique",
     "Sports",
 ];
-pub const SUMMARY:&str="À la veille de la fermeture de son cinéma, une projectionniste retrouve une bobine oubliée. Les images la conduisent vers une petite ville du littoral, où personne ne semble se souvenir du tournage. Avec un jeune musicien et une ancienne comédienne, elle remonte le fil d’une histoire qui relie trois générations. Un voyage entre mémoire, transmission et paysages de la côte et les lumières de la dernière séance.";
+pub const SUMMARY:&str="À la veille de la fermeture de son cinéma, une projectionniste retrouve une bobine oubliée. Les images la conduisent vers une petite ville du littoral, où personne ne semble se souvenir du tournage. Avec un jeune musicien et une ancienne comédienne, elle remonte le fil d’une histoire qui relie trois générations. Un voyage entre mémoire, transmission et promesses, porté par les paysages de la côte et les lumières de la dernière séance.";
 pub fn items() -> Vec<Item> {
     let mut items: Vec<_> = MOVIES
         .iter()
@@ -117,7 +117,7 @@ pub fn items() -> Vec<Item> {
 }
 pub fn color_for(i: &Item) -> u32 {
     if i.kind == Kind::Series {
-        return 0x946eb4;
+        return 0x8e60a9;
     }
     let n =
         i.id.trim_start_matches("demo_tv_")
@@ -131,14 +131,21 @@ pub fn poster(host: Obj, item: &Item, r: Rect) {
     let card = panel(host, r, 0x05080a, 1., 2.);
     v!(card,"setClipsToBounds:",bool=>true);
     let col = color_for(item);
-    panel(card, rect(0., 0., r.w, r.h * 0.68), col, 0.16, 0.);
-    let width = r.w * 1.52;
+    panel(card, rect(0., 0., r.w, r.h), col, 0.20, 0.);
+    let width = r.w * 1.50;
     panel(
         card,
-        rect((r.w - width) / 2., r.h * 0.75 - width, width, width),
+        rect((r.w - width) / 2., r.h * 0.74 - width, width, width),
         col,
         1.,
         width / 2.,
+    );
+    panel(
+        card,
+        rect(0., r.h * 0.70, r.w, r.h * 0.30),
+        0x080808,
+        0.82,
+        0.,
     );
     let title = lines(
         card,
@@ -149,7 +156,11 @@ pub fn poster(host: Obj, item: &Item, r: Rect) {
             r.h * 0.145,
         ),
         &item.title.to_uppercase(),
-        if live { r.h * 0.128 } else { r.w * 0.068 },
+        if live {
+            r.h * 0.128
+        } else {
+            r.w * (34. / 480.)
+        },
         0.64,
         0xffffff,
         1,
@@ -195,7 +206,7 @@ pub fn scenery(host: Obj, index: usize) {
         v!(colors,"addObject:",Obj=>o!(opacity(sun,alpha),"CGColor"));
     }
     v!(glow,"setColors:",Obj=>colors);
-    v!(glow,"setType:",Obj=>string("radial"));
+    v!(glow,"setType:",Obj=>kCAGradientLayerRadial);
     v!(glow,"setStartPoint:",Point=>Point{x:0.5,y:0.5});
     v!(glow,"setEndPoint:",Point=>Point{x:1.,y:1.});
     v!(glow,"setFrame:",Rect=>rect(673.,-54.,1188.,1188.));

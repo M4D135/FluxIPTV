@@ -491,6 +491,15 @@ impl Dock {
         egui::Modal::new(egui::Id::new("organise")).show(ctx, |ui| {
             ui.set_width(445.);
             ui.heading(&default);
+            if self.selected == Some(i) && it.kind == Kind::Movie && self.movie.is_none() {
+                self.trailer.choices(
+                    ui,
+                    it,
+                    self.metadata.as_ref(),
+                    &self.desk.home,
+                    self.desk.person.child,
+                );
+            }
             ui.horizontal_wrapped(|ui| {
                 if ui
                     .selectable_label(self.lib.favorites.contains(&id), "★ Favori")

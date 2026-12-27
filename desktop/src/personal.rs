@@ -268,6 +268,7 @@ pub struct Home {
     pub silver_remote: bool,
     pub hide_artwork: bool,
     pub no_trailer_search: bool,
+    pub tmdb: bool,
     pub environments: BTreeMap<usize, usize>,
     pub flush: u64,
 }

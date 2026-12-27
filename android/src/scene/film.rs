@@ -9,7 +9,7 @@ impl UI<'_> {
         hint: &str,
         metadata: Option<&dock_core::MovieInfo>,
     ) -> String {
-        let item = self.browser.current();
+        let item = self.browser.effective(self.member, self.scope);
         let demo = item
             .and_then(|it| it.id.strip_prefix("demo-film-"))
             .and_then(|n| n.parse::<usize>().ok())

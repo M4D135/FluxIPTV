@@ -7,6 +7,7 @@ pub mod editions;
 pub mod language;
 pub mod live;
 pub mod quality;
+pub mod selection_ink;
 pub mod sleep;
 pub mod transport;
 pub mod transport_bar;
@@ -480,7 +481,14 @@ impl Index {
         }
     }
 }
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SidebarCounts {
+    pub all: usize,
+    pub favorites: usize,
+    pub continue_watching: usize,
+}
 pub struct Results {
+    pub sidebar: SidebarCounts,
     pub matches: Vec<usize>,
     pub counts: [usize; 3],
     pub groups: Vec<(String, usize)>,
@@ -488,6 +496,7 @@ pub struct Results {
 }
 pub fn search(c: &Catalog, index: &Index, personal: &Personal, q: &Query) -> Results {
     let mut counts = [0usize; 3];
+    let mut sidebar = SidebarCounts::default();
     let mut groups = BTreeMap::new();
     let mut facets = BTreeMap::new();
     let kind = match q.tab {
@@ -553,6 +562,17 @@ pub fn search(c: &Catalog, index: &Index, personal: &Personal, q: &Query) -> Res
         {
             return false;
         }
+        // Match the catalogue side rail after source, parental and language
+        // filtering but before a specific category narrows the poster grid.
+        if (1..=3).contains(&q.tab) {
+            sidebar.all += 1;
+            sidebar.favorites += usize::from(personal.data.favorites.contains(id));
+            if q.tab != 1 {
+                sidebar.continue_watching += usize::from(
+                    personal.data.resume(id) > 0 || personal.last_episode.contains_key(id),
+                );
+            }
+        }
         if !item.group.is_empty() {
             *groups.entry(item.group.as_str()).or_insert(0) += 1;
         }
@@ -567,6 +587,7 @@ pub fn search(c: &Catalog, index: &Index, personal: &Personal, q: &Query) -> Res
         rows.sort_by_cached_key(|&i| c.items[i].title.to_lowercase())
     }
     Results {
+        sidebar,
         matches: rows,
         groups,
         facets,
@@ -688,7 +709,8 @@ mod tests;
 #[derive(Default)]
 pub struct Routes {
     queue: VecDeque<(String, bool)>,
-    active_vlc: Option<String>,
+    playing: Option<String>,
+    active_vlc: bool,
     software: bool,
 }
 impl Routes {
@@ -707,11 +729,23 @@ impl Routes {
     }
     pub fn pop(&mut self) -> Option<(String, bool)> {
         let (url, vlc) = self.queue.pop_front()?;
-        self.active_vlc = (vlc && !self.software).then(|| url.clone());
+        self.playing = Some(url.clone());
+        self.active_vlc = vlc && !self.software;
         Some((url, vlc))
     }
+    pub fn prefer_playing(&self, addresses: &mut [String]) {
+        if let Some(i) = addresses
+            .iter()
+            .position(|v| Some(v) == self.playing.as_ref())
+        {
+            addresses[..=i].rotate_right(1);
+        }
+    }
     pub fn retry_software(&mut self) -> bool {
-        if let Some(url) = self.active_vlc.take() {
+        if !std::mem::take(&mut self.active_vlc) {
+            return false;
+        }
+        if let Some(url) = self.playing.clone() {
             self.software = true;
             self.queue.push_front((url, true));
             return true;

@@ -579,10 +579,12 @@ pub(super) fn dock_sample(
     let pixel = (10..=14).contains(&n);
     art.dock_plate(p, r, h * 28. / 90., n);
     let dark = matches!(n, 10 | 11);
+    // FluxDockMetrics.regular has a nine point inset and four point gaps.
+    let advance = r.width() / (78. * count as f32 + 14.);
     for j in 0..count {
         let center = pos2(
-            r.left() + r.width() * (j as f32 + 0.5) / count as f32,
-            r.top() + h * 0.40,
+            r.left() + (46. + 78. * j as f32) * advance,
+            r.top() + h * 34. / 90.,
         );
         let tile = Rect::from_center_size(center, Vec2::splat(h * 50. / 90.));
         let dest = j + 1;
@@ -619,7 +621,7 @@ pub(super) fn dock_sample(
             pos2(center.x, r.bottom() - h * 0.17),
             Align2::CENTER_CENTER,
             label,
-            chrome::bold(h * 0.135),
+            chrome::bold(h * 11. / 90.),
             if dark {
                 Color::BLACK
             } else if n == 14 {
@@ -1208,7 +1210,7 @@ impl Dock {
                     }
                     for j in first..(first + 5).min(count) {
                         let x = 82. + 258. * (j - first) as f32;
-                        let r = rect(x, y, 244., 97.);
+                        let r = rect(x, y, 244., if themes { 96. } else { 97. });
                         let active = studio.row == row && col == j;
                         let idx = match kind {
                             Line::Themes(f) => FAMILIES[f].1 + j,
@@ -1277,7 +1279,7 @@ impl Dock {
                             gloss,
                             radius as u8,
                             Some((
-                                Color::from_white_alpha(if active { 44 } else { 20 }),
+                                Color::from_white_alpha(if active { 40 } else { 16 }),
                                 Color::TRANSPARENT,
                             )),
                             (Color::TRANSPARENT, Color::TRANSPARENT),
@@ -1285,7 +1287,7 @@ impl Dock {
                         let border = if active {
                             ring
                         } else {
-                            Color::WHITE.gamma_multiply(0.19)
+                            Color::WHITE.gamma_multiply(0.16)
                         };
                         p.rect_stroke(
                             r,
@@ -1340,7 +1342,7 @@ impl Dock {
                         };
                         let g = p.layout(
                             sub,
-                            FontId::proportional(14.5 * k),
+                            FontId::proportional(15. * k),
                             Color::WHITE.gamma_multiply(0.66),
                             243. * k,
                         );

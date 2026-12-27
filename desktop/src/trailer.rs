@@ -1,88 +1,283 @@
-//! Playing the preview never updates a movie's bookmark or playback history.
+//! A lookup belongs to one open sheet. Dismissing it prevents further
+//! requests and discards late answers without touching a different title.
 use super::*;
-use dock_core::discovery::{Film, Route};
+use dock_core::{
+    discovery::{Film, Route},
+    enrichment as facts,
+};
 use std::io::Read;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
+#[cfg(target_os = "macos")]
+mod embed;
+mod online;
 
 #[derive(Default)]
 pub struct Trailer {
-    pub lookup: Pending<String>,
+    lookup: Pending<online::ResultSet>,
+    #[cfg(target_os = "macos")]
+    surface: Option<embed::Surface>,
+    #[cfg(target_os = "macos")]
+    opened: Option<Instant>,
+    requested: Option<String>,
+    cancel: Arc<AtomicBool>,
     pub message: String,
     pub stream: Option<String>,
     pub session: Option<Session>,
+    pub extra: facts::Extra,
 }
-fn search(film: Film, english: bool) -> Result<String, String> {
-    let client = reqwest::blocking::Client::builder()
-        .connect_timeout(Duration::from_secs(3))
-        .timeout(Duration::from_secs(5))
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .map_err(|_| "Recherche indisponible")?;
-    let terms = film.store_terms();
-    if terms.is_empty() {
-        return Err("Titre non reconnu.".into());
+impl Drop for Trailer {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Release);
     }
-    let mut answered = false;
-    for country in if english {
-        ["US", "GB", "FR"]
-    } else {
-        ["FR", "CA", "US"]
-    } {
-        for term in terms.iter().take(2) {
-            let address = dock_core::discovery::url(
-                "https://itunes.apple.com/search",
-                &[
-                    ("term", term),
-                    ("country", country),
-                    ("media", "movie"),
-                    ("entity", "movie"),
-                    ("limit", "12"),
-                ],
-            );
-            let Ok(resp) = client
-                .get(address)
-                .send()
-                .and_then(|r| r.error_for_status())
-            else {
-                continue;
-            };
-            let Ok(data) = serde_json::from_reader::<_, serde_json::Value>(resp.take(1024 * 1024))
-            else {
-                continue;
-            };
-            answered = true;
-            if let Some(Route::Stream(s)) = film.match_store(&data) {
-                return Ok(s);
-            }
-        }
-    }
-    Err(if answered {
-        "Aucune bande-annonce certaine pour ce film."
-    } else {
-        "La recherche de bande-annonce a échoué."
-    }
-    .into())
 }
 impl Trailer {
-    pub fn start_search(
+    fn cancel_search(&mut self) {
+        self.cancel.store(true, Ordering::Release);
+        self.lookup = None;
+    }
+    fn start_search(
         &mut self,
         ctx: &Context,
         item: &Item,
         metadata: Option<&MovieInfo>,
-        english: bool,
+        home: &personal::Home,
+        clips: bool,
     ) {
-        let mut film = Film::default();
+        self.cancel_search();
+        let mut film = Film {
+            series: item.kind == Kind::Series,
+            ..Default::default()
+        };
         film.add(&item.title);
+        let mut actors = vec![];
         if let Some(m) = metadata {
             film.add(&m.original_title);
             film.year = film.year.or_else(|| m.release_date.get(..4)?.parse().ok());
+            film.tmdb = m.tmdb_id;
+            actors = facts::people(&m.cast).take(6).map(String::from).collect();
         }
+        let query = online::Query {
+            film,
+            actors,
+            lang: if home.english { "en" } else { "fr" },
+            metadata: !clips,
+            clips,
+            tmdb: home.tmdb,
+        };
+        self.cancel = Arc::default();
+        let stop = self.cancel.clone();
         self.message.clear();
-        self.lookup = Some(task(ctx, move || search(film, english)));
+        self.lookup = Some(task(ctx, move || online::run(query, stop)));
     }
-    pub fn poll(&mut self, ctx: &Context, library: &Library) {
+    pub fn route(&self, info: Option<&MovieInfo>) -> Option<Route> {
+        self.stream
+            .clone()
+            .map(Route::Stream)
+            .or_else(|| {
+                info.and_then(|m| m.trailer.as_deref())
+                    .and_then(dock_core::discovery::route)
+                    .filter(supported)
+            })
+            .or_else(|| {
+                self.extra
+                    .clips
+                    .iter()
+                    .map(|c| &c.route)
+                    .find(|r| supported(r))
+                    .cloned()
+            })
+    }
+    pub fn control(
+        &mut self,
+        ui: &mut Ui,
+        desk: &mut desk::Desk,
+        item: &Item,
+        metadata: Option<&MovieInfo>,
+        lib: &Library,
+        loading: bool,
+    ) {
+        let en = desk.home.english;
+        let t = |fr: &'static str, eng: &'static str| if en { eng } else { fr };
+        let playing = self.session.is_some();
+        let route = self.route(metadata);
+        let busy = self.lookup.is_some();
+        let search =
+            !desk.home.no_trailer_search && !desk.person.child && !item.id.starts_with("demo-");
+        let enabled = playing || route.is_some() || search && !loading;
+        let label = if playing {
+            t("Revoir la jaquette", "Back to cover")
+        } else if busy {
+            t("Annuler", "Cancel")
+        } else if route.is_some() {
+            t("Bande-annonce", "Trailer")
+        } else if enabled {
+            t("Chercher une bande-annonce", "Find a trailer")
+        } else {
+            t("Pas de bande-annonce", "No trailer")
+        };
+        if chrome::detail_key(ui, &mut desk.art, 26, label, Color::WHITE, enabled) {
+            if playing {
+                self.session = None;
+                if desk.sleeve.back() {
+                    desk.sleeve.flip()
+                }
+            } else if busy {
+                self.cancel_search()
+            } else if let Some(r) = route {
+                match r {
+                    Route::Stream(url) => {
+                        desk.sleeve.show_back();
+                        self.start(ui.ctx(), item, url, lib, desk.home.cache)
+                    }
+                    Route::Youtube(id) => self.requested = Some(id),
+                }
+            } else {
+                self.start_search(ui.ctx(), item, metadata, &desk.home, true)
+            }
+        }
+        if busy {
+            ui.spinner();
+        } else if !enabled && !loading {
+            ui.label(
+                RichText::new(label)
+                    .font(chrome::bold(
+                        21. * chrome::unit(ui.ctx().screen_rect().size()),
+                    ))
+                    .color(Color::WHITE.gamma_multiply(0.43)),
+            );
+        }
+    }
+    pub fn choices(
+        &mut self,
+        ui: &mut Ui,
+        item: &Item,
+        metadata: Option<&MovieInfo>,
+        home: &personal::Home,
+        child: bool,
+    ) {
+        if child || item.id.starts_with("demo-") {
+            return;
+        }
+        let t = |fr: &'static str, en: &'static str| if home.english { en } else { fr };
+        if self.lookup.is_some() {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                if ui.button(t("Annuler", "Cancel")).clicked() {
+                    self.cancel_search();
+                }
+            });
+        } else {
+            ui.horizontal_wrapped(|ui|{
+                if ui.button(t("Compléter la fiche","Find details")).on_hover_text(t("Rechercher le titre et les interprètes sur Wikidata, Wikipédia, TVmaze et TMDB si configuré.","Look up this title and cast on Wikidata, Wikipedia, TVmaze and TMDB if configured.")).clicked(){
+                    self.start_search(ui.ctx(),item,metadata,home,false);
+                }
+                if !home.no_trailer_search && self.extra.clips.is_empty() && ui.button(t("Chercher une bande-annonce","Find a trailer")).on_hover_text(t("Recherche par titre et année sur Wikidata, KinoCheck, iTunes, Internet Archive et TMDB si configuré.","Search by title and year on Wikidata, KinoCheck, iTunes, Internet Archive and TMDB if configured.")).clicked(){
+                    self.start_search(ui.ctx(),item,metadata,home,true);
+                }
+            });
+        }
+        if let Some(Route::Youtube(id)) = metadata
+            .and_then(|m| m.trailer.as_deref())
+            .and_then(dock_core::discovery::route)
+        {
+            if cfg!(target_os = "macos")
+                && ui
+                    .button(t("Bande-annonce du fournisseur", "Provider trailer"))
+                    .clicked()
+            {
+                self.requested = Some(id);
+            }
+        }
+        for clip in &self.extra.clips {
+            let name = format!(
+                "{} · {}",
+                clip.source,
+                if clip.speech.spoken.is_empty() {
+                    "VO"
+                } else {
+                    &clip.speech.spoken
+                }
+            );
+            match &clip.route {
+                Route::Youtube(id) => {
+                    if cfg!(target_os = "macos") && ui.button(name).clicked() {
+                        self.requested = Some(id.clone());
+                    }
+                }
+                Route::Stream(url) => {
+                    if ui
+                        .selectable_label(self.stream.as_ref() == Some(url), name)
+                        .clicked()
+                        && self.stream.as_ref() != Some(url)
+                    {
+                        self.session = None;
+                        self.stream = Some(url.clone());
+                    }
+                }
+            }
+        }
+        if !self.message.is_empty() {
+            ui.label(&self.message);
+        }
+    }
+    pub fn poll(
+        &mut self,
+        ctx: &Context,
+        library: &Library,
+        info: &mut Option<MovieInfo>,
+        episodes: &mut [Item],
+        english: bool,
+        provider_description: &str,
+    ) {
         if let Some(result) = finished(&mut self.lookup) {
             match result {
-                Ok(url) => self.stream = Some(url),
+                Ok(found) => {
+                    let t = |fr: &str, en: &str| {
+                        if english {
+                            en.to_string()
+                        } else {
+                            fr.to_string()
+                        }
+                    };
+                    let mut extra = found.extra;
+                    extra.clips.retain(|c| supported(&c.route));
+                    if !extra.clips.is_empty() {
+                        self.stream = extra.clips.iter().find_map(|c| {
+                            if let Route::Stream(s) = &c.route {
+                                Some(s.clone())
+                            } else {
+                                None
+                            }
+                        });
+                        self.extra.clips = extra.clips;
+                        self.message.clear();
+                    } else if !extra.source.is_empty()
+                        || !extra.credits.is_empty()
+                        || !extra.episodes.is_empty()
+                    {
+                        let current = info.get_or_insert_with(Default::default);
+                        if current.description.is_empty() {
+                            current.description = provider_description.to_owned();
+                        }
+                        facts::merge(current, found.info);
+                        self.message = if extra.source.is_empty() {
+                            t("Fiche complétée", "Details found")
+                        } else {
+                            format!("{} · {}", t("Fiche", "Details"), extra.source)
+                        };
+                        fill_episodes(episodes, &extra);
+                        extra.clips = std::mem::take(&mut self.extra.clips);
+                        self.extra = extra;
+                    } else {
+                        self.message = t(
+                            "Aucun résultat certain pour ce titre.",
+                            "No reliable match for this title.",
+                        );
+                    }
+                }
                 Err(e) => self.message = e,
             }
         }
@@ -111,6 +306,34 @@ impl Trailer {
         }
     }
 }
+fn supported(route: &Route) -> bool {
+    matches!(route, Route::Stream(_)) || cfg!(target_os = "macos")
+}
+pub(super) fn fill_episodes(items: &mut [Item], extra: &facts::Extra) {
+    for item in items {
+        let season = item
+            .group
+            .rsplit_once(" · Saison ")
+            .and_then(|(_, s)| s.parse::<u32>().ok())
+            .unwrap_or(1);
+        let episode = item
+            .title
+            .strip_prefix("Épisode ")
+            .or_else(|| item.title.strip_prefix('E'))
+            .and_then(|s| s.split_whitespace().next()?.parse().ok());
+        if let Some(row) = episode.and_then(|n| extra.episodes.get(&(season, n))) {
+            if !row.name.is_empty() && item.title.starts_with("Épisode ") {
+                item.title = format!("E{} · {}", episode.unwrap_or_default(), row.name);
+            }
+            if item.description.is_empty() {
+                item.description.clone_from(&row.summary);
+            }
+            if item.logo.is_empty() {
+                item.logo.clone_from(&row.image);
+            }
+        }
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -120,7 +343,37 @@ mod tests {
         let (tx, rx) = channel();
         app.trailer.lookup = Some(rx);
         app.dismiss_details();
-        assert!(tx.send(Ok("ignored".into())).is_err());
+        assert!(tx.send(Ok(online::ResultSet::default())).is_err());
+    }
+    #[test]
+    fn episode_facts_follow_season_and_number_without_overwriting_local_fields() {
+        let mut items = [
+            Item {
+                group: "S · Saison 2".into(),
+                title: "Épisode 3".into(),
+                description: "Résumé local".into(),
+                ..Default::default()
+            },
+            Item {
+                group: "S · Saison 1".into(),
+                title: "E3 · Autre".into(),
+                ..Default::default()
+            },
+        ];
+        let mut extra = facts::Extra::default();
+        extra.episodes.insert(
+            (2, 3),
+            facts::Episode {
+                name: "Voyage".into(),
+                image: "Poster".into(),
+                summary: "Résumé".into(),
+            },
+        );
+        fill_episodes(&mut items, &extra);
+        assert_eq!(items[0].title, "E3 · Voyage");
+        assert_eq!(items[0].description, "Résumé local");
+        assert_eq!(items[0].logo, "Poster");
+        assert!(items[1].logo.is_empty());
     }
     #[test]
     fn trailer_must_match_movie_year_and_origin() {

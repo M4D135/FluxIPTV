@@ -327,6 +327,7 @@ struct App {
     mode: String,
     source_tab: String,
     settings_tab: usize,
+    restore_problem: Option<&'static str>,
     back_stack: Vec<String>,
     destination: String,
     home_room: String,
@@ -720,6 +721,11 @@ impl App {
                 }
                 a.loading = None;
                 a.busy(false);
+                a.restore_problem = match &result {
+                    Ok(Some(_)) => None,
+                    Ok(None) => Some("Aucune source enregistrée dans cet emplacement."),
+                    Err(_) => Some(vault::UNAVAILABLE),
+                };
                 match result {
                     Ok(Some((head, list))) => {
                         let due = due(Date::now() - head.saved_at, &a.pref().frequency, startup);

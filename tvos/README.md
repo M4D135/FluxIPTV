@@ -1,8 +1,16 @@
 # Dock IPTV Rust pour tvOS
 
-Version de travail 0.2.4, build 6, pour tvOS 17 ou supérieur.
+Version de travail 0.2.6, build 9, pour tvOS 17 ou supérieur.
 
 Le code applicatif et l’outil d’assemblage sont en Rust. UIKit, SceneKit, AVKit, AVFoundation, Security et le décodeur tiers VLCKit sont appelés avec leur ABI native arm64. La version d’essai utilise son propre identifiant `com.m4d135.FluxIPTV.RustTV`. Elle ne lit pas le trousseau de la version historique.
+
+## Changements de la 0.2.6
+
+La reprise associe le point de lecture à la version réellement ouverte. Une édition avec son propre historique retrouve son signet. Une édition sans historique peut reprendre une autre édition si les durées diffèrent au plus de 0,1 % de la durée de référence, avec une tolérance comprise entre deux et dix secondes. Si la durée connue dévie davantage, la lecture démarre au début.
+
+Lors d’une reprise, le son reste coupé et l’image reste masquée jusqu’au contrôle de la position. Pour une sortie locale AVPlayer, le lecteur vérifie également l’horodatage d’une image décodée. Avec VLC, il attend une progression du nombre d’images présentées et tient compte du renouvellement unique en pause. L’horloge et ce compteur ne donnent pas l’horodatage précis du pixel à l’écran. Le banc de scènes ci-dessous vérifie séparément le contenu visible après les sauts.
+
+Le catalogue calcule la couleur de chaque lettre du bandeau sur son fond à partir des contrastes sRGB du modèle Swift. Les compteurs de la barre latérale suivent les filtres de langue, de profil et de visibilité. La durée, les genres et le pays viennent des informations disponibles pour le film. La fiche de la démonstration utilise des données locales.
 
 ## Construire
 

@@ -308,3 +308,42 @@ pub fn resume_decision(
         ResumeDecision::Wait
     }
 }
+/// Swift's OnDemandRecovery uses a tenth of one percent, bounded to
+/// two–ten seconds. A longer edit must never inherit another edit's scene.
+pub fn compatible_duration(original: f64, candidate: f64) -> bool {
+    original.is_finite()
+        && candidate.is_finite()
+        && original > 0.
+        && candidate > 0.
+        && (original - candidate).abs() <= (original * 0.001).clamp(2., 10.)
+}
+
+/// AVPlayer can report a completed seek while its layer is still showing an
+/// old frame. A paused decoder may present the right frame only once.
+#[derive(Default)]
+pub struct OpeningPicture {
+    native_stamp: Option<f64>,
+    vlc_at_target: Option<u64>,
+}
+
+impl OpeningPicture {
+    pub fn native(&mut self, target: f64, stamp: Option<f64>) -> bool {
+        if let Some(time) = stamp {
+            self.native_stamp = Some(time);
+        }
+        self.native_stamp.is_some_and(|time| {
+            time.is_finite() && time >= 0. && (target - 2. ..=target + 8.).contains(&time)
+        })
+    }
+
+    pub fn vlc(&mut self, landed: bool, shown: u64, before_seek: u64, paused: bool) -> bool {
+        if !landed {
+            self.vlc_at_target = None;
+            return false;
+        }
+        // While paused VLC displays just one replacement frame. When playing,
+        // take a baseline after clock acknowledgement as the original did.
+        let prior = self.vlc_at_target.replace(shown);
+        shown > before_seek && (paused || prior.is_some_and(|n| shown > n))
+    }
+}

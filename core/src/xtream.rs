@@ -238,6 +238,17 @@ fn rows(data: &[u8], mut push: impl FnMut(Value)) -> Result<(), String> {
     Ok(())
 }
 
+fn http_status(message: &str) -> Option<u16> {
+    let code = message
+        .split_once("HTTP ")?
+        .1
+        .split(|c: char| !c.is_ascii_digit())
+        .next()?
+        .parse()
+        .ok()?;
+    (100..=599).contains(&code).then_some(code)
+}
+
 pub(super) fn catalog(
     source: &Source,
     mut get: impl FnMut(&str) -> Bytes,
@@ -259,6 +270,7 @@ pub(super) fn catalog(
     }
     let zone = field(&account["server_info"], &["timezone"]);
     let mut items = Vec::new();
+    let mut statuses = Vec::new();
     let mut last_error = None;
     for (kind, route, streams, categories) in [
         (
@@ -281,15 +293,21 @@ pub(super) fn catalog(
         ),
     ] {
         let mut groups = HashMap::new();
-        if let Ok(data) = login.request(&mut get, categories, &[]) {
-            let _ = rows(&data, |row| {
+        if let Err(e) = login.request(&mut get, categories, &[]).and_then(|data| {
+            rows(&data, |row| {
                 let name = field(&row, &["category_name"]);
                 if let Some(id) = identifier(&row, &["category_id"]) {
                     if !name.is_empty() {
                         groups.insert(id, name);
                     }
                 }
-            });
+            })
+        }) {
+            // Categories are optional. A failed category cannot turn a
+            // successful but empty stream response into a loading error.
+            if let Some(code) = http_status(&e) {
+                statuses.push(code);
+            }
         }
         let before = items.len();
         let mut seen = HashSet::new();
@@ -348,11 +366,27 @@ pub(super) fn catalog(
         });
         if let Err(e) = result {
             items.truncate(before);
-            last_error = Some(format!("Compte vérifié. Catalogue indisponible. {e}"));
+            if let Some(code) = http_status(&e) {
+                statuses.push(code);
+            }
+            last_error = Some(e);
         }
     }
     if items.is_empty() {
-        return Err(last_error.unwrap_or_else(|| "Catalogue vide.".into()));
+        let Some(error) = last_error else {
+            return Err("Catalogue vide.".into());
+        };
+        let mut message = format!("Compte vérifié. Catalogue indisponible. {error}");
+        let mut included = HashSet::new();
+        if let Some(code) = http_status(&error) {
+            included.insert(code);
+        }
+        for code in statuses {
+            if included.insert(code) {
+                message.push_str(&format!(" · HTTP {code}"));
+            }
+        }
+        return Err(message);
     }
     Ok(Catalog {
         items,
@@ -565,9 +599,15 @@ pub fn channel_programmes_with(
             &[("stream_id", stream), ("limit", "12")],
         )
         .and_then(|data| parse_xtream_guide(&data));
-    match short {
-        Err(error) if error.contains("HTTP 404") && full.is_ok() => full,
-        other => other,
+    match (full, short) {
+        (Ok(empty), Err(error)) if http_status(&error) == Some(404) => Ok(empty),
+        (Err(first), Err(second)) => match http_status(&first) {
+            Some(code) if Some(code) != http_status(&second) => {
+                Err(format!("{second} · Guide complet HTTP {code}"))
+            }
+            _ => Err(second),
+        },
+        (_, other) => other,
     }
 }
 

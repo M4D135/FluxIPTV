@@ -402,13 +402,56 @@ impl App {
             toggle_class(&el, "magnified", index == Some(n));
         }
     }
+    pub fn describe_tile(&self, el: &Element) {
+        let strip = element("home-strip");
+        let id = el.id();
+        if strip.get_attribute("data-hovered").as_deref() == Some(&id) {
+            return;
+        }
+        attr(&strip, "data-hovered", &id);
+        attr(&strip, "data-last", &id);
+        toggle_class(&element("home-name"), "of-tile", true);
+        let title = el.get_attribute("aria-label").unwrap_or_default();
+        text("room-title", &title);
+        text("room-story", "");
+        if id.starts_with("search-again-") {
+            text("room-line", "Refaire cette recherche");
+        } else if id.starts_with("home-page-") {
+            text("room-line", "Réglages");
+        } else if let Some(i) = id
+            .strip_prefix("tile-")
+            .and_then(|v| v.rsplit('-').next()?.parse().ok())
+            .filter(|&i| self.visible(i))
+        {
+            let facts = self.facts(i);
+            text(
+                "room-line",
+                if facts.is_empty() {
+                    &self.list.items[i].group
+                } else {
+                    &facts
+                },
+            );
+            text("room-story", self.summary(i));
+        }
+    }
     pub fn render_home(&self, room: &str) {
         if self.mode != "home" {
             return;
         }
         let stage = element("home-shelf");
         let strip = element("home-strip");
+        let _ = strip.remove_attribute("data-hovered");
+        toggle_class(&element("home-name"), "of-tile", false);
         strip.set_text_content(None);
+        let favorites = (room == "stars").then(|| {
+            self.me()
+                .portable_state
+                .favorite_lists
+                .iter()
+                .flat_map(|list| list.ids.iter())
+                .collect::<HashSet<_>>()
+        });
         let rows: Vec<_> = self
             .list
             .items
@@ -417,7 +460,9 @@ impl App {
             .filter(|(i, it)| {
                 test_mode(room, it)
                     && self.visible(*i)
-                    && (room != "stars" || self.me().fav(&self.ids[*i]))
+                    && favorites
+                        .as_ref()
+                        .is_none_or(|ids| ids.contains(&self.ids[*i]))
             })
             .map(|(i, _)| i)
             .collect();
@@ -429,22 +474,34 @@ impl App {
                 label(room)
             },
         );
-        text(
-            "room-line",
-            &format!(
-                "{}{}",
-                plural(room, rows.len()),
-                if room == "live" {
-                    tr(" en direct")
-                } else {
-                    String::new()
+        let line = match room {
+            "settings" => tr("Sources, interface, dock et lecture"),
+            "all" => tr(match self.category.as_str() {
+                "films" => "Rechercher un film",
+                "series" => "Rechercher une série",
+                _ => "Rechercher une chaîne",
+            }),
+            "stars" => {
+                let mut lists = HashSet::from(["Favoris"]);
+                let mut titles = favorites.unwrap_or_default();
+                for list in &self.me().portable_state.favorite_lists {
+                    lists.insert(&list.name);
                 }
-            ),
-        );
+                for folder in &self.me().portable_state.dock_sections {
+                    titles.extend(folder.ids.iter());
+                }
+                format!(
+                    "{} {} · {}",
+                    lists.len(),
+                    tr(if lists.len() == 1 { "liste" } else { "listes" }),
+                    plural(room, titles.len())
+                )
+            }
+            "live" => format!("{}{}", plural(room, rows.len()), tr(" en direct")),
+            _ => plural(room, rows.len()),
+        };
+        text("room-line", &line);
         text("room-story", "");
-        if room == "settings" {
-            text("room-line", "Personnalisez Dock IPTV")
-        }
         let probe = append(&doc().body().unwrap(), "i", "");
         probe
             .style()
@@ -470,9 +527,6 @@ impl App {
         toggle_class(&headline, "over-shelf", display);
         if !display {
             headline.style().set_css_text("");
-            if room == "settings" {
-                text("room-line", "Personnalisez Dock IPTV")
-            }
             return;
         }
         let y = top + 8. * u + (room_height - h).max(0.) * 0.4;
@@ -766,7 +820,7 @@ impl App {
                     append(
                         &v,
                         "small",
-                        ["La projectionniste", "Le musicien", "L’ancienne comédienne"][n],
+                        &tr(["La projectionniste", "Le musicien", "L’ancienne comédienne"][n]),
                     );
                 }
             }

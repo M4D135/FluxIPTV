@@ -283,3 +283,17 @@ fn rejects_downgrades_and_json_without_losing_relative_urls() {
     let catalog = parse_m3u("#EXTM3U\n#EXT-X-PROVIDER:demo\n#EXTINF:-1,\nplay.ts", base).unwrap();
     assert_eq!(catalog.items[0].url, "https://media.invalid/store/play.ts");
 }
+
+#[test]
+fn multi_section_failure_keeps_earlier_statuses_and_no_login() {
+    let result = load_with(&login(), |url| match action(url).as_str() {
+        "" => Ok((url.into(), br#"{"user_info":{"auth":true}}"#.to_vec())),
+        "get_live_categories" => Err("HTTP 521.".into()),
+        "get_vod_streams" => Err("HTTP 503.".into()),
+        _ => Ok((url.into(), b"[]".to_vec())),
+    })
+    .err()
+    .unwrap();
+    assert!(result.contains("HTTP 521") && result.contains("HTTP 503"));
+    assert!(!result.contains("tv.invalid") && !result.contains("username"));
+}

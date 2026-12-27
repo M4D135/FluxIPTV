@@ -84,6 +84,8 @@ impl Tv {
             urls.push(item.url.clone());
         }
         let live = item.kind == Kind::Live;
+        self.cinema.routes.prefer_playing(&mut urls);
+        self.cinema.timeline = (!live).then(|| editions::Timeline::new(p.id.clone(), p.length));
         self.cinema.resume_paused = !live && p.wants_pause();
         self.cinema.resume = if live {
             0.

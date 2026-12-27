@@ -50,11 +50,17 @@ Le dock suit le style historique Android. La préférence de barre expérimental
 - **Autres** regroupe les raccourcis qui ne tiennent plus sur la barre. Les réglages permettent de montrer la vidéo à reprendre et jusqu’à douze titres récents. Le mode privé retire ces suggestions et cesse de mémoriser les déplacements sur les étagères. Sur la barre comme sur l’étagère, une flèche maintenue s’arrête au bord et une nouvelle pression passe à l’autre extrémité.
 - L’ordre et la sélection sont propres au profil. Les positions des titres sont retrouvées par identifiant après actualisation. La section historique `shortcuts` du format personnel v1 conserve les épingles de la source associée, dans leur ordre. Le style et l’ordre des six rubriques restent locaux.
 
+### Studio d’apparence
+
+Dans **Apparence → Fonds** ou **Thème**, OK applique la sélection. Les flèches permettent de prévisualiser le thème. Remonter au-dessus de la première ligne ouvre le choix de l’écran. **Comme tous les écrans** annule la personnalisation de cet écran. Chaque profil garde ses préférences locales, avec vingt thèmes et vingt-six fonds.
+
+Choisir **Diaporama** puis valider les images à inclure ou retirer. Au-dessous de la dernière ligne, OK change l’intervalle, l’ordre ou la transition. Le mode Fluide affiche la première image en définition réduite. La réduction des animations coupe le fondu.
+
 ## Aperçus et films
 
 Le direct peut proposer un aperçu muet sur ARM dans la grille des chaînes avec le dock masqué, le rendu accéléré et VLC sans sortie numérique. Le délai se règle dans **Réglages → Graphismes**. Le préréglage Fluide désactive cet aperçu. Ailleurs, le délai initial vaut une seconde et peut passer à trois, cinq ou dix secondes ou être désactivé. OK agrandit la même surface vidéo et prend le contrôle audio. Si le décodeur refuse cette transition, sa fermeture précède toute nouvelle ouverture. Une sortie du lecteur évite de relancer aussitôt la même chaîne en miniature.
 
-La fiche utilise les détails du fournisseur, les crédits et la distribution quand ils sont disponibles. Le bouton à trois points ouvre les autres actions du titre. **Version** apparaît lorsque le catalogue contient plusieurs versions autorisées du même film. Le choix reste local au profil et peut revenir à Automatique. Si aucune bande-annonce n’est fournie, un adulte hors mode privé peut demander une recherche sur Apple. Cette action envoie le titre nettoyé et éventuellement le titre original. Elle privilégie les résultats du pays correspondant à la langue choisie, vérifie le titre et l’année quand elle est connue et présente le résultat avant une lecture distincte. L’extrait a un identifiant vide et ne modifie pas la reprise du film.
+La fiche utilise les détails du fournisseur, les crédits et la distribution quand ils sont disponibles. Le bouton à trois points ouvre les autres actions du titre. **Version** apparaît lorsque le catalogue contient plusieurs versions autorisées du même film. Les versions d’un même film sont regroupées après filtrage. Le choix reste local au profil et peut revenir à Automatique. La fiche, la jaquette et les adresses de lecture suivent la version choisie. La reprise utilise le dernier point enregistré parmi les versions autorisées. Les dossiers automatiques emploient la durée donnée par le fournisseur tant que le lecteur ne l’a pas mesurée. **Apparence → Fiches** permet d’activer séparément la recherche de la bande-annonce et celle des informations manquantes. Si aucune bande-annonce n’est fournie, un adulte hors mode privé peut demander une recherche sur Apple. Cette action envoie le titre nettoyé et éventuellement le titre original. Elle privilégie les résultats du pays correspondant à la langue choisie, vérifie le titre et l’année quand elle est connue et présente le résultat avant une lecture distincte. L’extrait a un identifiant vide et ne modifie pas la reprise du film.
 
 ## Guide et lecture VOD par plages
 
@@ -63,6 +69,8 @@ Dans le direct, **Info** ouvre le guide de la chaîne. Haut et bas parcourent le
 **Réglages → Réseau → Relais VOD par plages** active la lecture interne des fichiers MP4, M4V, MKV, AVI, MOV, WebM, MPEG et MPG sur VLC pour ARM. Ce réglage est désactivé par défaut. Il nécessite des réponses HTTP par plages avec taille connue, ou un fichier complet de 1 Mio au maximum. Le lecteur reçoit un descripteur Android. Les lectures, les sauts et la fermeture passent par des rappels Rust sur un fil dédié. Aucun serveur local ni port d’écoute n’est créé.
 
 Une seule fenêtre de 1 Mio est gardée par lecture, avec validation des plages, de la taille et de la version quand le fournisseur la donne. Chaque redirection passe par le contrôle de destination. L’arrêt invalide la session. Si le serveur ou Android refuse ce mode, l’utilisateur peut le désactiver dans Réseau. Les entrées HLS, le direct et les formats sans extension reconnue continuent d’utiliser leur chemin direct.
+
+En cas d’échec à l’ouverture du relais ou de refus d’une adresse, le lecteur essaie l’adresse suivante fournie pour cette version du film. Chaque adresse passe à nouveau les contrôles réseau. Le transport et le décodage partagent une limite de deux reprises.
 
 ## Données et continuité
 

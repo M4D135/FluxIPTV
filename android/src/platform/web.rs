@@ -6,6 +6,7 @@ use std::cell::Cell;
 pub(super) struct Surface {
     pub view: GlobalRef,
     legacy: bool,
+    pub slides: std::cell::RefCell<crate::scene::studio::Slides>,
     loading: crate::import::LoadingPage,
     pub(super) broken: Cell<bool>,
 }
@@ -70,6 +71,7 @@ impl Surface {
         Ok(Self {
             view,
             legacy,
+            slides: Default::default(),
             loading: Default::default(),
             broken: Cell::new(false),
         })
@@ -208,6 +210,7 @@ impl App {
             .map(|m| m.rows.iter().map(|(s, _)| s.as_str()).collect())
             .unwrap_or_default();
         let localized;
+        let localized_rows;
         let screen = if self.waiting.is_some() {
             Screen::Loading(self.loading)
         } else if let Some(editor) = &self.entry {
@@ -241,10 +244,10 @@ impl App {
                 ),
                 Page::Add => Screen::Source(self.format, sel),
                 Page::Options => Screen::Options(self.format, sel, &self.options),
+                Page::Studio(state) => Screen::Studio(state),
                 Page::Settings => Screen::Preferences(&text, &all, m.selected),
-                Page::DockPreferences | Page::Appearance if m.selected < 4 => {
-                    Screen::Focused(&m.title, m.selected)
-                }
+                Page::Appearance if m.selected < 6 => Screen::Focused(&m.title, m.selected),
+                Page::DockPreferences if m.selected < 4 => Screen::Focused(&m.title, m.selected),
                 Page::Graphics if m.selected < 3 => Screen::Focused(&m.title, m.selected),
                 Page::Network if m.selected == 0 => Screen::Focused(&m.title, m.selected),
                 Page::Item => Screen::Details(
@@ -255,7 +258,11 @@ impl App {
                     &m.hint,
                     self.movie
                         .as_ref()
-                        .filter(|(id, _)| self.browser.current().is_some_and(|it| &it.id == id))
+                        .filter(|(id, _)| {
+                            self.browser
+                                .effective(member, &self.scope)
+                                .is_some_and(|it| &it.id == id)
+                        })
                         .map(|(_, info)| info),
                 ),
                 _ => {
@@ -283,26 +290,22 @@ impl App {
                     } else {
                         vec![]
                     };
-                    let rows = if known {
+                    localized_rows = if known {
                         localized.iter().map(String::as_str).collect()
                     } else {
                         rows
                     };
-                    return self.show_document(
-                        env,
-                        web,
-                        ui.render(Screen::Settings(
-                            if known {
-                                crate::locale::label(language, &m.title)
-                            } else {
-                                &m.title
-                            },
-                            &lines[1],
-                            &rows,
-                            sel,
-                            crate::locale::label(language, &m.hint),
-                        )),
-                    );
+                    Screen::Settings(
+                        if known {
+                            crate::locale::label(language, &m.title)
+                        } else {
+                            &m.title
+                        },
+                        &lines[1],
+                        &localized_rows,
+                        sel,
+                        crate::locale::label(language, &m.hint),
+                    )
                 }
             }
         } else if let Some(channel) = self
@@ -323,7 +326,12 @@ impl App {
         } else {
             Screen::Catalog
         };
-        self.show_document(env, web, ui.render(screen))
+        let before = web.slides.borrow().next;
+        let html = ui.document(screen, &mut web.slides.borrow_mut());
+        if before.is_some() || web.slides.borrow().next.is_some() {
+            self.timer_mode();
+        }
+        self.show_document(env, web, html)
     }
     fn show_document(&self, env: &mut JNIEnv, web: &Surface, document: String) -> Result<bool> {
         if web.render(env, document).is_err() {

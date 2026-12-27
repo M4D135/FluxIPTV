@@ -429,6 +429,9 @@ impl App {
         if !self.visible(i) {
             return;
         }
+        if self.mode == "all" && self.family.options().record_search(&val("search")) {
+            self.save();
+        }
         if self.list.items[i].kind == Kind::Live {
             self.clear_sheet()
         } else {

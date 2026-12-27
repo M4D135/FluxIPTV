@@ -26,6 +26,19 @@ fn panel(root: &Element, label: &str) -> HtmlElement {
     append(&panel, "h2", &tr(label));
     panel
 }
+fn caption(root: &Element, id: &str, glyph: &str, label: &str) -> HtmlElement {
+    let key = styled(root, "span", "captioned-key", "");
+    let button = sign(&key, id, glyph, label);
+    attr(
+        &styled(&key, "span", "key-caption", &tr(label)),
+        "aria-hidden",
+        "true",
+    );
+    button
+}
+fn info(root: &Element, text: &str) {
+    styled(root, "p", "secondary-text", &tr(text));
+}
 fn optional(id: &str) -> Option<String> {
     let s = val(id).trim().to_owned();
     (!s.is_empty()).then_some(s)
@@ -69,6 +82,10 @@ pub fn download(raw: &str, filename: &str) -> Result<(), JsValue> {
 impl App {
     pub fn settings(&self) {
         let root = element("preferences");
+        let advanced = format!("more-{}", self.settings_tab);
+        let expanded = doc()
+            .get_element_by_id(&advanced)
+            .is_some_and(|node| node.has_attribute("open"));
         root.set_text_content(None);
         let pref = self.pref();
         let user = self.me();
@@ -111,7 +128,7 @@ impl App {
                 "folder",
                 "Historique de lecture et confidentialité.",
             ),
-            ("Profils", "folder", ""),
+            ("Profils", "folder", "Bibliothèque personnelle"),
             (
                 "Diagnostic",
                 "list",
@@ -149,11 +166,28 @@ impl App {
             &nav,
             "small",
             "version",
-            concat!("Dock IPTV ", env!("CARGO_PKG_VERSION"), " (6)"),
+            concat!("Dock IPTV ", env!("CARGO_PKG_VERSION"), " (9)"),
         );
         let (name, _, subtitle) = tabs[self.settings_tab];
         let header = styled(&root, "header", "settings-heading", "");
-        append(&header, "h1", &tr(name));
+        let title = append(&header, "h1", &tr(name));
+        // Keep the original groups in their order. The extra decoder,
+        // reconnection and library controls remain reachable from the heading.
+        let options = if matches!(self.settings_tab, 5 | 6 | 8) {
+            let disclosure = with_id(&header, "details", &advanced, "");
+            disclosure.set_class_name("advanced-settings");
+            if expanded {
+                attr(&disclosure, "open", "");
+            }
+            let summary = append(&disclosure, "summary", "");
+            let label = format!("{} · {}", tr(name), tr("Options avancées"));
+            attr(&summary, "title", &label);
+            attr(&summary, "aria-label", &label);
+            let _ = summary.append_child(&title);
+            disclosure
+        } else {
+            header.clone()
+        };
         if !subtitle.is_empty() {
             append(&header, "p", &tr(subtitle));
         }
@@ -342,21 +376,51 @@ impl App {
                 }
             }
             5 => {
-                let play = panel(&root, "Lecture et qualité");
-                dropdown(
-                    &play,
-                    "opt-step",
-                    "Saut de lecture",
-                    &[
-                        ("5", "5 s"),
-                        ("10", "10 s"),
-                        ("15", "15 s"),
-                        ("30", "30 s"),
-                        ("60", "60 s"),
-                        ("120", "120 s"),
-                    ],
-                    &pref.step.to_string(),
+                let play = cards::card(
+                    &root,
+                    "Lecture et décodage",
+                    "Choisissez les déplacements et la reprise dans la vidéo.",
                 );
+                cards::seconds(
+                    &play,
+                    "step",
+                    "Saut avant / arrière",
+                    &[5, 10, 15, 30, 60, 120],
+                    pref.step,
+                );
+                cards::choice(
+                    &play,
+                    "retention",
+                    "Tampon du direct",
+                    &[("15", "15 min"), ("0", "Illimité")],
+                    &pref.connection.live_minutes.to_string(),
+                );
+                info(
+                    &play,
+                    "La durée disponible dépend du flux et de l’espace disponible sur l’appareil.",
+                );
+                cards::switch(
+                    &play,
+                    "opt-resume",
+                    "resume",
+                    "Proposer de reprendre les films et les épisodes",
+                    pref.resume,
+                );
+                cards::switch(
+                    &play,
+                    "opt-next",
+                    "nextEpisode",
+                    "Enchaîner les épisodes",
+                    pref.auto_next,
+                );
+                cards::choice(
+                    &play,
+                    "start",
+                    "Lecture automatique",
+                    &[("on", "Activée"), ("off", "Attendre Lecture")],
+                    if pref.wait_play { "off" } else { "on" },
+                );
+                let play = panel(&options, "Lecture et qualité");
                 dropdown(
                     &play,
                     "opt-engine",
@@ -402,18 +466,6 @@ impl App {
                     &FIT,
                     &pref.resolution,
                 );
-                checkbox(
-                    &play,
-                    "opt-resume",
-                    "Proposer de reprendre les films et les épisodes",
-                    pref.resume,
-                );
-                checkbox(
-                    &play,
-                    "opt-wait",
-                    "Attendre la commande Lecture à l’ouverture du lecteur",
-                    pref.wait_play,
-                );
                 dropdown(
                     &play,
                     "opt-live-buffer",
@@ -425,54 +477,49 @@ impl App {
                     ],
                     &pref.connection.live_minutes.to_string(),
                 );
-                append(&play,"small",&tr("Le retour en arrière dépend de la mémoire, du format et de la fenêtre disponible sur le serveur."));
-                checkbox(&play, "opt-next", "Enchaîner les épisodes", pref.auto_next);
                 append(&play,"small",&tr("Le format et les pistes disponibles dépendent du flux et du navigateur. Les filtres sont suspendus si trop d’images se perdent."));
             }
             7 => {
-                let play = panel(&root, "Pistes et volume");
-                checkbox(&play, "opt-muted", "Muet à l’ouverture", pref.muted);
-                let level = field(
-                    &play,
-                    "opt-volume",
-                    "Volume initial (%)",
-                    "range",
-                    &pref.volume.to_string(),
+                caption(
+                    &root,
+                    "audio-preferences",
+                    "audio",
+                    "Préférences de pistes du profil",
                 );
-                attr(&level, "min", "0");
-                attr(&level, "max", "100");
-                let langs = &user.portable_state.audio_preferences;
-                dropdown(
-                    &play,
-                    "opt-audio",
-                    "Langue audio",
-                    &LANGUAGES,
-                    &langs.audio_language,
+                cards::choice(
+                    &root,
+                    "muted",
+                    "Son à l’ouverture",
+                    &[("off", "Activé"), ("on", "Muet")],
+                    if pref.muted { "on" } else { "off" },
                 );
-                dropdown(
-                    &play,
-                    "opt-sub",
-                    "Sous-titres",
-                    &LANGUAGES,
-                    &langs.subtitle_language,
+                cards::choice(
+                    &root,
+                    "captions",
+                    "Sous-titres disponibles",
+                    &[("off", "Masqués"), ("on", "Affichés")],
+                    if pref.subtitles == "on" { "on" } else { "off" },
                 );
-                dropdown(
-                    &play,
-                    "opt-submode",
-                    "Affichage des sous-titres",
-                    &[
-                        ("auto", "Automatique"),
-                        ("always", "Toujours"),
-                        ("forced", "Forcés seulement"),
-                        ("off", "Jamais"),
-                    ],
-                    &langs.subtitle_mode,
-                );
-                append(&play,"small",&tr("Ces préférences sont appliquées aux pistes que le navigateur ou le décodeur expose."));
             }
             6 => {
-                let network = panel(&root, "Profils réseau");
                 let net = &pref.connection;
+                let group = cards::card(
+                    &root,
+                    "Profils réseau",
+                    "Durée accordée à chaque tentative de lecture.",
+                );
+                cards::seconds(
+                    &group,
+                    "timeout",
+                    "Délai d’ouverture",
+                    &[5, 10, 12, 15, 20, 30, 40, 60, 90],
+                    net.timeout,
+                );
+                info(&group,"Les connexions IPTV vont directement du navigateur au fournisseur. Les adresses HTTP et HTTPS sont acceptées. Le fournisseur doit autoriser les requêtes depuis Dock IPTV.");
+                if self.head.is_some() && self.admin() {
+                    caption(&root, "manual-refresh", "refresh", "Actualiser la source");
+                }
+                let network = panel(&options, "Profils réseau");
                 let line = row(&network);
                 for (id, label) in [
                     ("fast", "Zapping rapide"),
@@ -550,7 +597,7 @@ impl App {
                     ],
                     &net.bitrate.to_string(),
                 );
-                let account = panel(&root, "Liste et sources");
+                let account = panel(&options, "Liste et sources");
                 if let Some(h) = &self.head {
                     let stamp = (h.saved_at / 1000.) as i64;
                     append(
@@ -569,9 +616,6 @@ impl App {
                 if self.admin() {
                     let line = row(&account);
                     button(&line, "sources", "Gérer les sources");
-                    if self.remote_source() {
-                        button(&line, "manual-refresh", "Actualiser");
-                    }
                     if self.head.is_some() {
                         button(&line, "guide", "Guide XMLTV");
                     }
@@ -617,7 +661,35 @@ impl App {
                 );
             }
             8 => {
-                let tools = panel(&root, "Historique de lecture");
+                cards::choice(
+                    &root,
+                    "axis",
+                    "Défilement du catalogue",
+                    &[("vertical", "Vertical"), ("horizontal", "Horizontal")],
+                    if pref.horizontal {
+                        "horizontal"
+                    } else {
+                        "vertical"
+                    },
+                );
+                info(
+                    &root,
+                    if self.head.is_some() {
+                        self.source_name()
+                    } else {
+                        "Aucune source active."
+                    },
+                );
+                for (kind, title) in [
+                    (Kind::Live, "Télévision"),
+                    (Kind::Movie, "Films"),
+                    (Kind::Series, "Séries"),
+                ] {
+                    let n = self.list.items.iter().filter(|it| it.kind == kind).count();
+                    append(&root, "p", &format!("{} · {n}", tr(title)));
+                }
+                caption(&root, "library-stars", "star", "Ouvrir les favoris");
+                let tools = panel(&options, "Historique de lecture");
                 let count = user.portable_state.history.len();
                 append(
                     &tools,
@@ -636,7 +708,7 @@ impl App {
                 button(&tools, "lists", "Mes listes");
                 button(&tools, "clear-history", "Effacer l’historique").set_class_name("danger");
                 if self.admin() {
-                    let backup = panel(&root, "Sauvegarde personnelle");
+                    let backup = panel(&options, "Sauvegarde personnelle");
                     button(&backup, "backup", "Exporter les profils");
                     file_button(
                         &backup,
@@ -648,65 +720,104 @@ impl App {
                 }
             }
             9 => {
-                let profiles = panel(&root, "Profil et bibliothèque");
-                append(&profiles, "p", &user.name);
-                let line = row(&profiles);
-                button(&line, "profiles", "Changer de profil");
-                button(&line, "lists", "Mes listes");
-                if self.admin() {
-                    let line = row(&profiles);
-                    button(
-                        &line,
-                        "pin",
-                        if self.pin.is_some() {
-                            "Modifier le code parental"
-                        } else {
-                            "Créer un code parental"
-                        },
-                    );
-                    button(&line, "visibility", "Contenus masqués");
-                    let line = row(&profiles);
-                    button(&line, "backup", "Exporter les profils");
-                    file_button(
-                        &profiles,
-                        "import",
-                        "Importer une sauvegarde",
-                        ".json,application/json",
-                    );
-                    append(&profiles,"small",&tr("Sauvegarde personnelle v1. Aucune source, clé ou donnée de verrouillage n’est exportée."));
-                }
-                let line = row(&profiles);
-                button(&line, "clear-history", "Effacer l’historique").set_class_name("danger");
+                let key = caption(&root, "profiles", "folder", "Gérer les profils");
+                toggle_class(&key, "accent", true);
             }
             _ => {
-                let diagnosis = panel(&root, "Diagnostic");
-                append(
-                    &diagnosis,
-                    "p",
-                    &tr("WebAssembly · HTML5 · Media Source Extensions"),
-                );
-                append(
-                    &diagnosis,
-                    "p",
-                    &element("stats").text_content().unwrap_or_default(),
-                );
-                button(&diagnosis, "diagnostic", "Diagnostic de lecture");
-                button(&diagnosis, "licenses", "Licences des décodeurs intégrés");
                 if self.admin() {
-                    button(&diagnosis, "versions-check", "Vérifier les mises à jour");
-                    with_id(
-                        &diagnosis,
-                        "p",
-                        "versions-status",
+                    caption(
+                        &root,
+                        "versions-check",
+                        "refresh",
+                        "Rechercher une mise à jour…",
+                    );
+                    let state = with_id(&root, "p", "versions-status", "");
+                    attr(&state, "role", "status");
+                    attr(
+                        &state,
+                        "title",
                         &format!(
                             "{} · {}",
                             tr("Version Web de référence"),
                             release::REFERENCE
                         ),
                     );
+                    if let Some(reason) = self.restore_problem {
+                        info(
+                            &root,
+                            &tr("Dernière reprise ratée : %@.")
+                                .replace("%@", tr(reason).trim_end_matches('.')),
+                        );
+                    } else {
+                        info(&root, "La source gardée s’ouvre normalement.");
+                    }
+                    let secure = js_sys::Reflect::get(window().as_ref(), &"isSecureContext".into())
+                        .ok()
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false);
+                    info(
+                        &root,
+                        &tr("Connexion sécurisée · %@")
+                            .replace("%@", &tr(if secure { "oui" } else { "non" })),
+                    );
+                    let support = video().can_play_type("application/vnd.apple.mpegurl");
+                    info(
+                        &root,
+                        &tr("Lecture HLS · %@").replace(
+                            "%@",
+                            &tr(if support.is_empty() {
+                                "hls.js si disponible"
+                            } else {
+                                "native"
+                            }),
+                        ),
+                    );
                 }
+                caption(&root, "diagnostic", "list", "Diagnostic de lecture");
             }
         }
+    }
+    fn audio_preferences(&self) {
+        let play = dialog("Préférences de pistes du profil");
+        let user = self.me();
+        let pref = self.pref();
+        let level = field(
+            &play,
+            "opt-volume",
+            "Volume initial (%)",
+            "range",
+            &pref.volume.to_string(),
+        );
+        attr(&level, "min", "0");
+        attr(&level, "max", "100");
+        let langs = &user.portable_state.audio_preferences;
+        dropdown(
+            &play,
+            "opt-audio",
+            "Langue audio",
+            &LANGUAGES,
+            &langs.audio_language,
+        );
+        dropdown(
+            &play,
+            "opt-sub",
+            "Sous-titres",
+            &LANGUAGES,
+            &langs.subtitle_language,
+        );
+        dropdown(
+            &play,
+            "opt-submode",
+            "Affichage des sous-titres",
+            &[
+                ("auto", "Automatique"),
+                ("always", "Toujours"),
+                ("forced", "Forcés seulement"),
+                ("off", "Jamais"),
+            ],
+            &langs.subtitle_mode,
+        );
+        append(&play,"small",&tr("Ces préférences sont appliquées aux pistes que le navigateur ou le décodeur expose."));
     }
     pub fn preference(&mut self, id: &str) {
         let s = val(id);
@@ -826,6 +937,8 @@ impl App {
                 | "opt-glass"
                 | "opt-motion"
                 | "opt-graphics"
+                | "opt-live-buffer"
+                | "opt-timeout"
         ) {
             self.settings()
         }
@@ -854,9 +967,36 @@ impl App {
             let line = row(&root);
             button(&line, "new-profile", "+ Adulte");
             button(&line, "new-child", "+ Enfant");
-            if self.pin.is_none() {
-                button(&root, "pin", "Créer un code parental");
+        }
+        // Personal actions belong to the profile manager. Library settings
+        // already contain these actions under the advanced disclosure.
+        if doc().get_element_by_id("lists").is_none() {
+            let line = row(&root);
+            button(&line, "lists", "Mes listes");
+            if self.admin() {
+                let line = row(&root);
+                button(
+                    &line,
+                    "pin",
+                    if self.pin.is_some() {
+                        "Modifier le code parental"
+                    } else {
+                        "Créer un code parental"
+                    },
+                );
+                button(&line, "visibility", "Contenus masqués");
+                let line = row(&root);
+                button(&line, "backup", "Exporter les profils");
+                file_button(
+                    &root,
+                    "import",
+                    "Importer une sauvegarde",
+                    ".json,application/json",
+                );
+                append(&root,"small",&tr("Sauvegarde personnelle v1. Aucune source, clé ou donnée de verrouillage n’est exportée."));
             }
+            let line = row(&root);
+            button(&line, "clear-history", "Effacer l’historique").set_class_name("danger");
         }
     }
     fn pin_dialog(&self, unlock: Option<usize>) {
@@ -1813,6 +1953,8 @@ impl App {
                 self.save();
                 self.settings()
             }
+            "library-stars" => self.click("stars"),
+            "audio-preferences" => self.audio_preferences(),
             _ if id.starts_with("library-") => {
                 if self.head.is_none() {
                     self.source_dialog("all");
@@ -1891,6 +2033,7 @@ impl App {
             "clear-history" if confirm("Effacer l’historique et les reprises de ce profil ?") => {
                 self.stop();
                 self.family.me_mut().portable_state.history.clear();
+                self.family.options().searches.clear();
                 self.save();
                 self.render_dock();
                 self.draw_detail()
