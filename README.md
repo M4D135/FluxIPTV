@@ -4,7 +4,7 @@ La branche locale `port/dock-iptv-parite` reprend le port initial `7c922f0` et l
 
 ## Essayer sur ordinateur
 
-Ouvrir « Découvrir Dock IPTV » pour naviguer dans le catalogue local du banc de tests Swift. Il contient 24 chaînes, 12 films et une série. Toutes les lectures de démonstration utilisent la même mire silencieuse de deux minutes. L’option `--demo` isole les profils pendant l’essai. L’option `--verify-playback` contrôle la sortie du décodeur et le déplacement vers la 64e seconde.
+Ouvrir « Découvrir Dock IPTV » pour naviguer dans le catalogue local du banc de tests Swift. Il contient 24 chaînes, 12 films et une série. Horizon 1 et La dernière séance proposent une séance silencieuse de deux minutes sur le décor de cinéma du projet. Les trois pistes audio sont muettes et les trois sous-titres contiennent une description courte. Les autres lectures proposent une mire de mouvement. L’option `--demo` isole les profils pendant l’essai. L’option `--verify-playback` contrôle la sortie du décodeur et le déplacement vers la 64e seconde.
 
 - Déposer une liste M3U sur la fenêtre ou ouvrir Réglages › Sources. Xtream accepte une URL de liste ou un serveur avec ses identifiants. Préférer HTTPS. Une actualisation manquée conserve le dernier catalogue valide.
 - La mémorisation est facultative. Le trousseau macOS, Credential Manager sous Windows ou le service de secrets Linux via `/usr/bin/secret-tool` conservent la source et la clé du catalogue local. Le catalogue est compressé puis chiffré avec AES-GCM. Un coffre indisponible empêche la mémorisation.
@@ -21,6 +21,15 @@ Dans **Réglages → Dock → Style du dock**, sélectionner **Liquid Glass**. R
 En direct, l’aperçu apparaît dans la vignette après une seconde sur un profil neuf. Réglages → Vidéo permet de l’arrêter ou de choisir un autre délai. L’ouverture du même flux reprend la session VLC de la vignette. Le test `--verify-playback` vérifie le changement de position et le passage de la vignette au lecteur sur une mire locale.
 
 Sur la fiche d’un film, cliquer sur le boîtier ou appuyer sur R le retourne. Le glisser horizontalement le fait pivoter et le glisser verticalement l’incline. Les titres antérieurs à 2000 utilisent un boîtier VHS quand une année est connue. Le verso reprend le titre et le résumé. Le bouton « Aperçu au verso » lit une bande-annonce directe sur le boîtier. La retourner suspend la vidéo. « Voir la bande-annonce » agrandit la même session, sans enregistrer le clip dans la progression du film. Pour les profils adultes, la recherche facultative transmet le titre nettoyé à l’iTunes Store et vérifie les résultats avec l’année disponible. Les étuis de collection restent à compléter.
+
+## Lecteur de bureau 0.2.2
+
+- **Regarder en différé.** Dans Réglages → Réseau → Différé du direct, choisir « 15 minutes », « Réserve étendue » ou « Désactivé ». Le réglage prend effet au prochain flux. Sur une chaîne HTTP ou HTTPS dont le chemin finit par `.ts`, le lecteur garde en mémoire au plus 15 minutes et 188 Mio de paquets, ou 376 Mio en mode étendu. La durée accessible dépend du débit et des images clés reçues. Le changement de chaîne libère la réserve. Le lecteur habituel reste disponible pour les formats sans réserve.
+- **Reculer, avancer, revenir.** J ou Maj+Gauche retire quinze secondes, L ou Droite ajoute quinze secondes, Fin rejoint la dernière image clé disponible. Le lecteur rejoint le point de décodage précédent. En cas de retour du réseau, il faut retrouver exactement les seize derniers paquets dont au moins quatre transportent des données hors signalisation et bourrage pour raccorder le flux. À défaut le lecteur rouvre la chaîne. Le changement de chaîne et une réouverture complète effacent le différé.
+- **Changer de chaîne.** Gauche ou le bord gauche ouvre la liste. Filtrer par titre puis utiliser Haut et Bas pour choisir une ligne. Entrée valide le choix. Hors de la saisie, Gauche et Droite changent de catégorie. Échap ferme le panneau.
+- **Regarder dans une petite fenêtre.** P réduit la fenêtre du lecteur et la garde au premier plan. P restaure sa taille et son état plein écran. Cette commande dépend du gestionnaire de fenêtres.
+- **Pistes et image.** Le panneau des langues présente le son et les sous-titres côte à côte. Dans les options du film, la netteté douce et le contraste sont indépendants. La netteté est désactivée par défaut. Elle agit sur la luminance à une définition inférieure à 720 lignes et une largeur maximale de 1 280 pixels. Elle se suspend si le traitement dépasse six millisecondes par image, après des pertes répétées, un recalage ou une reconnexion.
+- **Essais locaux.** Avec VLC 3, `--verify-tracks` teste le changement des pistes et la désactivation des sous-titres. `--verify-timeshift` vérifie le décodage de cinq positions dans la réserve. Les trois extraits MPEG-TS silencieux proviennent des données de test de la version Web historique. Ces commandes ne demandent ni compte ni abonnement.
 
 ## Nouveautés du bureau 0.2.1
 
@@ -75,6 +84,12 @@ Les captures Mac sont rendues par l’application Rust sur les données du banc 
 build/cargo/release/dock-iptv --preview build/accueil.png 0
 build/cargo/release/dock-iptv --preview build/film.png 2 detail
 build/cargo/release/dock-iptv --preview build/dock.png 0 glass-1
+build/cargo/release/dock-iptv --preview build/survol.png 0 home-films
+build/cargo/release/dock-iptv --preview build/series.png 0 home-series
+build/cargo/release/dock-iptv --preview build/catalogue.png 2 pages
+build/cargo/release/dock-iptv --preview build/pistes.png 2 languages
+build/cargo/release/dock-iptv --preview build/chaines.png 1 zap
+build/cargo/release/dock-iptv --preview build/differe.png 1 delayed
 cargo run --release --locked -p dock-iptv --example compare -- original.png build/accueil.png
 ```
 

@@ -145,6 +145,16 @@ impl App {
             }
         };
         match self.menu.last().map(|m| (&m.page, m.selected)) {
+            None if b.episodes && b.current().is_some_and(|it| it.kind == Kind::Episode) => {
+                if let Some(show) = self.parent.as_ref().and_then(Browser::current) {
+                    consider(show);
+                }
+                if let Some(ep) = b.current().filter(|it| {
+                    !self.house.current.settings.spoilers || self.house.current.completed(&it.id)
+                }) {
+                    consider(ep);
+                }
+            }
             None => {
                 let cols = crate::scene::lanes(b);
                 let page = cols
@@ -186,7 +196,7 @@ impl App {
         let vm = env.get_java_vm()?;
         let token = Arc::new(AtomicBool::new(false));
         self.images.stop = token.clone();
-        let origin = self.source.as_ref().and_then(network::origin);
+        let origin = self.source.as_deref().and_then(network::origin);
         self.images.pending = worker(move || {
             let mut e = vm
                 .attach_current_thread()

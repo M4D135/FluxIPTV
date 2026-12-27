@@ -2,9 +2,10 @@
 use super::browse::{clock, *};
 use super::{
     backup,
-    cache::{self, Header, Prepared},
+    cache::{self, Header},
     dock::{Bar, Key, Tile},
     house::*,
+    import::{Catalogue, FirstLayout, Layout},
     vlc,
 };
 use dock_core::{Catalog, Item, Kind, Source};
@@ -442,13 +443,7 @@ impl View {
 mod activity;
 mod picker;
 enum Loaded {
-    Catalog {
-        header: Header,
-        browser: Browser,
-        slot: Option<u8>,
-        draft: Option<Prepared>,
-        save_failed: bool,
-    },
+    Catalog(Catalogue),
     Episodes(Browser),
     Programme(Browser, Option<dock_core::Guide>),
     Movie(dock_core::MovieInfo),
@@ -457,7 +452,7 @@ struct App {
     view: View,
     timer: i32,
     queue: *mut AInputQueue,
-    source: Option<Source>,
+    source: Option<std::sync::Arc<Source>>,
     waiting: Pending<Loaded>,
     loading: &'static str,
     house: House,
@@ -497,6 +492,8 @@ struct App {
     landing: Landing,
     art: std::collections::BTreeMap<String, String>,
     bar: Bar,
+    staged_bar: Option<Bar>,
+    layout: Option<(u8, FirstLayout)>,
     shelf: Option<usize>,
     art_order: std::collections::VecDeque<String>,
     images: art::Images,
@@ -557,6 +554,8 @@ impl App {
             landing: Landing::default(),
             art: Default::default(),
             bar: Bar::default(),
+            staged_bar: None,
+            layout: None,
             shelf: None,
             art_order: Default::default(),
             images: Default::default(),
@@ -572,6 +571,7 @@ impl App {
                 || self.closing.is_some()
                 || self.play.is_some()
                 || self.preview.timed()
+                || self.layout.is_some()
                 || self.images.active(),
         );
     }
@@ -590,10 +590,12 @@ impl App {
     }
 
     fn save(&mut self) {
+        self.root().sidebar.take();
+        self.browser.sidebar.take();
         if self.blocked {
             return;
         }
-        if let Some(p) = self.play.as_ref() {
+        if let Some(p) = self.play.as_ref().filter(|p| p.ready) {
             self.house.current.record(
                 &p.item,
                 p.position.max(0) as u64,
@@ -813,19 +815,42 @@ impl App {
     }
     fn tick(&mut self, env: &mut JNIEnv) -> Result<()> {
         if let Some(result) = take_finished(&mut self.waiting) {
-            let catalog = matches!(result, Ok(Loaded::Catalog { .. }));
             match result {
                 Ok(data) => self.loaded(env, data)?,
                 Err(e) => self.note = e,
             }
             self.timer_mode();
-            self.draw(env)?;
-            if catalog {
-                if let Some(slot) = self.house.slot {
-                    cache::finish_restore(&self.dir, slot);
+            return self.draw(env);
+        }
+        if let Some((slot, layout)) = &mut self.layout {
+            let web = self
+                .view
+                .web
+                .as_ref()
+                .filter(|w| !w.broken.get() && self.play.is_none());
+            let status = layout.poll(web.map(|w| {
+                let read = |env: &mut JNIEnv, name: &str| {
+                    env.call_method(&w.view, name, "()I", &[])
+                        .and_then(|v| v.i())
+                        .unwrap_or_else(|_| {
+                            let _ = env.exception_clear();
+                            0
+                        })
+                };
+                read(env, "getProgress") == 100 && read(env, "getContentHeight") > 0
+            }));
+            if status != Layout::Waiting {
+                let slot = *slot;
+                self.layout = None;
+                if status == Layout::Native {
+                    if let Some(w) = web {
+                        w.broken.set(true);
+                    }
+                    self.draw(env)?;
                 }
+                cache::finish_restore(&self.dir, slot);
+                self.timer_mode();
             }
-            return Ok(());
         }
         if self.images_ready() && self.play.is_none() {
             self.draw(env)?;

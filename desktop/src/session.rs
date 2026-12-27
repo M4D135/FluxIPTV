@@ -28,6 +28,8 @@ pub struct Session {
     pub speed: f32,
     pub stats: (u64, u64, u64),
     pub position: u64,
+    feed: Option<crate::live::Feed>,
+    origin: u64,
     pub duration: u64,
     pub paused: bool,
     pub message: String,
@@ -36,6 +38,8 @@ pub struct Session {
     pub dragging: Option<u64>,
     pub show_stats: bool,
     pub enhanced: bool,
+    pub detail: bool,
+    filter: crate::clarity::Clarity,
     started: Instant,
     checked: Instant,
     opened: Instant,
@@ -54,18 +58,34 @@ impl Session {
         at: u64,
         cache: u32,
     ) -> Result<Self, String> {
-        let player = Player::open(
-            &item.url,
-            if cache > 0 {
-                cache.clamp(250, 12000)
-            } else if item.kind == Kind::Live {
-                1500
-            } else {
-                3000
-            },
-            Some(ctx.clone()),
-            lib.volume,
-        )?;
+        Self::with_mode(ctx, item, lib, at, cache, crate::live::Mode::QuarterHour)
+    }
+    pub fn with_mode(
+        ctx: &Context,
+        item: Item,
+        lib: &Library,
+        at: u64,
+        cache: u32,
+        mode: crate::live::Mode,
+    ) -> Result<Self, String> {
+        let delay = if cache > 0 {
+            cache.clamp(250, 12000)
+        } else if item.kind == Kind::Live {
+            1500
+        } else {
+            3000
+        };
+        let feed = if item.kind == Kind::Live && item.url == "dock-demo://transport" {
+            Some(crate::live::demonstration())
+        } else if item.kind == Kind::Live {
+            crate::live::Feed::open(&item.url, mode, delay)
+        } else {
+            None
+        };
+        let player = match &feed {
+            Some(f) => Player::buffered(ctx, lib.volume, f.reader(None))?,
+            None => Player::open(&item.url, delay, Some(ctx.clone()), lib.volume)?,
+        };
         let started = Instant::now();
         Ok(Self {
             item,
@@ -77,6 +97,8 @@ impl Session {
             speed: 1.,
             stats: (0, 0, 0),
             position: 0,
+            feed,
+            origin: 0,
             duration: 0,
             paused: false,
             message: String::new(),
@@ -85,6 +107,8 @@ impl Session {
             dragging: None,
             show_stats: false,
             enhanced: lib.enhance,
+            detail: false,
+            filter: Default::default(),
             started,
             checked: started,
             opened: started,
@@ -101,6 +125,40 @@ impl Session {
     }
     pub fn live(&self) -> bool {
         self.item.kind == Kind::Live
+    }
+    pub fn window(&self) -> Option<(u64, u64, usize)> {
+        self.feed.as_ref()?.window()
+    }
+    pub fn tune(&mut self, ctx: &Context, requested: u64, volume: u32) {
+        let Some((floor, edge, _)) = self.window() else {
+            return;
+        };
+        let feed = self.feed.as_ref().unwrap();
+        let reader = feed.reader(Some(requested.clamp(floor, edge)));
+        let start = reader.start;
+        self.player.stop();
+        match Player::buffered(ctx, volume, reader) {
+            Ok(next) => {
+                self.player = next;
+                self.origin = start;
+                self.position = start;
+                self.last_frame = Instant::now();
+                self.opened = self.last_frame;
+                self.texture = None;
+                self.paused = false;
+                self.tracks_applied = false;
+                self.settings_applied = false;
+                self.stats = (0, 0, 0);
+                self.watch = Watch::default();
+                self.dragging = None;
+                self.error = false;
+                self.message.clear();
+            }
+            Err(msg) => {
+                self.error = true;
+                self.message = msg;
+            }
+        }
     }
     pub fn jump(&mut self, to: u64) {
         if self.live() || !self.player.seekable() {
@@ -122,6 +180,7 @@ impl Session {
         if self.live() || !self.player.seekable() {
             return;
         }
+        self.detail = false;
         self.enhanced = false;
         self.jump(self.player.position());
         self.message = "Recalage au point de lecture".into();
@@ -145,8 +204,11 @@ impl Session {
         self.tracks_applied = false;
         self.last_frame = Instant::now();
         self.stats = (0, 0, 0);
+        self.detail = false;
         self.enhanced = false;
         self.player.stop();
+        self.feed = None;
+        self.origin = 0;
         if !self.live() && !self.alternates.is_empty() {
             self.item.url = self.alternates.remove(0);
         }
@@ -194,6 +256,14 @@ impl Session {
             self.first.get_or_insert(elapsed);
             let improve = self.enhanced && frame.h < 720 && !self.live();
             frame.rgba(&mut self.pixels, improve);
+            if self.detail && !self.live() && frame.h < 720 && frame.w <= 1280 {
+                let start = Instant::now();
+                self.filter.apply(&mut self.pixels, frame.w);
+                if start.elapsed() > Duration::from_millis(6) {
+                    self.detail = false;
+                    self.message = "Netteté suspendue pour préserver la fluidité".into();
+                }
+            }
             let image = ColorImage::from_rgba_premultiplied([frame.w, frame.h], &self.pixels);
             if let Some(tex) = self.texture.as_mut() {
                 tex.set(image, TextureOptions::LINEAR)
@@ -207,6 +277,17 @@ impl Session {
         }
         self.checked = Instant::now();
         let state = self.player.state();
+        if !self.paused
+            && self.window().is_some_and(|(first, _, _)| {
+                self.position < first
+                    && (state == 6 || state == 7 || self.last_frame.elapsed().as_secs() >= 3)
+            })
+        {
+            self.tune(ctx, 0, lib.volume);
+            self.message =
+                "Pause plus longue que la réserve. Reprise au premier point disponible.".into();
+            return false;
+        }
         if self.paused || state == 4 {
             self.watch.interrupt(self.tick());
             return false;
@@ -236,7 +317,7 @@ impl Session {
         if self.stats.0 > 12 && self.message.starts_with("Reconnexion") {
             self.message.clear();
         }
-        self.position = self.player.position();
+        self.position = self.origin.saturating_add(self.player.position());
         self.duration = self.player.duration();
         if !self.settings_applied {
             self.player.sound(lib.volume, lib.delay_ms);
@@ -254,6 +335,7 @@ impl Session {
         }
         let (frames, audio, lost) = self.player.stats();
         if lost.saturating_sub(self.stats.2) >= 3 {
+            self.detail = false;
             self.enhanced = false
         }
         self.stats = (frames, audio, lost);

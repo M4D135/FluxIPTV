@@ -187,20 +187,6 @@ fn kind_filter(k: Kind) -> usize {
         _ => 3,
     }
 }
-fn season(item: &Item) -> String {
-    let parts = item.title.split_whitespace().next().unwrap_or_default();
-    let raw = parts
-        .strip_prefix('S')
-        .or_else(|| parts.strip_prefix('s'))
-        .unwrap_or("");
-    let v: String = raw.chars().take_while(|c| c.is_ascii_digit()).collect();
-    if v.is_empty() {
-        item.group.clone()
-    } else {
-        format!("Saison {v}")
-    }
-}
-
 fn tile_action(tile: &Tile, catalog: bool) -> Command {
     use Command::*;
     match tile.key {
@@ -247,7 +233,10 @@ impl App {
                     },
                     Open(if catalog { Page::Home } else { Page::Add }),
                 );
-                self.bar = Bar::build(self.root(), p, &self.scope);
+                self.bar = self
+                    .staged_bar
+                    .take()
+                    .unwrap_or_else(|| Bar::build(self.root(), p, &self.scope));
                 for tile in &self.bar.tiles {
                     m.row(&tile.label, tile_action(tile, catalog));
                 }
@@ -897,7 +886,7 @@ impl App {
             }
             Page::About => {
                 m.head(
-                    "Dock IPTV Rust 0.2.1",
+                    "Dock IPTV Rust 0.2.2",
                     "Décodeur VLC pour ARM sous LGPL. Notices dans assets/licences.",
                 );
                 for s in [
@@ -1092,7 +1081,7 @@ impl App {
                         self.note = "Lien XMLTV invalide.".into();
                         return Ok(());
                     };
-                    return self.add_source(env, src, url, true);
+                    return self.add_source(env, (*src).clone(), url, true);
                 }
             }
             Field::Unlock(i) => {
@@ -1240,7 +1229,7 @@ impl App {
                 self.push(Page::Folders(None));
             }
             Confirm::Export => {
-                if let Some(source) = self.source.as_ref() {
+                if let Some(source) = self.source.as_deref() {
                     let bytes = backup::export(&self.house, source, &self.root().catalog, epoch());
                     self.note = match bytes {
                         Ok(s) if s.len() <= 400000 => {
@@ -1413,7 +1402,7 @@ impl App {
             }
             Pair(alias) => {
                 if let (Some(v), Some(source)) =
-                    (self.pending_backup.as_ref(), self.source.as_ref())
+                    (self.pending_backup.as_ref(), self.source.as_deref())
                 {
                     let catalog = &self.parent.as_ref().unwrap_or(&self.browser).catalog;
                     match backup::append(&mut self.house, source, catalog, v, &alias) {
@@ -1645,8 +1634,9 @@ impl App {
                 if movie {
                     self.push(Page::Item);
                 }
+                return self.draw(env);
             }
-            return self.draw(env);
+            return Ok(());
         }
         if self.entry.is_none() && self.play.is_none() {
             if matches!(key, remote::HOME..=remote::SETTINGS) {
@@ -1764,6 +1754,9 @@ impl App {
                 20 => b.step(crate::scene::lanes(b) as isize),
                 92 | 166 => b.step(-((crate::scene::lanes(b) * 2) as isize)),
                 93 | 167 => b.step((crate::scene::lanes(b) * 2) as isize),
+                21 | 22 if b.episodes && b.current().is_some_and(|it| it.kind == Kind::Episode) => {
+                    b.change_season(key == 22)
+                }
                 21 if !b.episodes && b.selected % crate::scene::lanes(b) == 0 => {
                     self.push(Page::Facet(0))
                 }

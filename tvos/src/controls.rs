@@ -1,3 +1,4 @@
+mod settings_panel;
 use super::*;
 use desktop::TEAL;
 #[derive(Default)]
@@ -7,6 +8,8 @@ pub struct Controls {
     column: usize,
     until: i64,
     last: i64,
+    episodes: u8,
+    section: usize,
 }
 pub extern "C" fn hold(_: Obj, _: Obj, g: Obj) {
     if send!(g,"state";isize) == 1 {
@@ -48,6 +51,7 @@ impl Tv {
         if let Some(p) = &self.player {
             p.controls(false)
         }
+        self.cinema.logos.reset();
         self.cinema.controls.mode = 0;
     }
     pub fn controls_tick(&mut self) {
@@ -55,7 +59,10 @@ impl Tv {
             return;
         }
         let Some(p) = &self.player else { return };
-        if self.cinema.controls.mode == 1 && !p.paused && now() > self.cinema.controls.until {
+        if matches!(self.cinema.controls.mode, 1 | 4)
+            && !p.paused
+            && now() > self.cinema.controls.until
+        {
             self.close_controls()
         } else if self.cinema.controls.last != now() {
             self.draw_controls()
@@ -92,18 +99,33 @@ impl Tv {
     fn draw_controls(&mut self) {
         let Some(p) = &self.player else { return };
         self.cinema.controls.last = now();
+        self.cinema.logos.reset();
         let hud = &self.cinema.controls;
         let c = p.tray;
         let old = o!(c, "subviews");
         for i in (0..send!(old,"count";usize)).rev() {
             v!(o!(old,"objectAtIndex:",usize=>i), "removeFromSuperview")
         }
-        let item = self.item();
+        let item = self.item().clone();
         let live = item.kind == Kind::Live;
         let col = settings::COLORS[self.library.settings.color % 8].1;
+        if hud.mode == 3 {
+            return self.draw_playback_settings();
+        }
+        gradient(c, rect(0., 0., 1920., 260.), &[(0, 0.70), (0, 0.)], false);
+        if live {
+            let area = rect(148., 90., 72., 49.);
+            if item.url == "demo" {
+                demo::poster(c, &item, area)
+            } else {
+                let target = image(c, area, NIL, true);
+                self.cinema.logos.show(target, &item.logo);
+            }
+            panel(c, rect(243., 127., 11., 11.), 0xff4650, 1., 5.5);
+        }
         let title = lines(
             c,
-            rect(142., 76., 1340., 48.),
+            rect(if live { 242. } else { 142. }, 76., 1340., 48.),
             &item.title,
             31.,
             0.54,
@@ -111,14 +133,47 @@ impl Tv {
             1,
         );
         shadow(title);
-        let sub = format!(
-            "{}    ·    {}",
-            item.group,
-            if p.vlc { "VLC" } else { "AVPlayer" }
-        );
+        let mut sub = if live {
+            format!(
+                "EN DIRECT   N° {}   ·   {}",
+                self.cinema.channels.row + 1,
+                item.group
+            )
+        } else {
+            let mut labels = Vec::new();
+            if let Some(info) = &self.metadata {
+                if let Some(year) = info
+                    .release_date
+                    .get(..4)
+                    .filter(|s| s.bytes().all(|c| c.is_ascii_digit()))
+                {
+                    labels.push(year.to_string());
+                }
+            }
+            if p.length >= 60. {
+                labels.push(format!("{} min", p.length as u64 / 60));
+            }
+            labels.push(
+                self.metadata
+                    .as_ref()
+                    .map(|m| m.genre.clone())
+                    .filter(|v| !v.is_empty())
+                    .unwrap_or_else(|| item.group.clone()),
+            );
+            labels.join("    ·    ")
+        };
+        if let Some(deadline) = self.cinema.timer.deadline {
+            sub.push_str(&format!(
+                "     ·     Minuterie {}",
+                duration((deadline - now()).max(0) as u64)
+            ));
+        }
+        if let Some(left) = self.cinema.timer.remaining {
+            sub.push_str(&format!("     ·     Arrêt après {left} ép."));
+        }
         shadow(lines(
             c,
-            rect(142., 120., 1450., 32.),
+            rect(if live { 264. } else { 142. }, 116., 1450., 32.),
             &sub,
             18.,
             0.1,
@@ -141,77 +196,205 @@ impl Tv {
             0.32,
             INK,
         ));
-        if hud.mode == 1 {
-            let labels = if live {
-                [
-                    "Précédente",
-                    "Pause",
-                    "Suivante",
-                    "Favori",
-                    "Langues",
-                    "Réglages",
-                    "Chaînes",
-                ]
-            } else {
-                [
-                    "Reculer",
-                    "Pause",
-                    "Avancer",
-                    "Favori",
-                    "Langues",
-                    "Réglages",
-                    "Recaler",
-                ]
-            };
-            let icons = if live {
-                [
-                    "backward.end",
-                    "pause.fill",
-                    "forward.end",
-                    "star",
-                    "captions.bubble",
-                    "gearshape",
-                    "list.bullet",
-                ]
-            } else {
-                [
-                    "gobackward.15",
-                    "pause.fill",
-                    "goforward.15",
-                    "star",
-                    "captions.bubble",
-                    "gearshape",
-                    "arrow.triangle.2.circlepath",
-                ]
-            };
-            let row = glass(
+        if hud.mode == 4 {
+            let range = p.window.range;
+            let surface = glass(
                 c,
-                rect(508., 847., 904., 170.),
-                0x151114,
-                0.48,
-                38.,
+                rect(305., 758., 1310., 256.),
+                0x0b1219,
+                0.83,
+                39.,
                 !is_hd(),
             );
-            let total = duration(p.length as u64);
-            let pos = duration(p.position as u64);
+            let lag = (range.end - p.position).max(0.);
+            let status = if !p.window.ready() {
+                if range.duration() > 0. {
+                    format!(
+                        "Constitution du différé    ·    {} / 30 s",
+                        range.duration() as u64
+                    )
+                } else {
+                    "Différé indisponible sur ce flux".into()
+                }
+            } else if lag < 1.5 {
+                "En direct".into()
+            } else {
+                format!("En différé    ·    −{}", duration(lag as u64))
+            };
             lines(
-                row,
-                rect(19., 9., 97., 35.),
-                if live { "Direct" } else { &pos },
-                19.,
-                0.22,
+                surface,
+                rect(42., 18., 930., 52.),
+                &status,
+                29.,
+                0.5,
                 INK,
                 1,
             );
+            let edge = if p.paused { "En pause" } else { "Direct" };
+            panel(
+                surface,
+                rect(1106., 36., 14., 14.),
+                if p.paused { 0xf6c868 } else { 0xff445c },
+                1.,
+                7.,
+            );
+            lines(
+                surface,
+                rect(1135., 19., 145., 46.),
+                edge,
+                23.,
+                0.52,
+                INK,
+                1,
+            );
+            let fraction = range.fraction(p.position);
+            let oldest = format!("−{}", duration(range.duration() as u64));
+            lines(
+                surface,
+                rect(42., 75., 125., 50.),
+                &oldest,
+                22.,
+                0.18,
+                MUTE,
+                1,
+            );
+            panel(surface, rect(174., 96., 1085., 8.), INK, 0.21, 4.);
+            if range.duration() > 0. {
+                panel(surface, rect(174., 96., 1085. * fraction, 8.), TEAL, 1., 4.);
+                panel(
+                    surface,
+                    rect(163. + 1085. * fraction, 89., 22., 22.),
+                    INK,
+                    1.,
+                    11.,
+                );
+            }
+            let step = self.library.settings.skip;
+            for (i, (icon, text)) in [
+                ("gobackward", format!("Reculer {step} s")),
+                (
+                    if p.paused { "play.fill" } else { "pause.fill" },
+                    if p.paused {
+                        "Lire".into()
+                    } else {
+                        "Pause".into()
+                    },
+                ),
+                ("goforward", format!("Avancer {step} s")),
+                ("forward.end.fill", "Au direct".into()),
+                ("chevron.down", "Fermer".into()),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let active = i == hud.at;
+                let x = 38. + i as f64 * 249.;
+                let button = panel(
+                    surface,
+                    rect(x, 146., 234., 76.),
+                    INK,
+                    if active { 0.20 } else { 0.07 },
+                    21.,
+                );
+                if active {
+                    stroke(button, col, 1., 4.);
+                }
+                let tint = if !p.window.ready() && matches!(i, 0 | 2 | 3) {
+                    MUTE
+                } else {
+                    INK
+                };
+                image(button, rect(16., 21., 32., 32.), symbol(icon, tint), true);
+                center(lines(
+                    button,
+                    rect(50., 9., 168., 58.),
+                    &text,
+                    22.,
+                    0.32,
+                    tint,
+                    1,
+                ));
+            }
+            return;
+        }
+        if hud.mode == 1 {
+            let (left, top, w, h) = if live {
+                (478., 884., 964., 134.)
+            } else {
+                (560., 847., 800., 171.)
+            };
+            let row = glass(c, rect(left, top, w, h), 0x151114, 0.69, 39., !is_hd());
+            stroke(row, INK, 0.13, 1.5);
+            let order: &[(usize, f64)] = if live {
+                &[
+                    (6, 73.),
+                    (7, 181.),
+                    (0, 320.),
+                    (1, 430.),
+                    (2, 538.),
+                    (3, 675.),
+                    (4, 783.),
+                    (5, 891.),
+                ]
+            } else {
+                &[
+                    (0, 115.),
+                    (1, 223.),
+                    (2, 331.),
+                    (3, 470.),
+                    (4, 578.),
+                    (5, 686.),
+                ]
+            };
+            let skip = self.library.settings.skip;
+            let back = format!("gobackward.{skip}");
+            let forward = format!("goforward.{skip}");
+            let icons = [
+                if skip <= 60 { &back } else { "gobackward" },
+                "pause.fill",
+                if skip <= 60 { &forward } else { "goforward" },
+                "star",
+                "captions.bubble",
+                "gearshape",
+                "list.bullet",
+                "clock.arrow.circlepath",
+            ];
+            let labels = [
+                "Reculer",
+                "Pause",
+                "Avancer",
+                "Favori",
+                "Langues",
+                "Réglages",
+                "Chaînes",
+                "Différé",
+            ];
             if !live {
-                lines(row, rect(813., 9., 91., 35.), &total, 19., 0.22, INK, 1);
-                panel(row, rect(105., 25., 686., 8.), INK, 0.23, 4.);
+                lines(
+                    row,
+                    rect(20., 8., 88., 35.),
+                    &duration(p.position as u64),
+                    19.,
+                    0.22,
+                    INK,
+                    1,
+                );
+                lines(
+                    row,
+                    rect(703., 8., 88., 35.),
+                    &duration(p.length as u64),
+                    19.,
+                    0.22,
+                    INK,
+                    1,
+                );
+                panel(row, rect(87., 22., 607., 8.), INK, 0.23, 4.);
                 panel(
                     row,
                     rect(
-                        105.,
-                        25.,
-                        686. * (p.position / p.length.max(1.)).min(1.),
+                        87.,
+                        22.,
+                        607. * (p.position / p.length.max(1.)).clamp(0., 1.),
                         8.,
                     ),
                     INK,
@@ -219,13 +402,23 @@ impl Tv {
                     4.,
                 );
             }
-            for n in 0..7 {
+            let y = if live { 54. } else { 91. };
+            if live {
+                panel(row, rect(249., y - 26., 1.5, 52.), INK, 0.19, 1.);
+            }
+            panel(
+                row,
+                rect(if live { 607. } else { 400. }, y - 26., 1.5, 52.),
+                INK,
+                0.19,
+                1.,
+            );
+            for &(n, x) in order {
                 let active = n == hud.at;
-                let side = if active { 82. } else { 63. };
-                let x = 74. + n as f64 * 126.;
+                let side = if active { 84. } else { 64. };
                 let b = panel(
                     row,
-                    rect(x - side / 2., 91. - side / 2., side, side),
+                    rect(x - side / 2., y - side / 2., side, side),
                     INK,
                     if active { 0.19 } else { 0.08 },
                     side / 2.,
@@ -236,35 +429,144 @@ impl Tv {
                     if active { 1. } else { 0.15 },
                     if active { 5. } else { 1. },
                 );
-                let icon = if n == 1 && p.paused {
-                    "play.fill"
-                } else if n == 3 && self.library.data.favorites.contains(&self.catalog_key()) {
-                    "star.fill"
-                } else {
-                    icons[n]
+                let (icon, text) = match n {
+                    0 if live => ("backward.end.fill", "Précédente"),
+                    2 if live => ("forward.end.fill", "Suivante"),
+                    1 if p.paused => ("play.fill", "Lecture"),
+                    3 if self.library.data.favorites.contains(&self.catalog_key()) => {
+                        ("star.fill", "Favori")
+                    }
+                    _ => (icons[n], labels[n]),
                 };
                 image(
                     b,
-                    rect(side * 0.25, side * 0.25, side * 0.50, side * 0.50),
+                    rect(side * 0.25, side * 0.25, side * 0.5, side * 0.5),
                     symbol(icon, INK),
                     true,
                 );
                 if active {
                     center(lines(
                         row,
-                        rect(x - 62., 132., 124., 34.),
-                        if n == 1 && p.paused {
-                            "Lecture"
-                        } else {
-                            labels[n]
-                        },
+                        rect(x - 62., y + 40., 124., 34.),
+                        text,
                         18.,
                         0.31,
                         INK,
                         1,
-                    ))
+                    ));
                 }
             }
+            return;
+        }
+        if hud.mode == 5 {
+            let boxview = glass(
+                c,
+                rect(395., 180., 1130., 700.),
+                0x0d111a,
+                0.92,
+                36.,
+                !is_hd(),
+            );
+            label(
+                boxview,
+                rect(45., 26., 945., 65.),
+                "Minuterie",
+                39.,
+                0.54,
+                INK,
+            );
+            lines(
+                boxview,
+                rect(45., 91., 1030., 55.),
+                "La durée continue en pause. L’arrêt par épisodes suit la série en cours.",
+                23.,
+                0.17,
+                MUTE,
+                2,
+            );
+            for (i, duration) in sleep::MINUTES.iter().enumerate() {
+                let active = hud.at == i;
+                let button = panel(
+                    boxview,
+                    rect(
+                        45. + (i % 5) as f64 * 210.,
+                        155. + (i / 5) as f64 * 88.,
+                        193.,
+                        68.,
+                    ),
+                    if active { TEAL } else { INK },
+                    if active { 0.3 } else { 0.10 },
+                    34.,
+                );
+                stroke(
+                    button,
+                    if active { col } else { INK },
+                    if active { 1. } else { 0.2 },
+                    if active { 4. } else { 1. },
+                );
+                center(lines(
+                    button,
+                    rect(0., 2., 193., 64.),
+                    &format!("{duration} min"),
+                    25.,
+                    0.28,
+                    INK,
+                    1,
+                ));
+            }
+            for (i, text) in [
+                if self.episode.is_some() {
+                    format!("Arrêter après  ‹  {}  ›  épisode(s)", hud.episodes)
+                } else {
+                    "Arrêt par épisodes disponible pendant une série".into()
+                },
+                "Annuler la minuterie".into(),
+                "Retour aux commandes".into(),
+            ]
+            .iter()
+            .enumerate()
+            {
+                let active = hud.at == i + 10;
+                let b = panel(
+                    boxview,
+                    rect(45., 353. + i as f64 * 86., 1035., 68.),
+                    INK,
+                    if active { 0.18 } else { 0.08 },
+                    17.,
+                );
+                if active {
+                    stroke(b, col, 1., 4.);
+                }
+                center(lines(
+                    b,
+                    rect(8., 4., 1019., 60.),
+                    text,
+                    24.,
+                    0.25,
+                    if i == 0 && self.episode.is_none() {
+                        MUTE
+                    } else {
+                        INK
+                    },
+                    1,
+                ));
+            }
+            let notice = if let Some(end) = self.cinema.timer.deadline {
+                format!("Arrêt dans {}", duration((end - now()).max(0) as u64))
+            } else if let Some(n) = self.cinema.timer.remaining {
+                format!("Arrêt après {n} épisode(s)")
+            } else {
+                "Choisissez une durée puis validez.".into()
+            };
+            center(lines(
+                boxview,
+                rect(45., 618., 1035., 52.),
+                &notice,
+                23.,
+                0.27,
+                TEAL,
+                1,
+            ));
             return;
         }
         let boxview = glass(
@@ -324,66 +626,6 @@ impl Tv {
                     );
                 }
             }
-        } else {
-            label(
-                boxview,
-                rect(41., 28., 954., 64.),
-                "Réglages de lecture",
-                38.,
-                0.57,
-                INK,
-            );
-            let d = self.library.data.delay_ms;
-            for (n, title) in [
-                format!("Passer à {}", if p.vlc { "AVPlayer" } else { "VLC" }),
-                "Audio et sous-titres".into(),
-                format!("Son VLC  − 50 ms    ·    {d:+} ms"),
-                "Son VLC  + 50 ms".into(),
-                format!(
-                    "Image vive VLC au prochain démarrage    ·    {}",
-                    if self.library.data.enhance {
-                        "Oui"
-                    } else {
-                        "Non"
-                    }
-                ),
-                format!(
-                    "Passer à l’épisode suivant automatiquement    ·    {}",
-                    if self.library.settings.autoplay {
-                        "Oui"
-                    } else {
-                        "Non"
-                    }
-                ),
-                "Fermer".into(),
-            ]
-            .iter()
-            .enumerate()
-            {
-                let b = panel(
-                    boxview,
-                    rect(41., 115. + 77. * n as f64, 1334., 64.),
-                    INK,
-                    0.07,
-                    15.,
-                );
-                if hud.at == n {
-                    stroke(b, col, 1., 4.)
-                }
-                lines(b, rect(21., 0., 1295., 64.), title, 25., 0.19, INK, 1);
-            }
-            lines(
-                boxview,
-                rect(42., 652., 1311., 44.),
-                &format!(
-                    "Images affichées par VLC    {}       Perdues    {}       Recalages    {}",
-                    p.shown, p.lost, p.corrections
-                ),
-                20.,
-                0.07,
-                MUTE,
-                1,
-            );
         }
     }
     pub fn control_key(&mut self, key: isize) {
@@ -408,13 +650,16 @@ impl Tv {
         }
         match hud.mode {
             1 => match key {
-                0 => {
-                    hud.mode = 3;
-                    hud.at = 0
+                0 if live => {
+                    hud.mode = 4;
+                    hud.at = 1;
                 }
+                0 => hud.open_settings(),
                 1 => return self.close_controls(),
-                2 => hud.at = (hud.at + 6) % 7,
-                3 => hud.at = (hud.at + 1) % 7,
+                2 | 3 => {
+                    let count = if live { 8 } else { 6 };
+                    hud.at = (hud.at + if key == 2 { count - 1 } else { 1 }) % count;
+                }
                 4 => match hud.at {
                     0 | 2 if live => {
                         let k = if hud.at == 0 { 0 } else { 1 };
@@ -433,15 +678,30 @@ impl Tv {
                         hud.column = 0;
                         hud.at = 0
                     }
-                    5 => {
-                        hud.mode = 3;
-                        hud.at = 0
+                    5 => hud.open_settings(),
+                    7 if live => {
+                        hud.mode = 4;
+                        hud.at = 1;
                     }
                     _ if live => {
                         self.close_controls();
                         return self.video_key(2);
                     }
                     _ => p.sync(),
+                },
+                _ => {}
+            },
+            4 => match key {
+                0 => p.move_live(0),
+                1 => return self.controls_open(),
+                2 => hud.at = (hud.at + 4) % 5,
+                3 => hud.at = (hud.at + 1) % 5,
+                4 => match hud.at {
+                    0 => p.move_live(-1),
+                    1 => p.command(6),
+                    2 => p.move_live(1),
+                    3 => p.move_live(0),
+                    _ => return self.close_controls(),
                 },
                 _ => {}
             },
@@ -458,39 +718,44 @@ impl Tv {
                     _ => {}
                 }
             }
-            3 => match key {
-                0 | 2 => hud.at = (hud.at + 6) % 7,
-                1 | 3 => hud.at = (hud.at + 1) % 7,
+            5 => match key {
+                0 => {
+                    hud.at = match hud.at {
+                        0..=4 => 12,
+                        5..=9 => hud.at - 5,
+                        10 => 9,
+                        11 if self.episode.is_none() => 9,
+                        _ => hud.at - 1,
+                    }
+                }
+                1 => {
+                    hud.at = match hud.at {
+                        0..=4 => hud.at + 5,
+                        5..=9 => {
+                            if self.episode.is_some() {
+                                10
+                            } else {
+                                11
+                            }
+                        }
+                        12 => 4,
+                        _ => hud.at + 1,
+                    }
+                }
+                2 | 3 if hud.at == 10 => {
+                    hud.episodes =
+                        ((hud.episodes as i16 + if key == 2 { -1 } else { 1 }).clamp(1, 20)) as u8
+                }
+                2 | 3 if hud.at < 10 => hud.at = (hud.at + if key == 2 { 9 } else { 1 }) % 10,
                 4 => match hud.at {
-                    0 => return self.switch_engine(),
-                    1 => {
-                        hud.mode = 2;
-                        hud.column = 0;
-                        hud.at = 0
-                    }
-                    2 | 3 => {
-                        let next = self
-                            .library
-                            .data
-                            .delay_ms
-                            .saturating_add(if hud.at == 2 { -50 } else { 50 })
-                            .clamp(-3000, 3000);
-                        self.library.data.delay_ms = next;
-                        p.delay(next);
-                        self.persist();
-                    }
-                    4 => {
-                        self.library.data.enhance = !self.library.data.enhance;
-                        self.persist()
-                    }
-                    5 => {
-                        self.library.settings.autoplay = !self.library.settings.autoplay;
-                        self.persist()
-                    }
+                    0..=9 => self.cinema.timer.minutes(sleep::MINUTES[hud.at], now()),
+                    10 if self.episode.is_some() => self.cinema.timer.episodes(hud.episodes),
+                    11 => self.cinema.timer = Default::default(),
                     _ => return self.controls_open(),
                 },
                 _ => {}
             },
+            3 => return self.playback_setting_key(key),
             _ => {}
         }
         self.draw_controls();

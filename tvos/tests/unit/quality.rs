@@ -100,3 +100,55 @@ fn software_retry_requires_persistent_loss_and_a_safe_size() {
     assert!(!software_candidate(3840., 2160., false));
     assert!(!software_candidate(0., 0., false));
 }
+
+#[test]
+fn picture_timestamps_in_either_direction_require_three_consecutive_mismatches() {
+    let mut watch = PictureWatch::default();
+    for t in [10, 510] {
+        assert!(!watch.stamp(t, 10., 22.));
+    }
+    watch.interrupt();
+    for t in [1010, 1510] {
+        assert!(!watch.stamp(t, 10., 1.));
+    }
+    assert!(watch.stamp(2010, 10., 1.));
+    for t in [3200, 3700, 4200] {
+        assert!(!watch.stamp(t, 10., 22.));
+    }
+    for t in [63000, 63500] {
+        assert!(!watch.stamp(t, 10., 22.));
+    }
+    assert!(watch.stamp(64000, 10., 22.));
+    for t in [130000, 130500, 131000] {
+        assert!(!watch.stamp(t, 10., 22.));
+    }
+}
+#[test]
+fn vlc_uses_late_pictures_and_audio_not_just_missing_frames() {
+    let sample = |n: u64| Picture {
+        ms: n * 500,
+        position: n * 500,
+        audio: n * 20,
+        shown: n * 10,
+        late: n * 6,
+        dropped: n,
+    };
+    let mut watch = PictureWatch::default();
+    for i in 1..5 {
+        assert!(!watch.observe(sample(i)));
+    }
+    assert!(watch.observe(sample(5)));
+    for i in 6..20 {
+        assert!(!watch.observe(sample(i)));
+    }
+    let mut watch = PictureWatch::default();
+    for i in 1..12 {
+        assert!(!watch.observe(Picture {
+            audio: 4,
+            ..sample(i)
+        }));
+    }
+    for i in [31, 32, 33, 66, 67, 68] {
+        assert!(!watch.observe(sample(i)));
+    }
+}

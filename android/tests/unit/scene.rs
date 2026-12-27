@@ -364,3 +364,48 @@ fn film_sheet_has_credits_and_keeps_playback_addresses_out_of_html() {
     bad.director = "<script>".into();
     assert!(!render(&bad).contains("<script>"));
 }
+#[test]
+fn historical_episode_scene_focus_and_spoiler_protection() {
+    let mut member = Member::new("Maison", false);
+    let series = showroom().items.pop().unwrap();
+    let mut b = Browser::new(
+        dock_core::Catalog {
+            items: showroom_episodes(),
+            guide_url: None,
+        },
+        true,
+    );
+    b.selected = 85;
+    let item = b.current().unwrap();
+    assert_eq!(lanes(&b), 1);
+    let bar = Bar::default();
+    let art = Map::new();
+    let draw = |p: &Member| {
+        UI {
+            member: p,
+            bar: &bar,
+            art: &art,
+            browser: &b,
+            scope: "demo",
+            note: "",
+            group: "",
+            folder: None,
+        }
+        .render(Screen::Episodes(&series))
+    };
+    member.library.record(&item.id, 130000, 600000, 1);
+    member.settings.spoilers = false;
+    let view = draw(&member);
+    assert!(view.contains("Reprendre à 0:02:10"));
+    assert!(view.contains(&item.description));
+    assert_eq!(view.matches("aria-current='true'").count(), 1);
+    assert_eq!(view.matches("aria-pressed='true'").count(), 1);
+    assert!(!view.contains(&item.url));
+    capture("Episodes", &view);
+    member.settings.spoilers = true;
+    let discreet = draw(&member);
+    assert!(!discreet.contains(&item.title));
+    assert!(!discreet.contains(&item.description));
+    assert!(discreet.contains("Synopsis masqué"));
+    capture("Episodes-sans-divulgation", &discreet);
+}

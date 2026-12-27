@@ -98,9 +98,23 @@ impl App {
             let _ = style.set_property("--selection", &pref.selection);
         }
         for (k, v) in [
-            ("quality", if pref.fluid { "fluid" } else { "quality" }),
-            ("motion", if user.reduce_motion { "off" } else { "on" }),
-            ("glass", "on"),
+            ("quality", device::name(&pref)),
+            (
+                "motion",
+                if user.reduce_motion || device::name(&pref) == "fluid" {
+                    "off"
+                } else {
+                    "on"
+                },
+            ),
+            (
+                "glass",
+                if pref.glass && device::name(&pref) != "fluid" {
+                    "on"
+                } else {
+                    "off"
+                },
+            ),
             ("dock", if pref.dock_visible { "on" } else { "off" }),
             (
                 "dock-position",
@@ -462,11 +476,11 @@ impl App {
                     let rows = (0..192)
                         .map(|k| Item {
                             id: format!("demo-ep-{k}"),
-                            title: format!("Épisode {}", k % 16 + 1),
+                            title: format!("{} {}", tr("Épisode"), k % 16 + 1),
                             group: format!("{} · Saison {}", it.title, k / 16 + 1),
                             kind: Kind::Episode,
                             url: "demo:video".into(),
-                            description: "Épisode de démonstration locale.".into(),
+                            description: tr("Épisode de démonstration locale."),
                             ..Default::default()
                         })
                         .collect();

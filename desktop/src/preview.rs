@@ -73,8 +73,15 @@ impl Dock {
         {
             if wait.is_zero() {
                 let item = self.catalog.items[i].clone();
-                self.preview.active =
-                    Session::new(ctx, item, &Library::default(), 0, self.desk.home.cache).ok();
+                self.preview.active = Session::with_mode(
+                    ctx,
+                    item,
+                    &Library::default(),
+                    0,
+                    self.desk.home.cache,
+                    self.desk.home.live_history,
+                )
+                .ok();
             } else {
                 ctx.request_repaint_after(wait);
             }

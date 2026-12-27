@@ -1,35 +1,4 @@
 use super::*;
-const OFFLINE: &str = "Source indisponible ou liste vide. Le catalogue précédent reste accessible.";
-pub(super) fn fetch(
-    header: Header,
-    slot: u8,
-    dir: PathBuf,
-    mut vm: jni::JavaVM,
-) -> std::result::Result<Loaded, String> {
-    let mut catalog = match &header.source {
-        Source::Playlist(raw) if raw.trim_start().starts_with("#EXTM3U") => {
-            dock_core::parse_m3u(raw, "")
-        }
-        src => network::Http::api(src, network::LIST)
-            .and_then(|http| dock_core::load_with(src, |u| http.fetch(u))),
-    }
-    .map_err(|_| OFFLINE.to_string())?;
-    if catalog.items.is_empty() {
-        return Err(OFFLINE.into());
-    }
-    if let Some(url) = &header.guide {
-        catalog.guide_url = Some(url.clone());
-    }
-    let draft = cache::prepare(&dir, slot, &header, &catalog, &mut vm).ok();
-    let save_failed = draft.is_none();
-    Ok(Loaded::Catalog {
-        header,
-        browser: Browser::new(catalog, false),
-        slot: Some(slot),
-        draft,
-        save_failed,
-    })
-}
 impl App {
     pub(super) fn restore(&mut self, env: &mut JNIEnv, slot: u8, refresh: bool) -> Result<()> {
         let dir = self.dir.clone();
@@ -39,25 +8,15 @@ impl App {
         } else {
             "Lecture du catalogue local…"
         };
+        let member = self.house.current.clone();
         self.waiting = worker(move || {
             if refresh {
                 let mut header = cache::header(&dir, slot, &mut vm)
                     .map_err(|_| "Source verrouillée. Ajoutez à nouveau son adresse.")?;
                 header.saved = epoch();
-                return fetch(header, slot, dir, vm);
+                return Catalogue::fetch(header, slot, &dir, &mut vm, &member).map(Loaded::Catalog);
             }
-            let (header, catalog) = cache::restore(&dir, slot, &mut vm)
-                .map_err(|_| "Cache illisible. Actualisez cette source dans Sources.")?;
-            if catalog.items.is_empty() {
-                return Err(OFFLINE.into());
-            }
-            Ok(Loaded::Catalog {
-                header,
-                browser: Browser::new(catalog, false),
-                slot: Some(slot),
-                draft: None,
-                save_failed: false,
-            })
+            Catalogue::restore(&dir, slot, &mut vm, &member).map(Loaded::Catalog)
         });
         self.timer_mode();
         Ok(())
@@ -87,9 +46,12 @@ impl App {
             saved: epoch(),
         };
         let dir = self.dir.clone();
-        let vm = env.get_java_vm()?;
+        let mut vm = env.get_java_vm()?;
+        let member = self.house.current.clone();
         self.loading = "Réception et indexation de la liste…";
-        self.waiting = worker(move || fetch(header, slot, dir, vm));
+        self.waiting = worker(move || {
+            Catalogue::fetch(header, slot, &dir, &mut vm, &member).map(Loaded::Catalog)
+        });
         self.timer_mode();
         Ok(())
     }
@@ -214,7 +176,7 @@ impl App {
         let url = self.browser.catalog.guide_url.clone();
         self.loading = "Ouverture du guide TV et des replays…";
         self.waiting = worker(move || {
-            if matches!(source, Source::Xtream { .. }) {
+            if matches!(&*source, Source::Xtream { .. }) {
                 if let Ok(schedule) =
                     network::Http::api(&source, 4 * 1024 * 1024).and_then(|http| {
                         dock_core::channel_programmes_with(&source, &channel, |u| http.fetch(u))
@@ -244,7 +206,7 @@ impl App {
     pub(super) fn details(&mut self, item: &Item) {
         if item.kind != Kind::Movie
             || self.browser.episodes
-            || !matches!(self.source, Some(Source::Xtream { .. }))
+            || !matches!(self.source.as_deref(), Some(Source::Xtream { .. }))
             || self.movie.as_ref().is_some_and(|(id, _)| id == &item.id)
         {
             if item.id == "demo-film-0" && self.source.is_none() {
@@ -278,15 +240,16 @@ impl App {
     }
     pub(super) fn loaded(&mut self, _env: &mut JNIEnv, data: Loaded) -> Result<()> {
         match data {
-            Loaded::Catalog {
+            Loaded::Catalog(Catalogue {
                 header,
                 browser,
                 slot,
                 draft,
-                save_failed,
-            } => {
-                let stored = !save_failed && draft.is_none_or(|d| d.publish().is_ok());
-                let next = dock_core::portable::alias(&header.source);
+                stored,
+                scope: next,
+                bar,
+            }) => {
+                let stored = stored && draft.is_none_or(|d| d.publish().is_ok());
                 let same = next == self.scope;
                 self.leave_details();
                 let focus = if same {
@@ -299,11 +262,18 @@ impl App {
                 self.images.cancel();
                 self.art.clear();
                 self.art_order.clear();
-                self.source = Some(header.source);
+                self.source = Some(std::sync::Arc::new(header.source));
                 self.scope = next;
                 self.guide = None;
                 self.guide_url = header.guide;
-                self.house.slot = if stored { slot } else { None };
+                self.house.slot = stored.then_some(slot);
+                if let Some((previous, _)) = self.layout.take() {
+                    cache::finish_restore(&self.dir, previous);
+                }
+                if stored {
+                    let _ = cache::start_restore(&self.dir, slot);
+                    self.layout = Some((slot, FirstLayout::default()));
+                }
                 self.movie = None;
                 self.menu.clear();
                 self.browser = browser;
@@ -313,12 +283,7 @@ impl App {
                 } else {
                     self.selection = Default::default();
                 }
-                if same
-                    || self.house.current.child
-                    || !self.house.current.hidden.is_empty()
-                    || !self.house.current.groups.is_empty()
-                    || self.house.current.settings.minutes > 0
-                {
+                if same {
                     self.refresh();
                 }
                 if let Some(id) = focus {
@@ -331,6 +296,7 @@ impl App {
                 }
                 self.save();
                 if !same {
+                    self.staged_bar = Some(bar);
                     self.home();
                 }
                 if !stored {

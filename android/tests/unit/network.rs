@@ -120,3 +120,36 @@ fn local_series_needs_no_remote_api_origin() {
     assert_eq!(episodes[0].kind, dock_core::Kind::Episode);
     assert_eq!(episodes[0].url, series.url);
 }
+#[test]
+fn only_generated_xtream_hls_can_try_transport_stream_on_retry() {
+    use dock_core::{Item, Kind};
+    let src = Source::Xtream {
+        server: "https://ex.invalid/base/".into(),
+        username: "user test".into(),
+        password: "x/y".into(),
+    };
+    let generated = "https://ex.invalid/base/live/user%20test/x%2Fy/42.m3u8";
+    let mut item = Item {
+        url: generated.into(),
+        id: "scope:live:42".into(),
+        kind: Kind::Live,
+        ..Default::default()
+    };
+    assert_eq!(
+        transport_stream(&src, &item),
+        Some(generated.replace(".m3u8", ".ts"))
+    );
+    assert_eq!(
+        transport_stream(&Source::Playlist("https://ex.invalid".into()), &item),
+        None
+    );
+    for out in [
+        generated.replace("ex.invalid", "cdn.invalid"),
+        generated.replace("42.", "24."),
+        format!("{generated}?k=1"),
+        format!("{generated}#x"),
+    ] {
+        item.url = out;
+        assert!(transport_stream(&src, &item).is_none());
+    }
+}

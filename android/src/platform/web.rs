@@ -196,6 +196,14 @@ impl App {
                 ),
                 _ => Screen::Settings(&m.title, &lines[1], &rows, sel, &m.hint),
             }
+        } else if let Some(series) = self.parent.as_ref().and_then(Browser::current).filter(|i| {
+            i.kind == Kind::Series
+                && self
+                    .browser
+                    .current()
+                    .is_some_and(|it| it.kind == Kind::Episode)
+        }) {
+            Screen::Episodes(series)
         } else {
             Screen::Catalog
         };

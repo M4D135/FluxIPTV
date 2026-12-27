@@ -192,3 +192,100 @@ fn guide_starts_at_live_and_only_opens_available_replay() {
         2
     );
 }
+#[test]
+fn live_video_without_first_frame_detects_only_video_and_preserves_radios() {
+    use dock_playback::Sample;
+    let sample = |tick: u64| Sample {
+        clock: tick * 500,
+        playing: true,
+        live: true,
+        frames: 0,
+        audio: tick * 10,
+        position: 0,
+        lost: 0,
+        duration: 0,
+        seekable: false,
+    };
+    let mut radio = VideoProgress::default();
+    let mut picture = VideoProgress::default();
+    let mut retries = 1;
+    for n in 0..=16 {
+        assert!(!radio.observe(sample(n), false, &mut retries));
+        assert_eq!(picture.observe(sample(n), true, &mut retries), n == 16);
+    }
+    for n in 17..=77 {
+        assert!(!picture.observe(
+            Sample {
+                frames: n,
+                ..sample(n)
+            },
+            true,
+            &mut retries
+        ));
+        if n < 77 {
+            assert_eq!(retries, 1);
+        }
+    }
+    assert_eq!(retries, 0);
+    for n in 78..=93 {
+        assert_eq!(
+            picture.observe(
+                Sample {
+                    frames: 77,
+                    ..sample(n)
+                },
+                true,
+                &mut retries
+            ),
+            n == 93
+        );
+    }
+    for n in 94..=140 {
+        let no_stats = Sample {
+            audio: 0,
+            ..sample(n)
+        };
+        assert!(!picture.observe(no_stats, true, &mut retries));
+    }
+}
+#[test]
+fn live_seek_needs_a_window_and_does_not_finish_like_a_movie() {
+    let now = Instant::now();
+    let mut p = Play::new(demo().items.remove(1), 0, now);
+    assert_eq!(p.item.kind, Kind::Live);
+    p.pulse(true, 15000, 60000, now);
+    assert!(p.seek(-5000, now).is_none());
+    p.dvr = true;
+    assert_eq!(p.seek(-5000, now), Some(10000));
+    assert_eq!(p.seek(100000, now), Some(59999));
+    assert!(matches!(p.pulse(false, 0, 0, now), Pulse::Continue));
+    assert!(matches!(
+        p.pulse(false, 0, 0, now + Duration::from_secs(21)),
+        Pulse::Retry
+    ));
+    assert_eq!(p.position, 0);
+}
+#[test]
+fn seasons_remote_preserves_scope_and_respects_first_last() {
+    let mut b = Browser::new(
+        Catalog {
+            items: showroom_episodes(),
+            guide_url: None,
+        },
+        true,
+    );
+    b.change_season(false);
+    assert_eq!(b.selected, 0);
+    b.step(6);
+    b.change_season(true);
+    assert_eq!(b.selected, 16);
+    b.change_season(false);
+    assert_eq!(b.selected, 0);
+    b.matches = (160..176).collect();
+    b.change_season(true);
+    assert_eq!(b.matches[0], 176);
+    b.change_season(true);
+    assert_eq!(b.matches[0], 176);
+    b.change_season(false);
+    assert_eq!(b.matches, (160..176).collect::<Vec<_>>());
+}

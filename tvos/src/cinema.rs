@@ -4,6 +4,7 @@ use settings::CODES;
 #[derive(Default)]
 pub struct Cinema {
     pub controls: controls::Controls,
+    pub timer: sleep::Timer,
     pub routes: Routes,
     pub resume: f64,
     pub waiting: bool,
@@ -16,6 +17,8 @@ pub struct Cinema {
     pub(super) visible_until: i64,
     next: Option<usize>,
     test_step: u8,
+    #[cfg(target_abi = "sim")]
+    test_hold: Option<(std::time::Instant, f64)>,
 }
 pub extern "C" fn resume_tick(_: Obj, _: Obj, _: Obj) {
     with_tv(|tv| {
@@ -311,7 +314,20 @@ impl Tv {
         let Some(p) = self.player.as_mut() else {
             return;
         };
-        let state = p.tick(self.root);
+        let mut state = p.tick(self.root);
+        let timed_out = self.cinema.timer.tick(now())
+            || matches!(state, Status::Ended)
+                && self.episode.is_some()
+                && self.desk.trailer.is_none()
+                && self.cinema.timer.natural_end(&p.id);
+        if timed_out {
+            p.dismiss();
+            state = Status::Closed;
+            self.cinema.next = None;
+            if testing() {
+                eprintln!("PASS minuterie expirée, arrêt de la lecture");
+            }
+        }
         if matches!(state, Status::Software) && self.cinema.routes.retry_software() {
             self.cinema.resume = p.current_position();
             if self.smoke {
@@ -328,7 +344,7 @@ impl Tv {
             self.schedule_resume();
             return;
         }
-        if self.cinema.list && matches!(state, Status::Active) {
+        if (self.cinema.list || self.cinema.controls.mode != 0) && matches!(state, Status::Active) {
             self.cinema.logos.tick();
         }
         if self.smoke
@@ -342,6 +358,141 @@ impl Tv {
             p.command(4);
             p.command(0);
             p.command(1)
+        }
+        #[cfg(target_abi = "sim")]
+        if (arg("--test-window") || arg("--test-transport")) && p.presenting() {
+            let stage = self.cinema.test_step;
+            if stage == 0 && p.window.ready() {
+                eprintln!(
+                    "DIFFERE plage {:.3} à {:.3}, horloge {:.3}",
+                    p.window.range.start, p.window.range.end, p.position
+                );
+                self.cinema.test_step = 1;
+                self.controls_open();
+                self.control_key(0);
+                self.control_key(2);
+                self.control_key(4);
+                return;
+            }
+            if stage == 1 && p.window.range.end - p.position > 8. {
+                eprintln!(
+                    "PASS différé recul constaté {:.3} s",
+                    p.window.range.end - p.position
+                );
+                self.cinema.test_step = 2;
+                self.control_key(3);
+                self.control_key(4);
+                return;
+            }
+            if stage == 2 && p.paused {
+                eprintln!("PASS différé pause à {:.3} s", p.position);
+                self.cinema.test_step = 3;
+                self.cinema.test_hold = Some((std::time::Instant::now(), p.position));
+                return;
+            }
+            if stage == 3
+                && p.paused
+                && p.window.range.end - p.position >= 17.
+                && self
+                    .cinema
+                    .test_hold
+                    .is_some_and(|(start, _)| start.elapsed().as_secs_f64() >= 2.5)
+            {
+                let (start, pos) = self.cinema.test_hold.take().unwrap();
+                assert!((p.position - pos).abs() < 0.3);
+                eprintln!(
+                    "PASS position stable pendant {:.3} s",
+                    start.elapsed().as_secs_f64()
+                );
+                self.cinema.test_step = 4;
+                self.control_key(3);
+                self.control_key(3);
+                self.control_key(4);
+                return;
+            }
+            if stage == 4 && !p.paused && p.window.range.end - p.position < 4. {
+                self.cinema.test_step = 5;
+                self.cinema.test_hold = Some((std::time::Instant::now(), p.position));
+                eprintln!(
+                    "PASS retour au direct à {:.3} s, bord {:.3} s",
+                    p.position, p.window.range.end
+                );
+            }
+            if stage == 5
+                && !p.paused
+                && self
+                    .cinema
+                    .test_hold
+                    .is_some_and(|(_, pos)| p.position - pos >= 2.)
+            {
+                let (start, pos) = self.cinema.test_hold.take().unwrap();
+                self.cinema.test_step = 6;
+                eprintln!(
+                    "PASS position avancée de {:.3} s en {:.3} s après le retour",
+                    p.position - pos,
+                    start.elapsed().as_secs_f64()
+                );
+                eprintln!(
+                    "DIFFERE mesure finale position {:.3} s, bord {:.3} s, distance {:.3} s",
+                    p.position,
+                    p.window.range.end,
+                    (p.window.range.end - p.position).max(0.)
+                );
+            }
+        }
+        #[cfg(target_abi = "sim")]
+        if p.presenting()
+            && p.position > 1.
+            && self.cinema.test_step == 0
+            && (arg("--test-hud")
+                || arg("--test-options")
+                || arg("--test-timer")
+                || arg("--test-stop"))
+        {
+            self.cinema.test_step = 1;
+            self.controls_open();
+            if arg("--test-options") {
+                self.control_key(0);
+                assert_eq!(self.cinema.controls.mode, 3);
+                let old = self.library.settings.skip;
+                self.control_key(3);
+                for _ in 0..4 {
+                    self.control_key(1);
+                }
+                self.control_key(4);
+                assert_ne!(self.library.settings.skip, old);
+                assert_eq!(
+                    self.player.as_ref().unwrap().skip,
+                    self.library.settings.skip
+                );
+                self.control_key(2);
+                for _ in 0..7 {
+                    self.control_key(1);
+                }
+                eprintln!(
+                    "PASS sept rubriques du lecteur et changement du saut en cours de lecture"
+                );
+                return;
+            }
+            if arg("--test-timer") || arg("--test-stop") {
+                self.control_key(0);
+                self.control_key(3);
+                self.control_key(4);
+                assert_eq!(self.cinema.controls.mode, 5);
+                self.control_key(4);
+                assert!(self
+                    .cinema
+                    .timer
+                    .deadline
+                    .is_some_and(|t| (1799..=1800).contains(&(t - now()))));
+                eprintln!("PASS activation de la minuterie de trente minutes par les commandes du lecteur");
+                if arg("--test-stop") {
+                    self.control_key(6);
+                    self.cinema.timer.deadline = Some(now() + 2);
+                    self.recorded = true;
+                }
+            }
+            return;
         }
         if p.presenting() && arg("--test-engine") {
             let stage = self.cinema.test_step;
@@ -377,7 +528,9 @@ impl Tv {
                 self.cinema.test_step = 5;
             }
         }
-        let length = if self.smoke && arg("--test-long") {
+        let length = if self.smoke && arg("--test-sync") {
+            8.4
+        } else if self.smoke && arg("--test-long") {
             16.
         } else if self.smoke && arg("--test-engine") {
             11.
@@ -517,8 +670,11 @@ impl Tv {
                 return;
             }
         }
+        self.cinema.timer = Default::default();
         self.desk.trailer = None;
-        self.note = if failed {
+        self.note = if timed_out {
+            "Fin de la minuterie.".into()
+        } else if failed {
             "Lecture interrompue. Vérifiez la source ou changez de lecteur.".into()
         } else if p.vlc {
             format!(

@@ -14,12 +14,15 @@ mod detail;
 mod episodes;
 mod inspector;
 mod liquid;
+#[cfg(target_abi = "sim")]
+mod media_probe;
 mod panels;
 mod player;
 mod presentation;
 mod remote;
 mod settings;
 mod source;
+mod transport_input;
 mod vault;
 mod zapping;
 use apple::*;
@@ -397,15 +400,26 @@ impl Tv {
         self.draw(100 + (n % PAGE) as isize);
     }
     fn tick(&mut self) {
+        player::drain_retired();
         self.cache_tick();
         if arg("--test-focus") {
             self.test_focus();
         }
         if self.desk.screen == Panel::Home
             && !self.recorded
-            && (arg("--test-live") || arg("--test-zap") || arg("--test-zapping-list"))
+            && (arg("--test-window")
+                || arg("--test-transport")
+                || arg("--test-live")
+                || arg("--test-zap")
+                || arg("--test-zapping-list"))
         {
             self.recorded = true;
+            if arg("--test-window") {
+                self.library.engine = 1;
+            }
+            if arg("--test-transport") {
+                self.library.engine = 2;
+            }
             self.switch(11);
             self.select(100);
             return;
@@ -721,6 +735,10 @@ extern "C" fn connect(_: Obj, _: Obj, scene: Obj, _: Obj, _: Obj) {
     let mut tv = Tv::new(window, controller);
     tv.setup();
     APP.with(|app| *app.borrow_mut() = Some(tv));
+    #[cfg(target_abi = "sim")]
+    if arg("--test-sync") && !arg("--vlc") {
+        o!(class("NSTimer"),"scheduledTimerWithTimeInterval:target:selector:userInfo:repeats:",f64=>0.012,Obj=>controller,Obj=>sel("sampleMedia:\0"),Obj=>NIL,bool=>true);
+    }
     o!(class("NSTimer"),"scheduledTimerWithTimeInterval:target:selector:userInfo:repeats:",
         f64=>0.5,Obj=>controller,Obj=>sel("timer:\0"),Obj=>NIL,bool=>true);
 }
@@ -749,6 +767,8 @@ fn main() {
                 ("selectItem:", select as *const (), "v@:@"),
                 ("back:", back as *const (), "v@:@"),
                 ("timer:", timer as *const (), "v@:@"),
+                #[cfg(target_abi = "sim")]
+                ("sampleMedia:", media_probe::sample as *const (), "v@:@"),
                 ("resumeTick:", cinema::resume_tick as *const (), "v@:@"),
                 (
                     "shouldUpdateFocusInContext:",

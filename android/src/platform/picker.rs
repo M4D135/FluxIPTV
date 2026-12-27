@@ -149,7 +149,8 @@ unsafe extern "system" fn result(
             .l()?;
         let resolver = env.new_global_ref(resolver)?;
         let uri = env.new_global_ref(uri)?;
-        let vm = env.get_java_vm()?;
+        let mut vm = env.get_java_vm()?;
+        let member = app.house.current.clone();
         let Some(slot) = (0..8u8).find(|s| !cache::slot_file(&app.dir, *s).exists()) else {
             app.note = "Retirez une source avant d’en ajouter une autre.".into();
             return Ok(());
@@ -173,7 +174,7 @@ unsafe extern "system" fn result(
                 guide: None,
                 saved: epoch(),
             };
-            provider::fetch(header, slot, dir, vm)
+            Catalogue::fetch(header, slot, &dir, &mut vm, &member).map(Loaded::Catalog)
         });
         app.timer_mode();
         app.draw(env)

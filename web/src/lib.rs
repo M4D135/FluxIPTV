@@ -1,4 +1,6 @@
+mod broadcast;
 mod clips;
+mod device;
 use dock_core::discovery;
 mod facts;
 mod online;
@@ -335,6 +337,7 @@ struct App {
     cancel_next: bool,
     report: Option<player::Report>,
     scrubbing: bool,
+    scrub_range: Option<broadcast::Span>,
     last_preview: i64,
     head: Option<Header>,
     slot: Option<String>,
@@ -885,17 +888,17 @@ impl App {
                 .map(|k| Programme {
                     start: anchor + 1800 * k,
                     end: anchor + 1800 * (k + 1),
-                    title: [
+                    title: tr([
                         "En studio",
                         "La météo",
                         "Le grand voyage",
                         "Les coulisses",
                         "Magazine",
                         "À la une",
-                    ][((k + 6) as usize + i) % 6]
-                        .into(),
-                    description: "Émission fictive pour tester le guide et la lecture en différé."
-                        .into(),
+                    ][((k + 6) as usize + i) % 6]),
+                    description: tr(
+                        "Émission fictive pour tester le guide et la lecture en différé.",
+                    ),
                     category: it.group.clone(),
                 })
                 .collect();
@@ -925,7 +928,7 @@ fn demo_catalog() -> (Header, Catalog) {
         source: Source::Playlist(String::new()),
         saved_at: Date::now(),
         guide: None,
-        label: "Catalogue local de démonstration".into(),
+        label: tr("Catalogue local de démonstration"),
         ts: false,
     };
     let mut list = Catalog::default();
@@ -984,7 +987,7 @@ fn demo_catalog() -> (Header, Catalog) {
             .into(),
             url: "demo:video".into(),
             kind: Kind::Movie,
-            description: SYNOPSIS.into(),
+            description: tr(SYNOPSIS),
             ..Default::default()
         })
     }

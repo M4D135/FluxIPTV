@@ -1231,6 +1231,10 @@ pub fn action(
             37 => "›",
             38 => "‹",
             9 => "☰",
+            69 => "×",
+            10 => "›",
+            70 => "▣",
+            71 => "□",
             _ => "♪",
         };
         p.text(
@@ -1248,11 +1252,14 @@ pub fn playback_overlay(
     ctx: &Context,
     title: &str,
     info: &str,
+    logo: Option<&str>,
+    mini: bool,
     art: &mut art::Art,
-) -> (bool, bool) {
+) -> (bool, bool, bool) {
     let u = unit(ctx.screen_rect().size());
     let mut close = false;
     let mut full = false;
+    let mut toggle = false;
     egui::Area::new(egui::Id::new("title"))
         .order(egui::Order::Foreground)
         .anchor(Align2::LEFT_TOP, egui::vec2(60. * u, 55. * u))
@@ -1260,16 +1267,38 @@ pub fn playback_overlay(
             ui.set_width(ctx.screen_rect().width() - 120. * u);
             ui.horizontal(|ui| {
                 close = action(art, ui, 7, "Retour", 54. * u, false);
+                if let Some(key) = logo.filter(|_| !mini) {
+                    let (r, _) =
+                        ui.allocate_exact_size(egui::vec2(71., 50.) * u, egui::Sense::hover());
+                    if let Some(t) = art.get(ctx, key) {
+                        art::paint(ui.painter(), r, t, false)
+                    }
+                }
                 ui.vertical(|ui| {
-                    ui.set_width(ctx.screen_rect().width() - 302. * u);
+                    ui.set_width(
+                        (ui.available_width() - 108. * u - 3. * ui.spacing().item_spacing.x)
+                            .max(44.),
+                    );
                     ui.spacing_mut().item_spacing = Vec2::splat(1.);
                     ui.add(egui::Label::new(RichText::new(title).font(bold(29. * u))).truncate());
                     ui.add(egui::Label::new(RichText::new(info).size(19. * u)).truncate());
                 });
+                toggle = action(
+                    art,
+                    ui,
+                    if mini { 71 } else { 70 },
+                    if mini {
+                        "Rétablir la fenêtre"
+                    } else {
+                        "Mini-lecteur"
+                    },
+                    54. * u,
+                    false,
+                );
                 full = action(art, ui, 34, "Plein écran", 54. * u, false);
             });
         });
-    (close, full)
+    (close, full, toggle)
 }
 
 impl Dock {

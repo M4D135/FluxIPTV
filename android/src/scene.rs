@@ -132,7 +132,9 @@ pub fn room(b: &Browser) -> usize {
     }
 }
 pub fn lanes(b: &Browser) -> usize {
-    if matches!(b.filter, 0 | 1 | 4 | 5) {
+    if b.episodes && b.current().is_some_and(|it| it.kind == Kind::Episode) {
+        1
+    } else if matches!(b.filter, 0 | 1 | 4 | 5) {
         5
     } else {
         6
@@ -147,6 +149,7 @@ pub enum Screen<'a> {
     Fan(usize, &'a str, &'a str, &'a [&'a str], usize),
     Order(&'a [&'a str], usize),
     Catalog,
+    Episodes(&'a Item),
     Quick(usize, Option<(&'a [&'a str], usize)>),
     Preferences(&'a str, &'a [&'a str], usize),
     Settings(&'a str, &'a str, &'a [&'a str], usize, &'a str),
@@ -161,6 +164,21 @@ pub enum Screen<'a> {
     Source(usize, usize),
     Typing(&'a str, &'a str, &'a Entry),
     Loading(&'a str),
+}
+/// Invalidate on a profile write or list refresh. Moving the focus by one
+/// cell must not revisit hundreds of thousands of programme records.
+pub struct Sidebar {
+    key: (
+        String,
+        String,
+        String,
+        Option<String>,
+        usize,
+        usize,
+        usize,
+        bool,
+    ),
+    html: String,
 }
 pub struct UI<'a> {
     pub member: &'a Member,
@@ -492,57 +510,78 @@ impl UI<'_> {
         let side = if idx == 0 { "Télévision" } else { side };
         let channels = lanes(b) == 5;
         let mut out=format!("<section class='workbench catalog'><aside class='sidebar glass'><div class='side-title'><div class='screen-navigation'><button class='sign-key'>{}</button><button class='sign-key'>{}</button></div><h2 class='eyebrow'>{side}</h2><button class='sign-key'>{}</button></div><div><input type='search' placeholder='Filtrer les catégories'></div>",icon("back"),icon("home"),icon("layout"));
-        let all = match b.filter {
-            1 => "Toutes les chaînes",
-            2 => "Tous les films",
-            3 => "Toutes les séries",
-            _ => "Tout",
-        };
-        let mut groups = Vec::<(&str, usize)>::new();
-        if !self.group.is_empty() {
-            groups.push((self.group, 0));
-        }
-        let mut total = 0;
-        let mut stars = 0;
-        let items: Box<dyn Iterator<Item = &Item>> = if self.folder.is_some() {
-            Box::new(b.matches.iter().filter_map(|&i| b.catalog.items.get(i)))
+        let key = (
+            self.scope.to_owned(),
+            p.name.clone(),
+            self.group.to_owned(),
+            self.folder.map(str::to_owned),
+            idx,
+            b.filter,
+            b.matches.len(),
+            p.child,
+        );
+        let mut slot = b.sidebar.borrow_mut();
+        if let Some(side) = slot.as_ref().filter(|v| v.key == key) {
+            out.push_str(&side.html);
         } else {
-            Box::new(
-                b.catalog
-                    .items
-                    .iter()
-                    .filter(|i| eligible(p, i, self.scope, idx)),
-            )
-        };
-        for it in items {
-            total += 1;
-            if p.library.favorites.contains(&it.id) {
-                stars += 1;
+            let at = out.len();
+            let all = match b.filter {
+                1 => "Toutes les chaînes",
+                2 => "Tous les films",
+                3 => "Toutes les séries",
+                _ => "Tout",
+            };
+            let mut groups = Vec::<(&str, usize)>::new();
+            if !self.group.is_empty() {
+                groups.push((self.group, 0));
             }
-            if it.group.is_empty() {
-                continue;
+            let mut total = 0;
+            let mut stars = 0;
+            let items: Box<dyn Iterator<Item = &Item>> = if self.folder.is_some() {
+                Box::new(b.matches.iter().filter_map(|&i| b.catalog.items.get(i)))
+            } else {
+                Box::new(
+                    b.catalog
+                        .items
+                        .iter()
+                        .filter(|i| eligible(p, i, self.scope, idx)),
+                )
+            };
+            for it in items {
+                total += 1;
+                if p.library.favorites.contains(&it.id) {
+                    stars += 1;
+                }
+                if it.group.is_empty() {
+                    continue;
+                }
+                if let Some((_, n)) = groups.iter_mut().find(|(k, _)| *k == it.group) {
+                    *n += 1;
+                } else if groups.len() < 15 {
+                    groups.push((&it.group, 1));
+                }
             }
-            if let Some((_, n)) = groups.iter_mut().find(|(k, _)| *k == it.group) {
-                *n += 1;
-            } else if groups.len() < 15 {
-                groups.push((&it.group, 1));
+            let all = if b.episodes {
+                "Tous les épisodes"
+            } else {
+                all
+            };
+            let _=write!(out,"<button class='region'>{}{}</button><button class='side-row {} function'>{}{all}<small>{total}</small>{}</button><button class='side-row function starred'>{}Favoris<small>{stars}</small></button><h3 class='eyebrow'>Catégories</h3>",icon("globe"),if idx==0{"Tous les pays"}else{"Toutes les langues"},if self.group.is_empty(){"selected"}else{""},icon("grid"),icon("check"),icon("star"));
+            for (g, count) in groups {
+                let _ = write!(
+                    out,
+                    "<button class='side-row {}'>{}{}<small>{count}</small></button>",
+                    if g == self.group { "selected" } else { "" },
+                    icon("folder"),
+                    escape(g)
+                );
             }
+            *slot = Some(Sidebar {
+                key,
+                html: out[at..].to_string(),
+            });
         }
-        let all = if b.episodes {
-            "Tous les épisodes"
-        } else {
-            all
-        };
-        let _=write!(out,"<button class='region'>{}{}</button><button class='side-row {} function'>{}{all}<small>{total}</small>{}</button><button class='side-row function starred'>{}Favoris<small>{stars}</small></button><h3 class='eyebrow'>Catégories</h3>",icon("globe"),if idx==0{"Tous les pays"}else{"Toutes les langues"},if self.group.is_empty(){"selected"}else{""},icon("grid"),icon("check"),icon("star"));
-        for (g, count) in groups {
-            let _ = write!(
-                out,
-                "<button class='side-row {}'>{}{}<small>{count}</small></button>",
-                if g == self.group { "selected" } else { "" },
-                icon("folder"),
-                escape(g)
-            );
-        }
+        drop(slot);
         let query = if b.query.is_empty() {
             match idx {
                 0 => "Rechercher une chaîne",
@@ -677,7 +716,7 @@ impl UI<'_> {
             "Profils" => "Profils locaux et contrôle parental.",
             _ => "Compteurs de lecture et état du décodeur.",
         };
-        let _=write!(panel,"<small class='version'>Dock IPTV Rust 0.2.1</small></aside><section class='settings-panel glass'><header class='settings-heading'><h1>{}</h1><p>{line}</p></header>",escape(section));
+        let _=write!(panel,"<small class='version'>Dock IPTV Rust 0.2.2</small></aside><section class='settings-panel glass'><header class='settings-heading'><h1>{}</h1><p>{line}</p></header>",escape(section));
         if section == "Sources" {
             let items = &self.browser.catalog.items;
             if !items.is_empty() {
@@ -709,6 +748,7 @@ impl UI<'_> {
            if let Some((rows,sel))=fan {content.push_str(&self.fan_items(i,rows,sel));}
            (if self.folder.is_some(){"favoris"}else{ROOMS[room(self.browser)].0},"",Some(i),content)
        }
+       Screen::Episodes(series)=>("series","",None,self.episodes(series)),
        Screen::Catalog=>(if self.folder.is_some(){"favoris"}else{ROOMS[room(self.browser)].0},"",None,self.catalog()),
        Screen::Preferences(source,rows,selected)=>("reglages","",None,self.preferences(source,rows,selected)),
        Screen::Settings(title,subtitle,rows,selected,hint)=>("reglages","",None,settings(title,subtitle,rows,selected,hint)),
@@ -917,9 +957,101 @@ fn settings(title: &str, subtitle: &str, rows: &[&str], selected: usize, hint: &
             escape(row)
         );
     }
-    let _=write!(panel,"<small class='version'>Dock IPTV Rust 0.2.1</small></aside><section class='tv-choices glass'><h1>{}</h1><p class='eyebrow'>{}</p>{}<small>{}</small></section></section>",escape(title),escape(subtitle),buttons(rows,selected),escape(hint));
+    let _=write!(panel,"<small class='version'>Dock IPTV Rust 0.2.2</small></aside><section class='tv-choices glass'><h1>{}</h1><p class='eyebrow'>{}</p>{}<small>{}</small></section></section>",escape(title),escape(subtitle),buttons(rows,selected),escape(hint));
     panel
 }
 #[cfg(test)]
 #[path = "../tests/unit/scene.rs"]
 mod tests;
+
+impl UI<'_> {
+    fn episodes(&self, series: &Item) -> String {
+        use crate::browse::{clock, season};
+        let b = self.browser;
+        let Some(it) = b.current() else {
+            return self.catalog();
+        };
+        let mut seasons: Vec<(String, Vec<usize>)> = Vec::new();
+        let mut active = (0, 0);
+        for (index, episode) in b.catalog.items.iter().enumerate() {
+            let name = season(episode);
+            if seasons.last().is_none_or(|(s, _)| *s != name) {
+                seasons.push((name, Vec::new()));
+            }
+            let i = seasons.len() - 1;
+            let ids = &mut seasons[i].1;
+            if index == b.matches[b.selected] {
+                active = (i, ids.len());
+            }
+            ids.push(index);
+        }
+        let (s, n) = active;
+        let mut panel=format!("<div id='details' data-layout='episodes'><aside class='series-rail'><div class='tv-show-keys'><button class='sign-key' aria-label='Retour'>{}</button><button class='sign-key' aria-label='Options'>{}</button></div><span class='series-cover'>{}</span><div class='series-seasons'>",icon("back"),icon("ellipsis"),self.cover(series,false,""));
+        let start = s.saturating_sub(3).min(seasons.len().saturating_sub(7));
+        for (index, (name, indices)) in seasons.iter().enumerate().skip(start).take(7) {
+            let _ = write!(
+                panel,
+                "<button aria-pressed='{}'><strong>{}</strong><span>{}</span></button>",
+                s == index,
+                escape(name),
+                indices.len()
+            );
+        }
+        let (name, ids) = &seasons[s];
+        let _=write!(panel,"</div></aside><section class='series-episodes'><span class='badge'>Série</span><h1>{}</h1><div class='series-count'><strong>{}</strong><span>{} / {}</span></div><div class='episode-list'>",self.title(series),escape(name),n+1,ids.len());
+        let start = n.saturating_sub(4).min(ids.len().saturating_sub(9));
+        for (index, &id) in ids.iter().enumerate().skip(start).take(9) {
+            let ep = &b.catalog.items[id];
+            let seen = self.member.completed(&ep.id);
+            let selected = index == n;
+            let glyph = if seen {
+                "✓".to_string()
+            } else {
+                format!("{:02}", index + 1)
+            };
+            let _=write!(panel,"<button aria-current='{selected}' class='{}'><span class='episode-name'><small>Épisode {glyph}</small><strong>{}</strong>",if selected{"tv-focus"}else{""},self.title(ep));
+            if let Some(book) = self
+                .member
+                .library
+                .history
+                .get(&ep.id)
+                .filter(|book| book.length > 0 && !self.member.settings.private)
+            {
+                let _ = write!(
+                    panel,
+                    "<progress max='{}' value='{}'></progress>",
+                    book.length, book.at
+                );
+            }
+            panel.push_str("</span></button>");
+        }
+        let hidden = self.member.settings.spoilers && !self.member.completed(&it.id);
+        let still = if !hidden && self.art.get(&it.id).is_some_and(|v| !v.is_empty()) {
+            self.cover(it, false, "")
+        } else {
+            String::new()
+        };
+        let badge = format!("S{} · E{}", s + 1, n + 1);
+        let duration = self
+            .member
+            .library
+            .history
+            .get(&it.id)
+            .filter(|b| b.length > 0 && !self.member.settings.private)
+            .map(|book| {
+                format!(
+                    "<span class='badge'>{} min</span>",
+                    book.length.div_ceil(60000)
+                )
+            })
+            .unwrap_or_default();
+        let at = self.member.resume(&it.id);
+        let label = if at == 0 {
+            "Lire".to_string()
+        } else {
+            format!("Reprendre à {}", clock(at.min(i32::MAX as u64) as i32))
+        };
+        let _=write!(panel,"</div><small>↑ ↓ Épisodes　 ← → Saisons</small></section><aside class='series-preview'><div class='series-still'>{still}<span class='badge'>{badge}</span></div><h2>{}</h2><div class='tags'>{duration}<span class='badge'>{}</span></div><div class='inline'><button class='sign-key accent'>{}</button> OK　{label} <button class='sign-key'>{}</button></div><small>OK maintenu　Options</small><p>{}</p></aside></div>",self.title(it),escape(&series.group),icon("play"),icon("ellipsis"),if hidden{"Synopsis masqué".into()}else{escape(&it.description)});
+        panel
+    }
+}

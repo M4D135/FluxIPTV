@@ -200,11 +200,7 @@ impl Tv {
     }
     #[cfg(target_abi = "sim")]
     pub fn test_cache_session(&mut self) {
-        let bundle = o!(class("NSBundle"), "mainBundle");
-        assert_eq!(
-            rust_string(o!(bundle, "bundleIdentifier")),
-            "com.m4d135.FluxIPTV.RustTV.SuiteTest"
-        );
+        vault::isolated_bundle();
         self.sources = vault::Directory::load();
         if arg("--seed") {
             let local = std::env::temp_dir().join("unavailable-synthetic-playlist.m3u");

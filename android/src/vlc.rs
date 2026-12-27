@@ -478,6 +478,12 @@ impl Player {
         self.active = true;
         Ok(())
     }
+    pub fn has_video(&self, env: &mut JNIEnv) -> Result<bool> {
+        Ok(env
+            .call_method(&self.player, "getVideoTracksCount", "()I", &[])?
+            .i()?
+            > 0)
+    }
     pub fn sample(&self, env: &mut JNIEnv, clock: u64, live: bool) -> Result<(Sample, i32)> {
         let state = env
             .call_method(&self.player, "getPlayerState", "()I", &[])?

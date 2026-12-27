@@ -567,7 +567,7 @@ dependencies = [
 
 [[package]]
 name = "dock-iptv"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "chrono",
  "dock-core",
@@ -584,6 +584,7 @@ dependencies = [
  "security-framework",
  "serde",
  "serde_json",
+ "tokio",
  "url",
  "windows-sys 0.61.2",
 ]

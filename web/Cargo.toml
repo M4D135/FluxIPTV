@@ -25,7 +25,7 @@ js-sys = "0.3"
 web-sys = {version = "0.3",features = [
     "Document", "Window", "Event", "EventTarget", "KeyboardEvent", "MouseEvent", "Element", "Node",
     "NodeList","HtmlCollection","Text", "DomTokenList", "HtmlElement", "HtmlInputElement", "HtmlMediaElement", "HtmlVideoElement",
-    "AbortController", "AbortSignal", "RequestCache", "RequestRedirect", "History", "Location", "Navigator",
+    "AbortController", "AbortSignal", "RequestCache", "RequestRedirect", "History", "Location", "Navigator", "Performance",
     "DomRect", "HtmlSelectElement", "HtmlTextAreaElement", "HtmlAnchorElement", "HtmlImageElement",
     "HtmlInputElement", "HtmlDialogElement", "CssStyleDeclaration", "TextTrack", "TextTrackList",
     "TextTrackMode", "MediaError", "Url", "BlobPropertyBag", "Crypto", "SubtleCrypto", "CryptoKey",

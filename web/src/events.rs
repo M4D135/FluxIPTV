@@ -595,7 +595,16 @@ impl App {
                 v.set_volume(vol);
                 set("volume", &(vol * 100.).round().to_string())
             }
-            "MediaPlayPause" | "MediaPause" | "MediaPlay" | "Space" if playing => self.pause(),
+            "MediaPlayPause" | "Space" if playing => self.pause(),
+            "MediaPlay" | "MediaPause" if playing => {
+                if video().paused() == (key == "MediaPlay") {
+                    self.pause()
+                }
+            }
+            "Home" if playing => self.seek(-f64::MAX),
+            "End" if playing && !element("live-now").hidden() => {
+                self.media_action("live-now");
+            }
             "MediaStop" if playing => self.back(),
             "MediaTrackNext" | "PageDown" | "ChannelUp" if playing => self.skip(true),
             "MediaTrackPrevious" | "PageUp" | "ChannelDown" if playing => self.skip(false),

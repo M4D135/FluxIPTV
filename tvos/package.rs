@@ -16,7 +16,11 @@ fn run(c: &mut Command) -> io::Result<()> {
 fn main() -> io::Result<()> {
     let sim = env::args().nth(1).as_deref() == Some("sim");
     let isolated = sim && env::args().nth(2).as_deref() == Some("--isolated");
-    let test_id = "com.m4d135.FluxIPTV.RustTV.SuiteTest";
+    let test_id = if env::args().nth(3).as_deref() == Some("--media") {
+        "com.m4d135.FluxIPTV.RustTV.SuiteMedia"
+    } else {
+        "com.m4d135.FluxIPTV.RustTV.SuiteTest"
+    };
     let sdk = if sim { "appletvsimulator" } else { "appletvos" };
     let platform = if sim { "AppleTVSimulator" } else { "AppleTVOS" };
     let arch = if sim {
@@ -48,7 +52,7 @@ fn main() -> io::Result<()> {
         .env("TVOS_DEPLOYMENT_TARGET", "17.0")
         .env("CARGO_TARGET_DIR", &target)
         .args([
-            "rustc", "--bin", "dock-tv", "--locked", "-j", "3", "--target", arch,
+            "rustc", "--bin", "dock-tv", "--locked", "-j", "2", "--target", arch,
         ]);
     if !sim {
         cargo.arg("--release");
@@ -158,6 +162,7 @@ fn main() -> io::Result<()> {
         run(Command::new("ditto").current_dir(&out).args([
             "-c",
             "-k",
+            "--norsrc",
             "--keepParent",
             "Payload",
             "Dock-IPTV-Rust-tvOS.ipa",

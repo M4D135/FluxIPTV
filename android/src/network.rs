@@ -288,3 +288,40 @@ pub fn permit(
 pub fn episodes(source: &Source, item: &dock_core::Item) -> Result<Vec<dock_core::Item>, String> {
     dock_core::episodes_with(source, item, |url| Http::api(source, LIST)?.fetch(url))
 }
+
+/// Only swap Xtream's generated HLS endpoint. Never rewrite a provider's
+/// direct_source, a signed URL, a different origin, or an arbitrary playlist.
+pub fn transport_stream(src: &Source, it: &dock_core::Item) -> Option<String> {
+    let Source::Xtream {
+        server,
+        username,
+        password,
+    } = src
+    else {
+        return None;
+    };
+    if it.kind != dock_core::Kind::Live {
+        return None;
+    }
+    let id = it.id.rsplit_once(":live:")?.1;
+    if id.is_empty() || !id.bytes().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let mut url = http(server)?;
+    url.set_query(None);
+    url.set_fragment(None);
+    url.path_segments_mut().ok()?.pop_if_empty().extend(&[
+        "live",
+        username,
+        password,
+        &format!("{id}.m3u8"),
+    ]);
+    if url.as_str() != it.url {
+        return None;
+    }
+    url.path_segments_mut()
+        .ok()?
+        .pop()
+        .push(&format!("{id}.ts"));
+    Some(url.into())
+}

@@ -87,7 +87,7 @@ impl App {
             let Some(it) = self.browser.current() else {
                 return self.abort_preview(env);
             };
-            match network::permit(&mut self.permit, &it.url, self.source.as_ref()) {
+            match network::permit(&mut self.permit, &it.url, self.source.as_deref()) {
                 None => return Ok(()),
                 Some(false) => return self.abort_preview(env),
                 Some(true) => {}

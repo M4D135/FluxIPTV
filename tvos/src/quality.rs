@@ -142,3 +142,88 @@ pub fn software_candidate(width: f64, height: f64, hd: bool) -> bool {
 #[cfg(test)]
 #[path = "../tests/unit/quality.rs"]
 mod tests;
+
+/// Hardware on Apple TV HD can deliver late pictures continuously while
+/// the audio clock advances. Count late frames independently of outright loss.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Picture {
+    pub ms: u64,
+    pub position: u64,
+    pub audio: u64,
+    pub shown: u64,
+    pub late: u64,
+    pub dropped: u64,
+}
+#[derive(Default)]
+pub struct PictureWatch {
+    samples: std::collections::VecDeque<Picture>,
+    mismatches: u8,
+    next: u64,
+    corrections: u8,
+}
+impl PictureWatch {
+    pub fn interrupt(&mut self) {
+        self.samples.clear();
+        self.mismatches = 0;
+    }
+    fn correct(&mut self, now: u64) -> bool {
+        self.interrupt();
+        if self.corrections >= 2 || now < self.next {
+            return false;
+        }
+        self.corrections += 1;
+        self.next = now.saturating_add(60_000);
+        true
+    }
+    pub fn stamp(&mut self, now: u64, clock: f64, displayed: f64) -> bool {
+        if self.corrections >= 2
+            || now < self.next
+            || !clock.is_finite()
+            || !displayed.is_finite()
+            || (clock - displayed).abs() <= 1.5
+        {
+            self.mismatches = 0;
+            return false;
+        }
+        self.mismatches += 1;
+        self.mismatches >= 3 && self.correct(now)
+    }
+    pub fn observe(&mut self, p: Picture) -> bool {
+        if self.corrections >= 2
+            || p.ms < self.next
+            || p.position == 0
+            || p.audio == 0
+            || p.shown == 0
+        {
+            self.interrupt();
+            return false;
+        }
+        if self.samples.back().is_some_and(|q| {
+            p.ms <= q.ms
+                || p.ms - q.ms > 1500
+                || p.position < q.position
+                || p.position - q.position > 2000
+                || p.audio < q.audio
+                || p.shown < q.shown
+                || p.dropped < q.dropped
+                || p.late < q.late
+        }) {
+            self.interrupt();
+        }
+        self.samples.push_back(p);
+        while self.samples.get(1).is_some_and(|q| p.ms - q.ms >= 2000) {
+            self.samples.pop_front();
+        }
+        let first = self.samples[0];
+        if p.ms - first.ms < 2000 || p.position - first.position < 2000 || p.audio == first.audio {
+            return false;
+        }
+        let pictures = p.shown - first.shown;
+        let late = p.late - first.late;
+        let dropped = p.dropped - first.dropped;
+        (pictures == 0
+            || pictures < 20 && (late >= 6 || dropped >= 6)
+            || late >= 20 && late.saturating_mul(2) >= pictures && dropped >= 4)
+            && self.correct(p.ms)
+    }
+}

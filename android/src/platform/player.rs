@@ -38,6 +38,15 @@ impl App {
                 }
             }
         }
+        if self.house.current.settings.engine == Engine::Auto {
+            if let Some(ts) = self
+                .source
+                .as_ref()
+                .and_then(|src| network::transport_stream(src, &item))
+            {
+                self.alternatives.push(ts);
+            }
+        }
         let member = &mut self.house.current;
         let at = if resume && item.kind != Kind::Live {
             member.resume(&item.id).min(i32::MAX as u64) as i32
@@ -84,7 +93,7 @@ impl App {
         if self.closing.is_some() {
             return Ok(());
         }
-        match network::permit(&mut self.permit, &p.item.url, self.source.as_ref()) {
+        match network::permit(&mut self.permit, &p.item.url, self.source.as_deref()) {
             None => return Ok(()),
             Some(false) => {
                 self.note = "Adresse vidéo inaccessible ou privée en dehors du fournisseur.".into();
@@ -95,6 +104,12 @@ impl App {
         self.opening = false;
         p.paused = false;
         p.ready = false;
+        p.dvr = false;
+        p.progress = VideoProgress::default();
+        if p.item.kind == Kind::Live {
+            p.position = 0;
+            p.duration = 0;
+        }
         p.changed = Instant::now();
         p.show_until = p.changed + Duration::from_secs(5);
         self.landing.expect(p.position, p.changed);
@@ -296,6 +311,12 @@ impl App {
                 m.settings.skip
             )
         };
+        let detail = if live && p.dvr {
+            let delay = p.duration.saturating_sub(p.position);
+            format!("{detail}  •  ← → Différé   −{}    ⏩ Direct", clock(delay))
+        } else {
+            detail
+        };
         let diagnostics = if m.settings.diagnose {
             match self.sample{
        Some(s)=>format!("\nVLC   •   {} images   ·   {} perdues   ·   {} blocs audio   ·   {} recalages",s.frames,s.lost,s.audio,self.watch.resyncs),
@@ -366,6 +387,7 @@ impl App {
                     }
                 } else if paused != p.paused {
                     p.paused = paused;
+                    p.progress = VideoProgress::default();
                     p.changed = now;
                     self.watch
                         .interrupt(self.clock.elapsed().as_millis() as u64);
@@ -399,6 +421,17 @@ impl App {
                 if let Some(i) = adjacent(&self.browser, from, next, kind, kind == Kind::Live) {
                     self.recent_zap = Some((i, now + Duration::from_millis(220)));
                 }
+            }
+            90 if kind == Kind::Live && p.dvr => {
+                let delta = p
+                    .duration
+                    .saturating_sub(p.position)
+                    .saturating_sub(1000)
+                    .max(0);
+                self.seek(env, delta)?;
+            }
+            21 | 22 | 89 | 90 if kind == Kind::Live && !p.dvr => {
+                self.note = "Cette chaîne ne propose pas de différé. Info ouvre le guide.".into();
             }
             21 | 22 | 89 | 90 => {
                 let step = if matches!(key, 89 | 90) {
@@ -434,11 +467,12 @@ impl App {
             if !self.alternatives.is_empty() {
                 p.item.url = self.alternatives.remove(0);
             } else if self.house.current.settings.engine == Engine::Auto {
-                self.engine = if attempt == 1 {
-                    Engine::Software
-                } else {
-                    Engine::Android
-                };
+                self.engine =
+                    if attempt == 1 || (p.item.kind == Kind::Live && self.engine == Engine::Auto) {
+                        Engine::Software
+                    } else {
+                        Engine::Android
+                    };
             }
             self.note = format!("Reprise {attempt} sur 2   •   {}", self.engine.name());
         }
@@ -486,9 +520,18 @@ impl App {
                 player.settings(env, &self.house.current)?;
                 vlc::safe(&self.dir);
             }
+            p.dvr = live && sample.seekable && sample.duration > 1000;
             self.sample = Some(sample);
             if !p.paused && self.house.current.settings.auto_sync {
                 action = self.watch.read(sample);
+                let video = sample.frames > 0
+                    || (sample.playing
+                        && (sample.audio > 0 || sample.lost > 0)
+                        && player.has_video(env)?);
+                if p.progress.observe(sample, video, &mut p.retries) && (live || sample.frames == 0)
+                {
+                    action = Action::Reopen;
+                }
             }
             ended = state == 6
                 && p.ready

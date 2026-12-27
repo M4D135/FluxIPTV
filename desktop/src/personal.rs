@@ -178,6 +178,8 @@ pub struct Home {
     pub remote: bool,
     pub accents: BTreeMap<usize, [u8; 3]>,
     pub cache: u32,
+    pub detail: bool,
+    pub live_history: crate::live::Mode,
     pub selection: usize,
     pub shade: crate::backdrop::Shade,
     pub back_mode: usize,

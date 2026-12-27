@@ -1,0 +1,172 @@
+use super::*;
+fn file() -> File {
+    let p = std::env::temp_dir().join(format!(
+        "tvos-ring-{}-{:?}",
+        std::process::id(),
+        std::thread::current().id()
+    ));
+    let file = std::fs::OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .read(true)
+        .open(&p)
+        .unwrap();
+    std::fs::remove_file(p).unwrap();
+    file
+}
+#[test]
+fn old_bytes_roll_over_on_disk_recent_bytes_stay_in_memory() {
+    let mut store = Reserve::new(Some(file()), 2, false);
+    store.hot_limit = BLOCK;
+    for n in 0..5 {
+        store.append(&vec![n; BLOCK]);
+    }
+    store.append(&[0; PACKET - 1]);
+    assert_eq!(store.floor, 2 * BLOCK as u64);
+    assert_eq!(store.start, 4 * BLOCK as u64);
+    let mut pos = Cursor::first();
+    let mut data = [0; 512];
+    assert!(store.read(&mut pos, &mut data).is_err());
+    pos.offset = store.floor;
+    for n in 2..5 {
+        for _ in 0..BLOCK / 512 {
+            assert_eq!(store.read(&mut pos, &mut data).unwrap(), 512);
+            assert!(data.iter().all(|v| *v == n));
+        }
+    }
+    assert_eq!(store.read(&mut pos, &mut data).unwrap(), 0);
+}
+#[test]
+fn invalid_transport_never_announces_a_seek() {
+    let mut store = Reserve::new(None, 64, false);
+    for n in 0..=255 {
+        let mut bytes = [0x47; 188];
+        bytes[4] = n;
+        store.append(&bytes);
+    }
+    assert_eq!(store.extent(), None);
+    assert!(store.cursor(30.).is_none());
+}
+#[test]
+fn fragmented_transport_seeks_at_video_access_points_only() {
+    let Some(path) = std::env::var_os("TV_TS_FILE") else {
+        // A self-contained minimal PAT, PMT and video PCR below run on all hosts.
+        let mut p = [0xff; 188];
+        p[..5].copy_from_slice(&[0x47, 0x40, 0, 0x10, 0]);
+        p[5..17].copy_from_slice(&[0, 0xb0, 13, 0, 1, 0xc1, 0, 0, 0, 1, 0xf0, 0]);
+        let mut stream = p.to_vec();
+        p[1] = 0x50;
+        p[5..22].copy_from_slice(&[
+            2, 0xb0, 18, 0, 1, 0xc1, 0, 0, 0xe1, 0, 0xf0, 0, 0x1b, 0xe1, 0, 0xf0, 0,
+        ]);
+        stream.extend_from_slice(&p);
+        p[..6].copy_from_slice(&[0x47, 0x41, 0, 0x30, 7, 0x50]);
+        for n in 0..36u32 {
+            p[6..10].copy_from_slice(&(n * 45000).to_be_bytes());
+            p[10] = 0;
+            stream.extend_from_slice(&p);
+        }
+        validate(&stream);
+        return;
+    };
+    validate(&std::fs::read(path).unwrap());
+}
+fn validate(bytes: &[u8]) {
+    let mut store = Reserve::new(None, 64, false);
+    for part in bytes.chunks(211) {
+        store.append(part);
+    }
+    let extent = store.extent().unwrap();
+    assert!(extent.duration() > 30.);
+    let mut cursor = store.cursor(17.4).unwrap();
+    assert!(cursor.time <= 17.4 && cursor.time >= 14.);
+    let mut prefix = [0; PACKET * 2];
+    assert_eq!(store.read(&mut cursor, &mut prefix).unwrap(), 2 * PACKET);
+    assert_eq!(prefix[0], 0x47);
+    assert_eq!(pid(&prefix[1..]), 0);
+    assert_eq!(Some(pid(&prefix[PACKET + 1..])), store.index.table);
+    let mut p = [0; 188];
+    assert_eq!(store.read(&mut cursor, &mut p).unwrap(), 188);
+    assert_eq!(Some(pid(&p[1..])), store.index.video);
+    assert_ne!(p[5] & 0x40, 0);
+}
+
+#[test]
+fn fragmented_programme_tables_require_unbroken_packet_counters() {
+    let mut index = Index {
+        table: Some(4096),
+        ..Default::default()
+    };
+    let pmt = [
+        2, 0xb0, 18, 0, 1, 0xc1, 0, 0, 0xe1, 0, 0xf0, 0, 0x1b, 0xe1, 0, 0xf0, 0, 0, 0, 0, 0,
+    ];
+    let mut packet = [0u8; 188];
+    packet[1] = 0x50;
+    packet[3] = 0x1f;
+    let mut first = vec![0];
+    first.extend_from_slice(&pmt[..9]);
+    index.psi(&packet, 4096, &first);
+    packet[1] = 0x10;
+    packet[3] = 0x11;
+    index.psi(&packet, 4096, &pmt[9..]);
+    assert!(index.video.is_none());
+    packet[1] = 0x50;
+    packet[3] = 0x1f;
+    index.psi(&packet, 4096, &first);
+    packet[1] = 0x10;
+    packet[3] = 0x10;
+    index.psi(&packet, 4096, &pmt[9..]);
+    assert_eq!(index.video, Some(256));
+    assert_eq!(index.pmt.len(), 2 * PACKET);
+}
+
+fn video_index() -> Index {
+    Index {
+        pat: vec![1; PACKET],
+        pmt: vec![2; PACKET],
+        video: Some(256),
+        clock: Some(256),
+        ..Default::default()
+    }
+}
+fn video_packet(ticks: u64) -> [u8; PACKET] {
+    let mut packet = [0; PACKET];
+    packet[..6].copy_from_slice(&[0x47, 0x41, 0, 0x30, 7, 0x50]);
+    packet[6..10].copy_from_slice(&((ticks >> 1) as u32).to_be_bytes());
+    packet[10] = (ticks as u8 & 1) << 7;
+    packet
+}
+#[test]
+fn pcr_wrap_keeps_history_but_signalled_and_unsignalled_cuts_reset_it() {
+    let mut index = video_index();
+    index.packet(&video_packet((1 << 33) - 45001), 0);
+    index.packet(&video_packet(44999), 188);
+    assert_eq!(index.elapsed, 1.);
+    assert_eq!(index.points.len(), 2);
+    index.packet(&video_packet(44900), 376);
+    index.packet(&video_packet(134999), 564);
+    assert_eq!(index.elapsed, 2.);
+    assert_eq!(index.points.len(), 3);
+    index.packet(&video_packet(0), 752);
+    assert_eq!(index.points.len(), 1);
+    assert_eq!(index.points[0].offset, 752);
+    let mut cut = video_packet(90000);
+    cut[5] |= 0x80;
+    index.packet(&cut, 940);
+    assert_eq!(index.points.len(), 1);
+    assert_eq!(index.points[0].offset, 940);
+}
+
+#[test]
+fn long_programme_tables_cannot_exhaust_memory_when_unlimited() {
+    let mut index = video_index();
+    index.pmt = vec![2; PACKET * 32];
+    for i in 0..4000 {
+        index.packet(&video_packet(i * 90000), i * 188);
+    }
+    assert!(index.index_size <= INDEX_LIMIT);
+    assert!(index.points.front().unwrap().offset > 0);
+    assert_eq!(index.points.back().unwrap().offset, 3999 * 188);
+    index.reset_points();
+    assert_eq!(index.index_size, 0);
+}

@@ -1,0 +1,303 @@
+//! One ephemeral network task per live MPEG-TS channel. Changing position
+//! replaces only the reader and VLC decoder, never opens a second connection.
+use super::*;
+use dock_tv::transport::{Cursor, Reserve};
+use std::collections::HashMap;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Condvar, LazyLock, Mutex, Once, Weak,
+};
+use std::time::Duration;
+#[link(name = "CoreFoundation", kind = "framework")]
+extern "C" {
+    fn CFStreamCreateBoundPair(a: Obj, reader: *mut Obj, writer: *mut Obj, size: isize);
+    fn CFReadStreamClose(stream: Obj);
+    fn CFWriteStreamOpen(stream: Obj) -> bool;
+    fn CFWriteStreamWrite(stream: Obj, bytes: *const u8, size: isize) -> isize;
+    fn CFWriteStreamClose(stream: Obj);
+    fn CFRelease(obj: Obj);
+}
+extern "C" {
+    fn objc_setAssociatedObject(object: Obj, key: *const u8, value: Obj, policy: usize);
+}
+struct Shared {
+    store: Mutex<Reserve>,
+    wake: Condvar,
+}
+impl Shared {
+    fn append(&self, data: &[u8]) {
+        let mut store = self.store.lock().unwrap();
+        if !store.done {
+            store.append(data);
+            self.wake.notify_all();
+        }
+    }
+    fn end(&self) {
+        self.store.lock().unwrap().done = true;
+        self.wake.notify_all();
+    }
+}
+static SESSIONS: LazyLock<Mutex<HashMap<usize, Weak<Shared>>>> = LazyLock::new(Default::default);
+fn session(key: Obj) -> Option<Arc<Shared>> {
+    SESSIONS
+        .lock()
+        .unwrap()
+        .get(&(key as usize))
+        .and_then(Weak::upgrade)
+}
+extern "C" fn chunk(observer: Obj, _: Obj, _: Obj, _: Obj, data: Obj) {
+    if let Some(state) = session(observer) {
+        let n = send!(data,"length";usize);
+        let bytes = send!(data,"bytes";*const u8);
+        if !bytes.is_null() && n > 0 {
+            state.append(unsafe { std::slice::from_raw_parts(bytes, n) });
+        }
+    }
+}
+extern "C" fn complete(observer: Obj, _: Obj, _: Obj, _: Obj, _: Obj) {
+    if let Some(state) = session(observer) {
+        state.end();
+    }
+}
+fn spool() -> (Option<std::fs::File>, u64) {
+    use std::os::unix::fs::OpenOptionsExt;
+    let tmp = std::env::temp_dir();
+    let fm = o!(class("NSFileManager"), "defaultManager");
+    let fs =
+        o!(fm,"attributesOfFileSystemForPath:error:",Obj=>string(&tmp.to_string_lossy()),Obj=>NIL);
+    let bytes = send!(o!(fs,"objectForKey:",Obj=>string("NSFileSystemFreeSize")),"unsignedLongLongValue";u64);
+    let cap = (bytes >> 20).saturating_sub(512).min(1024);
+    if cap < 16 {
+        return (None, 0);
+    }
+    // The unlink happens before writing any provider data.
+    let path = tmp.join(format!("dock-tv-{}.part", std::process::id()));
+    let file = std::fs::OpenOptions::new()
+        .create_new(true)
+        .mode(0o600)
+        .read(true)
+        .write(true)
+        .open(&path)
+        .ok()
+        .filter(|_| std::fs::remove_file(path).is_ok());
+    (file, cap)
+}
+struct Input {
+    reader: Obj,
+    stopped: Arc<AtomicBool>,
+}
+impl Input {
+    fn open(owner: Arc<Shared>, mut cursor: Cursor) -> Option<Self> {
+        let mut reader = NIL;
+        let mut writer = NIL;
+        unsafe {
+            CFStreamCreateBoundPair(NIL, &mut reader, &mut writer, 128 * 1024);
+        }
+        if reader.is_null() || writer.is_null() {
+            return None;
+        }
+        let stopped = Arc::new(AtomicBool::new(false));
+        let abort = stopped.clone();
+        let writer = writer as usize;
+        std::thread::spawn(move || unsafe {
+            let pool = objc_autoreleasePoolPush();
+            let stream = writer as Obj;
+            let mut chunk = vec![0; 64 * 1024];
+            if CFWriteStreamOpen(stream) {
+                'pump: while !abort.load(Ordering::Acquire) {
+                    let store = owner.store.lock().unwrap();
+                    let Ok(count) = store.read(&mut cursor, &mut chunk) else {
+                        break;
+                    };
+                    if count == 0 {
+                        if store.done {
+                            break;
+                        }
+                        drop(owner.wake.wait_timeout(store, Duration::from_millis(100)));
+                        continue;
+                    }
+                    drop(store);
+                    let mut pos = 0;
+                    while pos < count && !abort.load(Ordering::Acquire) {
+                        let n = CFWriteStreamWrite(
+                            stream,
+                            chunk[pos..].as_ptr(),
+                            (count - pos) as isize,
+                        );
+                        if n <= 0 {
+                            break 'pump;
+                        }
+                        pos += n as usize;
+                    }
+                }
+            }
+            CFWriteStreamClose(stream);
+            CFRelease(stream);
+            objc_autoreleasePoolPop(pool);
+        });
+        Some(Self { reader, stopped })
+    }
+}
+impl Drop for Input {
+    fn drop(&mut self) {
+        self.stopped.store(true, Ordering::Release);
+        // The VLC input may still be inside a blocking read. Never wait
+        // for its callback on the UIKit thread while retiring the decoder.
+        let reader = self.reader as usize;
+        std::thread::spawn(move || unsafe {
+            let pool = objc_autoreleasePoolPush();
+            CFReadStreamClose(reader as Obj);
+            CFRelease(reader as Obj);
+            objc_autoreleasePoolPop(pool);
+        });
+    }
+}
+pub struct Transport {
+    shared: Arc<Shared>,
+    session: Obj,
+    observer: Obj,
+    input: Option<Input>,
+    start: f64,
+    epoch: Option<f64>,
+    pub options: Options,
+    pub pause_when_ready: bool,
+    pub url: String,
+}
+impl Transport {
+    pub fn start(raw: &str, url: Obj, s: &Options) -> Option<Self> {
+        let local = cfg!(target_abi = "sim") && arg("--test-transport");
+        if !local
+            && !raw
+                .split(['?', '#'])
+                .next()?
+                .to_ascii_lowercase()
+                .ends_with(".ts")
+        {
+            return None;
+        }
+        static INSTALL: Once = Once::new();
+        INSTALL.call_once(|| {
+            register(
+                "NSObject",
+                "DockTransport",
+                "NSURLSessionDataDelegate",
+                &[
+                    (
+                        "URLSession:dataTask:didReceiveData:",
+                        chunk as *const (),
+                        "v@:@@@",
+                    ),
+                    (
+                        "URLSession:task:didCompleteWithError:",
+                        complete as *const (),
+                        "v@:@@@",
+                    ),
+                ],
+            );
+        });
+        let (file, cap) = spool();
+        let shared = Arc::new(Shared {
+            store: Mutex::new(Reserve::new(file, cap, s.unlimited_live)),
+            wake: Condvar::new(),
+        });
+        let mut observer = NIL;
+        let mut network = NIL;
+        if local {
+            let path = rust_string(o!(resource("test", "ts"), "path"));
+            let bytes = std::fs::read(path).ok()?;
+            let weak = Arc::downgrade(&shared);
+            std::thread::spawn(move || {
+                let mut start = 0;
+                for i in (188..bytes.len()).step_by(188) {
+                    if bytes[i] == 0x47 && bytes[i + 1] & 0x1f == 0 && bytes[i + 2] == 17 {
+                        if let Some(state) = weak.upgrade() {
+                            state.append(&bytes[start..i]);
+                        } else {
+                            return;
+                        }
+                        start = i;
+                        std::thread::sleep(Duration::from_secs(2));
+                    }
+                }
+                if let Some(state) = weak.upgrade() {
+                    state.append(&bytes[start..]);
+                    state.end();
+                }
+            });
+        } else {
+            observer = o!(class("DockTransport"), "new");
+            SESSIONS
+                .lock()
+                .unwrap()
+                .insert(observer as usize, Arc::downgrade(&shared));
+            let config = o!(
+                class("NSURLSessionConfiguration"),
+                "ephemeralSessionConfiguration"
+            );
+            v!(config,"setTimeoutIntervalForRequest:",f64=>s.stall.clamp(5,90) as f64);
+            v!(config,"setURLCache:",Obj=>NIL);
+            v!(config,"setHTTPShouldSetCookies:",bool=>false);
+            network = o!(
+                o!(class("NSURLSession"),"sessionWithConfiguration:delegate:delegateQueue:",Obj=>config,Obj=>observer,Obj=>NIL),
+                "retain"
+            );
+            v!(o!(network,"dataTaskWithURL:",Obj=>url), "resume");
+        }
+        Some(Self {
+            shared,
+            session: network,
+            observer,
+            input: None,
+            start: 0.,
+            epoch: None,
+            options: s.clone(),
+            pause_when_ready: false,
+            url: raw.to_owned(),
+        })
+    }
+    pub fn media(&mut self, decoder: Obj, target: Option<f64>) -> Option<Obj> {
+        let cursor = match target {
+            Some(time) => self.shared.store.lock().unwrap().cursor(time)?,
+            None => Cursor::first(),
+        };
+        let start = cursor.time;
+        let input = Input::open(self.shared.clone(), cursor)?;
+        let media = o!(
+            o!(o!(class("VLCMedia"),"alloc"),"initWithStream:",Obj=>input.reader),
+            "autorelease"
+        );
+        if media.is_null() {
+            return None;
+        }
+        static RETAIN_READER: u8 = 0;
+        unsafe {
+            objc_setAssociatedObject(decoder, &RETAIN_READER, input.reader, 1);
+        }
+        v!(media,"addOption:",Obj=>string(":demux=ts"));
+        v!(media,"addOption:",Obj=>string(":no-sub-autodetect-file"));
+        self.start = start;
+        self.epoch = None;
+        self.input = Some(input);
+
+        Some(media)
+    }
+    pub fn update(&mut self, current: f64, playing: bool, window: &mut live::Window) -> f64 {
+        if let Ok(store) = self.shared.store.try_lock() {
+            window.range = store.extent().unwrap_or_default();
+        }
+        if playing && self.epoch.is_none() {
+            self.epoch = Some(current);
+        }
+        self.start + (current - self.epoch.unwrap_or(current)).max(0.)
+    }
+}
+impl Drop for Transport {
+    fn drop(&mut self) {
+        SESSIONS.lock().unwrap().remove(&(self.observer as usize));
+        v!(self.session, "invalidateAndCancel");
+        v!(self.session, "release");
+        v!(self.observer, "release");
+        self.shared.end();
+        self.input = None;
+    }
+}

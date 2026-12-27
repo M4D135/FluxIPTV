@@ -159,7 +159,7 @@ pub struct Desk {
     pub guide_search: String,
     pub guide_url: String,
     pub channel_bar: bool,
-    pub zap: String,
+    pub channels: player_ui::Channels,
     pub muted: Option<u32>,
     pub stay: Option<Instant>,
     pub pointer: Option<egui::Pos2>,
@@ -890,6 +890,17 @@ impl Dock {
                     }
                     let moved = ui.input(|i| i.pointer.hover_pos()) != self.desk.last_pointer;
                     self.desk.last_pointer = ui.input(|i| i.pointer.hover_pos());
+                    let pointer = self
+                        .desk
+                        .last_pointer
+                        .filter(|p| region.contains(*p))
+                        .map(|p| {
+                            let offset = if vertical { p.y - top.y } else { p.x - top.x };
+                            (offset / width - 0.5).clamp(0., count.saturating_sub(1) as f32)
+                        });
+                    let lens = self.desk.lens_preview.or(pointer).or_else(|| {
+                        (self.desk.bar && self.desk.keys).then_some(self.desk.focus as f32)
+                    });
                     let mut slots = vec![];
                     for (i, dest) in self.desk.home.order.iter().copied().enumerate() {
                         let (r, resp) = ui.allocate_exact_size(
@@ -919,8 +930,7 @@ impl Dock {
                                 slots.push((from, i))
                             }
                         }
-                        let hover = resp.hovered()
-                            || (self.desk.bar && self.desk.focus == i && self.desk.keys);
+                        let hover = resp.hovered() || lens.is_some_and(|v| v.round() as usize == i);
                         let color = self
                             .desk
                             .home
@@ -929,16 +939,12 @@ impl Dock {
                             .map(|[r, g, b]| Color::from_rgb(*r, *g, *b))
                             .unwrap_or_else(|| chrome::color(dest));
                         let boost = [0.0, 0.36, 0.558, 0.756, 0.9][self.desk.home.zoom.min(4)];
-                        let scale = if hover {
-                            1. + boost
-                        } else if self.desk.bar
-                            && self.desk.keys
-                            && i.abs_diff(self.desk.focus) == 1
-                        {
-                            1. + boost * 0.53
-                        } else {
-                            1.
-                        };
+                        let scale = 1.
+                            + boost
+                                * lens.map_or(0., |v| {
+                                    let distance = (i as f32 - v).abs().min(2.2);
+                                    0.5 + 0.5 * (distance * std::f32::consts::PI / 2.2).cos()
+                                });
                         let len = if hero { 96. * k } else { 50. * k };
                         let offset = if hero {
                             (23. + (scale - 1.) * 47.) * k
@@ -1138,6 +1144,7 @@ impl Dock {
     }
     pub fn demo(&mut self, ctx: &Context) {
         let Ok(url) = fixture() else { return };
+        let theatre = multitrack::fixture().unwrap_or_else(|_| url.clone());
         let mut items = Vec::new();
         for n in 0..24 {
             let title = [
@@ -1160,7 +1167,7 @@ impl Dock {
                 id: format!("demo-live-{n}"),
                 title: format!("{} {}", title, n + 1),
                 group: group.into(),
-                url: url.clone(),
+                url: if n == 0 { theatre.clone() } else { url.clone() },
                 logo: format!("demo-tv-{n}"),
                 kind: Kind::Live,
                 ..Default::default()
@@ -1181,7 +1188,7 @@ impl Dock {
             "Le grand départ",
         ];
         for (n, title) in movies.iter().enumerate() {
-            items.push(Item{id:format!("demo-movie-{n}"),title:title.to_string(),group:if n%2==0{"Cinéma · Aventure"}else{"Cinéma · Classiques"}.into(),kind:Kind::Movie,url:url.clone(),logo:format!("demo-film-{n}"),description:"Une équipe rejoint un observatoire isolé pour une dernière nuit sous les étoiles. Les souvenirs des voyageurs se croisent et font naître une nouvelle aventure. Le synopsis reste lisible à distance dans cette fiche plein écran.".into(),..Default::default()});
+            items.push(Item{id:format!("demo-movie-{n}"),title:title.to_string(),group:if n%2==0{"Cinéma · Aventure"}else{"Cinéma · Classiques"}.into(),kind:Kind::Movie,url:if n==0 {theatre.clone()}else{url.clone()},logo:format!("demo-film-{n}"),description:"Une équipe rejoint un observatoire isolé pour une dernière nuit sous les étoiles. Les souvenirs des voyageurs se croisent et font naître une nouvelle aventure. Le synopsis reste lisible à distance dans cette fiche plein écran.".into(),..Default::default()});
         }
         items.push(Item {
             id: "demo-series".into(),
@@ -1194,6 +1201,41 @@ impl Dock {
                 .into(),
             ..Default::default()
         });
+        // The large, multilingual catalogue from CatalogUISmoke.swift. Only
+        // generated in the explicit visual test, never in the user's library.
+        if self.desk.preview_path.is_some() && std::env::args().nth(4).as_deref() == Some("pages") {
+            let groups = [
+                "FR - LES DERNIERS AJOUTS",
+                "FR - HORREUR",
+                "FR - DRAME",
+                "FR - ACTION",
+                "FR - COMÉDIE",
+                "FR - THRILLER",
+                "EN - ACTION",
+                "EN - DRAMA",
+                "EN - HORROR",
+                "ES - ACCIÓN",
+                "ES - DRAMA",
+                "IT - AZIONE",
+            ];
+            for i in movies.len()..58_093 {
+                let group = groups[i % groups.len()];
+                items.push(Item {
+                    kind: Kind::Movie,
+                    id: format!("demo-movie-{i}"),
+                    group: group.into(),
+                    title: format!(
+                        "{} - {} {} ({})",
+                        &group[..2],
+                        movies[i % movies.len()],
+                        i / movies.len() + 1,
+                        1990 + i % 37
+                    ),
+                    description: "Un film local de démonstration, sans adresse de flux.".into(),
+                    ..Default::default()
+                });
+            }
+        }
         self.desk.remember = false;
         self.import = Some(task(ctx, move || {
             Ok((

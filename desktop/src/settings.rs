@@ -188,6 +188,17 @@ impl Dock {
                             9=>{
                                 ui.add(egui::Slider::new(&mut self.desk.home.cache,0..=12000).step_by(250.).suffix(" ms").text("Tampon réseau"));
                                 ui.label("0 pour le choix automatique. Le changement s’applique au prochain flux.");
+                                ui.separator();
+                                let h=&mut self.desk.home;
+                                let en=h.english;
+                                ui.heading(if en {"Live TV rewind"}else{"Différé du direct"});
+                                ui.horizontal_wrapped(|ui|{
+                                    use crate::live::Mode;
+                                    for (level,fr,label) in [(Mode::Off,"Désactivé","Off"),(Mode::QuarterHour,"15 minutes","15 minutes"),(Mode::Extended,"Réserve étendue","Extended buffer")]{
+                                        persist|=ui.selectable_value(&mut h.live_history,level,if en{label}else{fr}).changed();
+                                    }
+                                });
+                                ui.label(if en {"HTTP MPEG-TS only. Up to 188 MiB in memory, or 376 MiB in extended mode. The buffer clears when you switch channels."}else{"Pour les chaînes HTTP au format .ts. La réserve en mémoire est limitée à 188 Mio ou 376 Mio en mode étendu. Changer de chaîne l’efface."});
                             }
                             10=>{
                                 ui.add(egui::Slider::new(&mut self.lib.volume,0..=100).text("Volume"));
@@ -236,6 +247,13 @@ impl Dock {
         ui.checkbox(
             &mut self.lib.enhance,
             "Contraste renforcé en basse définition",
+        );
+        ui.checkbox(
+            &mut self.desk.home.detail,
+            "Netteté douce en basse définition",
+        )
+        .on_hover_text(
+            "Films et séries uniquement. Suspension en cas de ralentissement ou de recalage.",
         );
         ui.add(egui::Slider::new(&mut self.lib.volume, 0..=100).text("Volume"));
         ui.add(

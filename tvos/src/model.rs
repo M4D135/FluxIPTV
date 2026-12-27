@@ -2,7 +2,10 @@
 pub mod backup;
 pub mod case_model;
 pub mod catalog_cache;
+pub mod live;
 pub mod quality;
+pub mod sleep;
+pub mod transport;
 use dock_core::{Catalog, Item, Kind};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -149,6 +152,7 @@ pub struct Options {
     pub overscan: usize,
     pub play_key: usize,
     pub live_format: usize,
+    pub unlimited_live: bool,
     pub captions: bool,
     pub audio: usize,
     pub subtitles: usize,
@@ -201,6 +205,7 @@ impl Default for Options {
             overscan: 0,
             play_key: 0,
             live_format: 0,
+            unlimited_live: false,
             captions: true,
             audio: 0,
             subtitles: 0,

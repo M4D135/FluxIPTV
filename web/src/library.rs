@@ -363,7 +363,28 @@ impl App {
                     &pref.delay.to_string(),
                 );
                 append(&display,"small",&tr("Seule la chaîne sélectionnée est ouverte, puis la connexion se ferme dès que vous quittez la vignette."));
-                checkbox(&display, "opt-fluid", "Mode fluide", pref.fluid);
+                let fluid = device::name(&pref) == "fluid";
+                dropdown(
+                    &display,
+                    "opt-graphics",
+                    "Préréglage graphique",
+                    &[
+                        ("auto", "Automatique"),
+                        ("fluid", "Fluide"),
+                        ("balanced", "Équilibré"),
+                        ("quality", "Qualité"),
+                    ],
+                    if pref.fluid { "fluid" } else { &pref.graphics },
+                );
+                checkbox(
+                    &display,
+                    "opt-glass",
+                    "Transparence et flou",
+                    pref.glass && !fluid,
+                );
+                if !fluid && (!pref.glass || access.reduce_motion) {
+                    append(&display, "small", &tr("Réglages personnalisés"));
+                }
                 checkbox(
                     &display,
                     "opt-logos",
@@ -868,7 +889,17 @@ impl App {
             "opt-volume" => pref.volume = s.parse::<u8>().unwrap_or(80).min(100),
             "opt-wall" => pref.backdrop = s,
             "opt-device" => pref.device = s,
-            "opt-fluid" => pref.fluid = checked,
+            "opt-graphics" => {
+                let fluid = device::apply(pref, &s);
+                self.family.me_mut().preferences.reduce_motion = fluid;
+            }
+            "opt-glass" => {
+                if checked && device::name(pref) == "fluid" {
+                    pref.fluid = false;
+                    pref.graphics = "balanced".into();
+                }
+                pref.glass = checked;
+            }
             "opt-dock" => pref.dock_visible = checked,
             "opt-frequency" if admin => pref.frequency = s,
             "opt-open" if admin => pref.auto_open = checked,
@@ -895,7 +926,13 @@ impl App {
                     s.parse::<f32>().unwrap_or(1.).clamp(1., 1.6)
             }
             "opt-contrast" => self.family.me_mut().preferences.high_contrast = checked,
-            "opt-motion" => self.family.me_mut().preferences.reduce_motion = checked,
+            "opt-motion" => {
+                if !checked && device::name(pref) == "fluid" {
+                    pref.fluid = false;
+                    pref.graphics = "balanced".into();
+                }
+                self.family.me_mut().preferences.reduce_motion = checked;
+            }
             "opt-spoilers" => self.family.me_mut().preferences.hide_spoilers = checked,
             "opt-time" => {
                 self.family.me_mut().preferences.available_minutes =
@@ -932,7 +969,10 @@ impl App {
         }
         self.save();
         self.apply_style();
-        if matches!(id, "opt-lang" | "opt-device") {
+        if matches!(
+            id,
+            "opt-lang" | "opt-device" | "opt-glass" | "opt-motion" | "opt-graphics"
+        ) {
             self.settings()
         }
         self.draw_detail()

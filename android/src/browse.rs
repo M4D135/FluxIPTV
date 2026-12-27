@@ -108,6 +108,7 @@ pub struct Browser {
     pub filter: usize,
     pub query: String,
     pub episodes: bool,
+    pub sidebar: std::cell::RefCell<Option<crate::scene::Sidebar>>,
 }
 
 impl Browser {
@@ -123,6 +124,7 @@ impl Browser {
     }
 
     pub fn refresh(&mut self, library: &Library) {
+        self.sidebar.take();
         let kind = match self.filter {
             1 => Some(Kind::Live),
             2 => Some(Kind::Movie),
@@ -187,6 +189,8 @@ pub struct Play {
     pub show_until: Instant,
     pub changed: Instant,
     pub ready: bool,
+    pub dvr: bool,
+    pub progress: VideoProgress,
 }
 
 impl Play {
@@ -201,16 +205,19 @@ impl Play {
             show_until: now + Duration::from_secs(4),
             changed: now,
             ready: false,
+            dvr: false,
+            progress: VideoProgress::default(),
         }
     }
     pub fn seek(&mut self, delta: i32, now: Instant) -> Option<i32> {
-        if self.item.kind == Kind::Live || self.duration <= 0 {
+        if (self.item.kind == Kind::Live && !self.dvr) || self.duration <= 0 {
             return None;
         }
         self.position = self
             .position
             .saturating_add(delta)
             .clamp(0, self.duration.saturating_sub(1));
+        self.progress = VideoProgress::default();
         self.changed = now;
         self.show_until = now + Duration::from_secs(3);
         Some(self.position)
@@ -235,6 +242,7 @@ impl Play {
             }
         }
         if !playing
+            && self.item.kind != Kind::Live
             && self.ready
             && self.duration > 0
             && self.duration.saturating_sub(self.position) <= 1400
@@ -581,4 +589,100 @@ pub fn document(data: &[u8]) -> Result<String, String> {
         return Err("Choisissez une liste au format M3U.".into());
     }
     Ok(raw.into())
+}
+
+/// Some live streams have no progressing playback clock. Watch the rendered
+/// frames directly, including the case where video never produces frame one.
+/// Radio stations and unavailable statistics must not trigger a restart.
+#[derive(Default)]
+pub struct VideoProgress {
+    previous: Option<dock_playback::Sample>,
+    since: Option<dock_playback::Sample>,
+    stable: Option<u64>,
+}
+impl VideoProgress {
+    pub fn observe(&mut self, s: dock_playback::Sample, video: bool, retries: &mut u8) -> bool {
+        let Some(last) = self.previous.replace(s) else {
+            return false;
+        };
+        if !s.playing
+            || !last.playing
+            || !video
+            || s.clock <= last.clock
+            || s.clock - last.clock > 2000
+            || s.frames < last.frames
+            || s.audio < last.audio
+            || s.lost < last.lost
+            || s.position.abs_diff(last.position) > 3000
+        {
+            self.since = None;
+            self.stable = None;
+            return false;
+        }
+        if s.frames > last.frames {
+            self.since = None;
+            if s.clock - *self.stable.get_or_insert(last.clock) >= 30000 {
+                *retries = 0;
+            }
+            return false;
+        }
+        self.stable = None;
+        let first = *self.since.get_or_insert(last);
+        let stalled =
+            s.clock - first.clock >= 8000 && (s.audio > first.audio || s.lost > first.lost);
+        if stalled {
+            *self = Self::default();
+        }
+        stalled
+    }
+}
+
+pub fn season(item: &Item) -> String {
+    let parts = item.title.split_whitespace().next().unwrap_or_default();
+    let raw = parts
+        .strip_prefix('S')
+        .or_else(|| parts.strip_prefix('s'))
+        .unwrap_or("");
+    let v: String = raw.chars().take_while(|c| c.is_ascii_digit()).collect();
+    if v.is_empty() {
+        item.group.clone()
+    } else {
+        format!("Saison {v}")
+    }
+}
+
+impl Browser {
+    // Keep provider episode order even for specials and non-numeric seasons.
+    pub fn change_season(&mut self, forward: bool) {
+        let Some(i) = self.matches.get(self.selected).copied() else {
+            return;
+        };
+        let all = &self.catalog.items;
+        if !self.episodes || all[i].kind != Kind::Episode {
+            return;
+        }
+        let current = season(&all[i]);
+        let target = if forward {
+            ((i + 1)..all.len()).find(|&j| season(&all[j]) != current)
+        } else {
+            (0..i).rev().find(|&j| season(&all[j]) != current).map(|j| {
+                let label = season(&all[j]);
+                (0..j)
+                    .rev()
+                    .find(|&k| season(&all[k]) != label)
+                    .map_or(0, |k| k + 1)
+            })
+        };
+        if let Some(index) = target {
+            if self.matches.len() == all.len() {
+                self.selected = index;
+            } else {
+                let name = season(&all[index]);
+                self.matches = (0..all.len())
+                    .filter(|&j| season(&all[j]) == name)
+                    .collect();
+                self.selected = 0;
+            }
+        }
+    }
 }

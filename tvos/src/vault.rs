@@ -26,7 +26,11 @@ fn query(key: &str) -> Obj {
         let service = "com.m4d135.FluxIPTV.RustTV";
         #[cfg(target_abi = "sim")]
         let service = if super::arg("--test-cache-session") {
-            "com.m4d135.FluxIPTV.RustTV.SuiteTest.catalog"
+            if isolated_bundle().ends_with(".SuiteMedia") {
+                "com.m4d135.FluxIPTV.RustTV.SuiteMedia.catalog"
+            } else {
+                "com.m4d135.FluxIPTV.RustTV.SuiteTest.catalog"
+            }
         } else {
             service
         };
@@ -303,12 +307,18 @@ pub fn store(key: &str, s: &str) -> bool {
     true
 }
 #[cfg(target_abi = "sim")]
-pub fn check_backups(app: &mut super::Tv) {
+pub fn isolated_bundle() -> String {
     let bundle = o!(class("NSBundle"), "mainBundle");
-    assert_eq!(
-        rust_string(o!(bundle, "bundleIdentifier")),
-        "com.m4d135.FluxIPTV.RustTV.SuiteTest"
-    );
+    let id = rust_string(o!(bundle, "bundleIdentifier"));
+    assert!(matches!(
+        id.as_str(),
+        "com.m4d135.FluxIPTV.RustTV.SuiteTest" | "com.m4d135.FluxIPTV.RustTV.SuiteMedia"
+    ));
+    id
+}
+#[cfg(target_abi = "sim")]
+pub fn check_backups(app: &mut super::Tv) {
+    isolated_bundle();
     let id = app.index.keys[0].clone();
     if super::arg("--seed") {
         app.library.settings.liquid_glass = true;

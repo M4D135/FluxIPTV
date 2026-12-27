@@ -74,6 +74,7 @@ pub fn reconnect(attempt: usize, live: bool) -> Option<i64> {
     (live || attempt < 6).then(|| times[attempt.min(6)])
 }
 struct EngineHandle {
+    status: Rc<Cell<u16>>,
     obj: JsValue,
     _on_error: Closure<dyn Fn(JsValue, JsValue)>,
 }
@@ -118,6 +119,15 @@ fn bind(
             }
             put(&config, "maxMaxBufferLength", seconds.max(60));
             put(&config, "lowLatencyMode", false);
+            if live {
+                put(&config, "nudgeMaxRetry", 5);
+                put(
+                    &config,
+                    "liveSyncDurationCount",
+                    if seconds >= 5 { 4 } else { 3 },
+                );
+                put(&config, "maxBufferHole", 0.5);
+            }
             let obj =
                 Reflect::construct(&api.clone().dyn_into::<Function>()?, &Array::of1(&config))?;
             (obj, get(&get(&api, "Events"), "ERROR"))
@@ -136,12 +146,19 @@ fn bind(
             (obj, get(&get(&api, "Events"), "ERROR"))
         }
     };
+    let status = Rc::new(Cell::new(0));
+    let err = status.clone();
     let handler = Closure::<dyn Fn(JsValue, JsValue)>::new(move |_, data: JsValue| {
+        let code = num(&get(&data, "response"), "code") as u16;
+        if (400..600).contains(&code) {
+            err.set(code)
+        }
         if engine == Engine::Ts || get(&data, "fatal").as_bool() == Some(true) {
             fail.set(true)
         }
     });
     let handle = EngineHandle {
+        status,
         obj,
         _on_error: handler,
     };
@@ -179,7 +196,7 @@ fn tracks(obj: &JsValue, key: &str) -> Vec<Track> {
                 .map(|k| string(&track, k))
                 .into_iter()
                 .find(|s| !s.is_empty())
-                .unwrap_or_else(|| format!("Piste {}", i + 1));
+                .unwrap_or_else(|| format!("{} {}", tr("Piste"), i + 1));
             Track {
                 code,
                 label,
@@ -228,6 +245,16 @@ impl Media {
 }
 pub struct Playback {
     network: Connection,
+    timeline: broadcast::Timeline,
+    learned: bool,
+    seen_image: bool,
+    first_sound: i64,
+    first_audible: Option<usize>,
+    audio_only: bool,
+    status: u16,
+    received: bool,
+    bridged: u32,
+    last_bridge: i64,
     wait_play: bool,
     media: Media,
     plan: Vec<(usize, Engine)>,
@@ -321,17 +348,37 @@ impl Playback {
         let native = !video()
             .can_play_type("application/vnd.apple.mpegurl")
             .is_empty();
-        let mut plan = Vec::new();
-        for (i, url) in media.urls.iter().enumerate() {
-            for e in candidates(url, media.live(), &pref.engine, native) {
-                plan.push((i, e))
+        let plan = if media.live() {
+            broadcast::plan(
+                &media.urls,
+                &pref.engine,
+                native,
+                pref.routes.preferred(&media.key, &media.item.group),
+            )
+        } else {
+            let mut plan = Vec::new();
+            for (i, url) in media.urls.iter().enumerate() {
+                for e in candidates(url, false, &pref.engine, native) {
+                    plan.push((i, e))
+                }
             }
-        }
+            plan
+        };
         if plan.is_empty() {
             return None;
         }
         let mut p = Self {
             network: pref.connection.clone(),
+            timeline: Default::default(),
+            learned: false,
+            seen_image: false,
+            first_sound: 0,
+            first_audible: None,
+            audio_only: false,
+            status: 0,
+            received: false,
+            bridged: 0,
+            last_bridge: 0,
             wait_play: pref.wait_play,
             media,
             plan,
@@ -392,6 +439,9 @@ impl Playback {
         v.load();
     }
     fn attach(&mut self, pref: &Appearance) {
+        self.timeline = Default::default();
+        self.learned = false;
+        self.first_sound = 0;
         self.started = now();
         self.last_advance = self.started;
         self.stable = 0;
@@ -463,12 +513,39 @@ impl Playback {
         if self.ready && !self.media.live() && self.position > 0. {
             self.requested = self.position
         }
+        if let Some(code) = self
+            .handle
+            .as_ref()
+            .map(|h| h.status.get())
+            .filter(|n| *n > 0)
+        {
+            self.status = code
+        }
         self.release();
+        self.timeline = Default::default();
         let mut delay = 0;
         if cycle {
             self.step += 1;
             if self.step >= self.plan.len() {
+                if let Some(n) = self
+                    .first_audible
+                    .take()
+                    .filter(|_| !self.seen_image && !self.audio_only)
+                {
+                    self.step = n;
+                    self.audio_only = true;
+                    self.at = now();
+                    return;
+                }
                 self.step = 0;
+                if self.media.live() && !self.seen_image && !self.audio_only {
+                    self.stopped = true;
+                    text(
+                        "play-state",
+                        broadcast::failure(self.status, !self.received, self.first_sound > 0),
+                    );
+                    return;
+                }
                 let Some(wait) = reconnect(self.attempt, self.media.live())
                     .filter(|_| self.network.retry(self.media.live(), self.attempt))
                 else {
@@ -487,7 +564,8 @@ impl Playback {
         text(
             "play-state",
             &format!(
-                "Nouvelle tentative dans {:.1} s · {}",
+                "{} {:.1} s · {}",
+                tr("Nouvelle tentative dans"),
                 delay as f64 / 1000.,
                 self.engine().label()
             ),
@@ -687,20 +765,81 @@ impl Playback {
             self.requested = 0.;
             self.last_advance = t;
         }
-        if !self.ready {
-            if t - self.started > i64::from(self.network.timeout.clamp(5, 90)) * 1000 {
+        let live = self.media.live();
+        let last = self.step + 1 >= self.plan.len();
+        let elapsed_open = t - self.started;
+        let got = v.ready_state() > 0 || v.buffered().length() > 0;
+        self.received |= got;
+        if !self.ready
+            || live
+                && v.ready_state() < 2
+                && !v.paused()
+                && !self.seen_image
+                && self.first_sound == 0
+        {
+            let timeout = if live {
+                broadcast::silence(self.network.timeout, self.engine() == Engine::Ts, last, got)
+            } else {
+                f64::from(self.network.timeout.clamp(5, 90))
+            };
+            if elapsed_open as f64 > timeout * 1000. {
                 self.retry(true)
+            } else if live && elapsed_open >= 6000 {
+                text(
+                    "play-state",
+                    if last {
+                        "Toujours rien, dernier essai…"
+                    } else {
+                        "La chaîne met du temps à répondre…"
+                    },
+                )
             }
             return false;
         }
         let pos = v.current_time();
-        let live = self.media.live();
         let hidden = doc().hidden();
         let active = !v.paused() && !v.seeking() && !v.ended() && !hidden;
+        if live && v.ready_state() >= 2 {
+            let spans = broadcast::ranges(if self.engine() == Engine::Native {
+                v.seekable()
+            } else {
+                v.buffered()
+            });
+            self.timeline
+                .observe(broadcast::clock(), pos, &spans, self.network.live_minutes);
+            if v.video_width() > 0 {
+                self.seen_image = true;
+                self.first_audible = None;
+                self.audio_only = false;
+                self.first_sound = 0;
+            } else if active && !broadcast::radio(&self.media.urls[self.plan[self.step].0]) {
+                if self.first_sound == 0 {
+                    self.first_sound = t
+                }
+                if !self.audio_only && !last && t - self.first_sound >= 4000 {
+                    self.first_audible.get_or_insert(self.step);
+                    self.retry(true);
+                    return false;
+                }
+                if t - self.first_sound >= 12000 {
+                    self.audio_only = true
+                }
+            }
+        }
         if !active || pos != self.position {
             self.last_advance = t
         }
         self.position = pos;
+        if active && live && t - self.last_advance > 1200 && t - self.last_bridge > 3500 {
+            if let Some(target) = broadcast::bridge(&broadcast::ranges(v.buffered()), pos) {
+                v.set_current_time(target);
+                self.watch.interrupt(t as u64);
+                self.bridged = self.bridged.saturating_add(1);
+                self.last_bridge = t;
+                self.last_advance = t;
+                return false;
+            }
+        }
         if active && t - self.last_advance > i64::from(self.network.stall.clamp(5, 90)) * 1000 {
             self.retry(true);
             return false;
@@ -735,7 +874,12 @@ impl Playback {
         let (mark, skew) = OBSERVED.get();
         if active {
             observe_frame();
-            if preview && !pref.fluid && !self.quality_reduced && !live && t - self.started >= 500 {
+            if preview
+                && device::name(pref) != "fluid"
+                && !self.quality_reduced
+                && !live
+                && t - self.started >= 500
+            {
                 self.thumbnails.capture(&v);
             }
         }
@@ -781,7 +925,7 @@ impl Playback {
         let correction = action == Action::Resync || self.drift >= 3;
         if correction && seekable {
             let target = if live {
-                v.seekable().end(v.seekable().length() - 1).unwrap_or(pos) - 1.5
+                self.timeline.repair(pos)
             } else {
                 pos + 0.04
             };
@@ -814,18 +958,25 @@ impl Playback {
             }
         }
         let delta = if t - mark < 2500 && mark > self.started {
-            format!(" · Δ image {:+.0} ms", skew * 1000.)
+            format!(" · Δ {} {:+.0} ms", tr("image"), skew * 1000.)
         } else {
             String::new()
         };
-        let state = if correction {
+        let lag = self.timeline.lag(pos);
+        let state = if self.audio_only {
+            "Cette chaîne n’envoie que du son pour le moment."
+        } else if correction {
             "Synchronisation…"
         } else if v.paused() {
             "Pause"
         } else if v.ready_state() < 3 {
             "Mise en mémoire…"
         } else if live {
-            "Direct"
+            if lag > 2. {
+                "Différé"
+            } else {
+                "Direct"
+            }
         } else {
             "Lecture"
         };
@@ -834,8 +985,12 @@ impl Playback {
             &format!(
                 "{} · {}{}",
                 tr(state),
-                elapsed(pos),
-                if v.duration().is_finite() {
+                if live && lag > 2. {
+                    format!("−{}", elapsed(lag))
+                } else {
+                    elapsed(pos)
+                },
+                if !live && v.duration().is_finite() {
                     format!(" / {}", elapsed(v.duration()))
                 } else {
                     String::new()
@@ -1025,6 +1180,7 @@ impl App {
         self.sleep_parent = media.parent.clone();
         self.cancel_next = false;
         self.scrubbing = false;
+        self.scrub_range = None;
         self.report = Some(Report {
             session: vault::uid(),
             started: now(),
@@ -1125,7 +1281,20 @@ impl App {
         }
         if let Some(p) = &mut self.decoder {
             if p.media.live() && !self_is_demo(&p.media.item) {
-                p.retry(true);
+                // A finite live playlist or an EOF is a disconnect. Keep the
+                // working decoder first and respect the user's retry setting.
+                if !p.learned {
+                    p.retry(true);
+                } else if p.network.retry(true, p.attempt) {
+                    let delay = reconnect(p.attempt, true).unwrap_or_default();
+                    p.retry(false);
+                    p.attempt = p.attempt.saturating_add(1);
+                    p.at += delay;
+                    text("play-state", "Reconnexion au direct…");
+                } else {
+                    p.stopped = true;
+                    text("play-state", "Le direct a été interrompu.");
+                }
                 return;
             }
             let n = p.media.episode;
@@ -1149,6 +1318,14 @@ impl App {
                 return;
             }
             if video().paused() {
+                if p.media.live() {
+                    let v = video();
+                    let at = v.current_time();
+                    if let Some(target) = p.timeline.jump(at, 0.).filter(|t| *t > at + 0.5) {
+                        v.set_current_time(target);
+                        p.watch.interrupt(now() as u64);
+                    }
+                }
                 p.play()
             } else {
                 let _ = video().pause();
@@ -1159,14 +1336,18 @@ impl App {
     pub fn seek(&mut self, by: f64) {
         let Some(p) = &mut self.decoder else { return };
         let v = video();
-        let ranges = v.seekable();
-        let size = ranges.length();
-        if size == 0 {
-            return;
-        }
-        let a = ranges.start(0).unwrap_or_default();
-        let b = ranges.end(size - 1).unwrap_or(v.current_time());
-        v.set_current_time((v.current_time() + by).clamp(a, b.max(a)));
+        let target = if p.media.live() {
+            p.timeline.jump(v.current_time(), by)
+        } else {
+            let ranges = v.seekable();
+            ranges.length().checked_sub(1).map(|last| {
+                let a = ranges.start(0).unwrap_or_default();
+                let b = ranges.end(last).unwrap_or(v.current_time());
+                (v.current_time() + by).clamp(a, b.max(a))
+            })
+        };
+        let Some(target) = target else { return };
+        v.set_current_time(target);
         p.watch.interrupt(now() as u64);
         p.frame_mark = now();
         p.drift = 0;
@@ -1363,6 +1544,26 @@ impl App {
         }
         if self.decoder.is_some() {
             self.sync_tray();
+            if let Some(p) = self.decoder.as_mut().filter(|p| {
+                p.media.live()
+                    && !p.learned
+                    && p.ready
+                    && p.at == 0
+                    && !p.stopped
+                    && video().video_width() > 0
+                    && video().ready_state() >= 2
+            }) {
+                p.learned = true;
+                let method = broadcast::technique(&p.media.urls[p.plan[p.step].0], p.engine());
+                if self
+                    .family
+                    .options()
+                    .routes
+                    .save(&p.media.key, &p.media.item.group, method)
+                {
+                    self.save();
+                }
+            }
             toggle_class(
                 &element("play-dialog"),
                 "quiet",
@@ -1397,6 +1598,9 @@ pub struct Report {
     height: u32,
     first_frame_ms: Option<i64>,
     buffer_seconds: u32,
+    held_seconds: u32,
+    delayed_seconds: u32,
+    bridged_gaps: u32,
     interruptions: u32,
     reconnections: u32,
     dropped_frames: u64,
@@ -1510,13 +1714,9 @@ impl App {
     }
     fn time_range(&self) -> Option<(f64, f64)> {
         let v = video();
-        let ranges = v.seekable();
-        if self.decoder.as_ref()?.media.live() {
-            let total = ranges.length();
-            if total == 0 {
-                return None;
-            }
-            Some((ranges.start(total - 1).ok()?, ranges.end(total - 1).ok()?))
+        let p = self.decoder.as_ref()?;
+        if p.media.live() {
+            p.timeline.range()
         } else if v.duration().is_finite() && v.duration() > 0. {
             Some((0., v.duration()))
         } else {
@@ -1524,10 +1724,12 @@ impl App {
         }
     }
     pub fn scrub(&mut self, finish: bool) {
-        let Some((a, b)) = self.time_range() else {
+        let Some((a, b)) = self.scrub_range.or_else(|| self.time_range()) else {
+            self.scrubbing = false;
             return;
         };
         self.scrubbing = !finish;
+        self.scrub_range = (!finish).then_some((a, b));
         let pos = a
             + (b - a)
                 * val("scrub")
@@ -1539,6 +1741,11 @@ impl App {
         if finish {
             self.seek(pos - video().current_time());
             self.scrubbing = false;
+            show("thumbnail", false);
+            return;
+        }
+        if self.decoder.as_ref().is_some_and(|p| p.media.live()) {
+            text("duration", &format!("−{}", elapsed(b - pos)));
             show("thumbnail", false);
             return;
         }
@@ -1590,11 +1797,35 @@ impl App {
                 text("position", &elapsed((v.current_time() - a).max(0.)));
             }
             if live {
-                text("duration", "Direct")
+                let lag = p.timeline.lag(v.current_time());
+                if !self.scrubbing {
+                    text(
+                        "duration",
+                        &if lag > 2. {
+                            format!("−{}", elapsed(lag))
+                        } else {
+                            tr("Direct")
+                        },
+                    )
+                }
+                pressed("live-now", lag <= 2.);
+                attr(
+                    &element("scrub"),
+                    "aria-valuetext",
+                    &format!(
+                        "{} · −{} · {} {}",
+                        tr("Direct"),
+                        elapsed(lag),
+                        tr("Réserve"),
+                        elapsed(b - a)
+                    ),
+                );
             } else {
+                let _ = element("scrub").remove_attribute("aria-valuetext");
                 text("duration", &elapsed(b - a))
             }
         } else {
+            let _ = element("scrub").remove_attribute("aria-valuetext");
             text("duration", "Direct");
             text("position", "0:00")
         }
@@ -1692,6 +1923,9 @@ impl App {
             report.dropped_frames = report.dropped_frames.max(dropped);
             report.decoded_frames = report.decoded_frames.max(frames);
             report.resyncs = p.resynced;
+            report.held_seconds = p.timeline.held.map_or(0, |(a, b)| (b - a).round() as u32);
+            report.delayed_seconds = p.timeline.lag(v.current_time()).round() as u32;
+            report.bridged_gaps = p.bridged;
             let ranges = v.buffered();
             if ranges.length() > 0 {
                 report.buffer_seconds = (ranges.end(ranges.length() - 1).unwrap_or_default()
@@ -1721,6 +1955,12 @@ impl App {
                 format!("{} × {}", report.width, report.height),
             ),
             ("Tampon (s)", report.buffer_seconds.to_string()),
+            ("Direct disponible (s)", report.held_seconds.to_string()),
+            ("Différé (s)", report.delayed_seconds.to_string()),
+            (
+                "Coupures courtes franchies",
+                report.bridged_gaps.to_string(),
+            ),
             ("Interruptions", report.interruptions.to_string()),
             ("Reconnexions", report.reconnections.to_string()),
             ("Images perdues", report.dropped_frames.to_string()),
@@ -1911,7 +2151,6 @@ impl App {
     fn start_preview(&self, i: usize) -> Option<()> {
         let target = doc().query_selector(&format!("#row-{i} .sleeve")).ok()??;
         let urls = self.stream_urls(i, self.list.items.get(i)?);
-        let url = urls.first()?;
         let pref = self.pref();
         let media: HtmlVideoElement = doc().create_element("video").ok()?.dyn_into().ok()?;
         media.set_muted(true);
@@ -1919,16 +2158,20 @@ impl App {
         attr(&media, "playsinline", "");
         attr(&media, "aria-hidden", "true");
         attr(&media, "disablepictureinpicture", "");
-        let kind = candidates(
-            url,
-            true,
+        let known = pref
+            .routes
+            .preferred(&self.ids[i], &self.list.items[i].group);
+        let (index, kind) = broadcast::plan(
+            &urls,
             &pref.engine,
             !media
                 .can_play_type("application/vnd.apple.mpegurl")
                 .is_empty(),
+            known,
         )
         .into_iter()
         .next()?;
+        let url = &urls[index];
         let failed = Rc::new(Cell::new(false));
         let engine = bind(
             media.clone(),

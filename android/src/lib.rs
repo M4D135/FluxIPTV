@@ -10,6 +10,8 @@ mod dock;
 mod film;
 #[cfg(any(test, target_os = "android"))]
 mod house;
+#[cfg(any(test, target_os = "android"))]
+mod import;
 #[cfg(target_os = "android")]
 mod keystore;
 #[cfg(any(test, target_os = "android"))]

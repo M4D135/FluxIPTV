@@ -1,8 +1,10 @@
+use super::transport_input::Transport;
 use crate::apple::*;
 use dock_core::{Item, Kind};
 use dock_playback::{Action, Sample, Watch};
 use dock_tv::{
-    quality::{FilterGuard, Profile},
+    live::{Range, Window},
+    quality::{FilterGuard, Picture, PictureWatch, Profile},
     track_language, Options, Stall,
 };
 use std::time::Instant;
@@ -14,6 +16,12 @@ pub(super) struct Time {
     scale: i32,
     flags: u32,
     epoch: i64,
+}
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Span {
+    start: Time,
+    duration: Time,
 }
 impl Time {
     pub(super) fn seconds(self) -> f64 {
@@ -91,7 +99,7 @@ pub struct Player {
     pub tracks: [String; 2],
     requested: [String; 2],
     initialised: [bool; 2],
-    skip: u32,
+    pub(super) skip: u32,
     timeout: u32,
     stall: u32,
     monitor: Stall,
@@ -110,6 +118,7 @@ pub struct Player {
     overlay: Obj,
     overlay_until: u64,
     live: bool,
+    transport: Option<Transport>,
     resume: f64,
     resume_sent: bool,
     resume_mask: Obj,
@@ -117,7 +126,11 @@ pub struct Player {
     seek_frames: u64,
     hd: bool,
     watch: Watch,
-    bad_stamps: u8,
+    pictures: PictureWatch,
+    pub window: Window,
+    unlimited: bool,
+    #[cfg(target_abi = "sim")]
+    probe: Option<super::media_probe::Probe>,
     next_native_seek: u64,
     delay_us: isize,
     filter_guard: Option<FilterGuard>,
@@ -163,11 +176,26 @@ impl Player {
             }
             o!(class("NSURL"),"URLWithString:",Obj=>string(&item.url))
         };
+        #[cfg(target_abi = "sim")]
+        let url = if crate::arg("--test-sync") {
+            resource("test-sync", "mov")
+        } else {
+            url
+        };
         if url.is_null() || vlc && class("VLCMediaPlayer").is_null() {
             return None;
         }
         let live = item.kind == Kind::Live;
-        let existing = preview.and_then(|v| v.promote(item, vlc));
+        let mut transport = None;
+        let existing = preview.and_then(|mut v| {
+            let existing_transport = v.transport.take();
+            let pair = v.promote(item, vlc)?;
+            transport = existing_transport;
+            Some(pair)
+        });
+        if vlc && live && existing.is_none() {
+            transport = Transport::start(&item.url, url, settings);
+        }
         let modal = o!(
             class(if vlc || live {
                 "DockCinema"
@@ -192,7 +220,7 @@ impl Player {
                 v!(o!(decoder,"audio"),"setMuted:",bool=>false);
                 decoder
             } else {
-                vlc_decoder(host, url, settings, hd, live)
+                vlc_decoder(host, url, settings, hd, live, &mut transport)
             };
             overlay = label(
                 video,
@@ -210,6 +238,12 @@ impl Player {
                 o!(decoder, "currentItem")
             } else {
                 o!(class("AVPlayerItem"),"playerItemWithURL:",Obj=>url)
+            };
+            #[cfg(target_abi = "sim")]
+            let media = if crate::arg("--test-window") {
+                super::media_probe::repeat(url)
+            } else {
+                media
             };
             v!(media,"setPreferredForwardBufferDuration:",f64=>settings.cache as f64/1000.);
             v!(media,"setPreferredPeakBitRate:",f64=>settings.bitrate as f64*1_000_000.);
@@ -314,10 +348,18 @@ impl Player {
         v!(tray,"setUserInteractionEnabled:",bool=>false);
         v!(tray,"setHidden:",bool=>true);
         v!(root,"presentViewController:animated:completion:",Obj=>modal,bool=>false,Obj=>NIL);
+        #[cfg(target_abi = "sim")]
+        let probe =
+            (crate::arg("--test-sync") && !vlc).then(|| super::media_probe::Probe::new(decoder));
         if existing.is_none() {
             if !vlc && !live && resume > 0. {
                 let zero = Time::at(0.);
                 v!(decoder,"seekToTime:toleranceBefore:toleranceAfter:",Time=>Time::at(resume),Time=>zero,Time=>zero);
+            }
+            #[cfg(target_abi = "sim")]
+            if crate::arg("--test-sync") && !vlc {
+                v!(decoder,"setVolume:",f32=>0.);
+                v!(decoder,"setMuted:",bool=>true);
             }
             v!(decoder, "play");
         }
@@ -355,6 +397,7 @@ impl Player {
             overlay,
             hd,
             live,
+            transport,
             resume,
             resume_sent: !vlc && resume > 0.,
             resume_mask,
@@ -370,7 +413,11 @@ impl Player {
             lost: 0,
             overlay_until: 6500,
             watch: Watch::default(),
-            bad_stamps: 0,
+            pictures: PictureWatch::default(),
+            window: Window::default(),
+            unlimited: settings.unlimited_live,
+            #[cfg(target_abi = "sim")]
+            probe,
             next_native_seek: 4000,
             delay_us: profile.audio_delay_us,
             filter_guard,
@@ -389,6 +436,7 @@ impl Player {
             g.interrupt();
         }
         self.watch.interrupt(now);
+        self.pictures.interrupt();
     }
 
     fn elapsed(&self) -> u64 {
@@ -412,7 +460,6 @@ impl Player {
         }
         let now = self.elapsed();
         self.interrupted(now);
-        self.bad_stamps = 0;
         self.next_native_seek = now + 4000;
         self.overlay_until = now + 3000;
     }
@@ -421,8 +468,7 @@ impl Player {
         match press {
             5 => self.dismiss(),
             4 if self.vlc && self.ready && !self.live && send!(self.decoder,"isSeekable";bool) => {
-                self.seek(self.position);
-                self.corrections += 1;
+                self.sync();
             }
             4 | 6 => {
                 self.interrupted(self.elapsed());
@@ -451,6 +497,18 @@ impl Player {
         if self.vlc {
             let state = send!(self.decoder,"state";isize);
             self.paused = state == 3;
+            if (state == 6 || state == 4 || !self.ready && now >= u64::from(self.timeout) * 1000)
+                && self.transport.is_some()
+                && (!self.ready || self.window.ready())
+                && !crate::arg("--test-transport")
+            {
+                let previous = self.transport.take().unwrap();
+                let url = o!(class("NSURL"),"URLWithString:",Obj=>string(&previous.url));
+                let options = previous.options.clone();
+                drop(previous);
+                self.restart_live(url, &options, None);
+                return Status::Active;
+            }
             if state == 6 || state == 4 && !self.ready && now > 1500 {
                 return Status::Failed;
             }
@@ -485,6 +543,13 @@ impl Player {
                 }
             }
             let playing = self.ready && self.resume == 0. && state == 2;
+            if let Some(transport) = self.transport.as_mut() {
+                self.position = transport.update(self.position, playing, &mut self.window);
+                if playing && transport.pause_when_ready {
+                    v!(self.decoder, "pause");
+                    transport.pause_when_ready = false;
+                }
+            }
             if self
                 .filter_guard
                 .as_mut()
@@ -530,11 +595,34 @@ impl Player {
                     seekable: send!(self.decoder,"isSeekable";bool),
                     live: self.live,
                 };
-                match self.watch.read(sample) {
-                    Action::Resync => {
-                        self.seek(self.position);
-                        self.corrections += 1;
+                if playing
+                    && !self.live
+                    && sample.seekable
+                    && ms + 5000 < total
+                    && self.corrections < 2
+                    && now >= self.next_native_seek
+                {
+                    if self.pictures.observe(Picture {
+                        ms: now,
+                        position: ms,
+                        shown: stats.shown,
+                        late: stats.late,
+                        dropped: stats.lost,
+                        audio: stats.audio,
+                    }) {
+                        self.sync();
+                        self.next_native_seek = now + 60_000;
+                        return Status::Active;
                     }
+                } else {
+                    self.pictures.interrupt();
+                }
+                match self.watch.read(sample) {
+                    Action::Resync if self.corrections < 2 && now >= self.next_native_seek => {
+                        self.sync();
+                        self.next_native_seek = now + 60_000;
+                    }
+                    Action::Resync => {}
                     Action::Reopen | Action::Stop => return Status::Failed,
                     Action::Hold => {}
                 }
@@ -572,8 +660,33 @@ impl Player {
                     Status::Ended
                 };
             }
+            if self.live {
+                let values = o!(media, "seekableTimeRanges");
+                let mut ranges = vec![];
+                for n in 0..send!(values,"count";usize) {
+                    let span = send!(o!(values,"objectAtIndex:",usize=>n),"CMTimeRangeValue";Span);
+                    let start = span.start.seconds();
+                    let duration = span.duration.seconds();
+                    if duration > 0. && span.start.flags & 1 != 0 && span.start.scale > 0 {
+                        ranges.push(Range {
+                            start,
+                            end: start + (duration - 0.05).max(0.),
+                        });
+                    }
+                }
+                ranges.sort_by(|a, b| a.start.total_cmp(&b.start));
+                self.window.update(
+                    self.position,
+                    self.ready && !self.paused,
+                    now as f64 / 1000.,
+                    &ranges,
+                    self.unlimited,
+                );
+            }
             if !self.output.is_null()
                 && self.ready
+                && self.resume == 0.
+                && !send!(self.decoder,"isExternalPlaybackActive";bool)
                 && now >= self.next_native_seek
                 && self.corrections < 2
                 && self.position + 5. < self.length
@@ -584,19 +697,19 @@ impl Player {
                 let buffer = o!(self.output,"copyPixelBufferForItemTime:itemTimeForDisplay:",Time=>time,*mut Time=>&mut stamp);
                 if !buffer.is_null() {
                     unsafe { CFRelease(buffer) };
-                    if stamp.scale > 0 && (stamp.seconds() - self.position).abs() > 1.5 {
-                        self.bad_stamps += 1;
+                    if stamp.scale > 0 && stamp.flags & 1 != 0 {
+                        if self.pictures.stamp(now, self.position, stamp.seconds()) {
+                            self.sync();
+                            self.next_native_seek = now + 60_000;
+                        }
                     } else {
-                        self.bad_stamps = 0;
+                        self.pictures.interrupt();
                     }
-                    if self.bad_stamps >= 3 {
-                        self.seek(self.position);
-                        self.corrections += 1;
-                        self.next_native_seek = now + 60000;
-                    }
+                } else {
+                    self.pictures.interrupt();
                 }
             } else {
-                self.bad_stamps = 0;
+                self.pictures.interrupt();
             }
         }
         if self.ready {
@@ -649,7 +762,7 @@ impl Player {
             }
             v!(self.resume_mask, "removeFromSuperview");
             self.resume_mask = NIL;
-            v!(audio,"setMuted:",bool=>false);
+            v!(audio,"setMuted:",bool=>cfg!(target_abi="sim") && crate::arg("--test-sync"));
             self.resume = 0.;
         }
         Status::Active
@@ -679,11 +792,63 @@ impl Player {
     }
 }
 
+// A VLC 4 stop is asynchronous. The UI must remain available until the
+// input worker and the detached video surface finish retiring.
+struct Retired {
+    decoder: Obj,
+    surface: Obj,
+    released: Option<std::sync::mpsc::Receiver<()>>,
+}
+thread_local! {
+    static RETIRED:std::cell::RefCell<Vec<Retired>>=const{std::cell::RefCell::new(Vec::new())};
+}
+fn retire(decoder: Obj) {
+    if decoder.is_null() {
+        return;
+    }
+    let surface = o!(o!(decoder, "drawable"), "retain");
+    v!(decoder,"setDrawable:",Obj=>surface);
+    v!(decoder, "stop");
+    v!(surface, "removeFromSuperview");
+    RETIRED.with(|list| {
+        list.borrow_mut().push(Retired {
+            decoder,
+            surface,
+            released: None,
+        })
+    });
+}
+pub fn drain_retired() {
+    RETIRED.with(|list| {
+        list.borrow_mut().retain_mut(|old| {
+            if let Some(rx) = &old.released {
+                if matches!(rx.try_recv(), Err(std::sync::mpsc::TryRecvError::Empty)) {
+                    return true;
+                }
+                v!(old.surface, "release");
+                return false;
+            }
+            let state = send!(old.decoder,"state";isize);
+            if matches!(state, 4 | 6) && !send!(old.decoder,"hasVideoOut";bool) {
+                let (tx, rx) = std::sync::mpsc::channel();
+                let decoder = old.decoder as usize;
+                old.released = Some(rx);
+                std::thread::spawn(move || {
+                    let pool = unsafe { objc_autoreleasePoolPush() };
+                    v!(decoder as Obj, "release");
+                    unsafe { objc_autoreleasePoolPop(pool) };
+                    let _ = tx.send(());
+                });
+            }
+            true
+        })
+    });
+}
 impl Drop for Player {
     fn drop(&mut self) {
         if self.vlc {
-            v!(self.decoder, "stop");
-            v!(self.decoder,"setDrawable:",Obj=>NIL);
+            self.transport = None;
+            retire(std::mem::replace(&mut self.decoder, NIL));
         } else {
             v!(self.decoder, "pause");
             v!(if self.live{self.live_layer}else{self.modal},"setPlayer:",Obj=>NIL);
@@ -825,8 +990,30 @@ impl Player {
     }
 }
 
-fn vlc_decoder(host: Obj, url: Obj, settings: &Options, hd: bool, live: bool) -> Obj {
-    let media = o!(class("VLCMedia"),"mediaWithURL:",Obj=>url);
+fn vlc_decoder(
+    host: Obj,
+    url: Obj,
+    settings: &Options,
+    hd: bool,
+    live: bool,
+    transport: &mut Option<Transport>,
+) -> Obj {
+    let decoder = o!(class("VLCMediaPlayer"), "new");
+    let media = transport
+        .as_mut()
+        .and_then(|v| v.media(decoder, None))
+        .unwrap_or_else(|| {
+            *transport = None;
+            o!(class("VLCMedia"),"mediaWithURL:",Obj=>url)
+        });
+    configure(decoder, host, media, settings, hd, live)
+}
+fn configure(decoder: Obj, host: Obj, media: Obj, settings: &Options, hd: bool, live: bool) -> Obj {
+    #[cfg(target_abi = "sim")]
+    if crate::arg("--test-sync") || crate::arg("--test-transport") {
+        v!(media,"addOption:",Obj=>string(":no-audio"));
+        v!(media,"addOption:",Obj=>string(":aout=dummy"));
+    }
     for option in [
         format!(":network-caching={}", settings.cache).as_str(),
         if settings.hardware {
@@ -847,7 +1034,6 @@ fn vlc_decoder(host: Obj, url: Obj, settings: &Options, hd: bool, live: bool) ->
             v!(media,"addOption:",Obj=>string(option));
         }
     }
-    let decoder = o!(class("VLCMediaPlayer"), "new");
     // A half-second stale clock can resume on the preceding shot.
     if !live {
         v!(decoder,"setMinimalTimePeriod:",i64=>85_000);
@@ -867,6 +1053,7 @@ pub struct Preview {
     vlc: bool,
     id: String,
     url: String,
+    transport: Option<Transport>,
 }
 impl Preview {
     pub fn start(item: &Item, host: Obj, settings: &Options, engine: usize) -> Option<Self> {
@@ -887,11 +1074,13 @@ impl Preview {
         }
         let bounds = send!(host,"bounds";Rect);
         let frame = rect(0., 0., bounds.w, bounds.h - 68.);
+        let mut transport = None;
         let (decoder, drawable) = if vlc {
             let surface = o!(view(host, "UIView", frame), "retain");
             v!(surface,"setUserInteractionEnabled:",bool=>false);
             v!(surface,"setClipsToBounds:",bool=>true);
-            let decoder = vlc_decoder(surface, url, settings, false, true);
+            transport = Transport::start(&route, url, settings);
+            let decoder = vlc_decoder(surface, url, settings, false, true, &mut transport);
             v!(o!(decoder,"audio"),"setMuted:",bool=>true);
             (decoder, surface)
         } else {
@@ -917,6 +1106,7 @@ impl Preview {
             vlc,
             id: item.id.clone(),
             url: route,
+            transport,
         })
     }
     pub fn showing(&self, item: &Item) -> bool {
@@ -955,8 +1145,8 @@ impl Drop for Preview {
             return;
         }
         if self.vlc {
-            v!(self.decoder, "stop");
-            v!(self.decoder,"setDrawable:",Obj=>NIL);
+            self.transport = None;
+            retire(std::mem::replace(&mut self.decoder, NIL));
             v!(self.drawable, "removeFromSuperview");
         } else {
             v!(self.decoder, "pause");
@@ -1018,11 +1208,108 @@ impl Player {
         self.initialised[n] = true;
         self.refresh_tracks()
     }
+    #[cfg(target_abi = "sim")]
+    pub fn probe_tick(&mut self) {
+        if let Some(probe) = &mut self.probe {
+            probe.inspect(self.decoder)
+        }
+    }
+    pub fn set_vivid(&mut self, active: bool) {
+        if !self.vlc {
+            return;
+        }
+        let adjust = o!(self.decoder, "adjustFilter");
+        v!(adjust,"setEnabled:",bool=>active);
+        if active {
+            for (key, value) in [
+                (o!(adjust, "contrast"), 1.04f32),
+                (o!(adjust, "saturation"), 1.06),
+            ] {
+                v!(key,"setValue:",Obj=>o!(class("NSNumber"),"numberWithFloat:",f32=>value));
+            }
+        }
+        self.filter_guard = active.then(FilterGuard::default);
+        self.filter_suspended = false;
+    }
     pub fn sync(&mut self) {
-        if !self.live && self.ready {
-            self.seek(self.position);
+        if self.live
+            || !self.presenting()
+            || self.length <= 0.
+            || self.vlc && !send!(self.decoder,"isSeekable";bool)
+            || !self.vlc && send!(self.decoder,"isExternalPlaybackActive";bool)
+        {
+            return;
+        }
+        if self.filter_guard.is_some() {
+            self.set_vivid(false);
+            self.filter_suspended = true;
+        }
+        let at = self.current_position();
+        if at.is_finite() && at >= 0. {
+            self.seek(at);
             self.corrections += 1;
         }
+    }
+    fn restart_live(&mut self, url: Obj, s: &Options, target: Option<f64>) {
+        let replacement = o!(class("VLCMediaPlayer"), "new");
+        let media = if let Some(sec) = target {
+            let Some(media) = self
+                .transport
+                .as_mut()
+                .and_then(|t| t.media(replacement, Some(sec)))
+            else {
+                v!(replacement, "release");
+                return;
+            };
+            media
+        } else {
+            o!(class("VLCMedia"),"mediaWithURL:",Obj=>url)
+        };
+        let host = o!(self.modal, "view");
+        let drawer = view(host, "UIView", send!(host,"bounds";Rect));
+        v!(host,"sendSubviewToBack:",Obj=>drawer);
+        retire(self.decoder);
+        self.decoder = configure(replacement, drawer, media, s, self.hd, true);
+        #[cfg(target_abi = "sim")]
+        if crate::arg("--test-transport") {
+            eprintln!("LECTEUR nouvelle sortie, position visée {target:?}");
+        }
+        self.ready = false;
+        self.started = Instant::now();
+        self.monitor = Default::default();
+        self.initialised = [false; 2];
+        self.watch = Default::default();
+        self.paused = false;
+        if target.is_none() {
+            self.window = Window::default();
+        }
+        v!(self.decoder, "play");
+        if self.filter_guard.is_some() {
+            self.set_vivid(true);
+        }
+    }
+    pub fn move_live(&mut self, offset: i32) {
+        if !self.live || !self.window.ready() || !self.ready {
+            return;
+        }
+        let range = self.window.range;
+        let target = if offset == 0 {
+            range.end
+        } else {
+            (self.position + f64::from(offset) * self.skip as f64).clamp(range.start, range.end)
+        };
+        if let Some(transport) = &mut self.transport {
+            transport.pause_when_ready = self.paused && offset != 0;
+            let opts = transport.options.clone();
+            self.restart_live(NIL, &opts, Some(target));
+        } else if !self.vlc {
+            let zero = Time::at(0.);
+            v!(self.decoder,"seekToTime:toleranceBefore:toleranceAfter:",Time=>Time::at(target),Time=>zero,Time=>zero);
+            if offset == 0 && self.paused {
+                v!(self.decoder, "play");
+            }
+        }
+        self.interrupted(self.elapsed());
     }
     pub fn delay(&mut self, value: i32) {
         self.delay_us = value.clamp(-3000, 3000) as isize * 1000;

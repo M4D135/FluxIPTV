@@ -1,5 +1,7 @@
 # Dock IPTV Rust pour tvOS
 
+Version de travail 0.2.2, build 4, pour tvOS 17 ou supérieur.
+
 Le code applicatif et l’outil d’assemblage sont en Rust. UIKit, SceneKit, AVKit, AVFoundation, Security et le décodeur tiers VLCKit sont appelés avec leur ABI native arm64. La version d’essai utilise son propre identifiant `com.m4d135.FluxIPTV.RustTV`. Elle ne lit pas le trousseau de la version historique.
 
 ## Construire
@@ -54,6 +56,12 @@ Les autres scénarios utilisent les mêmes vues et les mêmes lecteurs que le cl
 | `--test-zap` | Ouverture de la liste, choix de catégorie, changement de chaîne et retour |
 | `--test-zapping-list` | Affichage de la liste superposée à la lecture de la mire locale |
 | `--test-video --test-engine --simulate-hd` | Passage d’AVPlayer à VLC puis retour à AVPlayer, avec mesure du temps repris |
+| `--test-video --test-hud` et `--test-live --test-hud` | Commandes sur la mire en cours de lecture |
+| `--test-video --test-options` | Parcours des sept rubriques du lecteur et modification du saut en cours de lecture |
+| `--test-video --test-timer` et `--test-video --test-stop` | Sélection de trente minutes. Le second scénario ramène ensuite l’échéance à deux secondes et vérifie l’arrêt pendant la pause |
+| `--test-window` | Composition AVPlayer silencieuse, recul, pause, stabilité et retour au direct après les trente premières secondes |
+| `--test-transport --simulate-hd` | Réouverture VLC au point d’accès vidéo puis reprise du direct sur les segments locaux préparés ci-dessous |
+| `--test-video --test-sync --simulate-hd` | Mise en correspondance des images décodées par AVPlayer muet et des impulsions PCM sources, procédure ci-dessous |
 | `--test-channels`, `--test-films`, `--test-series`, `--test-title`, `--test-search` | Choix d’un écran de catalogue |
 | `--test-appearance`, `--test-connect`, `--test-settings` | Choix d’un écran de réglage |
 | `--test-nodock` | Masquage du dock dans les catalogues |
@@ -84,10 +92,14 @@ rustc --edition 2021 --test src/quality.rs -o ../build/tvos/quality
 - Filtrer le catalogue par type, groupe ou mots. Sur la fiche d’une série, ouvrir les saisons. Le déplacement dans une rangée affiche la saison et le résumé de l’épisode visé. OK ouvre la fiche, Lecture/Pause lance la vidéo. Le bouton d’enchaînement commande la lecture automatique du prochain épisode. Sur une chaîne, le guide demande d’abord la grille Xtream de la chaîne, puis utilise XMLTV si nécessaire. Le replay dépend des droits et des dates annoncées par la source.
 - Le mode automatique privilégie VLC pour plusieurs conteneurs dont MKV et TS. Le délai de démarrage et le nombre de tentatives de reprise se règlent dans Réseau. Le lecteur essaie aussi les formats alternatifs proposés pour ce titre. Les coupures rapprochées augmentent temporairement la mémoire tampon.
 - AVPlayer conserve ses commandes système pour la vidéo à la demande. Maintenir Lecture/Pause ouvre le bandeau commun aux deux moteurs. Sous VLC et en direct, OK ouvre aussi ce bandeau. Réglages permet de changer de moteur en cours de lecture en conservant la position, même lorsque l’historique est désactivé.
+- Dans le bandeau, choisir **Réglages** puis **Vidéo → Minuterie**. Les flèches sélectionnent une durée de 5 à 180 minutes ou, pendant une série, une limite de 1 à 20 épisodes. Valider avec OK. La durée continue pendant la pause. La limite d’épisodes compte les fins naturelles. Fermer le lecteur annule la minuterie. Les sept rubriques permettent aussi de modifier des préférences du profil, le saut de lecture, les pistes, le décalage et le moteur pendant la séance.
+- Pour revenir dans un direct, ouvrir le bandeau puis appuyer sur Haut ou choisir **Différé**. Une plage continue d’au moins trente secondes est requise. Utiliser Gauche et Droite pour viser une commande puis OK pour reculer, avancer ou remettre en lecture. Haut sur ce panneau rejoint le direct. La durée initiale de quinze minutes se change dans **Réglages → Réseau → Différé du direct**.
+- AVPlayer borne le retour à l’intersection des plages encore navigables et du temps écoulé sur la chaîne. Pour un direct VLC dont l’adresse se termine par `.ts`, la lecture et les reprises utilisent la même requête pendant la session. Le tampon conserve les derniers 8 Mio en mémoire, par blocs de 1 Mio, et jusqu’à 1 Gio sur un fichier temporaire retiré du répertoire avant écriture. Le budget tient compte des 512 Mio de marge à l’ouverture. L’index est borné à 6 Mio. Les sauts repartent sur les points d’accès vidéo signalés avec les tables PAT/PMT. Ils peuvent donc précéder légèrement l’instant demandé. Sans tables, horloge PCR et points d’accès utilisables, aucun différé local n’est proposé. Le mode « Selon disponibilité » reste borné par les capacités du tampon et du fournisseur. Quitter la chaîne ferme le tampon.
 - Sous VLC, Lecture/Pause suspend la lecture et les flèches horizontales déplacent de la durée choisie. Hors du direct, Haut change de piste audio et Bas de sous-titres. En direct, Haut et Bas zappent, Gauche ouvre la liste. Dans cette liste, Haut et Bas sélectionnent une chaîne, Gauche et Droite changent de catégorie. OK lance la chaîne et conserve le volet. Menu ferme le volet ou revient à l’écran précédent. Les réglages VLC proposent un décalage sonore de ±3 secondes par pas de 50 ms et une légère hausse du contraste et de la saturation, désactivée par défaut.
 - Si le filtre est actif, VLC le suspend pour la lecture en cours après deux périodes consécutives de deux secondes avec au moins six images perdues et 20 % de pertes chacune. Le contrôle laisse trois secondes de stabilisation après le démarrage, une pause, un déplacement ou une remise à zéro des compteurs. La préférence reste disponible pour la vidéo suivante. Seul le réglage de l’utilisateur définit un éventuel décalage audio.
 - En VOD VLC avec reconnexion activée, deux fenêtres consécutives de 900 ms avec au moins trois images perdues et 20 % de pertes peuvent déclencher un unique nouvel essai logiciel. Il faut une vidéo navigable, plus de cinq secondes restantes et aucun filtre actif. Le plafond est de 720p sur HD et de 1080p sur les autres modèles. Le décodage matériel désactivé manuellement impose également le décodeur logiciel. Le changement de moteur masque l’ouverture et rétablit le son à la reprise.
 - La surveillance supplémentaire de la vidéo à la demande cible l’Apple TV HD. AVPlayer compare les horodatages des images au temps du lecteur. VLC mesure les images présentées et perdues et l’activité audio. Ce dernier contrôle détecte surtout les gels. Une image erronée dotée d’un horodatage plausible peut lui échapper. L’Apple TV 4K conserve sa politique normale de contrôle des horloges. Le drapeau de simulation ne change pas la puissance du matériel.
+- Sur HD, le contrôle d’images exige trois horodatages AVPlayer successifs à plus de 1,5 s de l’horloge du lecteur ou au moins deux secondes de mauvaise progression de l’image VLC avec audio actif. Il autorise au plus deux corrections automatiques espacées d’une minute par instance du lecteur. **Réglages → Vidéo → Recaler l’image et le son** demande une reprise à la position courante avec suspension du filtre optionnel pour la séance. La préférence et le décalage audio choisi sont conservés.
 
 La mire silencieuse vérifie le rendu vidéo et la navigation. Elle ne permet pas de mesurer la synchro son/image, le décodage 4K ni les performances du boîtier Chambre. Les sources réelles, les pistes multilingues et les commandes de la télécommande physique restent à tester. Les noms et les numéros de chaîne dépendent des données du catalogue. Le numéro affiché dans cette version correspond au rang dans la sélection active. Les rangées de saisons suivent l’ordre des épisodes transmis par le fournisseur. Les captures originales et Rust présentent des écarts. La série dispose de commandes supplémentaires et de rangées paginées. Le lecteur AVKit conserve ses commandes système et le lecteur VLC utilise un bandeau commun. Le guide, les profils, les listes et les dialogues de réglage secondaires utilisent une présentation simplifiée. La version Rust reste en français. L’ancrage des éléments, les effets de focus et les gestes tactiles diffèrent selon les vues. Les parcours du banc Swift ne sont pas tous transposés. Ce prototype ne garantit pas la parité avec l’ancienne interface et ses intégrations.
 
@@ -103,6 +115,26 @@ rustc --edition 2021 -O checks/cadence.rs -o ../build/tvos/cadence
 ```
 
 La commande `--pulse` crée un fichier distinct de neuf secondes et vérifie ses huit marqueurs visuels et sonores sans ouvrir de périphérique audio. Choisir un nom qui n’existe pas. Cette vérification porte sur le fichier source. Les enregistrements de `simctl io recordVideo` lors des essais ne contenaient aucune piste audio. La synchronisation réelle reste à vérifier avec un appareil et une chaîne de capture adaptés.
+
+### Banc de lecture isolé sur simulateur
+
+Définir `REFERENCE` vers la racine du projet historique et `SIM_TV` vers un simulateur de test déjà démarré. L’identifiant `.SuiteMedia` isole ces essais du précédent banc `.SuiteTest`. L’extracteur MPEG-TS accepte uniquement les pistes connues de cette mire. Il retire les paquets AAC. Le fichier MOV contient huit impulsions de test. L’application le lit avec AVPlayer muet et un volume local nul. Le lecteur PCM travaille sur le fichier, sans microphone ni enregistrement du système.
+
+```sh
+rustc --edition 2021 checks/mute_transport.rs -o ../build/tvos/mute
+unzip -p "$REFERENCE/Tests/Native/Fixtures/transient-hls.zip" '*.ts' >../build/tvos/test.ts
+TV_TS_FILE="$PWD/../build/tvos/test.ts" cargo test --locked -j2
+../build/tvos/package sim --isolated --media
+bundle=../build/tvos/appletvsimulator/Payload/DockTV.app
+app=com.m4d135.FluxIPTV.RustTV.SuiteMedia
+../build/tvos/mute ../build/tvos/test.ts "$bundle/test.ts"
+../build/tvos/cadence --pulse "$bundle/test-sync.mov"
+codesign --force --sign - --timestamp=none "$bundle"
+xcrun simctl install "$SIM_TV" "$bundle"
+xcrun simctl launch --console "$SIM_TV" "$app" --test-video --test-sync --simulate-hd
+```
+
+Arrêter le processus de test avant chaque lancement suivant. Remplacer les trois derniers arguments par `--test-window` puis `--test-transport --simulate-hd`. Attendre environ 45 secondes par essai et vérifier successivement le recul, la stabilité de la pause, le retour au bord du tampon et l’avancement après le retour. Les deux fichiers supplémentaires sont réservés au simulateur. La mire AVPlayer vérifie les horodatages de huit images décodées face aux premiers échantillons non nuls de la source. Le délai des enceintes, de la sortie HDMI ou du téléviseur reste inconnu.
 
 ## Comparer les captures sur macOS
 

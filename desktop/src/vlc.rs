@@ -7,6 +7,10 @@ use std::{
 };
 type Ptr = *mut c_void;
 type Lock = unsafe extern "C" fn(Ptr, *mut Ptr) -> Ptr;
+type Open = unsafe extern "C" fn(Ptr, *mut Ptr, *mut u64) -> i32;
+type Read = unsafe extern "C" fn(Ptr, *mut u8, usize) -> isize;
+type Seek = unsafe extern "C" fn(Ptr, u64) -> i32;
+type Close = unsafe extern "C" fn(Ptr);
 type Display = unsafe extern "C" fn(Ptr, Ptr);
 type Setup =
     unsafe extern "C" fn(*mut Ptr, *mut c_char, *mut u32, *mut u32, *mut u32, *mut u32) -> u32;
@@ -33,6 +37,7 @@ macro_rules! api {
 api! {
     new(i32,*const *const c_char)->Ptr;
     release(Ptr);
+    media_new_callbacks(Ptr,Option<Open>,Read,Option<Seek>,Option<Close>,Ptr)->Ptr;
     media_new_location(Ptr,*const c_char)->Ptr;
     media_add_option(Ptr,*const c_char);
     media_get_stats(Ptr,*mut i32)->i32;
@@ -204,6 +209,7 @@ pub struct Player {
     media: Ptr,
     player: Ptr,
     frames: Arc<Shared>,
+    reader: Option<Arc<crate::live::Reader>>,
 }
 impl Player {
     pub fn open(
@@ -211,6 +217,22 @@ impl Player {
         cache: u32,
         ctx: Option<eframe::egui::Context>,
         volume: u32,
+    ) -> Result<Self, String> {
+        Self::create(url, cache, ctx, volume, None)
+    }
+    pub fn buffered(
+        ctx: &eframe::egui::Context,
+        volume: u32,
+        reader: Arc<crate::live::Reader>,
+    ) -> Result<Self, String> {
+        Self::create("", 500, Some(ctx.clone()), volume, Some(reader))
+    }
+    fn create(
+        url: &str,
+        cache: u32,
+        ctx: Option<eframe::egui::Context>,
+        volume: u32,
+        reader: Option<Arc<crate::live::Reader>>,
     ) -> Result<Self, String> {
         let url = CString::new(url).map_err(|_| "Adresse incorrecte")?;
         let api = Api::open()?;
@@ -224,7 +246,18 @@ impl Player {
             if instance.is_null() {
                 return Err("VLC n’a pas pu démarrer.".into());
             }
-            let media = (api.media_new_location)(instance, url.as_ptr());
+            let media = if let Some(source) = &reader {
+                (api.media_new_callbacks)(
+                    instance,
+                    None,
+                    crate::live::read,
+                    None,
+                    None,
+                    Arc::as_ptr(source).cast_mut().cast(),
+                )
+            } else {
+                (api.media_new_location)(instance, url.as_ptr())
+            };
             if media.is_null() {
                 (api.release)(instance);
                 return Err("Adresse illisible.".into());
@@ -233,6 +266,10 @@ impl Player {
                 CString::new(format!(":network-caching={}", cache.clamp(500, 12000))).unwrap();
             (api.media_add_option)(media, cache.as_ptr());
             (api.media_add_option)(media, c":drop-late-frames".as_ptr());
+            if reader.is_some() {
+                (api.media_add_option)(media, c":demux=ts".as_ptr());
+                (api.media_add_option)(media, c":file-caching=300".as_ptr());
+            }
             let player = (api.media_player_new_from_media)(media);
             if player.is_null() {
                 (api.media_release)(media);
@@ -257,6 +294,7 @@ impl Player {
                 media,
                 player,
                 frames,
+                reader,
             };
             result.sound(volume, 0);
             if (result.api.media_player_play)(player) < 0 {
@@ -284,6 +322,9 @@ impl Player {
         self.frames.lock().unwrap().recycled = Some(p)
     }
     pub fn stop(&self) {
+        if let Some(reader) = &self.reader {
+            reader.cancel();
+        }
         unsafe {
             (self.api.media_player_stop)(self.player);
         }
@@ -373,8 +414,8 @@ impl Player {
 }
 impl Drop for Player {
     fn drop(&mut self) {
+        self.stop();
         unsafe {
-            (self.api.media_player_stop)(self.player);
             (self.api.media_player_release)(self.player);
             (self.api.media_release)(self.media);
             (self.api.release)(self.instance);

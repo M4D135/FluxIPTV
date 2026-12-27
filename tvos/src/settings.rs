@@ -132,6 +132,17 @@ impl Tv {
                         ["Source", "HLS", "MPEG-TS"][s.live_format % 3]
                     ),
                 ),
+                (
+                    229,
+                    format!(
+                        "Différé du direct    ·    {}",
+                        if s.unlimited_live {
+                            "Selon disponibilité"
+                        } else {
+                            "15 minutes"
+                        }
+                    ),
+                ),
             ],
             Panel::Studio => vec![
                 (230, format!("Écran   ·   {}", SPACE_NAMES[space])),
@@ -338,6 +349,7 @@ impl Tv {
             226 => s.reconnect_live = !s.reconnect_live,
             227 => s.reconnect_vod = !s.reconnect_vod,
             228 => s.live_format = (s.live_format + 1) % 3,
+            229 => s.unlimited_live = !s.unlimited_live,
             230 => self.desk.theme_space = (space + 1) % 7,
             231 => {
                 let old = s.custom_themes.get(&space).copied().unwrap_or(s.theme);
@@ -394,8 +406,10 @@ impl Tv {
             268 => s.order = DESTINATIONS.to_vec(),
             _ => return,
         }
-        self.persist();
-        self.draw(tag);
+        if self.player.is_none() {
+            self.persist();
+            self.draw(tag);
+        }
     }
 }
 
@@ -875,6 +889,17 @@ impl Tv {
                     format!(
                         "Format TV     ·     {}",
                         ["Auto", "HLS", "MPEG-TS"][s.live_format % 3]
+                    ),
+                ),
+                (
+                    229,
+                    format!(
+                        "Différé du direct     ·     {}",
+                        if s.unlimited_live {
+                            "Selon disponibilité"
+                        } else {
+                            "15 minutes"
+                        }
                     ),
                 ),
             ],
