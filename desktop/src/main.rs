@@ -8,6 +8,7 @@ mod chrome;
 mod clarity;
 mod desk;
 mod history;
+mod home;
 mod liquid;
 mod live;
 mod multitrack;
@@ -24,6 +25,7 @@ mod settings;
 mod storage;
 mod studio;
 mod trailer;
+mod transfer;
 mod vlc;
 use dock_core::{Catalog, Guide, Item, Kind, MovieInfo, Programme, Source};
 use dock_iptv_sdk::Profiles;
@@ -260,6 +262,7 @@ impl Dock {
                     Some("live-settings") => 9,
                     Some("versions") => 11,
                     Some("shade") => 7,
+                    Some("transfer") => 6,
                     _ => 1,
                 };
                 if let Some(mode) = std::env::args().nth(4).filter(|s| s.starts_with("glass")) {
@@ -269,6 +272,10 @@ impl Dock {
                         .split_once('-')
                         .and_then(|(_, n)| n.parse::<f32>().ok())
                         .filter(|v| v.is_finite() && (0.0..=5.).contains(v));
+                    if mode == "glass-dock" {
+                        d.desk.lens_preview = Some(1.);
+                        d.desk.home.liquid_full_edge = true;
+                    }
                     if let Some(n) = d.desk.lens_preview {
                         d.desk.focus = n.round() as usize;
                     }
@@ -295,7 +302,7 @@ impl Dock {
                 );
                 d.desk.preview_detail = matches!(
                     std::env::args().nth(4).as_deref(),
-                    Some("detail" | "back" | "trailer")
+                    Some("detail" | "back" | "trailer" | "collector" | "vhs")
                 );
                 d.desk.preview_space = std::env::args()
                     .nth(3)
@@ -326,6 +333,7 @@ impl Dock {
             .people
             .insert(self.profiles.current().into(), self.desk.person.clone());
         self.desk.library(&self.lib);
+        self.home_selections();
         self.refresh_rail();
         self.desk.changed = false;
         if !self.desk.transient && storage::persist(&self.profiles, &self.desk.home).is_err() {
@@ -364,6 +372,7 @@ impl Dock {
             bar: true,
             ..Default::default()
         };
+        self.desk.person.active_source = self.source.as_ref().map(Source::id).unwrap_or_default();
         self.desk.index(&self.catalog);
         self.address.clear();
         self.user.clear();
@@ -480,6 +489,7 @@ impl Dock {
         if self.session.is_some() {
             return;
         }
+        self.poll_transfer();
         if let Some(res) = finished(&mut self.desk.store) {
             match res {
                 Ok(()) => {
@@ -521,12 +531,15 @@ impl Dock {
                             self.lib.favorites.insert(item.id.clone());
                         }
                     }
+                    self.desk.person.active_source = source.id();
+                    self.desk.transfer = Default::default();
                     self.desk.index(&cat);
                     self.desk.library(&self.lib);
                     self.source = Some(source);
                     self.versions = dock_core::versions::Versions::new(&cat);
                     self.catalog = cat;
                     self.desk.rail = Default::default();
+                    self.home_selections();
                     self.refresh_rail();
                     self.guide = None;
                     self.schedule = self
@@ -577,6 +590,7 @@ impl Dock {
                                 dock: true,
                                 ..Default::default()
                             });
+                            self.home_selections();
                             self.refresh_rail();
                             if std::env::args().nth(4).as_deref() == Some("fan") {
                                 self.desk.rail.chosen = Some(5)
@@ -594,6 +608,14 @@ impl Dock {
                                         length,
                                         2,
                                     );
+                                }
+                                if let Some(action @ ("collector" | "vhs")) =
+                                    std::env::args().nth(4).as_deref()
+                                {
+                                    self.desk.home.collector = action == "collector";
+                                    self.desk.home.case_format =
+                                        if action == "vhs" { 2 } else { 1 };
+                                    self.desk.sleeve.three_quarters();
                                 }
                                 if std::env::args().nth(4).as_deref() == Some("trailer") {
                                     self.desk.sleeve.show_back();
@@ -676,7 +698,10 @@ impl Dock {
                 return false;
             }
             if let Some(s) = sh {
-                if !s.accepts(it, &self.lib) {
+                if !s.available(&self.desk.person.active_source)
+                    || !s.language(self.desk.codes.get(i).copied())
+                    || !s.accepts(it, &self.lib)
+                {
                     return false;
                 }
             } else if self.tab == 4 && !self.lib.favorites.contains(&it.id)
@@ -707,11 +732,11 @@ impl Dock {
             .filter(|(g, _)| !g.is_empty())
             .map(|(g, n)| (g.into(), n))
             .collect();
-        if self.tab == 5 || self.desk.space == 9 {
+        if self.tab == 5 || self.desk.space == 9 || sh.is_some_and(|s| s.order == "recent") {
             self.results.sort_by_key(|&i| {
                 std::cmp::Reverse(history.order(&self.catalog.items[i].id, self.tab == 5))
             })
-        } else if self.sort {
+        } else if self.sort || sh.is_some_and(|s| s.order == "name") {
             self.results.sort_by_cached_key(|&i| {
                 self.desk
                     .person
@@ -1052,6 +1077,8 @@ impl Dock {
             self.desk.sleeve.paint(
                 &p,
                 case::Artwork {
+                    format: self.desk.home.case_format,
+                    collector: self.desk.home.collector,
                     motion: self
                         .trailer
                         .session
@@ -1260,7 +1287,7 @@ impl Dock {
                             self.episodes.iter().map(|e| e.id.clone()).collect(),
                         );
                     } else {
-                        self.desk.person.fresh.remove(&item.id);
+                        self.desk.person.acknowledge(&item.id);
                     }
                     self.desk.changed = true;
                 }
@@ -1269,7 +1296,7 @@ impl Dock {
                         .button("Nouveaux épisodes · marquer comme consultés")
                         .clicked()
                 {
-                    self.desk.person.fresh.remove(&item.id);
+                    self.desk.person.acknowledge(&item.id);
                     self.desk.changed = true;
                 }
             }

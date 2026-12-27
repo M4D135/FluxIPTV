@@ -152,3 +152,51 @@ fn vlc_uses_late_pictures_and_audio_not_just_missing_frames() {
         assert!(!watch.observe(sample(i)));
     }
 }
+
+#[test]
+fn avcodec_negotiation_is_limited_to_hd_vod_without_disabling_the_hardware_bridge() {
+    assert_eq!(Decoder::select(true, true, false), Decoder::AvcodecAuto);
+    assert_eq!(
+        Decoder::select(true, true, false).options(),
+        [":avcodec-hw=any", ":codec=avcodec,all"]
+    );
+    for (hd, live) in [(true, true), (false, true), (false, false)] {
+        assert_eq!(Decoder::select(true, hd, live), Decoder::Native);
+        assert_eq!(Decoder::select(false, hd, live), Decoder::Software);
+    }
+    assert!(Decoder::select(false, true, false)
+        .options()
+        .contains(&":avcodec-hw=none"));
+}
+
+#[test]
+fn repeated_presses_accumulate_until_the_clock_acknowledges_the_target() {
+    let mut intent = SeekIntent::default();
+    intent.requested(122., 100);
+    assert_eq!(intent.effective(2., 110) + 120., 242.);
+    intent.requested(242., 110);
+    intent.observe(122., 220);
+    assert_eq!(intent.effective(122., 230), 242.);
+    intent.observe(242.1, 330);
+    assert_eq!(intent.effective(245., 350), 245.);
+    intent.requested(124., 400);
+    assert_eq!(intent.effective(10., 4401), 10.);
+    intent.requested(241., 5000);
+    intent.observe(241.5, 5500);
+    assert_eq!(intent.effective(242., 6000), 242.);
+}
+
+#[test]
+fn restart_needs_a_fresh_vlc_picture_and_a_matching_time_and_retries_only_once() {
+    use ResumeDecision::*;
+    assert_eq!(resume_decision(0., 900, true, false, false), Wait);
+    assert_eq!(resume_decision(0., 100, true, true, false), Wait);
+    assert_eq!(resume_decision(0., 200, true, true, false), Release);
+    assert_eq!(resume_decision(0., 30, false, false, false), Release);
+    for error in [f64::NAN, -345., 345.] {
+        assert_eq!(resume_decision(error, 1900, true, true, false), Wait);
+        assert_eq!(resume_decision(error, 2100, true, true, false), Retry);
+        assert_eq!(resume_decision(error, 2100, true, true, true), Wait);
+        assert_eq!(resume_decision(error, 5000, true, true, true), Fail);
+    }
+}

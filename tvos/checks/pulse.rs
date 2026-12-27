@@ -82,13 +82,13 @@ unsafe fn pcm(asset: Obj) -> (Obj, Obj) {
     assert!(call!(reader,"startReading";bool));
     (reader, output)
 }
-unsafe fn draw(n: u32) -> Obj {
+unsafe fn draw(n: u32, scenes: bool, scale: usize) -> Obj {
     let mut b = null_mut();
     assert_eq!(
         CVPixelBufferCreate(
             null_mut(),
-            W,
-            H,
+            W * scale,
+            H * scale,
             u32::from_be_bytes(*b"BGRA"),
             null_mut(),
             &mut b
@@ -97,8 +97,15 @@ unsafe fn draw(n: u32) -> Obj {
     );
     assert_eq!(CVPixelBufferLockBaseAddress(b, 0), 0);
     let stride = CVPixelBufferGetBytesPerRow(b) / 4;
-    let data =
-        std::slice::from_raw_parts_mut(CVPixelBufferGetBaseAddress(b) as *mut u32, stride * H);
+    let data = std::slice::from_raw_parts_mut(
+        CVPixelBufferGetBaseAddress(b) as *mut u32,
+        stride * H * scale,
+    );
+    if scenes {
+        scene(data, stride, n, scale);
+        CVPixelBufferUnlockBaseAddress(b, 0);
+        return b;
+    }
     data.fill(0xff081321);
     let x = 20 + (n % FPS) as usize * 20;
     for y in 0..H {
@@ -127,45 +134,147 @@ unsafe fn draw(n: u32) -> Obj {
     CVPixelBufferUnlockBaseAddress(b, 0);
     b
 }
-unsafe fn write(path: &Path) {
+const SCENE_FPS: u32 = 12;
+/// Two inverse rows code the actual frame number so an overlay or an
+/// entirely black capture cannot be interpreted as a valid timecode.
+fn scene(data: &mut [u32], stride: usize, n: u32, scale: usize) {
+    let fps = SCENE_FPS * scale as u32;
+    let second = n / fps;
+    let accent = [
+        0xff4fe6dc, 0xfffcab54, 0xffb3a5ff, 0xffff6d92, 0xff6ba5ff, 0xffe6d180,
+    ][(second / 60) as usize];
+    data.fill(0xff0a1422);
+    let mut bar = |x: usize, y: usize, w: usize, h: usize, c: u32| {
+        let (x, y, w, h) = (scale * x, scale * y, scale * w, scale * h);
+        for row in y..y + h {
+            data[row * stride + x..row * stride + x + w].fill(c)
+        }
+    };
+    for i in 0..14 {
+        let on = (n & (1 << (13 - i))) != 0;
+        for r in 0..2 {
+            bar(
+                42 + 40 * i,
+                63 + 25 * r,
+                35,
+                22,
+                if on == (r == 0) {
+                    0xfffafafa
+                } else {
+                    0xff191919
+                },
+            );
+        }
+    }
+    const SEG: [u8; 10] = [0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f];
+    let num = [
+        second / 600,
+        second / 60 % 10,
+        second % 60 / 10,
+        second % 10,
+        n % fps / 10,
+        n % fps % 10,
+    ];
+    for (i, d) in num.iter().enumerate() {
+        let x = 92 + 76 * i + if i >= 2 { 12 } else { 0 } + if i >= 4 { 12 } else { 0 };
+        for (k, (dx, dy, w, h)) in [
+            (5, 0, 44, 8),
+            (49, 5, 8, 42),
+            (49, 52, 8, 42),
+            (5, 92, 44, 8),
+            (0, 52, 8, 42),
+            (0, 5, 8, 42),
+            (5, 46, 44, 8),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if SEG[*d as usize] & (1 << k) != 0 {
+                bar(
+                    x + dx,
+                    139 + dy,
+                    w,
+                    h,
+                    if i < 4 { 0xfff0f5ff } else { accent },
+                );
+            }
+        }
+    }
+    for x in [249, 411] {
+        bar(x - 6, 166, 9, 10, accent);
+        bar(x - 6, 201, 9, 10, accent);
+    }
+    for i in 0..6 {
+        bar(
+            43 + i * 93,
+            278,
+            86,
+            10,
+            if i == (second / 60) as usize {
+                accent
+            } else {
+                0xff314257
+            },
+        );
+    }
+}
+unsafe fn write(path: &Path, scenes: bool, scale: usize) {
     assert!(!path.exists());
+    let fps = if scenes {
+        SCENE_FPS * scale as u32
+    } else {
+        FPS
+    };
+    let frames = if scenes { 360 * fps } else { SEC * FPS };
     let tmp = path.with_extension("temp.wav");
-    wav(&tmp);
-    let audio = asset(&tmp);
-    let (reader, output) = pcm(audio);
-    let format = o!(
-        o!(track(audio, AVMediaTypeAudio), "formatDescriptions"),
-        "firstObject"
-    );
+    let (reader, output, format) = if scenes {
+        (null_mut(), null_mut(), null_mut())
+    } else {
+        wav(&tmp);
+        let audio = asset(&tmp);
+        let (reader, output) = pcm(audio);
+        (
+            reader,
+            output,
+            o!(
+                o!(track(audio, AVMediaTypeAudio), "formatDescriptions"),
+                "firstObject"
+            ),
+        )
+    };
     let writer = o!(class!("AVAssetWriter"),"assetWriterWithURL:fileType:error:",Obj=>url(path),Obj=>AVFileTypeQuickTimeMovie,Obj=>null_mut());
     let settings = o!(class!("NSMutableDictionary"), "dictionary");
     let num = |n: usize| o!(class!("NSNumber"),"numberWithUnsignedInteger:",usize=>n);
     for (k, v) in [
-        (AVVideoWidthKey, num(W)),
-        (AVVideoHeightKey, num(H)),
+        (AVVideoWidthKey, num(W * scale)),
+        (AVVideoHeightKey, num(H * scale)),
         (AVVideoCodecKey, AVVideoCodecTypeH264),
     ] {
         call!(settings,"setObject:forKey:",Obj=>v,Obj=>k;());
     }
     let input = class!("AVAssetWriterInput");
     let v = o!(input,"assetWriterInputWithMediaType:outputSettings:",Obj=>AVMediaTypeVideo,Obj=>settings);
-    let a = o!(input,"assetWriterInputWithMediaType:outputSettings:sourceFormatHint:",Obj=>AVMediaTypeAudio,Obj=>null_mut(),Obj=>format);
+    let a = if scenes {
+        null_mut()
+    } else {
+        o!(input,"assetWriterInputWithMediaType:outputSettings:sourceFormatHint:",Obj=>AVMediaTypeAudio,Obj=>null_mut(),Obj=>format)
+    };
     let adaptor = o!(class!("AVAssetWriterInputPixelBufferAdaptor"),"assetWriterInputPixelBufferAdaptorWithAssetWriterInput:sourcePixelBufferAttributes:",Obj=>v,Obj=>null_mut());
-    for input in [v, a] {
+    for input in [v, a].into_iter().filter(|v| !v.is_null()) {
         call!(writer,"addInput:",Obj=>input;());
     }
     assert!(call!(writer,"startWriting";bool));
     let time = |n: u32| Time {
         value: n as i64,
-        scale: FPS as i32,
+        scale: fps as i32,
         flags: 1,
         epoch: 0,
     };
     call!(writer,"startSessionAtSourceTime:",Time=>time(0);());
     let mut n = 0;
-    let mut done = false;
+    let mut done = scenes;
     let start = std::time::Instant::now();
-    while n < SEC * FPS || !done {
+    while n < frames || !done {
         let mut busy = false;
         if !done && call!(a,"isReadyForMoreMediaData";bool) {
             let sample = o!(output, "copyNextSampleBuffer");
@@ -179,26 +288,28 @@ unsafe fn write(path: &Path) {
             }
             busy = true;
         }
-        if n < SEC * FPS && call!(v,"isReadyForMoreMediaData";bool) {
-            let b = draw(n);
+        if n < frames && call!(v,"isReadyForMoreMediaData";bool) {
+            let b = draw(n, scenes, scale);
             assert!(
                 call!(adaptor,"appendPixelBuffer:withPresentationTime:",Obj=>b,Time=>time(n);bool)
             );
             CFRelease(b);
             n += 1;
-            if n == SEC * FPS {
+            if n == frames {
                 call!(v,"markAsFinished";());
             }
             busy = true;
         }
-        assert!(start.elapsed().as_secs() < 30);
+        assert!(start.elapsed().as_secs() < 180);
         if !busy {
             std::thread::sleep(std::time::Duration::from_millis(3));
         }
     }
     call!(writer,"endSessionAtSourceTime:",Time=>time(n);());
     assert!(call!(writer,"finishWriting";bool));
-    std::fs::remove_file(tmp).unwrap();
+    if !scenes {
+        std::fs::remove_file(tmp).unwrap();
+    }
 }
 unsafe fn verify(asset: Obj) {
     let (reader, output) = pcm(asset);
@@ -280,8 +391,9 @@ pub fn run(args: &[String]) {
         let pool = objc_autoreleasePoolPush();
         for path in &args[1..] {
             let path = std::path::absolute(path).unwrap();
-            if args[0] == "--pulse" {
-                write(&path);
+            let scale = if args[0] == "--scenes-hd" { 2 } else { 1 };
+            if matches!(args[0].as_str(), "--pulse" | "--scenes" | "--scenes-hd") {
+                write(&path, args[0].starts_with("--scenes"), scale);
             }
             let media = asset(&path);
             let audio = track(media, AVMediaTypeAudio);
@@ -292,6 +404,18 @@ pub fn run(args: &[String]) {
                 !video.is_null(),
                 !audio.is_null()
             );
+            if args[0].starts_with("--scenes") {
+                assert!(audio.is_null() && !video.is_null());
+                let d = call!(media,"duration";Time);
+                assert_eq!(d.value / d.scale as i64, 360);
+                println!(
+                    "H.264 muet, {}×{}, {} i/s, 6 minutes, {} images marquées.",
+                    W * scale,
+                    H * scale,
+                    12 * scale,
+                    4320 * scale
+                );
+            }
             if args[0] == "--pulse" {
                 verify(media);
             }

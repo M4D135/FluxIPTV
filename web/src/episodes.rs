@@ -101,7 +101,7 @@ impl App {
         sign(&rail, "more-title", "ellipsis", "Options du titre");
         self.face(&rail, i, "series-cover", None);
         let seasons = styled(&rail, "div", "series-seasons", "");
-        attr(&seasons, "aria-label", "Saisons");
+        attr(&seasons, "aria-label", &tr("Saisons"));
         let mut total = 0;
         for (n, count) in self.seasons() {
             let group = &self.episodes[n].group;
@@ -241,7 +241,7 @@ impl App {
             &keycap,
             &format!("view-episode-{n}"),
             "play",
-            &format!("Regarder {code}"),
+            &format!("{} {code}", tr("Regarder")),
         );
         toggle_class(&b, "accent", true);
         styled(&keycap, "span", "key-caption", &code);

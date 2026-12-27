@@ -150,7 +150,7 @@ fn main() {
     let args: Vec<_> = std::env::args().skip(1).collect();
     if matches!(
         args.first().map(String::as_str),
-        Some("--pulse" | "--tracks")
+        Some("--pulse" | "--tracks" | "--scenes" | "--scenes-hd")
     ) {
         std::thread::spawn(move || pulse::run(&args))
             .join()

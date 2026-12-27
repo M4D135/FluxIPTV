@@ -1,4 +1,5 @@
 //! Physical sleeve proportions and touchpad gestures follow the Swift case inspector.
+mod shell;
 use super::*;
 use egui::{
     epaint::{ClippedShape, Primitive, Vertex},
@@ -56,6 +57,13 @@ impl Inspector {
                 pitch: 0.,
             });
         }
+    }
+    pub fn three_quarters(&mut self) {
+        self.pose = Pose {
+            yaw: 34.,
+            pitch: -9.,
+        };
+        self.settle = None;
     }
     pub fn show_back(&mut self) {
         let target = self.settle.unwrap_or(self.pose);
@@ -115,44 +123,40 @@ impl Inspector {
         self.paint_in(p, print, area(screen));
     }
     pub fn paint_in(&self, p: &egui::Painter, print: Artwork<'_>, area: Rect) {
-        let tape = vhs(print.release);
-        let x = if tape { 0.93 } else { 1.07 };
-        let z = if tape { 0.22 } else { 0.11 };
-        let y = 1.5;
-        let half = area.height().min(area.width() * y / x) * 0.5;
-        let scale = half / y;
+        let tape = match print.format {
+            1 => false,
+            2 => true,
+            _ => vhs(print.release),
+        };
+        let body = Body::get(tape, print.collector);
+        let (x, y, z) = (body.x, 1.5, body.z);
+        let scale = area.height().min(area.width() * y / x) * 0.5 / y;
         let centre = area.center();
         let projected = |a, b, c| centre + self.pose.project(a, b, c, z) * scale;
-        let quad = |a, b, c, d| {
+        p.add(body.mesh(self.pose, centre, scale));
+        let quad = |a, b, c, d, height: f32| {
             [
-                projected(a, -y, c),
-                projected(b, -y, d),
-                projected(b, y, d),
-                projected(a, y, c),
+                projected(a, -height, c),
+                projected(b, -height, d),
+                projected(b, height, d),
+                projected(a, height, c),
             ]
         };
-        let front = quad(-x, x, z, z);
-        let back = quad(x, -x, -z, -z);
-        let faces = [
-            quad(-x, -x, -z, z),
-            quad(x, x, z, -z),
-            [back[1], back[0], front[1], front[0]],
-            [front[3], front[2], back[3], back[2]],
-        ];
-        for (i, q) in faces.iter().enumerate() {
-            if visible(q) {
-                let shade = [56, 29, 77, 18][i];
-                p.add(Shape::convex_polygon(
-                    q.to_vec(),
-                    Color::from_gray(shade),
-                    Stroke::new(0.9, Color::from_gray(97)),
-                ));
-                if i < 2 {
-                    let band = Surface { q: *q, p };
-                    band.label(0.5, 0.08, if tape { "VHS" } else { "DVD" }, 0.038);
-                    for v in [0.86, 0.87, 0.88, 0.89, 0.90] {
-                        band.rect(0.12, v, 0.88, v + 0.004, Color::from_gray(135));
-                    }
+        let width = x - body.bevel - 0.007;
+        let height = y - body.bevel - 0.007;
+        let front = quad(-width, width, z, z, height);
+        let back = quad(width, -width, -z, -z, height);
+        let side = z - body.bevel;
+        for q in [
+            quad(-x, -x, -side, side, height),
+            quad(x, x, side, -side, height),
+        ] {
+            if visible(&q) {
+                let band = Surface { q, p };
+                band.label(0.5, 0.08, if tape { "VHS" } else { "DVD" }, 0.038);
+                band.spine(print.title, true);
+                for v in [0.86, 0.87, 0.88, 0.89, 0.90] {
+                    band.rect(0.12, v, 0.88, v + 0.004, Color::from_gray(135));
                 }
             }
         }
@@ -202,7 +206,9 @@ impl Inspector {
                     );
                 }
                 if let Some((id, size)) = print.image {
-                    face.photo(id, size, 0.073, 0.012, 0.99, 0.988)
+                    // The mould already provides the margins. Only the hinge
+                    // sits inside the flat printable area.
+                    face.photo(id, size, 0.056, 0., 1., 1.)
                 } else {
                     face.label(
                         0.52,
@@ -211,12 +217,80 @@ impl Inspector {
                         0.047,
                     );
                 }
-                face.spine(print.title);
+                face.spine(print.title, false);
             }
         }
     }
 }
 
+// Four immutable moulds share the same dimensions as the original cases.
+// Artwork remains independent of the plastic so video can update every frame.
+struct Body {
+    x: f32,
+    z: f32,
+    bevel: f32,
+    triangles: Vec<shell::Triangle>,
+}
+impl Body {
+    fn get(tape: bool, collector: bool) -> &'static Self {
+        static BODIES: [std::sync::OnceLock<Body>; 4] = [const { std::sync::OnceLock::new() }; 4];
+        BODIES[2 * usize::from(tape) + usize::from(collector)].get_or_init(|| {
+            let (x, bevel, radius) = if tape {
+                (0.93, 0.055, 0.085)
+            } else {
+                (1.07, 0.035, 0.055)
+            };
+            let z = match (tape, collector) {
+                (true, true) => 0.34,
+                (true, false) => 0.22,
+                (false, true) => 0.20,
+                _ => 0.11,
+            };
+            Body {
+                x,
+                z,
+                bevel,
+                triangles: shell::premium(4, z, x, 1.5, bevel, radius),
+            }
+        })
+    }
+    fn mesh(&self, pose: Pose, centre: Pos2, scale: f32) -> Mesh {
+        let mut mesh = Mesh::default();
+        let (s, c) = pose.yaw.to_radians().sin_cos();
+        let (t, k) = pose.pitch.to_radians().sin_cos();
+        let rotate = |[x, y, z]: [f32; 3]| {
+            let dz = z * c - x * s;
+            [x * c + z * s, -y * k - dz * t, dz * k - y * t]
+        };
+        for tri in &self.triangles {
+            let positions = tri.vertices.map(|v| {
+                let [x, y, z] = rotate(v.position);
+                centre + vec2(x, y) * (scale * (7. - self.z) / (7. - z))
+            });
+            let a = positions[1] - positions[0];
+            let b = positions[2] - positions[0];
+            if a.x * b.y >= a.y * b.x {
+                continue;
+            }
+            let start = mesh.vertices.len() as u32;
+            for (pos, v) in positions.into_iter().zip(tri.vertices) {
+                let [x, y, z] = rotate(v.normal);
+                let diffuse = (-0.55 * x - 0.78 * y + 0.29 * z).max(0.);
+                let rim = 1. - z.abs().min(1.);
+                let gloss = (-0.38 * x - 0.61 * y + 0.695 * z).clamp(0., 1.).powi(24);
+                let base = match tri.surface {
+                    shell::Surface::Spine => 26.,
+                    shell::Surface::Edge if v.position[2].abs() < 0.001 => 3.,
+                    _ => 12.,
+                };
+                let l = (base + 42. * diffuse + 31. * rim * rim + 125. * gloss) as u8;
+                mesh.colored_vertex(pos, Color::from_rgb(l, l + 1, l + 4));
+            }
+            mesh.add_triangle(start, start + 1, start + 2);
+        }
+        mesh
+    }
+}
 fn area(r: Rect) -> Rect {
     Rect::from_min_size(
         r.min + vec2(r.width() * 0.524, r.height() * 0.032),
@@ -242,6 +316,8 @@ impl Pose {
     }
 }
 pub struct Artwork<'a> {
+    pub format: usize,
+    pub collector: bool,
     pub title: &'a str,
     pub release: &'a str,
     pub summary: &'a str,
@@ -326,7 +402,7 @@ impl Surface<'_> {
             )
         });
     }
-    fn spine(&self, title: &str) {
+    fn spine(&self, title: &str, side: bool) {
         let galley = self.p.layout_no_wrap(
             title.chars().take(80).collect(),
             chrome::bold(15.),
@@ -335,7 +411,11 @@ impl Surface<'_> {
         let size = galley.size();
         self.text(galley, |p| {
             self.at(
-                0.038 + (p.y - size.y * 0.5) / 430.,
+                if side {
+                    0.5 + (p.y - size.y * 0.5) / 50.
+                } else {
+                    0.028 + (p.y - size.y * 0.5) / 430.
+                },
                 0.5 - (p.x - size.x * 0.5) / size.x.max(600.) * 0.94,
             )
         });
@@ -355,6 +435,25 @@ impl Surface<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn shell_covers_front_sides_back_without_degenerate_faces() {
+        for tape in [false, true] {
+            let regular = Body::get(tape, false);
+            let collector = Body::get(tape, true);
+            assert!(collector.z > regular.z);
+            assert!(std::ptr::eq(collector, Body::get(tape, true)));
+            for yaw in [0., 34., 90., 180., 270.] {
+                let mesh = collector.mesh(Pose { yaw, pitch: -9. }, Pos2::ZERO, 180.);
+                assert!(mesh.is_valid() && !mesh.indices.is_empty());
+                for tri in mesh.indices.chunks_exact(3) {
+                    let pos = |n: usize| mesh.vertices[tri[n] as usize].pos;
+                    let a = pos(1) - pos(0);
+                    let b = pos(2) - pos(0);
+                    assert!(a.x * b.y < a.y * b.x);
+                }
+            }
+        }
+    }
     #[test]
     fn year_boundary() {
         for y in [

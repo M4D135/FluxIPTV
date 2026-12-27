@@ -227,3 +227,84 @@ impl PictureWatch {
             && self.correct(p.ms)
     }
 }
+
+/// Prefer avcodec's stream-specific negotiation on the HD for on-demand
+/// titles. The 4K and live TV keep VLCKit's native decoder priority.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Decoder {
+    Native,
+    AvcodecAuto,
+    Software,
+}
+impl Decoder {
+    pub fn select(hardware: bool, hd: bool, live: bool) -> Self {
+        if !hardware {
+            Self::Software
+        } else if hd && !live {
+            Self::AvcodecAuto
+        } else {
+            Self::Native
+        }
+    }
+    pub fn options(self) -> &'static [&'static str] {
+        match self {
+            Self::Native => &[":avcodec-hw=any"],
+            Self::AvcodecAuto => &[":avcodec-hw=any", ":codec=avcodec,all"],
+            Self::Software => &[":avcodec-hw=none", ":codec=avcodec,all"],
+        }
+    }
+}
+
+/// A second remote press can arrive while a demuxer still reports the old
+/// scene. Fold it into the last requested seek, not the last half-second poll.
+#[derive(Default)]
+pub struct SeekIntent(Option<(f64, u64)>);
+impl SeekIntent {
+    pub fn requested(&mut self, at: f64, ms: u64) {
+        self.0 = Some((at, ms))
+    }
+    pub fn observe(&mut self, position: f64, ms: u64) {
+        if self.0.is_some_and(|(target, at)| {
+            // A playing decoder may already be half a second beyond the
+            // target at the first 2 Hz timer sample.
+            let elapsed = ms.saturating_sub(at);
+            (position - target).abs() <= 0.35 + elapsed as f64 / 1000. || elapsed > 4000
+        }) {
+            self.0 = None;
+        }
+    }
+    pub fn effective(&self, clock: f64, ms: u64) -> f64 {
+        self.0
+            .filter(|(_, at)| ms.saturating_sub(*at) <= 4000)
+            .map(|(target, _)| target)
+            .unwrap_or(clock)
+    }
+}
+
+/// Keep audio muted and the new surface covered while VLC has moved its
+/// reported clock but has not presented a frame from the new input yet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ResumeDecision {
+    Wait,
+    Retry,
+    Release,
+    Fail,
+}
+pub fn resume_decision(
+    distance: f64,
+    elapsed: u64,
+    vlc: bool,
+    new_frame: bool,
+    retried: bool,
+) -> ResumeDecision {
+    if distance.is_finite() && distance.abs() <= 1.5 && (!vlc || new_frame && elapsed >= 160) {
+        return ResumeDecision::Release;
+    }
+    if elapsed >= 2000 && !retried {
+        ResumeDecision::Retry
+    } else if elapsed >= 5000 {
+        ResumeDecision::Fail
+    } else {
+        ResumeDecision::Wait
+    }
+}

@@ -181,6 +181,8 @@ struct Track {
     code: String,
     label: String,
     forced: bool,
+    supplementary: bool,
+    selected: bool,
 }
 fn tracks(obj: &JsValue, key: &str) -> Vec<Track> {
     let list = get(obj, key);
@@ -197,9 +199,30 @@ fn tracks(obj: &JsValue, key: &str) -> Vec<Track> {
                 .into_iter()
                 .find(|s| !s.is_empty())
                 .unwrap_or_else(|| format!("{} {}", tr("Piste"), i + 1));
+            let signature = fold(&format!(
+                "{} {} {}",
+                label,
+                string(&track, "kind"),
+                string(&track, "characteristics")
+            ))
+            .replace(['-', ' ', '_'], "");
             Track {
                 code,
                 label,
+                selected: get(&track, "enabled").as_bool() == Some(true)
+                    || get(&track, "selected").as_bool() == Some(true)
+                    || string(&track, "mode") == "showing",
+                supplementary: [
+                    "commentaire",
+                    "commentar",
+                    "audiodescr",
+                    "descriptions",
+                    "describesvideo",
+                ]
+                .iter()
+                .any(|marker| signature.contains(marker))
+                    || get(&track, "description").as_bool() == Some(true)
+                    || get(&track, "commentary").as_bool() == Some(true),
                 forced: get(&track, "forced").as_bool() == Some(true)
                     || string(&track, "kind") == "forced",
             }
@@ -216,16 +239,30 @@ fn track_signature(t: &Track) -> String {
     );
     format!("{:x}", Sha256::digest(text.as_bytes()))
 }
-fn track_index(rows: &[Track], preferred: &str, mode: &str) -> Option<usize> {
-    let tag = preferred.split('-').next().unwrap_or_default();
-    rows.iter().position(|t| {
-        (mode != "forced" || t.forced || fold(&t.label).contains("forc"))
-            && (matches!(tag, "auto" | "original")
-                || t.code.eq_ignore_ascii_case(preferred)
-                || t.code
-                    .split('-')
-                    .next()
-                    .is_some_and(|s| s.eq_ignore_ascii_case(tag)))
+fn track_index(rows: &[Track], preferred: &str, mode: &str, audio: bool) -> Option<usize> {
+    let tag = preferred.split(['-', '_']).next().unwrap_or_default();
+    let allowed = |t: &Track| {
+        if audio {
+            !t.supplementary
+        } else {
+            mode != "forced" || t.forced
+        }
+    };
+    let matching = rows.iter().position(|t| {
+        allowed(t)
+            && !matches!(tag, "" | "auto" | "original" | "off")
+            && t.code
+                .split(['-', '_'])
+                .next()
+                .is_some_and(|s| s.eq_ignore_ascii_case(tag))
+    });
+    matching.or_else(|| match mode {
+        "forced" if !audio => rows.iter().position(|t| t.forced),
+        "always" if !audio => rows
+            .iter()
+            .position(|t| t.selected)
+            .or((!rows.is_empty()).then_some(0)),
+        _ => None,
     })
 }
 #[derive(Clone)]
@@ -256,6 +293,8 @@ pub struct Playback {
     bridged: u32,
     last_bridge: i64,
     wait_play: bool,
+    held_by_viewer: bool,
+    rate: f64,
     media: Media,
     plan: Vec<(usize, Engine)>,
     step: usize,
@@ -308,8 +347,14 @@ fn observe_frame() {
 fn quality() -> (u64, u64, u64) {
     let v = video();
     let q = call(&v, "getVideoPlaybackQuality", &[]).unwrap_or_default();
-    let total = num(&q, "totalVideoFrames").max(num(&v, "webkitDecodedFrameCount")) as u64;
-    let lost = num(&q, "droppedVideoFrames").max(num(&v, "webkitDroppedFrameCount")) as u64;
+    let (total, lost) = if let Some(total) = get(&q, "totalVideoFrames").as_f64() {
+        (total as u64, num(&q, "droppedVideoFrames") as u64)
+    } else {
+        (
+            num(&v, "webkitDecodedFrameCount") as u64,
+            num(&v, "webkitDroppedFrameCount") as u64,
+        )
+    };
     (
         total.saturating_sub(lost),
         lost,
@@ -380,6 +425,8 @@ impl Playback {
             bridged: 0,
             last_bridge: 0,
             wait_play: pref.wait_play,
+            held_by_viewer: false,
+            rate: 1.,
             media,
             plan,
             step: 0,
@@ -476,13 +523,16 @@ impl Playback {
         ) {
             Ok(decoder) => {
                 self.handle = decoder;
-                if self.wait_play {
+                if self.wait_play || self.held_by_viewer {
                     self.blocked.set(true);
                     self.wait_play = false
                 } else {
                     self.play()
                 }
-                text("play-state", &format!("Ouverture · {}", e.label()))
+                text(
+                    "play-state",
+                    &format!("{} · {}", tr("Ouverture"), e.label()),
+                )
             }
             Err(_) => self.failed.set(true),
         }
@@ -510,8 +560,13 @@ impl Playback {
         if self.at > 0 || self.stopped {
             return;
         }
-        if self.ready && !self.media.live() && self.position > 0. {
-            self.requested = self.position
+        if self.ready && !self.media.live() {
+            let at = video().current_time();
+            self.requested = if at.is_finite() && at > 0. {
+                at
+            } else {
+                self.position
+            }
         }
         if let Some(code) = self
             .handle
@@ -689,7 +744,7 @@ impl Playback {
             } else if mode == "off" || lang == "off" {
                 Some(-1)
             } else if mode != "auto" || !matches!(lang.as_str(), "auto" | "original") {
-                track_index(&rows, lang, mode)
+                track_index(&rows, lang, mode, sound)
                     .map(|i| i as i32)
                     .or((mode == "forced").then_some(-1))
             } else {
@@ -745,7 +800,7 @@ impl Playback {
             self.retry(true);
             return false;
         }
-        if self.blocked.get() {
+        if self.blocked.get() && !self.held_by_viewer {
             text("play-state", "Appuyez sur Lecture pour démarrer la vidéo.");
             if v.paused() {
                 return false;
@@ -754,6 +809,7 @@ impl Playback {
         }
         if !self.ready && v.ready_state() >= 1 {
             self.ready = true;
+            v.set_playback_rate(self.rate);
             if self.requested > 0. && !self.media.live() {
                 let pos = if v.duration().is_finite() {
                     self.requested.min((v.duration() - 1.).max(0.))
@@ -1195,6 +1251,9 @@ impl App {
         self.controls_at = now();
         let pref = self.pref();
         video().set_muted(pref.muted);
+        video().set_playback_rate(1.);
+        pressed("mute", pref.muted);
+        system_keys(true);
         let pos = if !pref.resume || restart || media.live() {
             0.
         } else {
@@ -1270,6 +1329,7 @@ impl App {
         if !video().ended() {
             return;
         }
+        self.sync_tray();
         self.checkpoint(true);
         if self.sleep_count > 0 && self.playing_episode().is_some() {
             self.sleep_count -= 1;
@@ -1313,11 +1373,14 @@ impl App {
     pub fn pause(&mut self) {
         if let Some(p) = &mut self.decoder {
             if p.stopped {
+                p.held_by_viewer = false;
                 p.attempt = 0;
                 p.attach(&self.family.options().clone());
                 return;
             }
             if video().paused() {
+                p.held_by_viewer = false;
+                p.blocked.set(false);
                 if p.media.live() {
                     let v = video();
                     let at = v.current_time();
@@ -1328,6 +1391,7 @@ impl App {
                 }
                 p.play()
             } else {
+                p.held_by_viewer = true;
                 let _ = video().pause();
                 self.checkpoint(false)
             }
@@ -1368,6 +1432,7 @@ impl App {
             }
             p.release()
         }
+        system_keys(false);
         element("thumbnail").set_text_content(None);
         show("thumbnail", false);
         self.sleep_at = 0;
@@ -1377,6 +1442,69 @@ impl App {
         shut("media-dialog");
         shut("play-dialog");
         self.exit_theatre()
+    }
+    fn zap_rows(&self, live: bool) -> Vec<usize> {
+        let kind = if live { Kind::Live } else { Kind::Movie };
+        let allowed = |&i: &usize| self.visible(i) && self.list.items[i].kind == kind;
+        let mut rows: Vec<_> = self.matches.iter().copied().filter(allowed).collect();
+        if self.selected.is_none_or(|s| !rows.contains(&s)) {
+            rows = (0..self.list.items.len()).filter(allowed).collect();
+        }
+        rows
+    }
+    pub fn channel_page(&self, page: Option<usize>) {
+        const SIZE: usize = 48;
+        let root = element("channel-rows");
+        root.set_text_content(None);
+        let query = fold(&val("channel-find"));
+        let channels: Vec<_> = self
+            .zap_rows(true)
+            .into_iter()
+            .filter(|&i| {
+                query.is_empty()
+                    || fold(&format!(
+                        "{} {}",
+                        self.title(i),
+                        self.group_label(&self.list.items[i].group)
+                    ))
+                    .contains(&query)
+            })
+            .collect();
+        let current = page
+            .unwrap_or_else(|| {
+                channels
+                    .iter()
+                    .position(|&i| Some(i) == self.selected)
+                    .unwrap_or_default()
+                    / SIZE
+            })
+            .min(channels.len().saturating_sub(1) / SIZE);
+        attr(&root, "data-page", &current.to_string());
+        if channels.is_empty() {
+            append(&root, "p", &tr("Aucune chaîne trouvée."));
+            return;
+        }
+        let nav = row(&root);
+        if current > 0 {
+            button(&nav, "channel-before", "Précédente");
+        }
+        append(
+            &nav,
+            "span",
+            &format!(
+                "{}–{} / {}",
+                current * SIZE + 1,
+                ((current + 1) * SIZE).min(channels.len()),
+                channels.len()
+            ),
+        );
+        if channels.len() > (current + 1) * SIZE {
+            button(&nav, "channel-after", "Suivante");
+        }
+        for &i in channels.iter().skip(current * SIZE).take(SIZE) {
+            let b = button(&root, &format!("channel-{i}"), self.title(i));
+            pressed(&b.id(), self.selected == Some(i))
+        }
     }
     pub fn skip(&mut self, forward: bool) {
         if let Some(n) = self
@@ -1396,12 +1524,7 @@ impl App {
             return;
         }
         let live = self.decoder.as_ref().is_some_and(|p| p.media.live());
-        let rows: Vec<_> = self
-            .matches
-            .iter()
-            .copied()
-            .filter(|&i| !live || self.list.items[i].kind == Kind::Live)
-            .collect();
+        let rows = self.zap_rows(live);
         if rows.is_empty() {
             return;
         }
@@ -1473,7 +1596,11 @@ impl App {
                 self.save();
             }
             "speed" => {
-                video().set_playback_rate(val(id).parse::<f64>().unwrap_or(1.).clamp(0.5, 2.))
+                let rate = val(id).parse::<f64>().unwrap_or(1.).clamp(0.5, 2.);
+                if let Some(p) = &mut self.decoder {
+                    p.rate = rate;
+                }
+                video().set_playback_rate(rate);
             }
             "effects" | "fit" => {
                 let o = self.family.options();
@@ -1571,13 +1698,20 @@ impl App {
                     && !video().paused()
                     && element("episode-panel").hidden(),
             );
-            let pref = self.pref();
-            let tracks = self.me().portable_state.audio_preferences.clone();
-            let preview = !self.me().preferences.hide_spoilers;
+            let person = self.family.me();
+            let fallback;
+            let pref = if let Some(pref) = self.family.options.get(&person.id) {
+                pref
+            } else {
+                fallback = Appearance::default();
+                &fallback
+            };
+            let tracks = &person.portable_state.audio_preferences;
+            let preview = !person.preferences.hide_spoilers;
             if self
                 .decoder
                 .as_mut()
-                .is_some_and(|p| p.tick(&pref, &tracks, preview))
+                .is_some_and(|p| p.tick(pref, tracks, preview))
             {
                 self.checkpoint(false)
             }
@@ -1605,11 +1739,37 @@ pub struct Report {
     reconnections: u32,
     dropped_frames: u64,
     decoded_frames: u64,
+    total_frames: u64,
+    dropped_percent: f64,
+    filter_suspended: bool,
+    #[serde(skip)]
+    previous: (u64, u64),
     resyncs: u8,
     #[serde(skip)]
     started: i64,
     #[serde(skip)]
     last_attempt: i64,
+}
+impl Report {
+    fn sample_frames(&mut self, shown: u64, dropped: u64) {
+        // A decoder may reset its counters when the URL is reattached. A
+        // repeated observation of an unchanged counter contributes nothing.
+        let reset = shown.saturating_add(dropped) < self.previous.0.saturating_add(self.previous.1)
+            || dropped < self.previous.1;
+        if reset {
+            self.previous = (0, 0)
+        }
+        self.decoded_frames = self
+            .decoded_frames
+            .saturating_add(shown.saturating_sub(self.previous.0));
+        self.dropped_frames = self
+            .dropped_frames
+            .saturating_add(dropped.saturating_sub(self.previous.1));
+        self.total_frames = self.decoded_frames.saturating_add(self.dropped_frames);
+        self.dropped_percent =
+            (10000. * self.dropped_frames as f64 / self.total_frames.max(1) as f64).round() / 100.;
+        self.previous = (shown, dropped);
+    }
 }
 impl App {
     pub fn playing_episode(&self) -> Option<usize> {
@@ -1778,7 +1938,18 @@ impl App {
         );
         show("player-epg", live || p.media.replay);
         self.line_up(live.then_some(p.media.index));
-        let step = self.pref().step;
+        pressed("mute", v.muted());
+        attr(
+            &element("mute"),
+            "aria-label",
+            &tr(if v.muted() {
+                "Réactiver le son"
+            } else {
+                "Couper le son"
+            }),
+        );
+        let pref = self.family.options.get(&self.me().id);
+        let step = pref.map_or(15, |p| p.step);
         for (k, direction) in [("backward", "−"), ("forward", "+")] {
             attr(&element(k), "aria-label", &format!("{direction}{step} s"));
             if let Some(label) = element(k).query_selector(".skip-seconds").ok().flatten() {
@@ -1842,22 +2013,35 @@ impl App {
         attr(
             &element("pause"),
             "aria-label",
-            if p.stopped {
+            &tr(if p.stopped {
                 "Réessayer"
             } else if paused {
                 "Lecture"
             } else {
                 "Pause"
-            },
+            }),
         );
         pressed("player-fav", self.me().fav(&self.ids[p.media.index]));
         text("play-clock", &local_time(now() / 1000, false));
         let label = if self.sleep_at > 0 {
-            format!("Minuterie · {}", local_time(self.sleep_at / 1000, false))
+            format!(
+                "{} · {}",
+                tr("Minuterie"),
+                local_time(self.sleep_at / 1000, false)
+            )
         } else if self.sleep_count > 0 {
-            format!("Minuterie · {} épisodes", self.sleep_count)
+            format!(
+                "{} · {} {}",
+                tr("Minuterie"),
+                self.sleep_count,
+                tr(if self.sleep_count == 1 {
+                    "épisode"
+                } else {
+                    "épisodes"
+                })
+            )
         } else {
-            "Minuterie".into()
+            tr("Minuterie")
         };
         attr(&element("timer"), "aria-label", &label);
         attr(&element("timer"), "title", &label);
@@ -1867,7 +2051,7 @@ impl App {
             && remaining.is_finite()
             && remaining > 0.
             && remaining <= 15.
-            && self.pref().auto_next
+            && pref.is_none_or(|p| p.auto_next)
             && !self.cancel_next
             && self.sleep_count != 1;
         show("next-episode", offer);
@@ -1876,7 +2060,11 @@ impl App {
                 text("next-episode-title", &self.episode_name(n + 1));
                 text(
                     "next-episode-time",
-                    &format!("Épisode suivant dans {} s", remaining.ceil() as u32),
+                    &format!(
+                        "{} {} s",
+                        tr("Épisode suivant dans"),
+                        remaining.ceil() as u32
+                    ),
                 )
             }
         }
@@ -1920,19 +2108,17 @@ impl App {
                 report.width = v.video_width();
                 report.height = v.video_height()
             }
-            report.dropped_frames = report.dropped_frames.max(dropped);
-            report.decoded_frames = report.decoded_frames.max(frames);
+            report.sample_frames(frames, dropped);
+            report.filter_suspended = p.quality_reduced;
             report.resyncs = p.resynced;
             report.held_seconds = p.timeline.held.map_or(0, |(a, b)| (b - a).round() as u32);
             report.delayed_seconds = p.timeline.lag(v.current_time()).round() as u32;
             report.bridged_gaps = p.bridged;
-            let ranges = v.buffered();
-            if ranges.length() > 0 {
-                report.buffer_seconds = (ranges.end(ranges.length() - 1).unwrap_or_default()
-                    - v.current_time())
-                .max(0.)
-                .round() as u32;
-            }
+            report.buffer_seconds =
+                broadcast::containing(&broadcast::ranges(v.buffered()), v.current_time())
+                    .map_or(0, |(_, end)| {
+                        (end - v.current_time()).max(0.).round() as u32
+                    });
         }
     }
     pub fn diagnostics(&self) {
@@ -1943,12 +2129,23 @@ impl App {
         };
         for (name, val) in [
             ("Moteur", report.engine.clone()),
-            ("État", report.state.clone()),
+            (
+                "État",
+                tr(match report.state.as_str() {
+                    "failed" => "Échec",
+                    "opening" => "Ouverture",
+                    "reconnecting" => "Reconnexion",
+                    "paused" => "Pause",
+                    "playing" => "Lecture",
+                    "ended" => "Terminée",
+                    _ => "Mise en mémoire…",
+                }),
+            ),
             (
                 "Première image (ms)",
                 report
                     .first_frame_ms
-                    .map_or("Indisponible".into(), |n| n.to_string()),
+                    .map_or(tr("Indisponible"), |n| n.to_string()),
             ),
             (
                 "Résolution",
@@ -1963,7 +2160,22 @@ impl App {
             ),
             ("Interruptions", report.interruptions.to_string()),
             ("Reconnexions", report.reconnections.to_string()),
-            ("Images perdues", report.dropped_frames.to_string()),
+            ("Images comptées", report.total_frames.to_string()),
+            (
+                "Images perdues",
+                format!(
+                    "{} · {:.2} %",
+                    report.dropped_frames, report.dropped_percent
+                ),
+            ),
+            (
+                "Filtre suspendu",
+                tr(if report.filter_suspended {
+                    "Oui"
+                } else {
+                    "Non"
+                }),
+            ),
             ("Recalages", report.resyncs.to_string()),
         ] {
             append(&root, "p", &format!("{} · {val}", tr(name)));
@@ -1986,7 +2198,12 @@ impl App {
                 popup("media-dialog");
                 let _ = element("audio").focus();
             }
-            "mute" => video().set_muted(!video().muted()),
+            "mute" => {
+                let v = video();
+                let muted = !v.muted();
+                v.set_muted(muted);
+                pressed("mute", muted);
+            }
             "player-epg" => {
                 if self.decoder.as_ref().is_some_and(|p| p.media.replay) {
                     self.play_selected(false)
@@ -1997,20 +2214,25 @@ impl App {
             }
             "channel-menu" => {
                 let root = dialog("Chaînes");
-                let channels: Vec<_> = self
-                    .matches
-                    .iter()
-                    .copied()
-                    .filter(|&j| self.list.items[j].kind == Kind::Live)
-                    .collect();
-                let index = self
-                    .selected
-                    .and_then(|i| channels.iter().position(|k| *k == i))
+                let field = with_id(&root, "input", "channel-find", "");
+                attr(&field, "type", "search");
+                attr(&field, "placeholder", &tr("Rechercher une chaîne"));
+                attr(&field, "aria-label", &tr("Rechercher une chaîne"));
+                with_id(&root, "div", "channel-rows", "").set_class_name("stack");
+                self.channel_page(None);
+                let _ = field.focus();
+            }
+            "channel-before" | "channel-after" => {
+                let current = element("channel-rows")
+                    .get_attribute("data-page")
+                    .and_then(|v| v.parse::<usize>().ok())
                     .unwrap_or_default();
-                for &i in channels.iter().skip(index.saturating_sub(100)).take(250) {
-                    let b = button(&root, &format!("channel-{i}"), self.title(i));
-                    pressed(&b.id(), self.selected == Some(i))
-                }
+                self.channel_page(Some(if id == "channel-after" {
+                    current + 1
+                } else {
+                    current.saturating_sub(1)
+                }));
+                let _ = element("channel-find").focus();
             }
             "live-now" => {
                 if let Some((_, end)) = self.time_range() {
@@ -2040,7 +2262,7 @@ impl App {
                     button(
                         &root,
                         "resume-play",
-                        &format!("Reprendre à {}", elapsed(pos)),
+                        &format!("{} {}", tr("Reprendre à"), elapsed(pos)),
                     )
                     .set_class_name("primary");
                     button(&root, "restart", "Reprendre depuis le début");
@@ -2264,5 +2486,98 @@ impl MiniPlayer {
         self.failed.get()
             || self.element.error().is_some()
             || self.element.ready_state() < 1 && now() - self.started > 18000
+    }
+}
+
+// The browser owns transport keys while a media session is active. The handlers
+// are retained once, and released from the session when the viewer closes it.
+fn system_keys(active: bool) {
+    type Handler = (&'static str, Closure<dyn Fn(JsValue)>);
+    thread_local! {
+        static ACTIONS: Vec<Handler>=["play","pause","stop","nexttrack","previoustrack","seekbackward","seekforward","seekto"].into_iter().map(|name|{
+            let handler=Closure::<dyn Fn(JsValue)>::new(move |details:JsValue|{
+                APP.with(|app|{
+                    let Ok(mut a)=app.try_borrow_mut() else{return};
+                    if a.decoder.is_none(){return}
+                    let v=video();
+                    a.controls_at=now();
+                    let offset=num(&details,"seekOffset");
+                    let jump=if offset.is_finite()&&offset>0.{offset.min(3600.)}else{f64::from(a.pref().step)};
+                    match name {
+                        "play" if v.paused()=>a.pause(),
+                        "pause" if !v.paused()=>a.pause(),
+                        "stop"=>{a.player_control("stop");}
+                        "seekbackward"=>a.seek(-jump),
+                        "seekforward"=>a.seek(jump),
+                        "nexttrack"=>a.skip(true),
+                        "previoustrack"=>a.skip(false),
+                        "seekto"=>if let Some(target)=get(&details,"seekTime").as_f64().filter(|v|v.is_finite()){a.seek(target-v.current_time());},
+                        _=>(),
+                    }
+                })
+            });
+            (name,handler)
+        }).collect();
+    }
+    let session = get(&window().navigator(), "mediaSession");
+    if session.is_undefined() || session.is_null() {
+        return;
+    }
+    ACTIONS.with(|actions| {
+        for (action, handler) in actions {
+            let clear = JsValue::NULL;
+            let f = if active { handler.as_ref() } else { &clear };
+            let _ = call(
+                &session,
+                "setActionHandler",
+                &[&JsValue::from_str(action), f],
+            );
+        }
+    })
+}
+#[cfg(test)]
+mod media_checks {
+    use super::*;
+    fn row(tag: &str, label: &str, forced: bool, supplementary: bool) -> Track {
+        Track {
+            code: tag.into(),
+            label: label.into(),
+            forced,
+            supplementary,
+            selected: false,
+        }
+    }
+    #[test]
+    fn tracks_skip_commentary_and_require_a_forced_flag() {
+        let audio = [
+            row("fr", "Commentaire", false, true),
+            row("fr_FR", "VF", false, false),
+        ];
+        assert_eq!(track_index(&audio, "fr-CA", "auto", true), Some(1));
+        assert_eq!(track_index(&audio, "en", "auto", true), None);
+        let subs = [
+            row("en", "Forced", false, false),
+            row("fr", "SDH", true, false),
+        ];
+        assert_eq!(track_index(&subs[..1], "en", "forced", false), None);
+        assert_eq!(track_index(&subs, "en", "forced", false), Some(1));
+        assert_eq!(track_index(&subs, "auto", "always", false), Some(0));
+    }
+    #[test]
+    fn frame_totals_accumulate_through_resets_without_duplicate_samples() {
+        let mut r = Report::default();
+        for (a, b) in [
+            (87, 3),
+            (95, 5),
+            (95, 5),
+            (0, 0),
+            (10, 0),
+            (104, 1),
+            (94, 1),
+        ] {
+            r.sample_frames(a, b)
+        }
+        assert_eq!((r.total_frames, r.dropped_frames), (300, 7));
+        assert_eq!(r.dropped_percent, 2.33);
     }
 }

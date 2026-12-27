@@ -1,5 +1,6 @@
 //! An encrypted, streamed snapshot. Only the UI that still owns the import may
 //! publish the completed file. A cancelled or superseded worker only removes its temp file.
+mod records;
 use dock_core::{Catalog, Source};
 use flate2::{read::MultiGzDecoder, write::GzEncoder, Compression};
 use ring::{
@@ -226,21 +227,25 @@ pub fn prepare(
     let mut out = BufWriter::new(file);
     out.write_all(MAGIC)?;
     out.write_all(&envelope)?;
-    let mut stream = Stream::new(&secret, slot)?;
-    let raw = Zeroizing::new(serde_json::to_vec(header)?);
-    if raw.len() > MAX_HEADER {
-        return Err(invalid());
+    let stream = Stream::new(&secret, slot)?;
+    let mut writer = Seal {
+        stream,
+        out,
+        buf: Vec::with_capacity(CHUNK + 16),
+    };
+    {
+        let limited = Limit {
+            target: &mut writer,
+            left: MAX_HEADER as u64,
+        };
+        let mut header_writer = BufWriter::with_capacity(CHUNK, limited);
+        serde_json::to_writer(&mut header_writer, header)?;
+        header_writer.flush()?;
     }
-    let mut buf = Vec::new();
-    for slice in raw.chunks(CHUNK) {
-        buf.extend_from_slice(slice);
-        stream.seal(&mut out, &mut buf)?;
-    }
-    stream.seal(&mut out, &mut buf)?;
-    let writer = Seal { stream, out, buf };
+    writer.stream.seal(&mut writer.out, &mut writer.buf)?;
     let mut encoder = GzEncoder::new(writer, Compression::fast());
-    serde_json::to_writer(
-        Limit {
+    records::write(
+        &mut Limit {
             target: &mut encoder,
             left: MAX_RAW - 1,
         },
@@ -297,7 +302,7 @@ pub fn header(dir: &Path, slot: u8, vault: &mut impl Vault) -> io::Result<Header
 pub fn restore(dir: &Path, slot: u8, vault: &mut impl Vault) -> io::Result<(Header, Catalog)> {
     let (header, reader) = read(dir, slot, vault)?;
     let mut raw = BufReader::new(MultiGzDecoder::new(reader)).take(MAX_RAW);
-    let catalog: Catalog = serde_json::from_reader(&mut raw).map_err(|_| invalid())?;
+    let catalog = records::read(&mut raw)?;
     if raw.limit() == 0
         || catalog.items.is_empty()
         || !raw.into_inner().into_inner().into_inner().end

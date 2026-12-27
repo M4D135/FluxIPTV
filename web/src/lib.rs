@@ -1,6 +1,7 @@
 mod broadcast;
 mod clips;
 mod device;
+mod dock;
 use dock_core::discovery;
 mod facts;
 mod online;
@@ -422,6 +423,14 @@ impl App {
             .items
             .get(i)
             .is_some_and(|it| self.me().allows(&self.ids[i], self.alias(), &it.group))
+    }
+    // Keep source labels stable for filtering, hidden categories and backup.
+    fn group_label(&self, name: &str) -> String {
+        if self.demo() {
+            tr(name)
+        } else {
+            name.to_owned()
+        }
     }
     fn title(&self, i: usize) -> &str {
         self.correction(i)

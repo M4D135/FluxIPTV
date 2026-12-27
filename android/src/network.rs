@@ -325,3 +325,5 @@ pub fn transport_stream(src: &Source, it: &dock_core::Item) -> Option<String> {
         .push(&format!("{id}.ts"));
     Some(url.into())
 }
+
+pub mod relay;

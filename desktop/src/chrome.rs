@@ -261,52 +261,7 @@ impl Dock {
             ),
             _ => "Sources, interface, dock et lecture".into(),
         };
-        let row = match dest {
-            1..=3 => {
-                let mut row: Vec<_> = self
-                    .desk
-                    .recent
-                    .iter()
-                    .copied()
-                    .filter(|&i| {
-                        self.catalog.items.get(i).is_some_and(|it| {
-                            self.desk.person.permits(it)
-                                && matches!(
-                                    (it.kind, dest),
-                                    (Kind::Live, 1) | (Kind::Movie, 2) | (Kind::Series, 3)
-                                )
-                        })
-                    })
-                    .collect();
-                for &i in &self.desk.home_rows[dest] {
-                    if !row.contains(&i) {
-                        row.push(i)
-                    }
-                }
-                row
-            }
-            4 => self
-                .desk
-                .recent
-                .iter()
-                .copied()
-                .filter(|&i| {
-                    self.catalog
-                        .items
-                        .get(i)
-                        .is_some_and(|v| self.desk.person.permits(v))
-                })
-                .collect(),
-            5 => self
-                .lib
-                .favorites
-                .iter()
-                .filter_map(|id| self.desk.by_id.get(id).copied())
-                .filter(|&i| self.desk.person.permits(&self.catalog.items[i]))
-                .take(90)
-                .collect(),
-            _ => vec![],
-        };
+        let row = self.desk.featured.get(dest).cloned().unwrap_or_default();
         let title = self.desk.t(desk::NAMES[dest]);
         let current = self
             .desk
@@ -351,13 +306,12 @@ impl Dock {
             FontId::proportional(23. * u),
             Color::from_white_alpha(223),
         );
-        let heading = match dest {
-            1 if !self.desk.recent.is_empty() => "Vos chaînes",
-            1 => "En direct",
-            4 => "Historique",
-            5 => "Favoris",
-            _ => "À découvrir",
-        };
+        let heading = self
+            .desk
+            .featured_labels
+            .get(dest)
+            .copied()
+            .unwrap_or_default();
         p.text(
             pos(x, top + 132. * u),
             Align2::LEFT_TOP,
@@ -398,6 +352,9 @@ impl Dock {
                                         egui::vec2(w, h),
                                         egui::Sense::click(),
                                     );
+                                    if !self.desk.bar && self.desk.home_focus == Some(i) {
+                                        ui.scroll_to_rect(rect, None);
+                                    }
                                     if !ui.is_rect_visible(rect) {
                                         continue;
                                     }
@@ -455,7 +412,10 @@ impl Dock {
         let title = self.desk.person.caption(item);
         if let Some(t) = self.desk.art.get(ui.ctx(), &item.logo) {
             let logo = if live {
-                Rect::from_center_size(image.center(), image.size() * 0.50)
+                Rect::from_center_size(
+                    image.center(),
+                    image.size() * if self.desk.space == 0 { 0.56 } else { 0.50 },
+                )
             } else {
                 image.shrink(1.)
             };
@@ -1343,7 +1303,7 @@ impl Dock {
                 });
                 egui::ScrollArea::vertical().id_salt("favorite-kinds").show(ui,|ui|{
                     for n in [1,2,3,0]{
-                        let rows=self.desk.person.shelves.iter().enumerate().filter(|(_,r)|r.kind==media[n]);
+                        let rows=self.desk.person.shelves.iter().enumerate().filter(|(_,r)|r.kind==media[n] && r.available(&self.desk.person.active_source));
                         if n==0&&rows.clone().next().is_none(){continue}
                         ui.add_space(9.*u);
                         ui.label(RichText::new(categories[n].to_uppercase()).font(bold(16.*u)).extra_letter_spacing(1.3).color(tint));

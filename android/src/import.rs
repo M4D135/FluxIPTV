@@ -104,3 +104,20 @@ impl FirstLayout {
         }
     }
 }
+
+/// Only the first draw of a pending operation may replace the document.
+/// Android can call onResume multiple times, including after the file picker.
+#[derive(Default)]
+pub struct LoadingPage(std::cell::Cell<Option<&'static str>>);
+impl LoadingPage {
+    pub fn unchanged(&self, label: Option<&'static str>) -> bool {
+        self.0.replace(label) == label && label.is_some()
+    }
+}
+pub fn poll_nanos(active: bool, waiting: bool) -> i64 {
+    match (active, waiting) {
+        (false, _) => 0,
+        (true, true) => 50_000_000,
+        _ => 500_000_000,
+    }
+}

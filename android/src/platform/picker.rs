@@ -169,6 +169,7 @@ unsafe extern "system" fn result(
                 result.map_err(|_| "Document inaccessible ou supérieur à 16 Mio.")?
             };
             let raw = document(&data)?;
+            drop(data);
             let header = Header {
                 source: Source::Playlist(raw),
                 guide: None,

@@ -145,7 +145,12 @@ impl App {
         attr(&link, "href", "https://flux.estrasse.fr/applications.html");
         attr(&link, "target", "_blank");
         attr(&link, "rel", "noopener noreferrer");
-        styled(&nav, "small", "version", "Dock IPTV · Rust");
+        styled(
+            &nav,
+            "small",
+            "version",
+            concat!("Dock IPTV · Rust ", env!("CARGO_PKG_VERSION")),
+        );
         let (name, _, subtitle) = tabs[self.settings_tab];
         let header = styled(&root, "header", "settings-heading", "");
         append(&header, "h1", &tr(name));
@@ -440,7 +445,23 @@ impl App {
                     "Afficher le dernier titre",
                     pref.show_recent,
                 );
-                button(&row(&dock), "dock-edit", "Ordre et libellés");
+                dropdown(
+                    &dock,
+                    "opt-recent-count",
+                    "Titres récents dans le Dock",
+                    &[
+                        ("1", "1"),
+                        ("3", "3"),
+                        ("6", "6"),
+                        ("9", "9"),
+                        ("12", "12"),
+                        ("16", "16"),
+                    ],
+                    &pref.recent_count.to_string(),
+                );
+                let links = row(&dock);
+                button(&links, "dock-edit", "Ordre et libellés");
+                button(&links, "lists", "Dossiers et raccourcis");
                 checkbox(
                     &dock,
                     "opt-dock",
@@ -493,6 +514,12 @@ impl App {
                     "↑ / ↓ · Régler le volume",
                     "Page ↑ / ↓ · Chaîne ou épisode",
                     "F · Plein écran     M · Muet",
+                    "J / L · Reculer ou avancer de 10 s",
+                    "K · Lecture ou pause",
+                    "0 à 9 · Atteindre 0 à 90 % du film",
+                    "C · Rechercher une chaîne pendant le direct",
+                    "Début / Fin · Origine de la réserve ou retour au direct",
+                    "Suppr · Modifier le raccourci du Dock",
                     "Échap · Retour",
                 ] {
                     append(&help, "p", &tr(s));
@@ -921,6 +948,7 @@ impl App {
             "opt-look" => pref.look = s,
             "opt-color" => pref.selection = s,
             "opt-recent" => pref.show_recent = checked,
+            "opt-recent-count" => pref.recent_count = s.parse::<usize>().unwrap_or(1).clamp(1, 16),
             "opt-size" => {
                 self.family.me_mut().preferences.text_scale =
                     s.parse::<f32>().unwrap_or(1.).clamp(1., 1.6)
@@ -1128,6 +1156,10 @@ impl App {
         self.tmdb_session.clear();
         self.reset_public();
         self.family.active = i;
+        self.home_room.clear();
+        self.category.clear();
+        self.active_episode = 0;
+        self.back_stack.clear();
         self.save();
         self.apply_style();
         self.navigate("home");
@@ -1308,6 +1340,10 @@ impl App {
                     self.pending_sources.clear();
                     self.tmdb_session.clear();
                     self.reset_public();
+                    self.home_room.clear();
+                    self.category.clear();
+                    self.active_episode = 0;
+                    self.back_stack.clear();
                     close();
                     self.apply_style();
                     self.navigate("home");
@@ -1483,7 +1519,7 @@ impl App {
             button(
                 &root,
                 &format!("show-group-{n}"),
-                &format!("Afficher · {}", g.name),
+                &format!("{} · {}", tr("Afficher"), self.group_label(&g.name)),
             );
         }
         for (i, _) in self
@@ -1497,7 +1533,7 @@ impl App {
             button(
                 &root,
                 &format!("unhide-{i}"),
-                &format!("Afficher · {}", self.title(i)),
+                &format!("{} · {}", tr("Afficher"), self.title(i)),
             );
         }
         if p.hidden.is_empty() && p.hidden_groups.is_empty() {
@@ -1512,6 +1548,21 @@ impl App {
         let p = self.me();
         let id = &self.ids[i];
         append(&root, "p", self.title(i));
+        let pinned = p
+            .portable_state
+            .dock_sections
+            .iter()
+            .any(|l| l.id == "shortcuts" && l.ids.contains(id));
+        button(
+            &root,
+            "pin-shortcut",
+            if pinned {
+                "Retirer le raccourci du Dock"
+            } else {
+                "Ajouter un raccourci au Dock"
+            },
+        );
+        pressed("pin-shortcut", pinned);
         for (k, lists) in [
             ("c", &p.collections),
             ("d", &p.portable_state.dock_sections),
@@ -1519,6 +1570,7 @@ impl App {
         ] {
             for (n, l) in lists.iter().enumerate().filter(|(_, l)| {
                 l.is_default != Some(true)
+                    && !(k == "d" && l.id == "shortcuts")
                     && l.kind
                         .as_deref()
                         .is_none_or(|v| v == kind(self.list.items[i].kind))
@@ -1554,7 +1606,7 @@ impl App {
                 let b = button(
                     &root,
                     &format!("allow-{n}"),
-                    &format!("Autoriser pour {}", child.name),
+                    &format!("{} {}", tr("Autoriser pour"), child.name),
                 );
                 pressed(&b.id(), child.allowed.contains(id))
             }
@@ -1593,7 +1645,10 @@ impl App {
                 .set_class_name("grow");
                 button(&line, &format!("rename-{k}-{n}"), "Renommer");
                 if k == "d" {
-                    button(&line, &format!("parent-d-{n}"), "Dossier parent");
+                    if l.id != "shortcuts" {
+                        button(&line, &format!("parent-d-{n}"), "Dossier parent");
+                    }
+                    button(&line, &format!("arrange-{n}"), "Ordre des titres");
                     if n > 0 {
                         button(&line, &format!("raise-d-{n}"), "↑");
                     }
@@ -1703,7 +1758,7 @@ impl App {
             match action {
                 "add" => {
                     if let Some(i) = self.selected {
-                        toggle(&mut lists[n].ids, &self.ids[i]);
+                        lists[n].ids.toggle(&self.ids[i]);
                         organize = true
                     }
                 }
@@ -1714,7 +1769,11 @@ impl App {
                         &format!("nest-{n}-{}", lists.len()),
                         "Racine du Dock",
                     );
-                    for (j, l) in lists.iter().enumerate().filter(|(j, _)| *j != n) {
+                    for (j, l) in lists
+                        .iter()
+                        .enumerate()
+                        .filter(|(j, l)| *j != n && l.id != "shortcuts")
+                    {
                         button(&root, &format!("nest-{n}-{j}"), &l.name);
                     }
                     return;
@@ -1766,28 +1825,6 @@ impl App {
             status("Ce dossier créerait une boucle ou dépasserait quatre niveaux.")
         }
         self.manage()
-    }
-    pub fn open_folder(&mut self, n: usize) {
-        let Some(f) = self.me().portable_state.dock_sections.get(n) else {
-            return;
-        };
-        let children: Vec<_> = self
-            .me()
-            .portable_state
-            .dock_sections
-            .iter()
-            .enumerate()
-            .filter(|(_, l)| l.parent.as_ref() == Some(&f.id))
-            .collect();
-        if children.is_empty() {
-            self.list_action("view-d", n)
-        } else {
-            let root = dialog(&f.name);
-            button(&root, &format!("view-d-{n}"), "Titres du dossier");
-            for (j, c) in children {
-                button(&root, &format!("subfolder-{j}"), &c.name);
-            }
-        }
     }
     fn smart(&mut self) {
         let Some(name) = ask_name("Nom de la recherche", "") else {
@@ -2104,7 +2141,6 @@ impl App {
                         self.visibility();
                         self.filters()
                     }
-                    "dock" | "subfolder" => self.open_folder(n),
                     "watched" => {
                         if let Some(e) = self.episodes.get(n) {
                             let key = reference(self.alias(), e);

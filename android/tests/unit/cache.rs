@@ -271,3 +271,137 @@ fn webview_stuck_falls_back_to_native_without_another_request() {
     assert_eq!(f.poll(Some(false)), Layout::Native);
     assert_eq!(FirstLayout::default().poll(None), Layout::Ready);
 }
+
+/// Optional release benchmark. Run one fresh process per measurement, with no
+/// credential, remote service, JNI or GPU in the measured path.
+#[test]
+fn profile_import_and_reopen() {
+    if std::env::var_os("DOCK_ANDROID_SCALE").is_none() {
+        return;
+    }
+    use crate::{
+        browse::Browser,
+        dock::Bar,
+        house::{Member, Selection},
+        scene::{Screen, UI},
+    };
+    use std::{fmt::Write as _, time::Instant};
+    let size = 165000;
+    let dir = std::env::temp_dir().join(format!("dock-android-bench-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let mut list = String::from("#EXTM3U\n");
+    for i in 0..size {
+        writeln!(
+            list,
+            "#EXTINF:-1 group-title=\"FR {}\",Télé {i}\nhttps://ex.invalid/{i}.ts",
+            i % 125
+        )
+        .unwrap();
+    }
+    let bytes = list.len();
+    let mut vault = TestVault(None);
+    let mut member = Member::default();
+    let t0 = Instant::now();
+    let catalog = dock_core::parse_m3u(&list, "").unwrap();
+    assert_eq!(catalog.items.len(), size);
+    let t1 = Instant::now();
+    let header = Header {
+        source: Source::Playlist(list),
+        guide: None,
+        saved: 9,
+    };
+    member.hidden.insert(catalog.items[0].id.clone());
+    let scope = dock_core::portable::alias(&header.source);
+    let mut b = Browser::new(catalog, false);
+    Selection::default().refine(&mut b, &member, &scope);
+    let bar = Bar::build(&b, &member, &scope);
+    assert!(!bar.tiles.is_empty());
+    assert_eq!(b.matches.len(), size - 1);
+    let t2 = Instant::now();
+    let draft = prepare(&dir, 0, &header, &b.catalog, &mut vault).unwrap();
+    draft.publish().unwrap();
+    let t3 = Instant::now();
+    let disk = std::fs::metadata(slot_file(&dir, 0)).unwrap().len();
+    drop((header, b, bar, scope));
+    let t4 = Instant::now();
+    let restored = crate::import::Catalogue::restore(&dir, 0, &mut vault, &member).unwrap();
+    let mut browser = restored.browser;
+    assert_eq!(browser.matches.len(), size - 1);
+    browser.filter = 1;
+    let t5 = Instant::now();
+    let art = std::collections::BTreeMap::new();
+    let render = |b: &Browser| {
+        UI {
+            member: &member,
+            browser: b,
+            scope: &restored.scope,
+            group: "",
+            folder: None,
+            note: "",
+            bar: &restored.bar,
+            art: &art,
+        }
+        .render(Screen::Catalog)
+    };
+    let html = render(&browser);
+    assert!(html.contains("Télé 1"));
+    let t6 = Instant::now();
+    for _ in 0..100 {
+        browser.step(1);
+        std::hint::black_box(render(&browser));
+    }
+    let t7 = Instant::now();
+    fn us(t: Instant, start: Instant) -> u128 {
+        (t - start).as_micros()
+    }
+    println!("benchmark entries={size} bytes={bytes} disk={disk} parse_us={} index_us={} write_us={} import_us={} reopen_us={} view_us={} move100_us={}",us(t1,t0),us(t2,t1),us(t3,t2),us(t3,t0),us(t5,t4),us(t6,t5),us(t7,t6));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+#[test]
+fn repeated_resume_never_reloads_the_document_or_slows_completion() {
+    use crate::import::{poll_nanos, LoadingPage};
+    let page = LoadingPage::default();
+    let local = Some("Lecture du catalogue local…");
+    assert!(!page.unchanged(local));
+    for _ in 0..1000 {
+        assert!(page.unchanged(local));
+    }
+    assert!(!page.unchanged(None));
+    assert!(!page.unchanged(None));
+    assert!(!page.unchanged(local));
+    assert!(!page.unchanged(Some("Actualisation…")));
+    assert_eq!(poll_nanos(true, true), 50_000_000);
+    assert_eq!(poll_nanos(true, false), 500_000_000);
+    assert_eq!(poll_nanos(false, true), 0);
+}
+#[test]
+fn cache_format_accepts_legacy_and_requires_exact_row_count() {
+    use std::io::Cursor;
+    let mut list = crate::browse::showroom();
+    list.guide_url = Some("https://example.invalid/guide".into());
+    list.items[0].description = "été\n\r\" \\ 🖥".into();
+    list.items[0].catchup = Some(dock_core::Catchup {
+        days: 3,
+        mode: "append".into(),
+        ..Default::default()
+    });
+    let old = serde_json::to_vec(&list).unwrap();
+    let mut rows = Vec::new();
+    records::write(&mut rows, &list).unwrap();
+    for data in [&old, &rows] {
+        let r = records::read(&mut Cursor::new(data)).unwrap();
+        assert_eq!(serde_json::to_vec(&r).unwrap(), old);
+    }
+    for bytes in [
+        b"DockRows1 [0,null]\n".as_slice(),
+        b"DockRows1 [9999999999,null]\n",
+        b"DockRows1 [1,null]\n",
+        b"DockRows2 []\n",
+        b"DockRows1 [1,null]\n{}\n",
+        &rows[..rows.len() - 1],
+    ] {
+        assert!(records::read(&mut Cursor::new(bytes)).is_err());
+    }
+    rows.push(0);
+    assert!(records::read(&mut Cursor::new(rows)).is_err());
+}

@@ -6,6 +6,7 @@ pub mod live;
 pub mod quality;
 pub mod sleep;
 pub mod transport;
+pub mod transport_bar;
 use dock_core::{Catalog, Item, Kind};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};

@@ -108,6 +108,7 @@ pub struct Browser {
     pub filter: usize,
     pub query: String,
     pub episodes: bool,
+    pub broadcasts: Vec<(i64, i64)>,
     pub sidebar: std::cell::RefCell<Option<crate::scene::Sidebar>>,
 }
 
@@ -327,6 +328,7 @@ pub fn programmes(
 ) -> Browser {
     let mut items = Vec::new();
     let mut current = 0;
+    let mut broadcasts = Vec::new();
     for programme in schedule {
         let age = programme.start.saturating_sub(now);
         if !(-86400 * 14..=86400).contains(&age) {
@@ -351,6 +353,7 @@ pub fn programmes(
                 String::new(),
             )
         };
+        broadcasts.push((programme.start, programme.end));
         items.push(Item {
             id: format!("{}-{}", channel.id, programme.start),
             kind,
@@ -369,6 +372,7 @@ pub fn programmes(
         true,
     );
     browser.selected = current;
+    browser.broadcasts = broadcasts;
     browser
 }
 
@@ -683,6 +687,69 @@ impl Browser {
                     .collect();
                 self.selected = 0;
             }
+        }
+    }
+}
+
+impl Browser {
+    pub fn update_guide(&mut self, source: &dock_core::Source, channel: &Item, now: i64) {
+        if self.broadcasts.is_empty() {
+            return;
+        }
+        let changed = self
+            .broadcasts
+            .iter()
+            .zip(&self.catalog.items)
+            .any(|(&(a, z), it)| (a <= now && now < z) != (it.kind == Kind::Live));
+        if !changed {
+            return;
+        }
+        for (&(a, z), it) in self.broadcasts.iter().zip(&mut self.catalog.items) {
+            if a <= now && now < z {
+                it.kind = Kind::Live;
+                it.url = channel.url.clone();
+            } else if it.kind == Kind::Live || (z <= now && it.url.is_empty()) {
+                it.kind = Kind::Movie;
+                it.url = dock_core::replay_url(
+                    source,
+                    channel,
+                    &dock_core::Programme {
+                        start: a,
+                        end: z,
+                        ..Default::default()
+                    },
+                    now,
+                )
+                .unwrap_or_default();
+            }
+        }
+    }
+    pub fn jump_day(&mut self, forward: bool, day: impl Fn(i64) -> i64) {
+        let Some(&(stamp, _)) = self.broadcasts.get(self.selected) else {
+            return;
+        };
+        let today = day(stamp);
+        let target = if forward {
+            self.broadcasts.iter().position(|&(t, _)| day(t) > today)
+        } else {
+            self.broadcasts
+                .iter()
+                .rev()
+                .map(|&(t, _)| day(t))
+                .find(|&d| d < today)
+                .and_then(|prev| self.broadcasts.iter().position(|&(t, _)| day(t) == prev))
+        };
+        if let Some(i) = target {
+            self.selected = i;
+        }
+    }
+    pub fn on_air(&mut self, now: i64) {
+        if let Some(n) = self
+            .broadcasts
+            .iter()
+            .position(|&(a, b)| a <= now && now < b)
+        {
+            self.selected = n;
         }
     }
 }

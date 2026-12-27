@@ -184,3 +184,22 @@ fn selected_document_can_only_supply_m3u_data() {
     let catalog = dock_core::parse_m3u(&text, "").unwrap();
     assert_eq!(catalog.items[0].title, "Titre");
 }
+#[test]
+fn returning_from_an_ordinary_stream_preserves_the_visible_grid() {
+    let mut p = Member::default();
+    let mut b = Browser::new(crate::browse::showroom(), false);
+    b.filter = 1;
+    let mut s = Selection::default();
+    assert!(!s.affected_by_history(&b, &p));
+    b.filter = 5;
+    assert!(s.affected_by_history(&b, &p));
+    b.filter = 2;
+    s.watched = 1;
+    assert!(s.affected_by_history(&b, &p));
+    s.watched = 0;
+    s.deck = Deck::Recent;
+    assert!(s.affected_by_history(&b, &p));
+    s.deck = Deck::All;
+    p.settings.minutes = 30;
+    assert!(s.affected_by_history(&b, &p));
+}

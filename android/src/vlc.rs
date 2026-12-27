@@ -6,6 +6,9 @@ use crate::{
     house::{Engine, Member},
 };
 use dock_core::Kind;
+mod descriptor;
+use crate::network::relay::Relay;
+use descriptor::Descriptor;
 use dock_playback::Sample;
 use jni::{
     errors::{Error, Result},
@@ -13,6 +16,7 @@ use jni::{
     sys::{jint, jlong, jobject},
     JNIEnv, NativeMethod,
 };
+use std::sync::Arc;
 use std::{fs, path::Path};
 
 unsafe extern "system" fn description(
@@ -54,10 +58,13 @@ unsafe extern "system" fn renderer(
     .unwrap_or(std::ptr::null_mut())
 }
 fn class<'l>(env: &mut JNIEnv<'l>, context: &JObject, short: &str) -> Result<JClass<'l>> {
+    load_class(env, context, &format!("org.videolan.libvlc.{short}"))
+}
+fn load_class<'l>(env: &mut JNIEnv<'l>, context: &JObject, key: &str) -> Result<JClass<'l>> {
     let loader = env
         .call_method(context, "getClassLoader", "()Ljava/lang/ClassLoader;", &[])?
         .l()?;
-    let key = env.new_string(format!("org.videolan.libvlc.{short}"))?;
+    let key = env.new_string(key)?;
     let class = env
         .call_method(
             loader,
@@ -265,6 +272,7 @@ pub struct Surfaces {
 }
 pub struct Player {
     player: GlobalRef,
+    descriptor: Option<Descriptor>,
     media: Option<GlobalRef>,
     out: GlobalRef,
     focus: Option<(GlobalRef, GlobalRef)>,
@@ -281,8 +289,10 @@ impl Player {
         play: &Play,
         member: &Member,
         engine: Engine,
+        relay: Option<Arc<Relay>>,
         closing: &mut Pending<()>,
     ) -> Result<Self> {
+        let descriptor = relay.map(|r| Descriptor::new(env, ctx, r)).transpose()?;
         let class = class(env, ctx, "MediaPlayer")?;
         let player = env.new_object(
             class,
@@ -299,6 +309,7 @@ impl Player {
             .l()?;
         let mut p = Self {
             player: env.new_global_ref(player)?,
+            descriptor,
             media: None,
             out: env.new_global_ref(out)?,
             focus: None,
@@ -340,21 +351,31 @@ impl Player {
         }
         self.resize(env, views)?;
         env.call_method(&self.out, "attachViews", "()V", &[])?;
-        let uri = env.new_string(&play.item.url)?;
-        let uri = env
-            .call_static_method(
-                "android/net/Uri",
-                "parse",
-                "(Ljava/lang/String;)Landroid/net/Uri;",
-                &[(&uri).into()],
-            )?
-            .l()?;
         let c = class(env, ctx, "Media")?;
-        let media = env.new_object(
-            c,
-            "(Lorg/videolan/libvlc/interfaces/ILibVLC;Landroid/net/Uri;)V",
-            &[(&core.0).into(), (&uri).into()],
-        )?;
+        let media = if let Some(source) = self.descriptor.as_ref() {
+            let file = source.file(env)?;
+            env.new_object(
+                c,
+                "(Lorg/videolan/libvlc/interfaces/ILibVLC;Ljava/io/FileDescriptor;)V",
+                &[(&core.0).into(), (&file).into()],
+            )?
+        } else {
+            let uri = env.new_string(&play.item.url)?;
+            let uri = env
+                .call_static_method(
+                    "android/net/Uri",
+                    "parse",
+                    "(Ljava/lang/String;)Landroid/net/Uri;",
+                    &[(&uri).into()],
+                )?
+                .l()?;
+
+            env.new_object(
+                c,
+                "(Lorg/videolan/libvlc/interfaces/ILibVLC;Landroid/net/Uri;)V",
+                &[(&core.0).into(), (&uri).into()],
+            )?
+        };
         self.media = Some(env.new_global_ref(&media)?);
         env.call_method(
             &media,
@@ -367,7 +388,12 @@ impl Player {
         )?;
         let prefs = &m.settings;
         let cache = (prefs.cache + u32::from(play.retries) * 1000).min(10000);
-        let mut opts = vec![format!(":network-caching={cache}")];
+        let mode = if self.descriptor.is_some() {
+            "file"
+        } else {
+            "network"
+        };
+        let mut opts = vec![format!(":{mode}-caching={cache}")];
         if play.position > 0 && play.item.kind != Kind::Live {
             opts.push(format!(":start-time={:.3}", play.position as f64 / 1000.))
         }
@@ -598,7 +624,13 @@ impl Player {
         )?
         .z()
     }
+    pub fn bytes_read(&self) -> Option<u64> {
+        self.descriptor.as_ref().map(Descriptor::received)
+    }
     pub fn close(self, env: &mut JNIEnv) -> Pending<()> {
+        if let Some(fd) = &self.descriptor {
+            fd.revoke();
+        }
         release(env, &self.out, "detachViews");
         if let Some((a, f)) = &self.focus {
             if env
@@ -623,6 +655,7 @@ impl Player {
             if let Some(media) = self.media {
                 release(&mut e, &media, "release");
             }
+            drop(self.descriptor);
             Ok(())
         })
     }

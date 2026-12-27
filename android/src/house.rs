@@ -52,6 +52,7 @@ pub struct Settings {
     pub sub: String,
     pub sub_mode: String,
     pub spdif: bool,
+    pub relay: bool,
     pub preview_delay: u8,
     pub quality: u8,
     pub glass: bool,
@@ -94,6 +95,7 @@ impl Default for Settings {
             sub: "auto".into(),
             sub_mode: "auto".into(),
             spdif: false,
+            relay: false,
             preview_delay: 1,
             quality: 0,
             glass: true,
@@ -300,6 +302,14 @@ pub enum Deck {
     Fresh,
 }
 impl Selection {
+    /// Position changes alone do not reorder the ordinary channel or movie grid.
+    pub fn affected_by_history(&self, b: &Browser, m: &Member) -> bool {
+        b.filter == 5
+            || matches!(self.deck, Deck::Recent | Deck::Fresh)
+            || self.sort == 2
+            || self.watched != 0
+            || m.settings.minutes > 0
+    }
     pub fn refine(&self, b: &mut Browser, p: &Member, scope: &str) {
         if b.episodes {
             return;
@@ -500,7 +510,12 @@ impl House {
     pub fn save(&self, dir: &Path) -> io::Result<()> {
         let t = dir.join("profiles.pending");
         let file = fs::File::create(&t)?;
-        serde_json::to_writer(&file, self)?;
+        {
+            use std::io::Write;
+            let mut out = io::BufWriter::new(&file);
+            serde_json::to_writer(&mut out, self)?;
+            out.flush()?;
+        }
         file.sync_all()?;
         fs::rename(t, dir.join("profiles.json"))
     }

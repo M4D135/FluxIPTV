@@ -886,7 +886,7 @@ impl App {
             }
             Page::About => {
                 m.head(
-                    "Dock IPTV Rust 0.2.2",
+                    "Dock IPTV Rust 0.2.3",
                     "Décodeur VLC pour ARM sous LGPL. Notices dans assets/licences.",
                 );
                 for s in [
@@ -1639,6 +1639,15 @@ impl App {
             return Ok(());
         }
         if self.entry.is_none() && self.play.is_none() {
+            if let (Some(source), Some(ch)) = (
+                self.source.as_deref(),
+                self.parent
+                    .as_ref()
+                    .and_then(Browser::current)
+                    .filter(|it| it.kind == Kind::Live),
+            ) {
+                self.browser.update_guide(source, ch, epoch() as i64);
+            }
             if matches!(key, remote::HOME..=remote::SETTINGS) {
                 if self.browser.catalog.items.is_empty()
                     && !matches!(key, remote::HOME | remote::SETTINGS)
@@ -1754,6 +1763,8 @@ impl App {
                 20 => b.step(crate::scene::lanes(b) as isize),
                 92 | 166 => b.step(-((crate::scene::lanes(b) * 2) as isize)),
                 93 | 167 => b.step((crate::scene::lanes(b) * 2) as isize),
+                21 | 22 if !b.broadcasts.is_empty() => b.jump_day(key == 22, web::day),
+                184 if !b.broadcasts.is_empty() => b.on_air(epoch() as i64),
                 21 | 22 if b.episodes && b.current().is_some_and(|it| it.kind == Kind::Episode) => {
                     b.change_season(key == 22)
                 }

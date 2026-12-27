@@ -233,6 +233,9 @@ impl Dock {
                                     selection = Some(None)
                                 }
                                 for (n, s) in self.desk.person.shelves.iter().enumerate() {
+                                    if !s.available(&self.desk.person.active_source) {
+                                        continue;
+                                    }
                                     let name = if s.parent.is_empty() {
                                         s.title.clone()
                                     } else {
@@ -519,8 +522,8 @@ impl Dock {
                 .show(ui, |ui| {
                     for sh in &mut self.desk.person.shelves {
                         if (!sh.kind.is_empty() && sh.kind != personal::media(it.kind))
-                            || !sh.query.is_empty()
-                            || !sh.watched.is_empty()
+                            || sh.smart()
+                            || sh.disabled
                         {
                             continue;
                         }
@@ -584,7 +587,12 @@ impl Dock {
                         update = true;
                     }
                     if !group.is_empty() && ui.button("Masquer la catégorie").clicked() {
-                        self.desk.person.hidden_groups.insert(group.clone());
+                        self.desk
+                            .person
+                            .groups_by_source
+                            .entry(self.desk.person.active_source.clone())
+                            .or_default()
+                            .insert(group.clone());
                         close = true;
                         update = true;
                     }

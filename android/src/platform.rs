@@ -479,6 +479,8 @@ struct App {
     preview: Preview,
     closing: Pending<()>,
     permit: Pending<bool>,
+    relay_pending: Pending<std::sync::Arc<network::relay::Relay>>,
+    relay_cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     opening: bool,
     suspended: bool,
     watch: Watch,
@@ -541,6 +543,8 @@ impl App {
             preview: Preview::Idle,
             closing: None,
             permit: None,
+            relay_pending: None,
+            relay_cancel: None,
             opening: false,
             suspended: false,
             watch: Default::default(),
@@ -578,7 +582,7 @@ impl App {
     fn set_timer(&self, active: bool) {
         let delay = libc::timespec {
             tv_sec: 0,
-            tv_nsec: if active { 500_000_000 } else { 0 },
+            tv_nsec: crate::import::poll_nanos(active, self.waiting.is_some() || self.opening) as _,
         };
         let spec = libc::itimerspec {
             it_interval: delay,
@@ -590,8 +594,10 @@ impl App {
     }
 
     fn save(&mut self) {
-        self.root().sidebar.take();
-        self.browser.sidebar.take();
+        if self.play.is_none() {
+            self.root().sidebar.take();
+            self.browser.sidebar.take();
+        }
         if self.blocked {
             return;
         }

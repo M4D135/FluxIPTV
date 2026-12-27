@@ -10,6 +10,14 @@ impl App {
             };
             return Ok(());
         }
+        // The schedule row has a synthetic replay ID. Keep the actual channel
+        // and its list so zapping and last-channel state survive the guide.
+        if item.kind == Kind::Live && !self.browser.broadcasts.is_empty() {
+            self.leave_details();
+            if let Some(channel) = self.browser.current() {
+                item = channel.clone();
+            }
+        }
         self.images.cancel();
         let same = item.kind == Kind::Live
             && self
@@ -93,14 +101,44 @@ impl App {
         if self.closing.is_some() {
             return Ok(());
         }
-        match network::permit(&mut self.permit, &p.item.url, self.source.as_deref()) {
-            None => return Ok(()),
-            Some(false) => {
-                self.note = "Adresse vidéo inaccessible ou privée en dehors du fournisseur.".into();
-                return self.stop(env);
+        let routed = self.house.current.settings.relay && network::relay::candidate(&p.item);
+        let relay = if routed {
+            if self.relay_pending.is_none() {
+                if self.engine == Engine::Android
+                    || vlc::distrust(&self.dir) >= 2
+                    || !vlc::available(env, &self.view.activity)?
+                {
+                    self.note="Le relais VOD requiert VLC sur ARM. Modifiez le lecteur ou désactivez le relais dans Réseau.".into();
+                    return self.stop(env);
+                }
+                let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+                self.relay_cancel = Some(cancel.clone());
+                let url = p.item.url.clone();
+                let provider = self.source.as_deref().and_then(network::origin);
+                self.relay_pending =
+                    worker(move || network::relay::Relay::open(&url, provider, cancel));
+                return Ok(());
             }
-            Some(true) => {}
-        }
+            match take_finished(&mut self.relay_pending) {
+                Some(Ok(relay)) => Some(relay),
+                Some(Err(message)) => {
+                    self.note = message;
+                    return self.stop(env);
+                }
+                None => return Ok(()),
+            }
+        } else {
+            match network::permit(&mut self.permit, &p.item.url, self.source.as_deref()) {
+                None => return Ok(()),
+                Some(false) => {
+                    self.note =
+                        "Adresse vidéo inaccessible ou privée en dehors du fournisseur.".into();
+                    return self.stop(env);
+                }
+                Some(true) => {}
+            }
+            None
+        };
         self.opening = false;
         p.paused = false;
         p.ready = false;
@@ -153,6 +191,7 @@ impl App {
                     p,
                     &self.house.current,
                     self.engine,
+                    relay.clone(),
                     &mut self.closing,
                 )
             };
@@ -170,6 +209,12 @@ impl App {
                 }
             }
         }
+        if routed {
+            self.note =
+                "Le descripteur vidéo Android est indisponible. Vérifiez le relais dans Réseau."
+                    .into();
+            return self.stop(env);
+        }
         self.engine = Engine::Android;
         if self.closing.is_some() {
             self.opening = true;
@@ -180,6 +225,10 @@ impl App {
     pub(super) fn release(&mut self, env: &mut JNIEnv) -> Result<()> {
         self.opening = false;
         self.permit = None;
+        if let Some(token) = self.relay_cancel.take() {
+            token.store(true, std::sync::atomic::Ordering::Release);
+        }
+        self.relay_pending = None;
         self.sample = None;
         self.recent_zap = None;
         if let Some(player) = self.player.take() {
@@ -221,7 +270,11 @@ impl App {
         self.preview = Preview::Blocked(self.browser.selected);
         self.sleep = None;
         self.timer_mode();
-        if !self.browser.episodes {
+        if !self.browser.episodes
+            && self
+                .selection
+                .affected_by_history(&self.browser, &self.house.current)
+        {
             self.refresh();
         }
         self.draw(env)
@@ -325,12 +378,21 @@ impl App {
         } else {
             String::new()
         };
+        let traffic = if m.settings.diagnose {
+            self.player
+                .as_ref()
+                .and_then(vlc::Player::bytes_read)
+                .map(|n| format!("   ·   Relais VOD   {} Kio", n / 1024))
+                .unwrap_or_default()
+        } else {
+            String::new()
+        };
         let note = if now < p.show_until && !self.note.is_empty() {
             format!("\n{}", self.note)
         } else {
             String::new()
         };
-        text(env,&self.view.hud,&format!("{title}   •   {status}   •   {detail}\nOK   Lecture / Pause     Menu   Réglages     Rouge   Recaler     Retour   Quitter{diagnostics}{note}"))
+        text(env,&self.view.hud,&format!("{title}   •   {status}   •   {detail}\nOK   Lecture / Pause     Menu   Réglages     Rouge   Recaler     Retour   Quitter{diagnostics}{traffic}{note}"))
     }
     fn seek(&mut self, env: &mut JNIEnv, delta: i32) -> Result<()> {
         if self.suspended || self.opening {
@@ -467,12 +529,14 @@ impl App {
             if !self.alternatives.is_empty() {
                 p.item.url = self.alternatives.remove(0);
             } else if self.house.current.settings.engine == Engine::Auto {
-                self.engine =
-                    if attempt == 1 || (p.item.kind == Kind::Live && self.engine == Engine::Auto) {
-                        Engine::Software
-                    } else {
-                        Engine::Android
-                    };
+                self.engine = if attempt == 1
+                    || (self.house.current.settings.relay && network::relay::candidate(&p.item))
+                    || (p.item.kind == Kind::Live && self.engine == Engine::Auto)
+                {
+                    Engine::Software
+                } else {
+                    Engine::Android
+                };
             }
             self.note = format!("Reprise {attempt} sur 2   •   {}", self.engine.name());
         }
@@ -496,6 +560,7 @@ impl App {
         }
         if self.opening {
             self.open(env)?;
+            self.timer_mode();
             return self.draw(env);
         }
         let Some(p) = self.play.as_mut() else {

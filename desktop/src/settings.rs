@@ -1,7 +1,6 @@
 use super::*;
 use desk::{NAMES, THEMES};
 use personal::ParentLock;
-use std::io::{Read, Write};
 
 impl Dock {
     pub fn lock_modal(&mut self, ctx: &Context) {
@@ -178,6 +177,14 @@ impl Dock {
                                 });
                                 ui.label(if home.english {"Applies to movie and series backgrounds."}else{"Pour le fond des films et des séries du catalogue."});
                                 ui.checkbox(&mut self.desk.show_titles,"Titres sous les jaquettes");
+                ui.add_space(12.);
+                ui.heading(if home.english {"3D cases"}else{"Boîtiers 3D"});
+                ui.horizontal_wrapped(|ui|{
+                    for (n,title) in [if home.english{"By release year"}else{"Selon l’année"},"DVD","VHS"].into_iter().enumerate(){
+                        persist|=ui.selectable_value(&mut home.case_format,n,title).changed();
+                    }
+                });
+                persist|=ui.checkbox(&mut home.collector,if home.english{"Collector’s edition"}else{"Édition collector"}).changed();
                             }
                             8=>{
                                 ui.checkbox(&mut self.desk.home.remote,"Télécommande à l’écran");ui.heading("Retour");
@@ -244,6 +251,7 @@ impl Dock {
             }
         }
         let p = &mut self.desk.person;
+        self.desk.changed |= p.edit_home(ui, self.desk.home.english);
         ui.checkbox(
             &mut self.lib.enhance,
             "Contraste renforcé en basse définition",
@@ -320,6 +328,14 @@ impl Dock {
                     egui::Slider::new(&mut h.liquid_size, 80..=145)
                         .suffix(" %")
                         .text("Taille du dock"),
+                );
+                ui.checkbox(
+                    &mut h.liquid_full_edge,
+                    if h.english {
+                        "Extend glass to both ends"
+                    } else {
+                        "Étendre le verre sur tout le bord"
+                    },
                 );
                 ui.label("Une barre en verre, des icônes sombres et une loupe qui suit le pointeur. Le point marque la rubrique ouverte.");
             }
@@ -707,6 +723,8 @@ impl Dock {
                     }
                     if self.source.as_ref().is_some_and(|s| s.id() == src.id) {
                         self.source = None;
+                        self.desk.person.active_source.clear();
+                        self.desk.transfer = Default::default();
                         self.catalog = Catalog::default();
                         self.guide = None;
                         self.schedule = None;
@@ -851,7 +869,124 @@ impl Dock {
                     }
                 });
                 ui.collapsing("Filtres et ordre", |ui| {
-                    if !s.query.is_empty() || !s.watched.is_empty() {
+                    if s.smart() {
+                        let mut enabled = !s.disabled;
+                        if ui.checkbox(&mut enabled, "Activer la sélection").changed() {
+                            s.disabled = !enabled;
+                            self.desk.changed = true;
+                        }
+                        ui.horizontal_wrapped(|ui| {
+                            for (value, label) in
+                                [("movie", "Films"), ("series", "Séries"), ("live", "Direct")]
+                            {
+                                self.desk.changed |= ui
+                                    .selectable_value(&mut s.kind, value.into(), label)
+                                    .changed();
+                            }
+                        });
+                        ui.horizontal_wrapped(|ui| {
+                            for (value, label) in [
+                                ("provider", "Ordre du catalogue"),
+                                ("recent", "Récents"),
+                                ("name", "Nom"),
+                            ] {
+                                self.desk.changed |= ui
+                                    .selectable_value(&mut s.order, value.into(), label)
+                                    .changed();
+                            }
+                        });
+                        let current = &self.desk.person.active_source;
+                        ui.horizontal_wrapped(|ui| {
+                            self.desk.changed |= ui
+                                .selectable_value(&mut s.scope, String::new(), "Toutes les sources")
+                                .changed();
+                            if !current.is_empty() {
+                                self.desk.changed |= ui
+                                    .selectable_value(
+                                        &mut s.scope,
+                                        current.clone(),
+                                        "Source ouverte",
+                                    )
+                                    .changed();
+                            }
+                            if !s.scope.is_empty() && *current != s.scope {
+                                ui.label("Associée à une autre source");
+                            }
+                        });
+                        ui.horizontal_wrapped(|ui| {
+                            self.desk.changed |= ui
+                                .add(
+                                    egui::TextEdit::singleline(&mut s.genre)
+                                        .char_limit(100)
+                                        .desired_width(140.)
+                                        .hint_text("Genre"),
+                                )
+                                .changed();
+                            self.desk.changed |= ui
+                                .add(
+                                    egui::TextEdit::singleline(&mut s.person)
+                                        .char_limit(100)
+                                        .desired_width(170.)
+                                        .hint_text("Personne dans la fiche"),
+                                )
+                                .changed();
+                        });
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label("Durée connue en minutes");
+                            self.desk.changed |= ui
+                                .add(
+                                    egui::DragValue::new(&mut s.min_minutes)
+                                        .range(0..=1440)
+                                        .prefix("De "),
+                                )
+                                .changed();
+                            self.desk.changed |= ui
+                                .add(
+                                    egui::DragValue::new(&mut s.max_minutes)
+                                        .range(0..=1440)
+                                        .prefix("À "),
+                                )
+                                .changed();
+                        });
+                        ui.collapsing(
+                            format!(
+                                "Langues et régions · {}",
+                                if s.languages.is_empty() {
+                                    "Toutes".into()
+                                } else {
+                                    s.languages.join(", ")
+                                }
+                            ),
+                            |ui| {
+                                let mut codes: BTreeSet<_> = self
+                                    .desk
+                                    .codes
+                                    .iter()
+                                    .copied()
+                                    .map(str::to_string)
+                                    .collect();
+                                codes.extend(s.languages.iter().cloned());
+                                ui.horizontal_wrapped(|ui| {
+                                    for code in codes {
+                                        let label = if s.kind == "live" {
+                                            dock_core::country_name(&code)
+                                        } else {
+                                            dock_core::language_name(&code)
+                                        };
+                                        let mut selected = s.languages.contains(&code);
+                                        if ui.checkbox(&mut selected, label).changed() {
+                                            if selected {
+                                                s.languages.push(code)
+                                            } else {
+                                                s.languages.retain(|v| v != &code)
+                                            }
+                                            self.desk.changed = true;
+                                        }
+                                    }
+                                });
+                            },
+                        );
+                        ui.label("Texte recherché");
                         self.desk.changed |= ui.text_edit_singleline(&mut s.query).changed();
                         for (label, k) in [
                             ("Tout", "any"),
@@ -948,96 +1083,10 @@ impl Dock {
         {
             self.desk.person.hidden.clear();
             self.desk.person.hidden_groups.clear();
+            self.desk.person.groups_by_source.clear();
+            self.desk.home_index(&self.catalog);
             self.filter();
             self.save_library();
-        }
-    }
-    fn transfer(&mut self, ui: &mut Ui) {
-        ui.heading("Sauvegarde personnelle · format v1");
-        if self.source.is_none() {
-            ui.label("Ouvrez une source avant de transférer vos profils.");
-            return;
-        }
-        ui.label("La sauvegarde contient les profils, les listes et les progressions de la source ouverte. Les identifiants de connexion et le code parental sont exclus.");
-        if ui
-            .add(
-                egui::TextEdit::singleline(&mut self.desk.backup_path)
-                    .desired_width(500.)
-                    .hint_text("Chemin du fichier .json"),
-            )
-            .changed()
-        {
-            self.desk.transfer = None;
-            self.desk.alias.clear()
-        }
-        let path = PathBuf::from(self.desk.backup_path.trim());
-        ui.horizontal(|ui| {
-            if ui.button("Exporter sans écraser").clicked() {
-                self.save_library();
-                self.notice = personal::export(
-                    &self.profiles,
-                    &self.desk.home,
-                    self.source.as_ref().unwrap(),
-                    &self.catalog,
-                )
-                .and_then(|b| {
-                    std::fs::File::create_new(&path)
-                        .and_then(|mut f| f.write_all(&b))
-                        .map_err(|_| "Choisissez un nouveau fichier accessible.".to_owned())
-                })
-                .map(|()| "Sauvegarde créée.".into())
-                .unwrap_or_else(|e| e);
-            }
-            if ui.button("Prévisualiser").clicked() {
-                self.desk.transfer = None;
-                self.desk.alias.clear();
-                let mut bytes = Vec::new();
-                match std::fs::File::open(&path)
-                    .and_then(|f| {
-                        f.take(dock_core::portable::LIMIT as u64 + 1)
-                            .read_to_end(&mut bytes)
-                    })
-                    .map_err(|_| "Fichier illisible.".to_owned())
-                    .and_then(|_| dock_core::portable::preview(&bytes))
-                {
-                    Ok(v) => {
-                        self.desk.transfer = Some(v);
-                        self.notice.clear();
-                    }
-                    Err(e) => self.notice = e,
-                }
-            }
-        });
-        if let Some(data) = self.desk.transfer.clone() {
-            let mut ids = BTreeSet::new();
-            personal::aliases(&data, &mut ids);
-            for p in data["profiles"].as_array().unwrap() {
-                ui.label(p["name"].as_str().unwrap_or_default());
-            }
-            ui.label("Associez une source à celle qui est ouverte. Les titres sans correspondance seront ignorés.");
-            for alias in &ids {
-                ui.selectable_value(&mut self.desk.alias, alias.clone(), alias);
-            }
-            if (ids.is_empty() || !self.desk.alias.is_empty())
-                && ui.button("Importer dans de nouveaux profils").clicked()
-            {
-                self.save_library();
-                match personal::restore(
-                    &data,
-                    &self.desk.alias,
-                    &self.catalog,
-                    self.source.as_ref().unwrap(),
-                    &mut self.desk.home,
-                    &mut self.profiles,
-                ) {
-                    Ok(n) => {
-                        self.desk.transfer = None;
-                        self.notice = format!("Import effectué · {n} correspondances.");
-                        self.save_library()
-                    }
-                    Err(e) => self.notice = e,
-                }
-            }
         }
     }
 }

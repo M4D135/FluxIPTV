@@ -83,7 +83,7 @@ impl App {
                 );
                 if screen {
                     append(&b, "strong", self.title(i));
-                    append(&b, "small", &self.list.items[i].group);
+                    append(&b, "small", &self.group_label(&self.list.items[i].group));
                 }
             }
         }

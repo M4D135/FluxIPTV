@@ -222,7 +222,12 @@ impl Tv {
                         start,
                         end: start + 1800,
                         title: title.to_string(),
-                        ..Default::default()
+                        category: "Cinéma".into(),
+                        description: if i < 4 {
+                            demo::SUMMARY.into()
+                        } else {
+                            String::new()
+                        },
                     }
                 })
                 .collect(),
@@ -404,6 +409,16 @@ impl Tv {
         self.cache_tick();
         if arg("--test-focus") {
             self.test_focus();
+        }
+        #[cfg(target_abi = "sim")]
+        if self.desk.screen == Panel::Home && !self.recorded && arg("--test-episode-player") {
+            self.recorded = true;
+            self.switch(13);
+            self.select(100);
+            self.select(50);
+            self.select_clip(7);
+            self.start_video(true);
+            return;
         }
         if self.desk.screen == Panel::Home
             && !self.recorded

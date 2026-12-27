@@ -134,6 +134,7 @@ impl App {
                 &play,
                 &self.house.current,
                 self.house.current.settings.engine,
+                None,
                 &mut self.closing,
             )?);
         }

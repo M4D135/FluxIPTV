@@ -678,23 +678,8 @@ impl Tv {
             352..=354 => self.seek_guide([0, -1, 1][(tag - 352) as usize]),
             355 => self.start_video(false),
             356 => {
-                let item = &self.catalog.items[self.selection];
-                let p = &self.schedule()[self.program];
-                if let Some(url) = self
-                    .source
-                    .as_ref()
-                    .and_then(|s| dock_core::replay_url(s, item, p, now()))
-                {
-                    self.replay = Some(Item {
-                        url,
-                        kind: Kind::Movie,
-                        id: format!("{}-archive-{}", item.id, p.start),
-                        title: p.title.clone(),
-                        description: p.description.clone(),
-                        logo: item.logo.clone(),
-                        group: item.title.clone(),
-                        ..Default::default()
-                    });
+                if let Some(replay) = self.replay_item(self.program) {
+                    self.replay = Some(replay);
                     self.go(Panel::Detail, 50)
                 } else {
                     self.notice("Cette émission n’est plus disponible en replay.")

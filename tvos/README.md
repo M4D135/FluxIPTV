@@ -1,6 +1,6 @@
 # Dock IPTV Rust pour tvOS
 
-Version de travail 0.2.2, build 4, pour tvOS 17 ou supérieur.
+Version de travail 0.2.3, build 5, pour tvOS 17 ou supérieur.
 
 Le code applicatif et l’outil d’assemblage sont en Rust. UIKit, SceneKit, AVKit, AVFoundation, Security et le décodeur tiers VLCKit sont appelés avec leur ABI native arm64. La version d’essai utilise son propre identifiant `com.m4d135.FluxIPTV.RustTV`. Elle ne lit pas le trousseau de la version historique.
 
@@ -56,6 +56,10 @@ Les autres scénarios utilisent les mêmes vues et les mêmes lecteurs que le cl
 | `--test-zap` | Ouverture de la liste, choix de catégorie, changement de chaîne et retour |
 | `--test-zapping-list` | Affichage de la liste superposée à la lecture de la mire locale |
 | `--test-video --test-engine --simulate-hd` | Passage d’AVPlayer à VLC puis retour à AVPlayer, avec mesure du temps repris |
+| `--test-video --test-scenes --simulate-hd`, avec ou sans `--vlc` | Double saut de 120 s, pause, changement de moteur en pause, reprise puis recul de 120 s. Préparer la mire de six minutes ci-dessous |
+| `--test-video --test-film --test-long --simulate-hd --vlc` | Mesure VLC de seize secondes sur la même mire de six minutes |
+| `--test-live --test-player-guide`, avec ou sans `--detail` | Parcours du guide TV et de la fiche du programme au-dessus du direct |
+| `--test-episode-player` | Sélection d’un autre épisode de la saison suivante sans couper le titre. Ajouter `--test-choose` pour ouvrir ce titre, `--test-next` pour le bouton Suivant ou `--test-hud` pour le bandeau |
 | `--test-video --test-hud` et `--test-live --test-hud` | Commandes sur la mire en cours de lecture |
 | `--test-video --test-options` | Parcours des sept rubriques du lecteur et modification du saut en cours de lecture |
 | `--test-video --test-timer` et `--test-video --test-stop` | Sélection de trente minutes. Le second scénario ramène ensuite l’échéance à deux secondes et vérifie l’arrêt pendant la pause |
@@ -92,8 +96,10 @@ rustc --edition 2021 --test src/quality.rs -o ../build/tvos/quality
 - Filtrer le catalogue par type, groupe ou mots. Sur la fiche d’une série, ouvrir les saisons. Le déplacement dans une rangée affiche la saison et le résumé de l’épisode visé. OK ouvre la fiche, Lecture/Pause lance la vidéo. Le bouton d’enchaînement commande la lecture automatique du prochain épisode. Sur une chaîne, le guide demande d’abord la grille Xtream de la chaîne, puis utilise XMLTV si nécessaire. Le replay dépend des droits et des dates annoncées par la source.
 - Le mode automatique privilégie VLC pour plusieurs conteneurs dont MKV et TS. Le délai de démarrage et le nombre de tentatives de reprise se règlent dans Réseau. Le lecteur essaie aussi les formats alternatifs proposés pour ce titre. Les coupures rapprochées augmentent temporairement la mémoire tampon.
 - AVPlayer conserve ses commandes système pour la vidéo à la demande. Maintenir Lecture/Pause ouvre le bandeau commun aux deux moteurs. Sous VLC et en direct, OK ouvre aussi ce bandeau. Réglages permet de changer de moteur en cours de lecture en conservant la position, même lorsque l’historique est désactivé.
+- En VOD sur Apple TV HD, VLC donne priorité à avcodec avec négociation de l’accélération vidéo. L’ordre de préférence de VLC reste inchangé pour le direct et les autres Apple TV. Le choix manuel du logiciel reste prioritaire. Deux appuis rapides sur Avancer s’additionnent même si le premier saut n’a pas encore actualisé l’horloge. Une pause est conservée pendant le changement de moteur. Le lecteur garde le son coupé et l’image masquée jusqu’à la reprise, avec une seconde demande de position si nécessaire. VLC doit présenter une nouvelle image. Une source qui ne permet pas de retrouver la position peut provoquer un essai du moteur suivant ou une interruption.
+- Sur une série, **Épisodes** ouvre une rangée au-dessus de la vidéo. Gauche et Droite changent d’épisode, Haut et Bas de saison. OK lance le titre choisi et Retour restitue le focus au bandeau. Précédent et Suivant changent directement d’épisode. Pendant le direct, **Guide TV** ouvre la grille de la chaîne. Haut et Bas choisissent l’émission, Gauche et Droite le jour. OK ouvre la fiche. Les flèches horizontales y parcourent le résumé, et OK lance le replay si la chaîne le propose. Le retour depuis un replay ouvert de cette manière retrouve le direct.
 - Dans le bandeau, choisir **Réglages** puis **Vidéo → Minuterie**. Les flèches sélectionnent une durée de 5 à 180 minutes ou, pendant une série, une limite de 1 à 20 épisodes. Valider avec OK. La durée continue pendant la pause. La limite d’épisodes compte les fins naturelles. Fermer le lecteur annule la minuterie. Les sept rubriques permettent aussi de modifier des préférences du profil, le saut de lecture, les pistes, le décalage et le moteur pendant la séance.
-- Pour revenir dans un direct, ouvrir le bandeau puis appuyer sur Haut ou choisir **Différé**. Une plage continue d’au moins trente secondes est requise. Utiliser Gauche et Droite pour viser une commande puis OK pour reculer, avancer ou remettre en lecture. Haut sur ce panneau rejoint le direct. La durée initiale de quinze minutes se change dans **Réglages → Réseau → Différé du direct**.
+- Pour revenir dans un direct, ouvrir le bandeau puis appuyer sur Haut depuis Pause ou choisir **Différé** dans les réglages de lecture. Une plage continue d’au moins trente secondes est requise. Le bandeau ajoute alors les touches de recul et de retour au direct. Utiliser Gauche et Droite pour viser une commande puis OK pour reculer, avancer ou remettre en lecture. Haut sur ce panneau rejoint le direct. La durée initiale de quinze minutes se change dans **Réglages → Réseau → Différé du direct**.
 - AVPlayer borne le retour à l’intersection des plages encore navigables et du temps écoulé sur la chaîne. Pour un direct VLC dont l’adresse se termine par `.ts`, la lecture et les reprises utilisent la même requête pendant la session. Le tampon conserve les derniers 8 Mio en mémoire, par blocs de 1 Mio, et jusqu’à 1 Gio sur un fichier temporaire retiré du répertoire avant écriture. Le budget tient compte des 512 Mio de marge à l’ouverture. L’index est borné à 6 Mio. Les sauts repartent sur les points d’accès vidéo signalés avec les tables PAT/PMT. Ils peuvent donc précéder légèrement l’instant demandé. Sans tables, horloge PCR et points d’accès utilisables, aucun différé local n’est proposé. Le mode « Selon disponibilité » reste borné par les capacités du tampon et du fournisseur. Quitter la chaîne ferme le tampon.
 - Sous VLC, Lecture/Pause suspend la lecture et les flèches horizontales déplacent de la durée choisie. Hors du direct, Haut change de piste audio et Bas de sous-titres. En direct, Haut et Bas zappent, Gauche ouvre la liste. Dans cette liste, Haut et Bas sélectionnent une chaîne, Gauche et Droite changent de catégorie. OK lance la chaîne et conserve le volet. Menu ferme le volet ou revient à l’écran précédent. Les réglages VLC proposent un décalage sonore de ±3 secondes par pas de 50 ms et une légère hausse du contraste et de la saturation, désactivée par défaut.
 - Si le filtre est actif, VLC le suspend pour la lecture en cours après deux périodes consécutives de deux secondes avec au moins six images perdues et 20 % de pertes chacune. Le contrôle laisse trois secondes de stabilisation après le démarrage, une pause, un déplacement ou une remise à zéro des compteurs. La préférence reste disponible pour la vidéo suivante. Seul le réglage de l’utilisateur définit un éventuel décalage audio.
@@ -135,6 +141,39 @@ xcrun simctl launch --console "$SIM_TV" "$app" --test-video --test-sync --simula
 ```
 
 Arrêter le processus de test avant chaque lancement suivant. Remplacer les trois derniers arguments par `--test-window` puis `--test-transport --simulate-hd`. Attendre environ 45 secondes par essai et vérifier successivement le recul, la stabilité de la pause, le retour au bord du tampon et l’avancement après le retour. Les deux fichiers supplémentaires sont réservés au simulateur. La mire AVPlayer vérifie les horodatages de huit images décodées face aux premiers échantillons non nuls de la source. Le délai des enceintes, de la sortie HDMI ou du téléviseur reste inconnu.
+
+### Vérifier la scène affichée après un saut
+
+Le générateur Rust inscrit les minutes, les secondes et le numéro d’image sur une vidéo H.264 silencieuse. Les deux rangées de carrés codent quatorze bits complémentaires. Le contrôleur lit leur luminance sur les captures du simulateur, indépendamment de l’horloge du lecteur. Les commandes suivantes réutilisent le paquet et le simulateur isolés du banc précédent.
+
+```sh
+rustc --edition 2021 -O checks/screens.rs -o ../build/tvos/screens
+../build/tvos/cadence --scenes-hd ../build/tvos/hd.mov
+cp ../build/tvos/hd.mov "$bundle/test-scenes.mov"
+codesign --force --sign - --timestamp=none "$bundle"
+xcrun simctl install "$SIM_TV" "$bundle"
+xcrun simctl launch --console "$SIM_TV" "$app" --test-video --test-scenes --simulate-hd
+```
+
+Le parcours maintient chacune des trois pauses au moins cinq secondes. Pendant chaque pause signalée par `SCENE`, prendre une capture avec `xcrun simctl io "$SIM_TV" screenshot image.png`, en changeant de nom à chaque fois. Lire le numéro de l’image et sa position en secondes avec `../build/tvos/screens --frame-hd image.png`. Comparer à `position` dans le journal. Relancer avec `--vlc` pour inverser l’ordre des lecteurs. La variante `--scenes` produit 640 × 360 à 12 i/s et se lit avec `--frame`. La variante HD utilise 1 280 × 720 à 24 i/s. Les images restent simples à décoder. Aucun de ces parcours ne mesure la sortie sonore du téléviseur.
+
+Pour garantir que la capture a été faite pendant la pause, ajouter `--wait-capture` sur le simulateur isolé. Dans un second terminal, utiliser les mêmes variables et exécuter ce bloc au début du parcours. Le banc n’avance qu’après confirmation de la capture. Il signale un échec au bout de 90 secondes sans confirmation.
+
+```sh
+set -e
+marker="$(xcrun simctl get_app_container "$SIM_TV" "$app" data)/tmp/docktv-test-paused"
+for n in 1 2 3
+do
+  until test -s "$marker" && test "$(cat "$marker")" = "$n"
+  do
+    sleep 0.2
+  done
+  sleep 0.5
+  xcrun simctl io "$SIM_TV" screenshot "pause-$n.png"
+  ../build/tvos/screens --frame-hd "pause-$n.png"
+  rm "$marker"
+done
+```
 
 ## Comparer les captures sur macOS
 

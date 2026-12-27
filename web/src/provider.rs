@@ -114,7 +114,11 @@ async fn fetch(url: &str, max: usize, outer: &AbortController) -> Reply {
         .dyn_into::<Response>()
         .map_err(|_| OFFLINE)?;
     if !response.ok() || response.status() == 206 {
-        return Err(format!("Le serveur a répondu HTTP {}.", response.status()));
+        return Err(format!(
+            "{} {}.",
+            crate::tr("Le serveur a répondu HTTP"),
+            response.status()
+        ));
     }
     if response
         .headers()

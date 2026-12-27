@@ -4,7 +4,10 @@ use dock_core::{Item, Kind};
 use dock_playback::{Action, Sample, Watch};
 use dock_tv::{
     live::{Range, Window},
-    quality::{FilterGuard, Picture, PictureWatch, Profile},
+    quality::{
+        resume_decision, Decoder, FilterGuard, Picture, PictureWatch, Profile, ResumeDecision,
+        SeekIntent,
+    },
     track_language, Options, Stall,
 };
 use std::time::Instant;
@@ -121,6 +124,9 @@ pub struct Player {
     transport: Option<Transport>,
     resume: f64,
     resume_sent: bool,
+    resume_retried: bool,
+    resume_paused: bool,
+    requested_seek: SeekIntent,
     resume_mask: Obj,
     seek_clock: u64,
     seek_frames: u64,
@@ -153,6 +159,7 @@ pub struct Start<'a> {
     pub settings: &'a Options,
     pub requested: [String; 2],
     pub resume: f64,
+    pub resume_paused: bool,
     pub profile: Profile,
     pub preview: Option<Preview>,
 }
@@ -164,6 +171,7 @@ impl Player {
             settings,
             requested,
             resume,
+            resume_paused,
             profile,
             preview,
         } = request;
@@ -179,6 +187,8 @@ impl Player {
         #[cfg(target_abi = "sim")]
         let url = if crate::arg("--test-sync") {
             resource("test-sync", "mov")
+        } else if crate::arg("--test-scenes") || crate::arg("--test-film") {
+            resource("test-scenes", "mov")
         } else {
             url
         };
@@ -400,6 +410,9 @@ impl Player {
             transport,
             resume,
             resume_sent: !vlc && resume > 0.,
+            resume_retried: false,
+            resume_paused,
+            requested_seek: Default::default(),
             resume_mask,
             seek_clock: 0,
             seek_frames: 0,
@@ -460,6 +473,7 @@ impl Player {
         }
         let now = self.elapsed();
         self.interrupted(now);
+        self.requested_seek.requested(at, now);
         self.next_native_seek = now + 4000;
         self.overlay_until = now + 3000;
     }
@@ -478,8 +492,8 @@ impl Player {
                     v!(self.decoder, "pause")
                 }
             }
-            2 => self.seek(self.position - self.skip as f64),
-            3 => self.seek(self.position + self.skip as f64),
+            2 => self.seek(self.current_position() - self.skip as f64),
+            3 => self.seek(self.current_position() + self.skip as f64),
             0 | 1 => {
                 self.cycle_track(press as usize);
                 self.refresh_tracks();
@@ -713,6 +727,7 @@ impl Player {
             }
         }
         if self.ready {
+            self.requested_seek.observe(self.position, now);
             if self
                 .monitor
                 .frozen(now, self.position, self.paused, self.stall)
@@ -733,33 +748,51 @@ impl Player {
                 self.decoder
             };
             let seekable = self.length > 0. && (!self.vlc || send!(self.decoder,"isSeekable";bool));
-            if !self.resume_sent && seekable && self.resume + 5. < self.length {
+            if !seekable {
+                return if now < u64::from(self.timeout.clamp(5, 90)) * 1000 {
+                    Status::Active
+                } else {
+                    Status::Failed
+                };
+            }
+            if self.resume >= self.length {
+                // A shortened source cannot honour the stored position.
+                return Status::Failed;
+            }
+            let decision = resume_decision(
+                self.position - self.resume,
+                now.saturating_sub(self.seek_clock),
+                self.vlc,
+                self.shown > self.seek_frames,
+                self.resume_retried,
+            );
+            if !self.resume_sent || decision == ResumeDecision::Retry {
                 v!(audio,"setMuted:",bool=>true);
+                if self.resume_paused && self.vlc && !self.paused {
+                    // Seeking a stationary decoder requests one replacement
+                    // picture instead of racing the first resumed frames.
+                    v!(self.decoder, "pause");
+                }
+                self.resume_retried = self.resume_sent;
                 self.seek_clock = now;
                 self.seek_frames = self.shown;
                 self.seek(self.resume);
                 self.resume_sent = true;
                 return Status::Active;
             }
-            // The reported time moves before the output queue is replaced.
-            // Keep the shield until fresh video has reached the drawable.
-            if self.resume_sent
-                && self.vlc
-                && (now < self.seek_clock + 165
-                    || self.shown == self.seek_frames && now < self.seek_clock + 800)
-            {
+            match decision {
+                ResumeDecision::Wait => return Status::Active,
+                ResumeDecision::Fail => return Status::Failed,
+                _ => {}
+            }
+            if self.resume_paused && !self.paused {
+                if now.saturating_sub(self.seek_clock) > 5000 {
+                    return Status::Failed;
+                }
+                v!(self.decoder, "pause");
                 return Status::Active;
             }
-            if self.resume_sent && (self.position - self.resume).abs() > 1.5 {
-                return if now > u64::from(self.timeout) * 1000 {
-                    Status::Failed
-                } else {
-                    Status::Active
-                };
-            }
-            if !seekable && now < 4000 {
-                return Status::Active;
-            }
+            self.resume_paused = false;
             v!(self.resume_mask, "removeFromSuperview");
             self.resume_mask = NIL;
             v!(audio,"setMuted:",bool=>cfg!(target_abi="sim") && crate::arg("--test-sync"));
@@ -772,11 +805,15 @@ impl Player {
         if self.resume > 0. {
             return self.resume;
         }
-        if self.vlc {
+        let clock = if self.vlc {
             send!(o!(self.decoder,"time"),"intValue";i32).max(0) as f64 / 1000.
         } else {
             send!(self.decoder,"currentTime";Time).seconds()
-        }
+        };
+        self.requested_seek.effective(clock, self.elapsed())
+    }
+    pub fn wants_pause(&self) -> bool {
+        self.paused || self.resume_paused
     }
     pub fn resuming(&self) -> bool {
         self.resume > 0.
@@ -1010,24 +1047,22 @@ fn vlc_decoder(
 }
 fn configure(decoder: Obj, host: Obj, media: Obj, settings: &Options, hd: bool, live: bool) -> Obj {
     #[cfg(target_abi = "sim")]
-    if crate::arg("--test-sync") || crate::arg("--test-transport") {
+    if crate::arg("--test-sync")
+        || crate::arg("--test-transport")
+        || crate::arg("--test-scenes")
+        || crate::arg("--test-film")
+    {
         v!(media,"addOption:",Obj=>string(":no-audio"));
         v!(media,"addOption:",Obj=>string(":aout=dummy"));
     }
-    for option in [
-        format!(":network-caching={}", settings.cache).as_str(),
-        if settings.hardware {
-            ":avcodec-hw=any"
-        } else {
-            ":avcodec-hw=none"
-        },
-    ] {
+    v!(media,"addOption:",Obj=>string(&format!(":network-caching={}",settings.cache)));
+    let policy = Decoder::select(settings.hardware, hd, live);
+    for option in policy.options() {
         v!(media,"addOption:",Obj=>string(option));
     }
-    if !settings.hardware {
-        // Selecting the codec is required as well as disabling avcodec's
-        // hardware bridge. Otherwise VideoToolbox can claim the input first.
-        v!(media,"addOption:",Obj=>string(":codec=avcodec,all"));
+    #[cfg(target_abi = "sim")]
+    if crate::arg("--test-video") {
+        eprintln!("POLITIQUE VLC {policy:?}");
     }
     if hd && !live {
         for option in [":drop-late-frames", ":skip-frames"] {

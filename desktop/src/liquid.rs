@@ -281,6 +281,24 @@ fn cell_size(height: f32, length: f32, count: usize, setting: u16) -> f32 {
         .min(room)
 }
 
+// Use the measured control bounds for hit testing even when the
+// background spans the entire edge. Empty glass must not select a tab.
+fn pane(compact: Rect, screen: Rect, vertical: bool, full: bool) -> Rect {
+    if !full {
+        return compact;
+    }
+    if vertical {
+        Rect::from_min_max(
+            pos2(compact.left(), screen.top() - 8.),
+            pos2(compact.right(), screen.bottom() + 8.),
+        )
+    } else {
+        Rect::from_min_max(
+            pos2(screen.left() - 8., compact.top()),
+            pos2(screen.right() + 8., compact.bottom()),
+        )
+    }
+}
 pub fn draw(d: &mut Desk, ui: &mut Ui, edge: usize, extra: bool) -> (Option<usize>, Option<Rect>) {
     let ctx = ui.ctx().clone();
     let screen = ctx.screen_rect();
@@ -315,9 +333,16 @@ pub fn draw(d: &mut Desk, ui: &mut Ui, edge: usize, extra: bool) -> (Option<usiz
     let pointer = raw
         .filter(|_| !d.keys && d.preview_path.is_none())
         .map(|pt| pt - origin)
-        .filter(|v| v.dot(normal).abs() < cell * 0.90)
+        .filter(|v| {
+            let distance = v.dot(normal);
+            // Once inside, follow the cursor up the enlarged icon. Don't
+            // open the lens while the pointer is over the catalogue.
+            let over = d.lens_anchor.is_some() && d.last_pointer_on_glass;
+            distance > -0.90 * cell && distance < cell * if over { 1.50 } else { 0.90 }
+        })
         .map(|v| v.dot(axis))
         .filter(|x| *x >= -gap * 0.5 && *x <= width + gap * 0.5);
+    d.last_pointer_on_glass = pointer.is_some();
     let target = if let Some(index) = d.lens_preview {
         Some(index * pitch + cell * 0.5)
     } else if d.bar && d.keys {
@@ -354,7 +379,15 @@ pub fn draw(d: &mut Desk, ui: &mut Ui, edge: usize, extra: bool) -> (Option<usiz
         egui::Order::Foreground,
         egui::Id::new("liquid-shelf"),
     ));
-    glass(&p, bar, cell * 0.46, d.frost, normal, d.person.contrast);
+    let full = d.home.liquid_full_edge;
+    glass(
+        &p,
+        pane(bar, screen, vertical, full),
+        if full { 6. } else { cell * 0.46 },
+        d.frost,
+        normal,
+        d.person.contrast,
+    );
     let mut click = None;
     let mut swap = None;
     let mut tip = None;
@@ -468,6 +501,23 @@ pub fn draw(d: &mut Desk, ui: &mut Ui, edge: usize, extra: bool) -> (Option<usiz
 mod tests {
     use super::*;
     #[test]
+    fn full_edge_only_extends_the_glass_along_the_dock() {
+        let screen = Rect::from_min_size(pos2(40., 12.), vec2(1440., 900.));
+        let compact = Rect::from_center_size(screen.center(), vec2(200., 120.));
+        for vertical in [true, false] {
+            assert_eq!(pane(compact, screen, vertical, false), compact);
+            let wide = pane(compact, screen, vertical, true);
+            assert!(wide.contains_rect(compact));
+            if vertical {
+                assert!(wide.top() < screen.top() && wide.bottom() > screen.bottom());
+                assert_eq!(wide.width(), compact.width());
+            } else {
+                assert!(wide.left() < screen.left() && wide.right() > screen.right());
+                assert_eq!(wide.height(), compact.height());
+            }
+        }
+    }
+    #[test]
     fn centred_at_pointer() {
         let rest = magnify(6, 72., 4., None, 0.5, 170.);
         assert!(rest.cells.iter().all(|(_, len)| *len == 72.));
@@ -571,11 +621,12 @@ mod tests {
         let mut h: personal::Home = serde_json::from_str(r#"{"theme":16,"zoom":1}"#).unwrap();
         assert!(!h.liquid_glass);
         h.liquid_glass = true;
+        h.liquid_full_edge = true;
         h.liquid_size = 110;
         h.liquid_zoom = Some(3);
         let got: personal::Home =
             serde_json::from_str(&serde_json::to_string(&h).unwrap()).unwrap();
-        assert!(got.liquid_glass);
+        assert!(got.liquid_glass && got.liquid_full_edge);
         assert_eq!(
             (got.theme, got.zoom, got.liquid_size, got.liquid_zoom),
             (16, 1, 110, Some(3))

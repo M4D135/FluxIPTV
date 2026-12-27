@@ -119,7 +119,29 @@ pub fn install(package: &Path, tools: &Path, platform: &Path) -> io::Result<Vec<
     let bridge = package.join("fr/estrasse/flux/rust");
     fs::create_dir_all(&bridge)?;
     let launcher = bridge.join("DockActivity.class");
-    fs::write(&launcher, activity())?;
+    fs::write(
+        &launcher,
+        bridge_class(
+            "DockActivity",
+            "android/app/NativeActivity",
+            0x104,
+            &[("onActivityResult", "(IILandroid/content/Intent;)V")],
+        ),
+    )?;
+    let media = bridge.join("DockMediaFile.class");
+    fs::write(
+        &media,
+        bridge_class(
+            "DockMediaFile",
+            "android/os/ProxyFileDescriptorCallback",
+            0x101,
+            &[
+                ("onGetSize", "()J"),
+                ("onRead", "(JI[B)I"),
+                ("onRelease", "()V"),
+            ],
+        ),
+    )?;
     let mut d8 = Command::new(tools.join("d8"));
     let input: PathBuf = source.join("libvlc-classes.jar");
     run(d8
@@ -130,45 +152,83 @@ pub fn install(package: &Path, tools: &Path, platform: &Path) -> io::Result<Vec<
         .arg(input)
         .arg(renderer)
         .arg(description)
-        .arg(launcher))?;
+        .arg(launcher)
+        .arg(media))?;
     fs::rename(dex.join("classes.dex"), package.join("classes.dex"))?;
     files.push("classes.dex".into());
     Ok(files)
 }
 
-/// android.app.NativeActivity has no NDK callback for a document picker result.
-/// Generate the smallest possible platform bridge. The constructor consists
-/// of aload_0, invokespecial NativeActivity.<init> and return. Every other
-/// instruction, including the result handling, is in Rust.
-fn activity() -> Vec<u8> {
+/// NativeActivity and Android's proxy descriptor use virtual Java callbacks.
+/// Generate declarations, a private handle, and a five-byte constructor calling
+/// super(). Picker and range callback implementations are registered in Rust.
+fn bridge_class(name: &str, parent: &str, access: u16, methods: &[(&str, &str)]) -> Vec<u8> {
     let mut b = vec![0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, 52];
-    word(&mut b, 14);
-    for text in [
-        "fr/estrasse/flux/rust/DockActivity", // 1
-        "android/app/NativeActivity",         // 2
-        "<init>",                             // 3
-        "()V",                                // 4
-        "Code",                               // 5
-        "onActivityResult",                   // 6
-        "(IILandroid/content/Intent;)V",      // 7
-        "dockHandle",                         // 8
-        "J",                                  // 9
-    ] {
+    word(&mut b, 12 + 2 * methods.len() as u16);
+    let mut utf = |s: &str| {
         b.push(1);
-        word(&mut b, text.len() as u16);
-        b.extend_from_slice(text.as_bytes());
+        word(&mut b, s.len() as u16);
+        b.extend_from_slice(s.as_bytes());
+    };
+    for text in [
+        format!("fr/estrasse/flux/rust/{name}").as_str(),
+        parent,
+        "<init>",
+        "()V",
+        "Code",
+        "dockHandle",
+        "J",
+    ] {
+        utf(text)
     }
-    b.extend([7, 0, 1, 7, 0, 2]); // 10, 11 Class
-    b.extend([12, 0, 3, 0, 4]); // 12 NameAndType
-    b.extend([10, 0, 11, 0, 12]); // 13 Methodref
+    for (name, signature) in methods {
+        utf(name);
+        utf(signature);
+    }
+    let class = 8 + 2 * methods.len() as u16;
+    for name in [1, 2] {
+        b.push(7);
+        word(&mut b, name);
+    }
+    b.extend([12, 0, 3, 0, 4]); // NameAndType <init>()V
+    b.push(10);
+    word(&mut b, class + 1);
+    word(&mut b, class + 2);
     for v in [
-        0x31, 10, 11, 0, 1, 2, 8, 9, 0, 2, 1, 3, 4, 1, 5, 0, 17, 1, 1, 0, 5,
+        0x31,
+        class,
+        class + 1,
+        0,
+        1,
+        2,
+        6,
+        7,
+        0,
+        1 + methods.len() as u16,
+        1,
+        3,
+        4,
+        1,
+        5,
+        0,
+        17,
+        1,
+        1,
+        0,
+        5,
     ] {
         word(&mut b, v);
     }
-    b.extend([0x2a, 0xb7, 0, 13, 0xb1]);
-    for v in [0, 0, 0x104, 6, 7, 0, 0] {
-        word(&mut b, v);
+    b.extend([0x2a, 0xb7]);
+    word(&mut b, class + 3);
+    b.push(0xb1);
+    word(&mut b, 0);
+    word(&mut b, 0);
+    for i in 0..methods.len() as u16 {
+        for v in [access, 8 + 2 * i, 9 + 2 * i, 0] {
+            word(&mut b, v)
+        }
     }
+    word(&mut b, 0);
     b
 }

@@ -401,6 +401,9 @@ impl Tv {
             self.open_guide();
             return;
         }
+        self.busy("Chargement du guide…", self.guide_task());
+    }
+    pub fn guide_task(&self) -> Receiver<Reply> {
         let url = self
             .guide_override
             .clone()
@@ -408,24 +411,21 @@ impl Tv {
         let custom = self.guide_override.is_some();
         let source = self.source.clone();
         let item = self.catalog.items[self.selection].clone();
-        self.busy(
-            "Chargement du guide…",
-            task(move || {
-                if !custom {
-                    if let Some(src @ Source::Xtream { .. }) = source {
-                        if let Ok(rows) = dock_core::channel_programmes(&src, &item) {
-                            if !rows.is_empty() {
-                                return Reply::Channel(rows);
-                            }
+        task(move || {
+            if !custom {
+                if let Some(src @ Source::Xtream { .. }) = source {
+                    if let Ok(rows) = dock_core::channel_programmes(&src, &item) {
+                        if !rows.is_empty() {
+                            return Reply::Channel(rows);
                         }
                     }
                 }
-                Reply::Guide(
-                    url.ok_or_else(String::new)
-                        .and_then(|u| dock_core::load_guide(&u)),
-                )
-            }),
-        );
+            }
+            Reply::Guide(
+                url.ok_or_else(String::new)
+                    .and_then(|u| dock_core::load_guide(&u)),
+            )
+        })
     }
     pub fn seek_guide(&mut self, day: isize) {
         let rows = self.schedule();

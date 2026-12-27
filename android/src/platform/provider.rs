@@ -266,6 +266,7 @@ impl App {
                 self.scope = next;
                 self.guide = None;
                 self.guide_url = header.guide;
+                let old_slot = self.house.slot;
                 self.house.slot = stored.then_some(slot);
                 if let Some((previous, _)) = self.layout.take() {
                     cache::finish_restore(&self.dir, previous);
@@ -294,7 +295,9 @@ impl App {
                         .position(|&i| self.browser.catalog.items[i].id == id)
                         .unwrap_or_default();
                 }
-                self.save();
+                if self.house.slot != old_slot {
+                    self.save();
+                }
                 if !same {
                     self.staged_bar = Some(bar);
                     self.home();

@@ -409,3 +409,117 @@ fn historical_episode_scene_focus_and_spoiler_protection() {
     assert!(discreet.contains("Synopsis masqué"));
     capture("Episodes-sans-divulgation", &discreet);
 }
+#[test]
+fn guide_uses_local_times_indicates_replay_and_skips_days_with_remote() {
+    use crate::browse::programmes;
+    use dock_core::{Catchup, Programme, Source};
+    let mut channel = showroom().items.remove(0);
+    channel.url = "https://media.invalid/tv.m3u8".into();
+    channel.catchup = Some(Catchup {
+        mode: "append".into(),
+        days: 5,
+        template: "?from={utc}".into(),
+        ..Default::default()
+    });
+    let source = Source::Playlist("https://media.invalid/tv.m3u".into());
+    let titles = [
+        "Les carnets du large",
+        "Le journal",
+        "Les marchés du monde",
+        "Éclats de nature",
+        "Le goût du voyage",
+        "Le temps des jardins",
+        "Le tour des îles",
+        "Lumières d’hiver",
+        "Le grand écran",
+        "Un été sur la côte",
+    ];
+    let times=(0..60).map(|i|{
+        let start=86400*5+3600*i;
+        Programme{start,end:start+3600,title:titles[i as usize%titles.len()].into(),description:"De port en port, les habitants racontent les histoires et les paysages de leur littoral.".into(),..Default::default()}
+    }).collect::<Vec<_>>();
+    let now = 86400 * 6 + 3600 * 18 + 1500;
+    let mut b = programmes(&times, &source, &channel, now);
+    assert_eq!(b.selected, 42);
+    assert_eq!(lanes(&b), 1);
+    let member = Member::new("Maison", false);
+    let bar = Bar::default();
+    let art = Map::new();
+    let draw = |b: &Browser| {
+        UI {
+            member: &member,
+            browser: b,
+            scope: "demo",
+            note: "",
+            group: "",
+            folder: None,
+            bar: &bar,
+            art: &art,
+        }
+        .render(Screen::Guide(&channel, now, |t| {
+            let day = match t / 86400 {
+                5 => "Samedi 26/12",
+                6 => "Dimanche 27/12",
+                _ => "Lundi 28/12",
+            };
+            (day.into(), format!("{:02}:00", t / 3600 % 24))
+        }))
+    };
+    let html = draw(&b);
+    assert!(html.contains("Replay") && html.contains("Direct") && html.contains("À venir"));
+    assert!(html.contains("Regarder le direct"));
+    assert_eq!(html.matches("aria-current='true'").count(), 1);
+    assert!(!html.contains("https://media.invalid"));
+    capture("Guide", &html);
+    b.step(-2);
+    let html = draw(&b);
+    assert!(html.contains("Voir le replay"));
+    capture("Replay", &html);
+    b.jump_day(true, |v| v / 86400);
+    assert_eq!(b.selected, 48);
+    assert!(draw(&b).contains("Programme à venir"));
+    b.jump_day(false, |v| v / 86400);
+    assert_eq!(b.selected, 24);
+    b.jump_day(false, |v| v / 86400);
+    assert_eq!(b.selected, 0);
+    b.on_air(now);
+    assert_eq!(b.selected, 42);
+    b.update_guide(&source, &channel, now + 3600);
+    assert_ne!(b.current().unwrap().url, channel.url);
+    assert_eq!(b.current().unwrap().kind, Kind::Movie);
+    b.on_air(now + 3600);
+    assert_eq!(b.selected, 43);
+    assert_eq!(b.current().unwrap().url, channel.url);
+}
+#[test]
+fn network_panel_relay_default_is_off_and_selection_is_visible() {
+    let p = Member::new("Maison", false);
+    assert!(!p.settings.relay);
+    let b = Browser::new(showroom(), false);
+    let bar = Bar::default();
+    let art = Map::new();
+    let ui = UI {
+        member: &p,
+        browser: &b,
+        scope: "demo",
+        note: "",
+        group: "",
+        folder: None,
+        bar: &bar,
+        art: &art,
+    };
+    let menu = ui.render(Screen::Settings(
+        "Réseau",
+        "La liste précédente reste accessible lorsque le fournisseur ne répond pas.",
+        &[
+            "Mémoire tampon VLC    •    1500 ms",
+            "Relais VOD par plages • VLC ARM    •    Activé",
+            "Affiches et logos du fournisseur    •    Activé",
+            "Actualiser la source",
+        ],
+        1,
+        "Retour   Réglages",
+    ));
+    assert!(menu.contains("Relais VOD par plages"));
+    capture("Reseau", &menu);
+}

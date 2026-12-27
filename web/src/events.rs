@@ -108,7 +108,8 @@ impl App {
         if id == "restart" && shown("modal") {
             close()
         }
-        if self.region_action(id)
+        if self.dock_action(id)
+            || self.region_action(id)
             || self.clip_action(id)
             || self.media_action(id)
             || self.episode_click(id)
@@ -259,7 +260,6 @@ impl App {
                     self.settings()
                 } else if let Some(i) = index(id, "row-")
                     .or_else(|| id.strip_prefix("tile-")?.rsplit('-').next()?.parse().ok())
-                    .or_else(|| index(id, "recent-"))
                 {
                     self.open(i)
                 } else if let Some(n) = index(id, "episode-") {
@@ -420,6 +420,28 @@ impl App {
             self.settings();
             return true;
         }
+        if matches!(raw.as_str(), "Delete" | "Backspace" | "ContextMenu")
+            && doc()
+                .active_element()
+                .is_some_and(|el| self.edit_pin(&el.id()))
+        {
+            return true;
+        }
+        if shown("dock-fan") {
+            match raw.as_str() {
+                "ArrowUp" | "ArrowDown" => move_focus(&raw),
+                "Escape" | "ArrowLeft" | "BrowserBack" => self.back_fan(),
+                "ArrowRight" | "Enter" | "Space" => {
+                    if let Some(active) = doc().active_element() {
+                        if active.id().starts_with("fan-") {
+                            self.click(&active.id())
+                        }
+                    }
+                }
+                _ => return false,
+            }
+            return true;
+        }
         if regions::search_key(&raw) {
             return true;
         }
@@ -447,6 +469,20 @@ impl App {
             .as_ref()
             .is_some_and(|el| matches!(el.node_name().as_str(), "INPUT" | "TEXTAREA" | "SELECT"));
         if typing {
+            if active.as_ref().is_some_and(|a| a.id() == "channel-find")
+                && matches!(raw.as_str(), "Enter" | "ArrowDown")
+            {
+                if let Ok(Some(choice)) = doc().query_selector(
+                    "#channel-rows button[id^='channel-']:not(#channel-before):not(#channel-after)",
+                ) {
+                    if raw == "Enter" {
+                        self.click(&choice.id())
+                    } else {
+                        let _ = choice.unchecked_into::<HtmlElement>().focus();
+                    }
+                }
+                return true;
+            }
             if raw == "Enter"
                 && shown("source-dialog")
                 && active.is_some_and(|e| e.node_name() == "INPUT")
@@ -592,8 +628,11 @@ impl App {
             "ArrowUp" | "ArrowDown" if playing => {
                 let v = video();
                 let vol = (v.volume() + if key == "ArrowUp" { 0.05 } else { -0.05 }).clamp(0., 1.);
-                v.set_volume(vol);
-                set("volume", &(vol * 100.).round().to_string())
+                if key == "ArrowUp" && v.muted() {
+                    v.set_muted(false)
+                }
+                set("volume", &(vol * 100.).round().to_string());
+                self.media_change("volume");
             }
             "MediaPlayPause" | "Space" if playing => self.pause(),
             "MediaPlay" | "MediaPause" if playing => {
@@ -608,7 +647,26 @@ impl App {
             "MediaStop" if playing => self.back(),
             "MediaTrackNext" | "PageDown" | "ChannelUp" if playing => self.skip(true),
             "MediaTrackPrevious" | "PageUp" | "ChannelDown" if playing => self.skip(false),
-            "m" | "M" if playing => video().set_muted(!video().muted()),
+            "m" | "M" if playing => {
+                self.media_action("mute");
+            }
+            "k" if playing => self.pause(),
+            "j" if playing => self.seek(-10.),
+            "l" if playing => self.seek(10.),
+            "c" if playing && !element("channel-menu").hidden() => {
+                self.media_action("channel-menu");
+            }
+            "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9"
+                if playing && element("channel-menu").hidden() =>
+            {
+                let v = video();
+                if v.duration().is_finite() {
+                    self.seek(
+                        v.duration() * key.parse::<f64>().unwrap_or_default() / 10.
+                            - v.current_time(),
+                    );
+                }
+            }
             "f" | "F" if playing => {
                 self.player_control("fullscreen");
             }
@@ -670,6 +728,20 @@ pub fn start() {
             })
         }
     });
+    listen(&doc(), "contextmenu", |e| {
+        if let Some(el) = target_button(&e) {
+            if_idle(|a| {
+                if a.edit_pin(&el.id()) {
+                    e.prevent_default()
+                }
+            })
+        }
+    });
+    listen(&element("dock-fan"), "click", |e| {
+        if target(&e).is_some_and(|v| v.id() == "dock-fan") {
+            shut("dock-fan")
+        }
+    });
     listen(&doc(), "click", |e| {
         if let Some(el) = target_button(&e) {
             let id = el.id();
@@ -690,6 +762,10 @@ pub fn start() {
     listen(&doc(), "input", |e| {
         let Some(node) = target(&e) else { return };
         let id = node.id();
+        if id == "channel-find" {
+            if_idle(|a| a.channel_page(Some(0)));
+            return;
+        }
         if id == "scrub" {
             if_idle(|a| a.scrub(false));
             return;
@@ -768,6 +844,8 @@ pub fn start() {
                     if a.mode == "home" && MODES.contains(&id.as_str()) && a.home_room != id {
                         a.home_room = id.clone();
                         a.render_home(&id)
+                    } else if !MODES.contains(&id.as_str()) {
+                        a.hover_personal(&id)
                     }
                 }
             });
@@ -792,6 +870,10 @@ pub fn start() {
         e.prevent_default();
         if let Some(node) = target_button(&e) {
             update(|a| {
+                if a.drop_pin(&a.dragging.clone(), &node.id()) {
+                    a.dragging.clear();
+                    return;
+                }
                 let items = &mut a.family.options().order;
                 if let (Some(i), Some(j)) = (
                     items.iter().position(|k| k == &a.dragging),
@@ -816,7 +898,8 @@ pub fn start() {
     listen(&window(), "resize", |_| {
         if_idle(|a| {
             a.render_dock();
-            a.render()
+            a.render();
+            a.place_fan()
         })
     });
     listen(&window(), "pagehide", |_| if_idle(|a| a.checkpoint(false)));

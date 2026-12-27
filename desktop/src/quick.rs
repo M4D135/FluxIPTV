@@ -317,6 +317,7 @@ impl Dock {
             .enumerate()
             .filter(|(_, s)| {
                 s.dock
+                    && s.available(&person.active_source)
                     && (s.parent.is_empty()
                         || !person.shelves.iter().any(|a| a.dock && a.title == s.parent))
             })

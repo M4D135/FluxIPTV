@@ -137,13 +137,67 @@ impl History {
             && self.episode.is_none_or(|n| n <= 100000)
     }
 }
+/// The portable format stores an ordered array. Retain its order even when
+/// source aliases are reassigned; the index is only for catalogue lookups.
+#[derive(Clone, Default)]
+pub struct ListItems {
+    order: Vec<String>,
+    index: BTreeSet<String>,
+}
+impl ListItems {
+    pub fn insert(&mut self, id: String) -> bool {
+        if !self.index.insert(id.clone()) {
+            return false;
+        }
+        self.order.push(id);
+        true
+    }
+    pub fn toggle(&mut self, id: &str) {
+        if self.index.remove(id) {
+            self.order.retain(|v| v != id);
+        } else {
+            self.insert(id.to_owned());
+        }
+    }
+    pub fn contains(&self, id: &str) -> bool {
+        self.index.contains(id)
+    }
+    pub fn len(&self) -> usize {
+        self.order.len()
+    }
+    pub fn iter(&self) -> std::slice::Iter<'_, String> {
+        self.order.iter()
+    }
+    pub fn move_to(&mut self, from: &str, to: &str) {
+        let find = |id: &str| self.order.iter().position(|v| v == id);
+        if let (Some(a), Some(b)) = (find(from), find(to)) {
+            let item = self.order.remove(a);
+            self.order.insert(b, item);
+        }
+    }
+}
+impl Serialize for ListItems {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        self.order.serialize(s)
+    }
+}
+impl<'de> Deserialize<'de> for ListItems {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let order = Vec::<String>::deserialize(d)?;
+        let index: BTreeSet<_> = order.iter().cloned().collect();
+        if index.len() != order.len() {
+            return Err(serde::de::Error::custom("Duplicate list item"));
+        }
+        Ok(Self { order, index })
+    }
+}
 #[derive(Default, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct List {
     pub id: String,
     pub name: String,
     #[serde(rename = "itemIDs")]
-    pub ids: BTreeSet<String>,
+    pub ids: ListItems,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -375,7 +429,7 @@ impl Profile {
                 });
                 lists.len() - 1
             });
-        toggle(&mut lists[idx].ids, id)
+        lists[idx].ids.toggle(id)
     }
     pub fn entry(&self, id: &str) -> Option<&History> {
         self.portable_state
@@ -489,8 +543,9 @@ impl Profile {
                 return false;
             }
             for l in lists {
-                if !name(&l.name)
-                    || !bounded(&l.ids, if n == 0 { 10000 } else { 100000 })
+                if l.ids.order.len() != l.ids.index.len()
+                    || !name(&l.name)
+                    || !bounded(&l.ids.index, if n == 0 { 10000 } else { 100000 })
                     || l.symbol.as_ref().is_some_and(|s| !readable(s, 80))
                     || n != 2 && (l.symbol.is_some() || l.parent.is_some())
                     || n != 1 && (l.kind.is_some() || l.is_default.is_some())
@@ -650,6 +705,7 @@ pub struct Appearance {
     pub autoplay: bool,
     pub labels: BTreeMap<String, String>,
     pub show_recent: bool,
+    pub recent_count: usize,
     pub delay: u32,
     pub dock_visible: bool,
     pub backdrop: String,
@@ -702,6 +758,7 @@ impl Default for Appearance {
             autoplay: false,
             labels: BTreeMap::new(),
             show_recent: false,
+            recent_count: 1,
             delay: 0,
             dock_visible: false,
             backdrop: "default".into(),
@@ -853,7 +910,10 @@ impl Family {
                 .chain(&mut p.portable_state.favorite_lists)
                 .chain(&mut p.portable_state.dock_sections)
             {
-                map_set(&mut l.ids, &mut alias)
+                for id in &mut l.ids.order {
+                    map_id(id, &mut alias);
+                }
+                l.ids.index = l.ids.order.iter().cloned().collect();
             }
             for f in &mut p.followed_series {
                 map_id(&mut f.id, &mut alias);

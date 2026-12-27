@@ -1,3 +1,6 @@
+#[cfg(target_abi = "sim")]
+#[path = "scene_check.rs"]
+mod scene_check;
 use super::*;
 use settings::CODES;
 
@@ -7,6 +10,7 @@ pub struct Cinema {
     pub timer: sleep::Timer,
     pub routes: Routes,
     pub resume: f64,
+    pub resume_paused: bool,
     pub waiting: bool,
     resume_tick: bool,
     cuts: Vec<i64>,
@@ -16,6 +20,8 @@ pub struct Cinema {
     pub(super) list: bool,
     pub(super) visible_until: i64,
     next: Option<usize>,
+    pub return_channel: bool,
+    pub guide_task: Option<(usize, Receiver<Reply>)>,
     test_step: u8,
     #[cfg(target_abi = "sim")]
     test_hold: Option<(std::time::Instant, f64)>,
@@ -72,7 +78,9 @@ impl Tv {
         let vlc = player::prefer_vlc(&item, self.library.engine);
         self.cinema.routes = Routes::new(&urls, vlc, retries);
         self.cinema.resume = resume;
+        self.cinema.resume_paused = false;
         self.cinema.next = None;
+        self.cinema.guide_task = None;
         if live && !self.cinema.switching {
             let allowed = if !self.matches.contains(&self.selection) {
                 (0..self.catalog.items.len())
@@ -156,6 +164,7 @@ impl Tv {
                     settings: &settings,
                     requested: tracks.clone(),
                     resume: self.cinema.resume,
+                    resume_paused: self.cinema.resume_paused,
                     profile,
                     preview: self.preview.take(),
                 },
@@ -279,7 +288,7 @@ impl Tv {
             let live = parent.kind == Kind::Live && self.replay.is_none();
             self.library.record(
                 &p.id,
-                if live { 0. } else { p.position },
+                if live { 0. } else { p.current_position() },
                 if live { 0. } else { p.length },
                 now() as u64,
             );
@@ -346,6 +355,11 @@ impl Tv {
         }
         if (self.cinema.list || self.cinema.controls.mode != 0) && matches!(state, Status::Active) {
             self.cinema.logos.tick();
+        }
+        #[cfg(target_abi = "sim")]
+        if arg("--test-scenes") && matches!(state, Status::Active) {
+            self.scene_check();
+            return;
         }
         if self.smoke
             && p.vlc
@@ -438,6 +452,55 @@ impl Tv {
                     p.window.range.end,
                     (p.window.range.end - p.position).max(0.)
                 );
+            }
+        }
+        #[cfg(target_abi = "sim")]
+        if p.presenting()
+            && p.position > 1.
+            && (arg("--test-episode-player") || arg("--test-player-guide"))
+        {
+            if self.cinema.test_step == 0 {
+                self.cinema.test_step = 1;
+                self.controls_open();
+                let press = |app: &mut Self, keys: &[isize]| {
+                    for key in keys {
+                        app.control_key(*key);
+                    }
+                };
+                if arg("--test-player-guide") {
+                    press(self, &[2, 2, 4]);
+                    assert_eq!(self.cinema.controls.mode, 6);
+                    press(self, &[1, 4]);
+                    assert_eq!(self.cinema.controls.mode, 8);
+                    press(self, &[5, 0]);
+                    assert_eq!(self.cinema.controls.mode, 6);
+                    eprintln!("PASS guide et fiche programme sans fermer la chaîne");
+                    if arg("--detail") {
+                        self.control_key(4);
+                    }
+                } else if arg("--test-next") {
+                    press(self, &[3, 3, 4]);
+                    assert_eq!(self.episode, Some(8));
+                } else if !arg("--test-hud") {
+                    press(self, &[2, 2, 2, 4]);
+                    assert_eq!(self.cinema.controls.mode, 7);
+                    press(self, &[1, 3]);
+                    assert_eq!(self.episode, Some(7));
+                    eprintln!(
+                        "PASS sélecteur d’épisodes, changement de saison sans interrompre le titre"
+                    );
+                    if arg("--test-choose") {
+                        self.control_key(4);
+                        assert_eq!(self.episode, Some(17));
+                    }
+                }
+                return;
+            }
+            if self.cinema.test_step == 1 && matches!(self.episode, Some(8 | 17)) {
+                let id = item_key(&self.source_id, &self.episodes[self.episode.unwrap()]);
+                assert_eq!(p.id, id);
+                self.cinema.test_step = 2;
+                eprintln!("PASS lecture de l’épisode choisi par le bandeau");
             }
         }
         #[cfg(target_abi = "sim")]
@@ -642,8 +705,9 @@ impl Tv {
                 self.library.settings.reconnect_vod
             };
             if !p.ready || reconnect {
-                if p.ready && !live && p.position > 0. {
-                    self.cinema.resume = p.position
+                if p.ready && !live && p.current_position() > 0. {
+                    self.cinema.resume = p.current_position();
+                    self.cinema.resume_paused = p.wants_pause();
                 }
                 let at = now();
                 self.cinema.cuts.retain(|t| *t >= at - 600);
@@ -651,6 +715,14 @@ impl Tv {
                 drop(p);
                 self.cinema.waiting = true;
                 self.schedule_resume();
+                return;
+            }
+        }
+        if std::mem::take(&mut self.cinema.return_channel) && self.replay.is_some() {
+            self.replay = None;
+            if !timed_out {
+                drop(p);
+                self.start_video(true);
                 return;
             }
         }

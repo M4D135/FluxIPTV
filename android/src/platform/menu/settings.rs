@@ -3,6 +3,7 @@ use super::*;
 pub(in crate::platform) enum Preference {
     Decoder,
     Cache,
+    Relay,
     Autoplay,
     PreviewDelay,
     Sync,
@@ -229,6 +230,12 @@ impl App {
                 row(m, Cache, "Mémoire tampon VLC", format!("{} ms", s.cache));
                 row(
                     m,
+                    Relay,
+                    "Relais VOD par plages • VLC ARM",
+                    on(s.relay).into(),
+                );
+                row(
+                    m,
                     Visuals,
                     "Affiches et logos du fournisseur",
                     on(s.visuals).into(),
@@ -446,6 +453,14 @@ impl App {
         let languages = ["auto", "fr", "en", "de", "es", "it", "pt", "ar", "nl", "tr"];
         match k {
             Decoder => s.engine = s.engine.next(),
+            Relay => {
+                s.relay = !s.relay;
+                self.note = if s.relay {
+                    "Films et épisodes MP4, MKV et formats similaires. Serveur HTTP par plages requis. HLS reste en lecture directe.".into()
+                } else {
+                    "Lecture directe.".into()
+                };
+            }
             Cache => s.cache = next(s.cache, &[500, 1000, 1500, 2500, 4000, 8000]),
             Autoplay => s.autoplay = !s.autoplay,
             Sync => s.auto_sync = !s.auto_sync,

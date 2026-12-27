@@ -16,11 +16,18 @@ Ouvrir « Découvrir Dock IPTV » pour naviguer dans le catalogue local du banc 
 
 ## Dock d’origine et Liquid Glass
 
-Dans **Réglages → Dock → Style du dock**, sélectionner **Liquid Glass**. Revenir à **Thème d’origine** restaure le choix précédent. Sur le bureau, la taille et la loupe Liquid Glass se règlent séparément du thème. La sélection suit le pointeur, les icônes voisines s’écartent et la pastille noire indique la rubrique ouverte. Le dock peut se placer sur les quatre bords dans les rubriques. L’accueil garde le dock en bas. Le réglage de réduction des animations coupe la loupe. Le rendu de bureau est calculé dans Rust avec les pictogrammes AppKit sur Mac et un reflet du fond. Les réglages du dock système restent inchangés.
+Dans **Réglages → Dock → Style du dock**, sélectionner **Liquid Glass**. Sur ordinateur, cocher **Étendre le verre sur tout le bord** pour retrouver la barre continue du Mac avec les icônes centrées. Revenir à **Thème d’origine** restaure le choix précédent. Sur le bureau, la taille et la loupe Liquid Glass se règlent séparément du thème. La sélection suit le pointeur, les icônes voisines s’écartent et la pastille noire indique la rubrique ouverte. Le dock peut se placer sur les quatre bords dans les rubriques. L’accueil garde le dock en bas. Le réglage de réduction des animations coupe la loupe. Le rendu de bureau est calculé dans Rust avec les pictogrammes AppKit sur Mac et un reflet du fond. Les réglages du dock système restent inchangés.
 
 En direct, l’aperçu apparaît dans la vignette après une seconde sur un profil neuf. Réglages → Vidéo permet de l’arrêter ou de choisir un autre délai. L’ouverture du même flux reprend la session VLC de la vignette. Le test `--verify-playback` vérifie le changement de position et le passage de la vignette au lecteur sur une mire locale.
 
 Sur la fiche d’un film, cliquer sur le boîtier ou appuyer sur R le retourne. Le glisser horizontalement le fait pivoter et le glisser verticalement l’incline. Les titres antérieurs à 2000 utilisent un boîtier VHS quand une année est connue. Le verso reprend le titre et le résumé. Le bouton « Aperçu au verso » lit une bande-annonce directe sur le boîtier. La retourner suspend la vidéo. « Voir la bande-annonce » agrandit la même session, sans enregistrer le clip dans la progression du film. Pour les profils adultes, la recherche facultative transmet le titre nettoyé à l’iTunes Store et vérifie les résultats avec l’année disponible. Les étuis de collection restent à compléter.
+
+## Bureau 0.2.3
+
+- **Accueil par profil**. Dans les préférences de lecture, déplier Écran d’accueil. Cocher les rubriques souhaitées et les déplacer avec les flèches. La sélection du jour parcourt les films et séries de la source, privilégie les jaquettes et évite les doublons. Une durée disponible supérieure à zéro retient les films de durée connue et les reprises qui tiennent dans ce temps. La durée repose sur les lectures enregistrées ou la démo.
+- **Listes intelligentes**. Dans Bibliothèque, donner un nom et un terme à la liste pour la créer. Déplier Filtres et ordre pour régler type, source, langue ou région, statut, durée et années. Les critères de genre et de personne utilisent le groupe et le texte du catalogue. La désactivation conserve la règle.
+- **Transfert entre catalogues**. Dans Bibliothèque → Sauvegarde et transfert, indiquer un nouveau fichier JSON. Les catalogues supplémentaires doivent être enregistrés dans le coffre et lisibles hors ligne. À l’import, associer chaque référence à une seule source locale ou choisir Ignorer. Les références manquantes sont écartées. La sauvegarde en clair contient des données de visionnage, sans identifiants de connexion ni code parental.
+- **Boîtiers 3D**. Dans Graphismes, laisser « Selon l’année » pour la VHS avant 2000 et le DVD autrement. On peut aussi choisir le format et l’épaisseur collector. Glisser sur le boîtier pour le tourner, cliquer ou appuyer sur R pour le retourner.
 
 ## Lecteur de bureau 0.2.2
 
@@ -78,7 +85,7 @@ build/dist chemin-du-dossier-de-sortie
 
 ## Comparer les interfaces
 
-Les captures Mac sont rendues par l’application Rust sur les données du banc de test historique. Les identifiants des écrans vont de 0 à 6 dans l’ordre du dock. Ajouter `detail`, `back`, `live` ou `play` pour ouvrir la fiche, le dos du boîtier, l’aperçu direct ou la mire. `glass-1` place la loupe du dock Liquid Glass sur la deuxième icône. Les scénarios de démonstration complémentaires utilisent `0 dock`, `0 fan`, `0 glass-dock`, `0 remote`, `3 detail`, `6 studio`, `6 fonds` et `2 trailer`. Ce dernier projette la mire locale au verso du boîtier. La commande de comparaison exige les mêmes dimensions et conserve tous les pixels, y compris les horloges. Elle calcule l’écart moyen absolu et quadratique RVB.
+Les captures Mac sont rendues par l’application Rust sur les données du banc de test historique. Les identifiants des écrans vont de 0 à 6 dans l’ordre du dock. Ajouter `detail`, `collector`, `vhs`, `back`, `live` ou `play` pour ouvrir la fiche, le dos du boîtier, l’aperçu direct ou la mire. `glass-1` place la loupe du dock Liquid Glass sur la deuxième icône. Les scénarios de démonstration complémentaires utilisent `0 dock`, `0 fan`, `0 glass-dock`, `0 remote`, `3 detail`, `6 studio`, `6 fonds` et `2 trailer`. Ce dernier projette la mire locale au verso du boîtier. La commande de comparaison exige les mêmes dimensions et conserve tous les pixels, y compris les horloges. Elle calcule l’écart moyen absolu et quadratique RVB.
 
 ```sh
 build/cargo/release/dock-iptv --preview build/accueil.png 0

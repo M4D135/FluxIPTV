@@ -183,7 +183,7 @@ impl App {
         for (i, it) in self.list.items.iter().enumerate() {
             if !test_mode(self.active_kind(), it)
                 || !self.visible(i)
-                || self.mode == "stars" && !p.fav(&self.ids[i]) && !shelf.starts_with('f')
+                || self.mode == "stars" && !p.fav(&self.ids[i]) && !shelf.starts_with(['f', 'd'])
             {
                 continue;
             }
@@ -239,7 +239,7 @@ impl App {
         self.groups = names.into_iter().collect();
         self.groups.sort_by_cached_key(|v| natural_key(v));
         for g in &self.groups {
-            add_option("group", g, g)
+            add_option("group", g, &self.group_label(g))
         }
         for (id, s) in [("locale", codes), ("shelf", shelf), ("group", group)] {
             set(id, &s);
@@ -270,7 +270,7 @@ impl App {
             .split(',')
             .filter(|s| !s.is_empty())
             .collect::<HashSet<_>>();
-        let by_region = !regions.is_empty() && shelf != "favorites" && !shelf.starts_with('f');
+        let by_region = !regions.is_empty() && !shelf.starts_with(['f', 'd']);
         let mut order = val("sort");
         let p = self.me();
         let mut query = self.query().normalized();
@@ -283,9 +283,11 @@ impl App {
         } else {
             None
         };
+        let folder = shelf
+            .starts_with('d')
+            .then(|| dock::members(&p.portable_state.dock_sections, idx));
         let list = match shelf.chars().next() {
             Some('c') => p.collections.get(idx),
-            Some('d') => p.portable_state.dock_sections.get(idx),
             Some('f') => p.portable_state.favorite_lists.get(idx),
             _ => None,
         };
@@ -309,7 +311,7 @@ impl App {
             .iter()
             .filter(|l| l.is_default == Some(true))
         {
-            favorites.extend(&l.ids)
+            favorites.extend(l.ids.iter())
         }
         let override_text: HashMap<_, _> = p
             .overrides
@@ -334,9 +336,12 @@ impl App {
             {
                 continue;
             }
-            if (self.mode == "stars" && !shelf.starts_with('f') || shelf == "favorites")
+            if (self.mode == "stars" && !shelf.starts_with(['f', 'd']) || shelf == "favorites")
                 && !favorites.contains(id)
                 || list.is_some_and(|l| !l.ids.contains(id))
+                || folder
+                    .as_ref()
+                    .is_some_and(|ids| !ids.contains(id.as_str()))
             {
                 continue;
             }
@@ -723,7 +728,7 @@ impl App {
         );
         let panel = styled(&outer, "section", "detail-copy", "");
         let header = row(&panel);
-        append(&header, "small", &it.group).set_class_name("grow");
+        append(&header, "small", &self.group_label(&it.group)).set_class_name("grow");
         button(&header, "dismiss", "×");
         append(&panel, "h2", self.title(i));
         let info = self.details.get(&i);
@@ -754,7 +759,11 @@ impl App {
             )
             .set_class_name("primary");
             if pos > 0. {
-                button(&actions, "restart", &format!("↺ Début · {}", elapsed(pos)));
+                button(
+                    &actions,
+                    "restart",
+                    &format!("↺ {} · {}", tr("Début"), elapsed(pos)),
+                );
             }
         }
         button(

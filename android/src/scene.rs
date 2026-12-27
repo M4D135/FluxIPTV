@@ -132,7 +132,9 @@ pub fn room(b: &Browser) -> usize {
     }
 }
 pub fn lanes(b: &Browser) -> usize {
-    if b.episodes && b.current().is_some_and(|it| it.kind == Kind::Episode) {
+    if !b.broadcasts.is_empty()
+        || b.episodes && b.current().is_some_and(|it| it.kind == Kind::Episode)
+    {
         1
     } else if matches!(b.filter, 0 | 1 | 4 | 5) {
         5
@@ -150,6 +152,7 @@ pub enum Screen<'a> {
     Order(&'a [&'a str], usize),
     Catalog,
     Episodes(&'a Item),
+    Guide(&'a Item, i64, fn(i64) -> (String, String)),
     Quick(usize, Option<(&'a [&'a str], usize)>),
     Preferences(&'a str, &'a [&'a str], usize),
     Settings(&'a str, &'a str, &'a [&'a str], usize, &'a str),
@@ -716,7 +719,7 @@ impl UI<'_> {
             "Profils" => "Profils locaux et contrôle parental.",
             _ => "Compteurs de lecture et état du décodeur.",
         };
-        let _=write!(panel,"<small class='version'>Dock IPTV Rust 0.2.2</small></aside><section class='settings-panel glass'><header class='settings-heading'><h1>{}</h1><p>{line}</p></header>",escape(section));
+        let _=write!(panel,"<small class='version'>Dock IPTV Rust 0.2.3</small></aside><section class='settings-panel glass'><header class='settings-heading'><h1>{}</h1><p>{line}</p></header>",escape(section));
         if section == "Sources" {
             let items = &self.browser.catalog.items;
             if !items.is_empty() {
@@ -748,6 +751,7 @@ impl UI<'_> {
            if let Some((rows,sel))=fan {content.push_str(&self.fan_items(i,rows,sel));}
            (if self.folder.is_some(){"favoris"}else{ROOMS[room(self.browser)].0},"",Some(i),content)
        }
+       Screen::Guide(channel,now,label)=>("direct","",None,self.programme_guide(channel,now,label)),
        Screen::Episodes(series)=>("series","",None,self.episodes(series)),
        Screen::Catalog=>(if self.folder.is_some(){"favoris"}else{ROOMS[room(self.browser)].0},"",None,self.catalog()),
        Screen::Preferences(source,rows,selected)=>("reglages","",None,self.preferences(source,rows,selected)),
@@ -957,7 +961,7 @@ fn settings(title: &str, subtitle: &str, rows: &[&str], selected: usize, hint: &
             escape(row)
         );
     }
-    let _=write!(panel,"<small class='version'>Dock IPTV Rust 0.2.2</small></aside><section class='tv-choices glass'><h1>{}</h1><p class='eyebrow'>{}</p>{}<small>{}</small></section></section>",escape(title),escape(subtitle),buttons(rows,selected),escape(hint));
+    let _=write!(panel,"<small class='version'>Dock IPTV Rust 0.2.3</small></aside><section class='tv-choices glass'><h1>{}</h1><p class='eyebrow'>{}</p>{}<small>{}</small></section></section>",escape(title),escape(subtitle),buttons(rows,selected),escape(hint));
     panel
 }
 #[cfg(test)]
@@ -1053,5 +1057,74 @@ impl UI<'_> {
         };
         let _=write!(panel,"</div><small>↑ ↓ Épisodes　 ← → Saisons</small></section><aside class='series-preview'><div class='series-still'>{still}<span class='badge'>{badge}</span></div><h2>{}</h2><div class='tags'>{duration}<span class='badge'>{}</span></div><div class='inline'><button class='sign-key accent'>{}</button> OK　{label} <button class='sign-key'>{}</button></div><small>OK maintenu　Options</small><p>{}</p></aside></div>",self.title(it),escape(&series.group),icon("play"),icon("ellipsis"),if hidden{"Synopsis masqué".into()}else{escape(&it.description)});
         panel
+    }
+}
+
+impl UI<'_> {
+    fn programme_guide(
+        &self,
+        channel: &Item,
+        now: i64,
+        label: fn(i64) -> (String, String),
+    ) -> String {
+        let b = self.browser;
+        let Some(item) = b.current() else {
+            return self.catalog();
+        };
+        let Some(&(start, end)) = b.broadcasts.get(b.selected) else {
+            return self.catalog();
+        };
+        let (day, hour) = label(start);
+        let title = |it: &Item| {
+            escape(
+                it.title
+                    .split_once("  ·  ")
+                    .map_or(it.title.as_str(), |(_, value)| value),
+            )
+        };
+        let mut html=format!("<section class='tv-guide glass'><header><span class='tv-guide-title'>{} Guide TV</span><strong>{}</strong><span>←　{}　→</span></header><aside><div class='tv-guide-cover'>{}</div><span class='eyebrow'>{hour} – {}　·　{} min</span><h2>{}</h2><p>{}</p>",icon("guide"),self.title(channel),escape(&day),self.cover(channel,true,""),label(end).1,end.saturating_sub(start).max(0)/60,title(item),escape(&item.description));
+        let action = if item.url.is_empty() && end <= now {
+            "Replay indisponible"
+        } else if item.url.is_empty() {
+            "Programme à venir"
+        } else if item.kind == Kind::Live {
+            "OK　Regarder le direct"
+        } else {
+            "OK　Voir le replay"
+        };
+        let _ = write!(
+            html,
+            "<strong>{action}</strong></aside><div class='tv-guide-list'>"
+        );
+        let from = b
+            .selected
+            .saturating_sub(4)
+            .min(b.matches.len().saturating_sub(9));
+        for (index, &(a, z)) in b.broadcasts.iter().enumerate().skip(from).take(9) {
+            let ep = &b.catalog.items[index];
+            let (d, time) = label(a);
+            let mode = if a <= now && z > now {
+                "Direct"
+            } else if ep.url.is_empty() && z <= now {
+                "Terminé"
+            } else if ep.url.is_empty() {
+                "À venir"
+            } else {
+                "Replay"
+            };
+            let focus = if index == b.selected { "tv-focus" } else { "" };
+            let _=write!(html,"<button class='{focus}' aria-current='{}'><small>{}<br>{time} – {}</small><strong>{}</strong><span class='badge'>{mode}</span>",index==b.selected,escape(&d),label(z).1,title(ep));
+            if a <= now && z > now {
+                let _ = write!(
+                    html,
+                    "<progress value='{}' max='{}'></progress>",
+                    now.saturating_sub(a),
+                    z.saturating_sub(a)
+                );
+            }
+            html.push_str("</button>");
+        }
+        html.push_str("</div><footer>↑ ↓ Émissions　　 ← → Journées　　 <span>●</span> Maintenant　　 Retour　Chaînes</footer></section>");
+        html
     }
 }

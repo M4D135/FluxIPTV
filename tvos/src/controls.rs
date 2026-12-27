@@ -1,6 +1,8 @@
+mod content;
 mod settings_panel;
 use super::*;
 use desktop::TEAL;
+use dock_tv::transport_bar::Bar;
 #[derive(Default)]
 pub struct Controls {
     pub mode: usize,
@@ -10,6 +12,7 @@ pub struct Controls {
     last: i64,
     episodes: u8,
     section: usize,
+    page: usize,
 }
 pub extern "C" fn hold(_: Obj, _: Obj, g: Obj) {
     if send!(g,"state";isize) == 1 {
@@ -55,6 +58,7 @@ impl Tv {
         self.cinema.controls.mode = 0;
     }
     pub fn controls_tick(&mut self) {
+        self.player_guide_tick();
         if self.cinema.controls.mode == 0 {
             return;
         }
@@ -85,10 +89,13 @@ impl Tv {
         if urls.is_empty() {
             urls.push(item.url.clone());
         }
-        self.cinema.resume = if item.kind == Kind::Live {
+        let live = item.kind == Kind::Live;
+        self.cinema.resume_paused = !live && p.wants_pause();
+        self.cinema.resume = if live {
             0.
         } else {
-            p.current_position().max(0.)
+            p.current_position()
+                .max(if self.cinema.resume_paused { 0.001 } else { 0. })
         };
         self.cinema.routes = Routes::new(&urls, !p.vlc, self.library.settings.retries.max(1));
         p.dismiss();
@@ -109,6 +116,9 @@ impl Tv {
         let item = self.item().clone();
         let live = item.kind == Kind::Live;
         let col = settings::COLORS[self.library.settings.color % 8].1;
+        if matches!(hud.mode, 6..=8) {
+            return self.draw_playback_content();
+        }
         if hud.mode == 3 {
             return self.draw_playback_settings();
         }
@@ -188,14 +198,21 @@ impl Tv {
             symbol("chevron.left", INK),
             true,
         );
-        shadow(label(
-            c,
-            rect(1705., 87., 159., 48.),
-            &time_clock(),
-            28.,
-            0.32,
-            INK,
-        ));
+        if live {
+            let b = panel(c, rect(1788., 87., 58., 54.), 0x0a0b0c, 0.66, 27.);
+            stroke(
+                b,
+                if hud.at == 7 { col } else { INK },
+                if hud.at == 7 { 1. } else { 0.36 },
+                if hud.at == 7 { 3. } else { 1. },
+            );
+            image(
+                b,
+                rect(15., 14., 28., 26.),
+                symbol("rectangle.stack", INK),
+                true,
+            );
+        }
         if hud.mode == 4 {
             let range = p.window.range;
             let surface = glass(
@@ -318,34 +335,20 @@ impl Tv {
             return;
         }
         if hud.mode == 1 {
-            let (left, top, w, h) = if live {
-                (478., 884., 964., 134.)
-            } else {
-                (560., 847., 800., 171.)
-            };
-            let row = glass(c, rect(left, top, w, h), 0x151114, 0.69, 39., !is_hd());
+            let bar = Bar::new(live, self.episode.is_some(), p.window.ready());
+            let w = bar.width();
+            let timeline = !live || p.window.ready();
+            let (top, h) = if timeline { (847., 171.) } else { (884., 134.) };
+            let row = glass(
+                c,
+                rect((1920. - w) / 2., top, w, h),
+                0x151114,
+                0.69,
+                39.,
+                !is_hd(),
+            );
             stroke(row, INK, 0.13, 1.5);
-            let order: &[(usize, f64)] = if live {
-                &[
-                    (6, 73.),
-                    (7, 181.),
-                    (0, 320.),
-                    (1, 430.),
-                    (2, 538.),
-                    (3, 675.),
-                    (4, 783.),
-                    (5, 891.),
-                ]
-            } else {
-                &[
-                    (0, 115.),
-                    (1, 223.),
-                    (2, 331.),
-                    (3, 470.),
-                    (4, 578.),
-                    (5, 686.),
-                ]
-            };
+            let order = bar.buttons();
             let skip = self.library.settings.skip;
             let back = format!("gobackward.{skip}");
             let forward = format!("goforward.{skip}");
@@ -357,7 +360,11 @@ impl Tv {
                 "captions.bubble",
                 "gearshape",
                 "list.bullet",
-                "clock.arrow.circlepath",
+                "calendar.day.timeline.left",
+                "backward.end.fill",
+                "forward.end.fill",
+                if skip <= 60 { &back } else { "gobackward" },
+                "dot.radiowaves.left.and.right",
             ];
             let labels = [
                 "Reculer",
@@ -367,52 +374,36 @@ impl Tv {
                 "Langues",
                 "Réglages",
                 "Chaînes",
-                "Différé",
+                "Guide TV",
+                "Précédent",
+                "Suivant",
+                "Reculer",
+                "Direct",
             ];
-            if !live {
-                lines(
-                    row,
-                    rect(20., 8., 88., 35.),
-                    &duration(p.position as u64),
-                    19.,
-                    0.22,
-                    INK,
-                    1,
-                );
-                lines(
-                    row,
-                    rect(703., 8., 88., 35.),
-                    &duration(p.length as u64),
-                    19.,
-                    0.22,
-                    INK,
-                    1,
-                );
-                panel(row, rect(87., 22., 607., 8.), INK, 0.23, 4.);
-                panel(
-                    row,
-                    rect(
-                        87.,
-                        22.,
-                        607. * (p.position / p.length.max(1.)).clamp(0., 1.),
-                        8.,
-                    ),
-                    INK,
-                    1.,
-                    4.,
-                );
+            if timeline {
+                let (left, right, fraction) = if live {
+                    let range = p.window.range;
+                    (
+                        format!("−{}", duration(range.duration() as u64)),
+                        format!("−{}", duration((range.end - p.position).max(0.) as u64)),
+                        range.fraction(p.position),
+                    )
+                } else {
+                    (
+                        duration(p.position as u64),
+                        duration(p.length as u64),
+                        (p.position / p.length.max(1.)).clamp(0., 1.),
+                    )
+                };
+                lines(row, rect(20., 8., 88., 35.), &left, 19., 0.22, INK, 1);
+                lines(row, rect(w - 97., 8., 88., 35.), &right, 19., 0.22, INK, 1);
+                panel(row, rect(87., 22., w - 193., 8.), INK, 0.23, 4.);
+                panel(row, rect(87., 22., (w - 193.) * fraction, 8.), INK, 1., 4.);
             }
-            let y = if live { 54. } else { 91. };
-            if live {
-                panel(row, rect(249., y - 26., 1.5, 52.), INK, 0.19, 1.);
+            let y = if timeline { 91. } else { 54. };
+            for &x in bar.separators() {
+                panel(row, rect(x, y - 26., 1.5, 52.), INK, 0.19, 1.);
             }
-            panel(
-                row,
-                rect(if live { 607. } else { 400. }, y - 26., 1.5, 52.),
-                INK,
-                0.19,
-                1.,
-            );
             for &(n, x) in order {
                 let active = n == hud.at;
                 let side = if active { 84. } else { 64. };
@@ -432,6 +423,7 @@ impl Tv {
                 let (icon, text) = match n {
                     0 if live => ("backward.end.fill", "Précédente"),
                     2 if live => ("forward.end.fill", "Suivante"),
+                    6 if !live => ("list.bullet", "Épisodes"),
                     1 if p.paused => ("play.fill", "Lecture"),
                     3 if self.library.data.favorites.contains(&self.catalog_key()) => {
                         ("star.fill", "Favori")
@@ -635,6 +627,9 @@ impl Tv {
         let Some(p) = self.player.as_mut() else {
             return;
         };
+        if (6..=8).contains(&hud.mode) && key != 6 {
+            return self.playback_content_key(key);
+        }
         if key == 5 {
             if hud.mode == 1 {
                 self.close_controls()
@@ -650,6 +645,7 @@ impl Tv {
         }
         match hud.mode {
             1 => match key {
+                0 if live && hud.at == 7 => return self.open_player_guide(true),
                 0 if live => {
                     hud.mode = 4;
                     hud.at = 1;
@@ -657,8 +653,8 @@ impl Tv {
                 0 => hud.open_settings(),
                 1 => return self.close_controls(),
                 2 | 3 => {
-                    let count = if live { 8 } else { 6 };
-                    hud.at = (hud.at + if key == 2 { count - 1 } else { 1 }) % count;
+                    hud.at = Bar::new(live, self.episode.is_some(), p.window.ready())
+                        .adjacent(hud.at, key == 3);
                 }
                 4 => match hud.at {
                     0 | 2 if live => {
@@ -679,10 +675,22 @@ impl Tv {
                         hud.at = 0
                     }
                     5 => hud.open_settings(),
-                    7 if live => {
-                        hud.mode = 4;
-                        hud.at = 1;
+                    7 if live => return self.open_player_guide(false),
+                    6 if self.episode.is_some() => {
+                        hud.mode = 7;
+                        hud.at = self.episode.unwrap();
                     }
+                    8 | 9 if self.episode.is_some() => {
+                        if let Some(n) = self.episode.unwrap().checked_add_signed(if hud.at == 8 {
+                            -1
+                        } else {
+                            1
+                        }) {
+                            return self.play_episode_in_place(n);
+                        }
+                    }
+                    10 if live => p.move_live(-1),
+                    11 if live => p.move_live(0),
                     _ if live => {
                         self.close_controls();
                         return self.video_key(2);

@@ -229,6 +229,8 @@ impl Dock {
         self.desk.sleeve.paint_in(
             &p,
             case::Artwork {
+                format: self.desk.home.case_format,
+                collector: self.desk.home.collector,
                 motion: None,
                 title,
                 summary: if hide { "" } else { &item.description },
@@ -644,13 +646,13 @@ impl Dock {
                     } else {
                         self.desk.person.followed.remove(&item.id);
                     }
-                    self.desk.person.fresh.remove(&item.id);
+                    self.desk.person.acknowledge(&item.id);
                     self.desk.changed = true;
                 }
                 if self.desk.person.fresh.contains(&item.id)
                     && ui.button("Nouveautés consultées").clicked()
                 {
-                    self.desk.person.fresh.remove(&item.id);
+                    self.desk.person.acknowledge(&item.id);
                     self.desk.changed = true
                 }
                 if ui.button("Gérer le titre et les dossiers").clicked() {

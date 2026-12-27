@@ -156,3 +156,15 @@ body[data-theme=liquidGlass][data-motion=on] #dock::before{transition:inset 85ms
  #play-dialog .play-actions .new-group{margin:0;padding:0;border:0}
  #play-dialog:not(:has(.play-tray:focus-within)) #play-state{bottom:27%}
 }
+
+/* Keep all six rooms and the overflow menu reachable on narrow viewports. */
+@media(max-width:720px){
+ body.room-home:not([data-theme=liquidGlass]) #dock[data-kept] .dock-item{
+   --cell:calc(clamp(39px,12.5vw,64px) * var(--dock-fit,1));
+   --tile:calc(clamp(29px,8vw,48px) * var(--dock-fit,1));
+ }
+ body.room-home:not([data-theme=liquidGlass]) #dock[data-kept] .dock-label{font-size:clamp(7px,2vw,10px)}
+}
+#dock-fan .dock-fan-item:focus-visible {outline:2px solid var(--selection,#fa3551);outline-offset:1px}
+#dock-fan .dock-fan-item span{max-width:min(28em,78vw)}
+#channel-rows button[aria-pressed=true]{background:var(--selection,#fa3551);color:white}

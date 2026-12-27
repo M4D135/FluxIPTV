@@ -55,7 +55,7 @@ pub fn sign(parent: &Element, id: &str, key: &str, title: &str) -> HtmlElement {
 fn px(el: &HtmlElement, key: &str, n: f64) {
     let _ = el.style().set_property(key, &format!("{n}px"));
 }
-fn scale(zoom: &str) -> f64 {
+pub fn scale(zoom: &str) -> f64 {
     match zoom {
         "off" => 0.,
         "light" => 1.,
@@ -97,7 +97,7 @@ fn marker(k: Kind) -> &'static str {
 fn node_text(el: &Element, s: &str) {
     let _ = el.append_child(&doc().create_text_node(s));
 }
-fn dock_item(root: &Element, id: &str, room: &str, title: &str, art: &str) -> HtmlElement {
+pub fn dock_item(root: &Element, id: &str, room: &str, title: &str, art: &str) -> HtmlElement {
     let b = with_id(root, "a", id, "");
     b.set_class_name("dock-item");
     if room.is_empty() {
@@ -206,6 +206,7 @@ impl App {
         }
     }
     pub fn navigate(&mut self, room: &str) {
+        shut("dock-fan");
         let loaded = self.head.is_some();
         let room = if !loaded && room != "settings" {
             "source"
@@ -267,7 +268,7 @@ impl App {
             self.home_room = room.into()
         }
         if home {
-            if self.home_room.is_empty() {
+            if !MODES.contains(&self.home_room.as_str()) {
                 self.home_room = "live".into()
             }
             text("home-source", self.source_name());
@@ -292,6 +293,10 @@ impl App {
         }
     }
     pub fn back(&mut self) {
+        if shown("dock-fan") {
+            self.back_fan();
+            return;
+        }
         if shown("clip-dialog") {
             self.close_clip();
             return;
@@ -315,10 +320,19 @@ impl App {
                 show("episode-panel", false);
                 return;
             }
+            let episode = self.playing_episode();
             self.stop();
             if self.item().is_some_and(|it| it.kind != Kind::Live) {
                 self.draw_detail();
-                popup("detail-dialog")
+                popup("detail-dialog");
+                if let Some(i) = episode.filter(|&i| i < self.episodes.len()) {
+                    if let Some(row) = doc()
+                        .get_element_by_id(&format!("episode-{i}"))
+                        .and_then(|v| v.dyn_into::<HtmlElement>().ok())
+                    {
+                        let _ = row.focus();
+                    }
+                }
             }
             self.render();
             return;
@@ -380,37 +394,7 @@ impl App {
                 attr(&b, "aria-current", "page")
             }
         }
-        let p = self.me();
-        for (n, f) in p
-            .portable_state
-            .dock_sections
-            .iter()
-            .enumerate()
-            .filter(|(_, l)| l.parent.is_none())
-            .take(6)
-        {
-            dock_item(
-                &dock,
-                &format!("dock-{n}"),
-                "",
-                &f.name,
-                if f.symbol.as_deref() == Some("star") {
-                    "star"
-                } else {
-                    "folder"
-                },
-            );
-        }
-        if pref.show_recent && self.head.is_some() {
-            if let Some(i) = p.portable_state.history.iter().rev().take(6).find_map(|h| {
-                self.ids
-                    .iter()
-                    .position(|id| id == h.series_id.as_ref().unwrap_or(&h.id))
-                    .filter(|&i| self.visible(i))
-            }) {
-                dock_item(&dock, &format!("recent-{i}"), "", self.title(i), "clock");
-            }
-        }
+        self.render_personal_dock(&dock, &pref);
         if self.glass_dock() {
             let _ = dock
                 .style()
@@ -638,10 +622,11 @@ impl App {
         if self.demo() {
             return match self.list.items[i].kind {
                 Kind::Movie => format!(
-                    "{} · 1 h 48 · Aventure · Drame",
-                    if i % 4 == 1 { "1994" } else { "2011" }
+                    "{} · 1 h 48 · {}",
+                    if i % 4 == 1 { "1994" } else { "2011" },
+                    tr("Aventure · Drame")
                 ),
-                Kind::Series => "2014 · Drame".into(),
+                Kind::Series => format!("2014 · {}", tr("Drame")),
                 _ => String::new(),
             };
         }
@@ -684,7 +669,12 @@ impl App {
         let b = element("banner");
         b.set_text_content(None);
         show("banner", true);
-        styled(&b, "p", "eyebrow", &self.list.items[i].group);
+        styled(
+            &b,
+            "p",
+            "eyebrow",
+            &self.group_label(&self.list.items[i].group),
+        );
         append(&b, "h2", self.title(i));
         append(&b, "p", &self.facts(i));
         styled(&b, "p", "synopsis", self.summary(i));
@@ -1115,6 +1105,29 @@ impl App {
                     "function",
                 )
             }
+            if stars && !self.me().portable_state.dock_sections.is_empty() {
+                styled(&root, "h3", "eyebrow", &tr("Dock"));
+                for (n, f) in self.me().portable_state.dock_sections.iter().enumerate() {
+                    let name = if f.id == "shortcuts" && f.name == "Raccourcis" {
+                        tr(&f.name)
+                    } else {
+                        f.name.clone()
+                    };
+                    side_row(
+                        &root,
+                        &format!("shelf-dock-{n}"),
+                        if f.symbol.as_deref() == Some("star") {
+                            "star"
+                        } else {
+                            "folder"
+                        },
+                        &name,
+                        Some(f.ids.len()),
+                        shelf == format!("d{n}"),
+                        "starred",
+                    )
+                }
+            }
             return;
         }
         let search = with_id(&root, "input", "category-search", "");
@@ -1173,7 +1186,7 @@ impl App {
                 &rows,
                 &format!("group-{n}"),
                 "folder",
-                g,
+                &self.group_label(g),
                 counts.get(g).copied(),
                 g == &group,
                 "",
@@ -1423,7 +1436,7 @@ impl App {
             self.face(&b, i, "", live.then_some(n + 1));
             if live || compact {
                 append(&b, "strong", self.title(i));
-                append(&b, "small", &it.group);
+                append(&b, "small", &self.group_label(&it.group));
             }
             if compact {
                 toggle_class(&b, "compact-row", true)

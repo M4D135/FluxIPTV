@@ -120,18 +120,37 @@ pub fn save(s: &Source, c: &Catalog) -> Result<(), String> {
     }
     std::fs::rename(pending, file).map_err(|_| INVALID.into())
 }
-pub fn load(id: &str) -> Result<(Source, Catalog), String> {
+fn cached(id: &str) -> Result<(Source, Option<Catalog>), String> {
     let file = location(id)?;
-    let (s, key) = unlock(id)?;
-    if s.id() != id {
+    let (source, key) = unlock(id)?;
+    if source.id() != id {
         return Err(INVALID.into());
     }
-    let cached = std::fs::File::open(file).ok().and_then(|f| {
-        let mut bytes = Vec::new();
-        f.take(LIMIT).read_to_end(&mut bytes).ok()?;
-        open(bytes, id, &key).ok().filter(|c| !c.items.is_empty())
-    });
-    let cat = match cached {
+    // If the process ended between keychain update and rename, only the
+    // pending file authenticates with the current key.
+    let cached = [file.with_extension("pending"), file]
+        .into_iter()
+        .find_map(|path| {
+            let mut bytes = Vec::new();
+            std::fs::File::open(path)
+                .ok()?
+                .take(LIMIT)
+                .read_to_end(&mut bytes)
+                .ok()?;
+            open(bytes, id, &key).ok().filter(|c| !c.items.is_empty())
+        });
+    Ok((source, cached))
+}
+pub fn offline(id: &str) -> Result<(Source, Catalog), String> {
+    let (s, c) = cached(id)?;
+    Ok((
+        s,
+        c.ok_or("Catalogue hors ligne indisponible. Actualisez la source puis réessayez.")?,
+    ))
+}
+pub fn load(id: &str) -> Result<(Source, Catalog), String> {
+    let (s, c) = cached(id)?;
+    let cat = match c {
         Some(c) => c,
         None => dock_core::load(&s)?,
     };

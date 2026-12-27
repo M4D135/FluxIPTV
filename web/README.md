@@ -1,6 +1,6 @@
-# Dock IPTV pour navigateur
+# Dock IPTV pour navigateur 0.2.3
 
-Depuis le dossier de travail, ouvrir `outputs/fin/Dock-IPTV-Web.html` dans un navigateur moderne. Aucun serveur local n’est nécessaire. Dans **Réglages → Sources**, lancer **Catalogue local de démonstration** pour tester sans abonnement. La vidéo de démonstration est une mire muette.
+Depuis le dossier de travail, ouvrir `outputs/finalisation/Dock-IPTV-Web.html` dans un navigateur moderne. Aucun serveur local n’est nécessaire. Dans **Réglages → Sources**, lancer **Catalogue local de démonstration** pour tester sans abonnement. La vidéo de démonstration est une mire muette.
 
 ## Ce que contient le fichier
 
@@ -13,13 +13,16 @@ Le paquet complet contient aussi **deux bibliothèques JavaScript tierces conser
 - **Sources** accepte un fichier M3U/M3U8, du texte, un lien de liste ou un compte Xtream. Un lien `get.php` complet peut être collé dans le champ serveur Xtream. Le chargement gère l’annulation, la comparaison des mises à jour et les listes de chaînes, films et séries. Une disparition de plus de la moitié des titres demande confirmation.
 - **Catalogue** propose les catégories, filtres de pays et de langues, la recherche sans accents, les critères de genre, durée, année, personne ou visionnage et les versions alternatives. La grille virtuelle prend en charge les deux axes. Les paramètres du dock permettent de modifier ordre, apparence, position et raccourcis.
 - **Réglages → Dock → Style → Liquid Glass** sélectionne une barre transparente et des icônes sombres à pictogramme coloré. La loupe suit le pointeur et garde la touche visée en place. Elle fonctionne aussi au clavier. Le réglage normal atteint ×1,75 au centre, le réglage fort ×2. Désactiver l’agrandissement ou réduire les animations conserve la barre sans effet de loupe. Le style par défaut reste Verre.
+- **Ranger ce titre** permet d’ajouter ou de retirer un raccourci individuel. Les dossiers et leurs sous-dossiers, jusqu’à quatre niveaux, s’organisent dans **Réglages → Dock → Dossiers et raccourcis**. Ouvrir un dossier propose ses titres et ses sous-dossiers dans un éventail. **Voir dans Favoris** regroupe les titres de toute la branche. Le bouton **Autres** regroupe les éléments qui ne tiennent pas sur l’écran. Échap remonte d’un niveau. Suppr ouvre le rangement du raccourci sélectionné. Les commandes de déplacement permettent de modifier l’ordre sans souris.
 - **Direct** ouvre la chaîne. Le bouton du guide donne accès au programme et aux replays disponibles. Les données proviennent du fournisseur ou d’un guide XMLTV explicite. L’aperçu TV muet se règle dans **Graphismes**. Il est désactivé par défaut. Quand l’utilisateur valide la chaîne prévisualisée, le lecteur reprend l’élément vidéo, le décodeur et le tampon existants si la session est encore utilisable. Un changement de chaîne ou une erreur libère la session.
 - **Différé du direct** devient disponible après 30 secondes continues réellement accessibles depuis le début de la chaîne. Le délai et la position reflètent la réserve locale. Un glissement conserve la cible pendant que le direct avance. Le bouton Revenir au direct ou la touche Fin relance la lecture au bord de la réserve. La touche Début rejoint le point le plus ancien. Le réglage de durée limite le retour, sans pouvoir obliger le navigateur ou le fournisseur à conserver les images. Changer de chaîne ou rouvrir le décodeur remet cette fenêtre à zéro.
 - **Continuité** essaie le premier décodeur de chaque adresse avant le deuxième et adapte le délai à la présence de données. Le lecteur retient par profil les méthodes qui ont démarré avec une image, pour 500 chaînes et 500 catégories au plus, sous des identifiants hachés. Si une liste en direct se termine, il réessaie avec la méthode qui fonctionnait, sous réserve du réglage de reconnexion. Lors d’un blocage, un trou de 750 ms au plus peut être franchi quand le segment suivant est déjà disponible. Un recalage au cours du différé vise la position regardée. Le diagnostic comprend réserve utile, retard et nombre de coupures courtes franchies.
 - **Graphismes** propose Automatique, Fluide, Équilibré et Qualité, avec réglages détaillés du flou et des animations. Le mode automatique sur ordinateur choisit Qualité. Sur navigateur de télévision, le choix dépend de la mémoire, des cœurs et d’une mesure locale de tri. Les mesures TV incomplètes conduisent à Fluide. L’aperçu reste désactivé tant que l’utilisateur ne l’a pas choisi.
 - **Films et séries** gère les fiches du fournisseur, corrections manuelles, bandes-annonces fournies, recherche manuelle par identifiant TMDB, saisons, suivi et enchaînement. La minuterie fonctionne en minutes ou en nombre d’épisodes. Les aperçus de la barre de lecture sont issus d’images déjà décodées et restent en mémoire durant la lecture.
 - **Lecteur** permet de choisir moteur, volume, pistes disponibles, sous-titres, qualité HLS, format, vitesse et filtres d’image. Les seuils de démarrage, d’interruption et de reconnexion sont réglables. Le lecteur suit les images perdues, les blocages et l’écart entre l’horodatage des images affichées et l’horloge du média. Il peut suspendre le filtre, recaler ou rouvrir le flux. Le diagnostic exporté ne contient ni URL, ni nom de chaîne, ni identifiants.
-- **Profils et bibliothèque** gère les favoris, dossiers, collections, règles automatiques, historique, reprises, masquage, mode sans spoilers, profils enfants et autorisations explicites. Le code parental est local. Une sauvegarde personnelle `dockiptv-personal-library` v1 s’importe après aperçu et choix explicite de la source à rattacher. Elle exclut les comptes, le code parental et les paramètres propres à l’appareil.
+- **Commandes du lecteur** ajoute les touches J et L pour sauter dix secondes, K pour la pause et la lecture, 0 à 9 pour se placer de 0 à 90 % d’une vidéo à la demande. Sur le direct, C ouvre la recherche de chaîne. Entrée ouvre le premier résultat et Flèche bas permet de le sélectionner. Les touches multimédias du système sont enregistrées via Media Session si le navigateur les prend en charge. La relance manuelle d’un film conserve la vitesse, la pause et la position. Échap depuis un épisode revient à la fiche, sur l’épisode concerné.
+- **Diagnostic de lecture** indique le total, les pertes et leur pourcentage, y compris si un décodeur remet les compteurs à zéro. Le navigateur mesure les images traitées et perdues. Ce résultat ne permet pas de savoir si une scène correspond à la piste son.
+- **Profils et bibliothèque** gère les favoris, dossiers, collections, règles automatiques, historique, reprises, masquage, mode sans spoilers, profils enfants et autorisations explicites. Le code parental est local. Une sauvegarde personnelle `dockiptv-personal-library` v1 s’importe après aperçu et choix explicite de la source à rattacher. Elle conserve l’ordre dans les listes et les relations entre dossiers. Elle exclut les comptes, le code parental et les paramètres propres à l’appareil.
 
 Les flèches et Entrée naviguent. Début, Fin et Page précédente ou suivante parcourent la grille. Échap revient en arrière. Ctrl ou Cmd + F ouvre la recherche. Dans le lecteur, Espace commande la pause, les flèches horizontales le saut, les verticales le volume, F le plein écran et M le son. Les affectations sont personnalisables sous **Télécommande**. Les fragments `#accueil`, `#direct`, `#films`, `#series`, `#recherche`, `#favoris`, `#reglages` et `#demo` permettent aussi la navigation.
 
@@ -45,8 +48,8 @@ Depuis `parite/web`, utiliser Rust avec la cible `wasm32-unknown-unknown`, wasm-
 ```sh
 export base="$(cd ../.. && pwd)"
 export old="$base/nanolize-runs/dock/state/input/9def6735/dock"
-export out="$base/outputs/fin"
-export logs="$base/work/fin/web"
+export out="$base/outputs/finalisation"
+export logs="$base/work/finalisation/web"
 export CARGO_TARGET_DIR="$base/parite/build/cargo"
 mkdir -p "$logs/build" "$out"
 rustc --edition 2021 pack.rs -o "$logs/build/pack"
@@ -76,14 +79,17 @@ construire_dock_web "$logs/build/smoke.html" --features smoke
 construire_dock_web "$out/Dock-IPTV-Web.html"
 ```
 
-Le dossier de travail de cette évaluation conserve les scripts de pilotage Chrome hors du code applicatif, dans `work/fin/web/tools`. Ils nécessitent Chrome sur macOS, Node.js, Playwright Core et pngjs. Pour répéter ces essais dans ce dossier avec les variables précédentes, conserver aussi la sauvegarde fictive `work/parite/synthetic.json` et la référence originale. La réinstallation des dépendances de test peut nécessiter un accès au registre npm.
+Le dossier de travail de cette évaluation conserve les scripts de pilotage Chrome hors du code applicatif, dans `work/finalisation/web/tools`. Ils nécessitent Chrome sur macOS, Node.js, Playwright Core et pngjs. Pour répéter ces essais dans ce dossier avec les variables précédentes, conserver aussi la sauvegarde fictive `work/parite/synthetic.json`, la mire locale de `parite/desktop/assets`, les mires `tvos-scenes.mov` et `tvos-scenes-hd.mov` dans `$out` et la référence originale. La réinstallation des dépendances de test peut nécessiter un accès au registre npm.
 
 ```sh
 npm ci --prefix "$logs/tools" --ignore-scripts --no-audit --no-fund
-for suite in smoke direct route refusal graphics cancel flows playback viewport liquid remote regions language resources discovery tracks preview interop geometry ink performance reference after series after-series metrics
+for suite in smoke dock commands cadence direct route refusal graphics cancel flows playback viewport liquid remote regions language resources discovery tracks preview interop geometry ink performance reference after series after-series metrics
 do
   node "$logs/tools/$suite.cjs" || break
 done
+MIRE_HD=1 node "$logs/tools/cadence.cjs"
+cp "$logs/pixel-metrics.json" "$out/Web-comparaison.json"
+cp "$logs/geometry-390-player.png" "$out/Web-Lecteur-390.png"
 ```
 
 Les scénarios bloquent les requêtes externes. Le test de lecture répond en mémoire aux URL de `test.invalid` avec un catalogue fictif et les vidéos de test locales. Le test de navigation vérifie une liste synthétique de 30 000 titres, son stockage, les profils et la navigation clavier. La comparaison d’images porte sur les écrans de démonstration à 1 440 × 900 pixels. L’ancienne application nécessite l’autorisation des imports de modules locaux dans le navigateur isolé. Le paquet Rust est ouvert directement, sans cette option. Les captures de lecture et du panneau de liste sont fournies à titre indicatif, hors mesure, car la vidéo de démonstration de la référence ne démarre pas dans cette configuration.
@@ -93,6 +99,8 @@ Les scénarios bloquent les requêtes externes. Le test de lecture répond en m�
 Les tests Rust dans `src/discovery_tests.rs` couvrent des comportements issus de `trailers`, `fiche-facts` et `fiches`. Le module commun `../core/src/discovery.rs` fournit les règles de sélection. Les modules `src/logos.rs`, `src/release.rs`, `src/ink.rs` et `src/tests.rs` testent notamment les conventions historiques des logos, les versions, les seuils de luminosité, les profils de télécommande, les langues et les associations de sources.
 
 Les scripts Chrome externes au client adaptent des parcours de `Tests/Web`. Le scénario `geometry` reprend la mesure des rangées et simule quinze commandes simultanées. Le scénario `ink` vérifie les plages de caractères dans le registre CSS sur deux fonds inversés. Le scénario `performance` utilise une liste de 30 000 fiches Xtream et vérifie aussi la réponse tardive et la permutation de la liste à l’actualisation. Le scénario `interop` passe les sauvegardes par le validateur JavaScript d’origine. Ces essais ne représentent pas une exécution intégrale des anciens tests sur le nouveau moteur. Ils n’utilisent ni abonnement, ni appareil de salon, ni service externe réel.
+
+Le scénario `dock` teste entre autres la navigation parent-enfant, le refus des cycles, l’ordre des raccourcis après restauration, l’isolation des profils et le débordement de l’éventail. Le scénario `commands` vérifie les huit commandes Media Session, les raccourcis du lecteur et la reprise d’épisode après export et import. Le scénario `cadence` relève les compteurs de Chrome sur des intervalles de dix secondes avec un lecteur vidéo seul, le lecteur Dock au repos, ses commandes en mouvement et le filtre Cinéma. Les journaux précisent aussi la charge machine. Les deux mires sont muettes.
 
 Les 44 fichiers historiques de tests unitaires peuvent être rejoués tels quels sur la référence dans des processus Node séparés. Leurs simulations de navigateur, notamment de langue, modifient des objets globaux. Les résultats servent de comparaison avec les tests Rust et les parcours du navigateur.
 

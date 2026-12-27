@@ -142,6 +142,8 @@ pub struct Desk {
     pub diagnosis: String,
     pub home_focus: Option<usize>,
     pub counts: [usize; 4],
+    pub featured: [Vec<usize>; 6],
+    pub featured_labels: [&'static str; 6],
     pub home_rows: [Vec<usize>; 4],
     pub columns: usize,
     pub scope: usize,
@@ -155,6 +157,7 @@ pub struct Desk {
     pub last_pointer: Option<egui::Pos2>,
     pub frost: Option<(egui::TextureId, Rect)>,
     pub lens_preview: Option<f32>,
+    pub last_pointer_on_glass: bool,
     pub lens_anchor: Option<f32>,
     pub person: Person,
     pub art: Art,
@@ -182,9 +185,7 @@ pub struct Desk {
     pub manage: Option<usize>,
     pub edit_title: String,
     pub new_list: String,
-    pub transfer: Option<serde_json::Value>,
-    pub alias: String,
-    pub backup_path: String,
+    pub transfer: transfer::Panel,
     pub pending_delete: Option<String>,
     pub day: i32,
     pub guide_search: String,
@@ -283,25 +284,6 @@ impl Desk {
         self.home_index(c);
         self.art = Art::default();
     }
-    pub fn home_index(&mut self, c: &Catalog) {
-        self.counts = [0; 4];
-        self.home_rows = Default::default();
-        for (i, it) in c.items.iter().enumerate() {
-            if !self.person.permits(it) {
-                continue;
-            }
-            let n = match it.kind {
-                Kind::Live => 1,
-                Kind::Movie => 2,
-                _ => 3,
-            };
-            self.counts[n] += 1;
-            if self.home_rows[n].len() < 240 {
-                self.home_rows[n].push(i)
-            }
-        }
-        self.home_rows[1].sort_by_key(|&i| &c.items[i].group);
-    }
     pub fn library(&mut self, l: &Library) {
         let mut ids: Vec<_> = l
             .history
@@ -345,6 +327,21 @@ impl Desk {
             dock,
             parent,
             query: query.into(),
+            watched: if query.is_empty() {
+                String::new()
+            } else {
+                "any".into()
+            },
+            kind: if query.is_empty() {
+                String::new()
+            } else {
+                "movie".into()
+            },
+            order: if query.is_empty() {
+                String::new()
+            } else {
+                "provider".into()
+            },
             ..Default::default()
         });
         Ok(n)
@@ -794,12 +791,14 @@ impl Dock {
                 .get(self.desk.focus)
                 .copied()
                 .unwrap_or(1);
-            if let Some(row) = self.desk.home_rows.get(dest).filter(|a| !a.is_empty()) {
+            if let Some(row) = self.desk.featured.get(dest).filter(|a| !a.is_empty()) {
                 let n = row
                     .iter()
                     .position(|v| Some(*v) == self.desk.home_focus)
                     .unwrap_or_default();
-                let index = (n as isize + x + y * 4).rem_euclid(row.len() as isize) as usize;
+                let shown = row.len().min(if dest == 1 { 8 } else { 12 });
+                let index = (n as isize + x + y * if dest == 1 { 4 } else { 1 })
+                    .rem_euclid(shown as isize) as usize;
                 self.desk.home_focus = Some(row[index]);
                 if activate {
                     self.show_title(ctx, row[index]);
@@ -1012,7 +1011,7 @@ impl Dock {
                                 painter.rect_filled(
                                     tile.expand(n as f32 * 1.45),
                                     round.saturating_add(n),
-                                    color.gamma_multiply(0.026),
+                                    color.gamma_multiply(if hero { 0.011 } else { 0.026 }),
                                 );
                             }
                         }
@@ -1029,7 +1028,7 @@ impl Dock {
                                 tile,
                                 round,
                                 color,
-                                hover || active == dest,
+                                (!hero && hover) || active == dest,
                                 theme,
                             );
                             if let Some(t) = self.desk.art.symbol(ctx, dest) {

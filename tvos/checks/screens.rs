@@ -69,6 +69,31 @@ fn pixels(path: &Path) -> (usize, usize, Vec<u8>) {
 }
 fn main() {
     let args: Vec<_> = std::env::args_os().collect();
+    if args
+        .get(1)
+        .is_some_and(|s| s == "--frame" || s == "--frame-hd")
+    {
+        let fps = if args[1] == "--frame-hd" { 24 } else { 12 };
+        let (w, h, pixels) = pixels(Path::new(&args[2]));
+        assert_eq!(w * 9, h * 16);
+        let read = |x: usize, y: usize| {
+            let i = (y * h / 360 * w + x * w / 640) * 4;
+            pixels[i..i + 3].iter().map(|&v| u32::from(v)).sum::<u32>() as i32 / 3
+        };
+        let mut frame = 0u32;
+        for i in 0..14 {
+            let x = 59 + i * 40;
+            let (top, bottom) = (read(x, 74), read(x, 99));
+            assert!(
+                (top - bottom).abs() > 70,
+                "Unreadable frame at bit {i}: {top} vs {bottom}"
+            );
+            frame = frame * 2 + u32::from(top > bottom);
+        }
+        assert!(frame < fps * 360);
+        println!("{frame} {:.6}", frame as f64 / f64::from(fps));
+        return;
+    }
     assert!(args.len() >= 4, "screens ORIGINAL CANDIDATE IMAGE...");
     println!("ecran,largeur,hauteur,ecart_absolu_moyen_RGB_sur_255,ecart_quadratique_RGB_sur_255,pixels_differents_pct");
     for name in &args[3..] {

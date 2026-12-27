@@ -1,4 +1,6 @@
+mod directory;
 use super::*;
+pub use directory::Directory;
 use dock_core::portable::{self as wire, item_reference};
 use ring::{
     pbkdf2,
@@ -58,6 +60,14 @@ pub struct Shelf {
     pub kind: String,
     pub min_year: u32,
     pub max_year: u32,
+    pub scope: String,
+    pub order: String,
+    pub disabled: bool,
+    pub languages: Vec<String>,
+    pub genre: String,
+    pub person: String,
+    pub min_minutes: u32,
+    pub max_minutes: u32,
     pub custom_id: String,
     pub symbol: String,
 }
@@ -69,16 +79,63 @@ impl Shelf {
             self.items.push(id.into());
         }
     }
+    pub fn language(&self, code: Option<&str>) -> bool {
+        self.languages.is_empty()
+            || self
+                .languages
+                .iter()
+                .any(|lang| lang.eq_ignore_ascii_case(code.unwrap_or("unclassified")))
+    }
+    pub fn available(&self, current: &str) -> bool {
+        !self.disabled && (self.scope.is_empty() || self.scope == current)
+    }
+    pub fn smart(&self) -> bool {
+        !self.query.is_empty()
+            || !self.watched.is_empty()
+            || self.min_year != 0
+            || self.max_year != 0
+            || !self.languages.is_empty()
+            || !self.genre.is_empty()
+            || !self.person.is_empty()
+            || self.min_minutes != 0
+            || self.max_minutes != 0
+            || !self.order.is_empty()
+    }
     pub fn accepts(&self, it: &Item, l: &Library) -> bool {
-        if self.query.is_empty()
-            && self.watched.is_empty()
-            && self.min_year == 0
-            && self.max_year == 0
-        {
+        if self.disabled {
+            return false;
+        }
+        if !self.smart() {
             return self.items.contains(&it.id);
         }
         if !self.kind.is_empty() && media(it.kind) != self.kind {
             return false;
+        }
+        if !self.genre.is_empty()
+            && !it.group.to_lowercase().contains(&self.genre.to_lowercase())
+            && !it
+                .description
+                .to_lowercase()
+                .contains(&self.genre.to_lowercase())
+        {
+            return false;
+        }
+        if !self.person.is_empty()
+            && !it
+                .description
+                .to_lowercase()
+                .contains(&self.person.to_lowercase())
+        {
+            return false;
+        }
+        if self.min_minutes != 0 || self.max_minutes != 0 {
+            let mins = crate::home::duration(it, l).unwrap_or_default() / 60000;
+            if mins == 0
+                || mins < u64::from(self.min_minutes)
+                || (self.max_minutes > 0 && mins > u64::from(self.max_minutes))
+            {
+                return false;
+            }
         }
         let needle = self.query.to_lowercase();
         if !needle.is_empty()
@@ -116,10 +173,14 @@ pub struct Person {
     pub allowed: BTreeSet<String>,
     pub hidden: BTreeSet<String>,
     pub hidden_groups: BTreeSet<String>,
+    pub groups_by_source: BTreeMap<String, BTreeSet<String>>,
+    #[serde(skip)]
+    pub active_source: String,
     pub shelves: Vec<Shelf>,
     pub credits: BTreeMap<String, String>,
     pub followed: BTreeMap<String, Vec<String>>,
     pub fresh: BTreeSet<String>,
+    pub new_episodes: BTreeSet<String>,
     pub spoiler: bool,
     pub autoplay: bool,
     pub episode_labels: BTreeMap<String, String>,
@@ -130,6 +191,8 @@ pub struct Person {
     pub sub: String,
     pub pinned: Vec<String>,
     pub scale: u16,
+    pub available_minutes: u16,
+    pub home_sections: Option<Vec<String>>,
     pub tracks: BTreeMap<String, (Option<i32>, Option<i32>)>,
 }
 impl Person {
@@ -137,11 +200,22 @@ impl Person {
         (!self.child || self.allowed.contains(&it.id))
             && !self.hidden.contains(&it.id)
             && !self.hidden_groups.contains(&it.group)
+            && !self
+                .groups_by_source
+                .get(&self.active_source)
+                .is_some_and(|groups| groups.contains(&it.group))
+    }
+    pub fn acknowledge(&mut self, id: &str) {
+        self.fresh.remove(id);
+        let prefix = format!("{id}:episode:");
+        self.new_episodes.retain(|e| !e.starts_with(&prefix));
     }
     pub fn observe(&mut self, id: &str, episodes: &[Item]) {
         if let Some(old) = self.followed.get_mut(id) {
             let next: Vec<_> = episodes.iter().map(|it| it.id.clone()).collect();
             if !old.is_empty() && next.iter().any(|e| !old.contains(e)) {
+                self.new_episodes
+                    .extend(next.iter().filter(|e| !old.contains(*e)).cloned());
                 self.fresh.insert(id.into());
             }
             if !next.is_empty() {
@@ -164,6 +238,7 @@ pub struct Home {
     pub theme: usize,
     pub theme_target: usize,
     pub liquid_glass: bool,
+    pub liquid_full_edge: bool,
     pub liquid_size: u16,
     pub liquid_zoom: Option<usize>,
     pub zoom: usize,
@@ -172,6 +247,8 @@ pub struct Home {
     pub scenes: BTreeMap<usize, usize>,
     pub shows: BTreeMap<usize, studio::Slides>,
     pub grid: bool,
+    pub case_format: usize,
+    pub collector: bool,
     pub horizontal: bool,
     pub focus: usize,
     pub recent_off: bool,
@@ -242,20 +319,19 @@ fn opaque(k: &str) -> String {
         .map(|b| format!("{b:02x}"))
         .collect()
 }
+#[cfg(test)]
 pub fn export(
     profiles: &Profiles,
     home: &Home,
     source: &Source,
     c: &Catalog,
 ) -> Result<Vec<u8>, String> {
-    let scope = wire::alias(source);
-    let lookup: HashMap<_, _> = c.items.iter().map(|v| (v.id.as_str(), v)).collect();
-    let reference = |id: &String| {
-        lookup
-            .get(id.as_str())
-            .and_then(|it| item_reference(&scope, it))
-            .or_else(|| wire::reference(source, id))
-    };
+    let mut d = Directory::for_export(profiles, home);
+    d.add(&wire::alias(source), source, c)?;
+    encode(profiles, home, &d)
+}
+pub fn encode(profiles: &Profiles, home: &Home, d: &Directory) -> Result<Vec<u8>, String> {
+    let reference = |id: &String| d.reference(id);
     let mut list = Vec::new();
     for name in profiles.names() {
         let l = profiles.get(name).unwrap();
@@ -264,21 +340,13 @@ pub fn export(
         v["isChild"] = json!(p.child);
         v["allowedIDs"] = json!(p.allowed.iter().filter_map(reference).collect::<Vec<_>>());
         v["hiddenIDs"] = json!(p.hidden.iter().filter_map(reference).collect::<Vec<_>>());
-        v["hiddenGroups"] = json!(p
-            .hidden_groups
-            .iter()
-            .map(|g| json!({"sourceID":scope,"name":g}))
-            .collect::<Vec<_>>());
+        v["hiddenGroups"] = json!(d.hidden(&p));
         let mut fav = vec![];
         for k in ["live", "movie", "series"] {
             let ids: Vec<_> = l
                 .favorites
                 .iter()
-                .filter(|id| {
-                    lookup
-                        .get(id.as_str())
-                        .is_some_and(|it| media(it.kind) == k)
-                })
+                .filter(|id| d.entry(id).is_some_and(|it| media(it.kind) == k))
                 .filter_map(reference)
                 .collect();
             fav.push(json!({"id":format!("default-{k}"),"kind":k,"name":"Favoris","isDefault":true,"itemIDs":ids}));
@@ -289,7 +357,7 @@ pub fn export(
         for sh in &p.shelves {
             let key = opaque(&sh.title);
             let mut row = json!({"id":key,"name":sh.title,"itemIDs":sh.items.iter().filter_map(reference).collect::<Vec<_>>()});
-            if !sh.watched.is_empty() || !sh.query.is_empty() {
+            if sh.smart() {
                 let mut query = json!({"text":sh.query,"watched":if sh.watched.is_empty(){"any"}else{&sh.watched}});
                 if sh.min_year > 0 {
                     query["minYear"] = json!(sh.min_year)
@@ -297,7 +365,27 @@ pub fn export(
                 if sh.max_year > 0 {
                     query["maxYear"] = json!(sh.max_year)
                 }
-                smart.push(json!({"id":key,"name":sh.title,"kind":if sh.kind.is_empty(){"movie"}else{&sh.kind},"query":query,"order":"provider"}));
+                let mut rule = json!({"id":key,"name":sh.title,"kind":if sh.kind.is_empty(){"movie"}else{&sh.kind},"query":query,"order":if sh.order.is_empty(){"provider"}else{&sh.order},"enabled":!sh.disabled,"languageCodes":sh.languages});
+                if !sh.scope.is_empty() {
+                    let Some(alias) = d.alias(&sh.scope) else {
+                        continue;
+                    };
+                    rule["sourceID"] = json!(alias);
+                }
+                for (field, word) in [("genre", &sh.genre), ("person", &sh.person)] {
+                    if !word.is_empty() {
+                        rule["query"][field] = json!(word);
+                    }
+                }
+                for (field, duration) in [
+                    ("minMinutes", sh.min_minutes),
+                    ("maxMinutes", sh.max_minutes),
+                ] {
+                    if duration > 0 {
+                        rule["query"][field] = json!(duration);
+                    }
+                }
+                smart.push(rule);
             } else if sh.dock {
                 if !sh.parent.is_empty() {
                     row["parentID"] = json!(opaque(&sh.parent))
@@ -348,7 +436,15 @@ pub fn export(
             .iter()
             .filter_map(|(id, t)| Some(json!({"id":reference(id)?,"title":t})))
             .collect::<Vec<_>>());
-        v["followedSeries"]=json!(p.followed.iter().filter_map(|(id,eps)|Some(json!({"id":reference(id)?,"sourceID":scope,"name":lookup.get(id.as_str())?.title,"episodeIDs":eps.iter().filter_map(reference).collect::<Vec<_>>(),"newEpisodeIDs":[],"initialized":!eps.is_empty()}))).collect::<Vec<_>>());
+        v["followedSeries"]=json!(p.followed.iter().filter_map(|(id,eps)|{
+            let key=reference(id)?;
+            let scope=key.split_once(':')?.0;
+            let episodes=eps.iter().filter_map(reference).collect::<Vec<_>>();
+            let fresh=eps.iter().filter(|ep|p.new_episodes.contains(*ep)).filter_map(reference).collect::<Vec<_>>();
+            Some(json!({"id":key,"sourceID":scope,"name":d.entry(id)?.title,"episodeIDs":episodes,"newEpisodeIDs":fresh,"initialized":!eps.is_empty()}))
+        }).collect::<Vec<_>>());
+        v["preferences"]["homeSections"] = json!(p.sections());
+        v["preferences"]["availableMinutes"] = json!(p.available_minutes);
         v["preferences"]["hideSpoilers"] = json!(p.spoiler);
         v["preferences"]["highContrast"] = json!(p.contrast);
         v["preferences"]["reduceMotion"] = json!(p.still);
@@ -395,6 +491,7 @@ pub fn aliases(v: &Value, out: &mut BTreeSet<String>) {
         _ => {}
     }
 }
+#[cfg(test)]
 pub fn restore(
     data: &Value,
     alias: &str,
@@ -403,28 +500,18 @@ pub fn restore(
     home: &mut Home,
     profiles: &mut Profiles,
 ) -> Result<usize, String> {
+    let mut d = Directory::for_import(data);
+    d.add(alias, source, catalog)?;
+    restore_selected(data, &d, home, profiles)
+}
+pub fn restore_selected(
+    data: &Value,
+    d: &Directory,
+    home: &mut Home,
+    profiles: &mut Profiles,
+) -> Result<usize, String> {
     let verified = wire::preview(&serde_json::to_vec(data).map_err(|_| "Format invalide.")?)?;
-    let mut by_ref: HashMap<String, Option<String>> = HashMap::new();
-    for item in &catalog.items {
-        if let Some(id) = item_reference(alias, item) {
-            by_ref
-                .entry(id)
-                .and_modify(|v| *v = None)
-                .or_insert(Some(item.id.clone()));
-        }
-    }
-    let map = |id: &str| -> Option<String> {
-        if let Some(hit) = by_ref.get(id) {
-            return hit.clone();
-        }
-        let local = wire::paired(source, alias, id)?;
-        let (series, _) = local.split_once(":episode:")?;
-        catalog
-            .items
-            .iter()
-            .any(|it| it.id == series && it.kind == Kind::Series)
-            .then_some(local)
-    };
+    let map = |id: &str| d.resolve(id);
     let ids = |v: &Value| {
         v.as_array()
             .into_iter()
@@ -458,6 +545,14 @@ pub fn restore(
             spoiler: raw["preferences"]["hideSpoilers"] == true,
             contrast: raw["preferences"]["highContrast"] == true,
             still: raw["preferences"]["reduceMotion"] == true,
+            home_sections: raw["preferences"]["homeSections"].as_array().map(|a| {
+                a.iter()
+                    .filter_map(|s| s.as_str().map(str::to_owned))
+                    .collect()
+            }),
+            available_minutes: raw["preferences"]["availableMinutes"]
+                .as_u64()
+                .unwrap_or_default() as u16,
             scale: (raw["preferences"]["textScale"]
                 .as_f64()
                 .unwrap_or(1.)
@@ -470,8 +565,10 @@ pub fn restore(
         }
         let mut l = imported.library().clone();
         for group in raw["hiddenGroups"].as_array().unwrap() {
-            if group["sourceID"] == alias {
-                p.hidden_groups
+            if let Some(local) = group["sourceID"].as_str().and_then(|a| d.local(a)) {
+                p.groups_by_source
+                    .entry(local.into())
+                    .or_default()
                     .insert(group["name"].as_str().unwrap().into());
             }
         }
@@ -497,7 +594,27 @@ pub fn restore(
                 } else if dock && row["id"] == "dock-pin" {
                     p.pinned = items;
                 } else {
+                    let scope = match row["sourceID"].as_str() {
+                        Some(key) => match d.local(key) {
+                            Some(id) => id.to_owned(),
+                            None => continue,
+                        },
+                        None => String::new(),
+                    };
                     p.shelves.push(Shelf {
+                        scope,
+                        order: text(&row["order"]),
+                        disabled: row["enabled"] == false,
+                        genre: text(&row["query"]["genre"]),
+                        person: text(&row["query"]["person"]),
+                        languages: row["languageCodes"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .map(text)
+                            .collect(),
+                        min_minutes: row["query"]["minMinutes"].as_u64().unwrap_or_default() as u32,
+                        max_minutes: row["query"]["maxMinutes"].as_u64().unwrap_or_default() as u32,
                         title: text(&row["name"]),
                         items,
                         dock,
@@ -534,12 +651,7 @@ pub fn restore(
                 .unwrap()
                 .timestamp()
                 .max(0) as u64;
-            if duration == 0
-                && catalog
-                    .items
-                    .iter()
-                    .any(|it| it.kind == Kind::Live && it.id == id)
-            {
+            if duration == 0 && d.entry(&id).is_some_and(|it| it.kind == Kind::Live) {
                 history::visit(&mut l, &id, seen);
             } else {
                 l.record(&id, at, duration, seen);
@@ -558,10 +670,20 @@ pub fn restore(
         }
         for row in raw["followedSeries"].as_array().unwrap() {
             if let Some(id) = map(&text(&row["id"])) {
-                if !ids(&row["newEpisodeIDs"]).is_empty() {
+                let prefix = format!("{id}:episode:");
+                let episodes = ids(&row["episodeIDs"])
+                    .into_iter()
+                    .filter(|e| e.starts_with(&prefix))
+                    .collect::<Vec<_>>();
+                let fresh = ids(&row["newEpisodeIDs"])
+                    .into_iter()
+                    .filter(|e| episodes.contains(e))
+                    .collect::<Vec<_>>();
+                if !fresh.is_empty() {
                     p.fresh.insert(id.clone());
+                    p.new_episodes.extend(fresh);
                 }
-                p.followed.insert(id, ids(&row["episodeIDs"]));
+                p.followed.insert(id, episodes);
             }
         }
         p.audio = text(&state["audioPreferences"]["audioLanguage"]);
