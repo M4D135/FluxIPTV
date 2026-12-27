@@ -83,6 +83,7 @@ enum Reply {
     Found(Results, isize),
 }
 struct Tv {
+    launched: Instant,
     _window: Obj,
     root: Obj,
     canvas: Obj,
@@ -144,6 +145,7 @@ impl Tv {
         let menu = remote::install(root);
         let smoke = arg("--test-video");
         Self {
+            launched: Instant::now(),
             _window: window,
             root,
             menu,

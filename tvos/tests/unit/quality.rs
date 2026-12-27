@@ -154,19 +154,64 @@ fn vlc_uses_late_pictures_and_audio_not_just_missing_frames() {
 }
 
 #[test]
-fn avcodec_negotiation_is_limited_to_hd_vod_without_disabling_the_hardware_bridge() {
-    assert_eq!(Decoder::select(true, true, false), Decoder::AvcodecAuto);
-    assert_eq!(
-        Decoder::select(true, true, false).options(),
-        [":avcodec-hw=any", ":codec=avcodec,all"]
-    );
-    for (hd, live) in [(true, true), (false, true), (false, false)] {
+fn hd_movies_keep_native_decoder_priority_even_after_a_seek() {
+    for resume in [0., 0.5, 7200.] {
+        let hd = Decoder::opening(true, true, false, resume);
+        assert_eq!(hd, Decoder::Native);
+        assert_eq!(hd.options(), [":avcodec-hw=any"]);
+        for live in [true, false] {
+            assert_eq!(
+                Decoder::opening(false, true, live, resume).options(),
+                [":avcodec-hw=none", ":codec=avcodec,all"]
+            );
+        }
+    }
+    for (hd, live) in [(true, true), (true, false), (false, true), (false, false)] {
         assert_eq!(Decoder::select(true, hd, live), Decoder::Native);
         assert_eq!(Decoder::select(false, hd, live), Decoder::Software);
     }
-    assert!(Decoder::select(false, true, false)
-        .options()
-        .contains(&":avcodec-hw=none"));
+    assert_eq!(
+        Decoder::opening(true, false, false, 120.).options(),
+        [":avcodec-hw=any", ":codec=avcodec,all"]
+    );
+}
+
+#[test]
+fn only_hd_hardware_vod_defers_the_first_play() {
+    assert!(defer_vlc_start(true, false, true));
+    for (hd, live) in [(false, true), (true, true), (false, false)] {
+        assert!(!defer_vlc_start(hd, live, true));
+    }
+    assert!(!defer_vlc_start(true, false, false));
+}
+
+#[test]
+fn vlc_waits_for_an_attached_video_surface_of_usable_size() {
+    use std::time::Duration;
+    let age = Duration::from_millis(1200);
+    assert!(!vlc_surface_ready(
+        Duration::from_millis(1199),
+        true,
+        1920.,
+        1080.
+    ));
+    assert!(!vlc_surface_ready(age, false, 1920., 1080.));
+    assert!(!vlc_surface_ready(age, true, 31., 1080.));
+    assert!(!vlc_surface_ready(age, true, 1920., 0.));
+    assert!(vlc_surface_ready(age, true, 32., 32.));
+    assert!(vlc_surface_ready(age, true, 1920., 1080.));
+}
+
+#[test]
+fn invalid_vlc_startup_clock_cannot_wrap_to_a_scene_in_the_film() {
+    for invalid in [-1, i64::MIN, 4_643_000_109_586_448, i64::MAX] {
+        assert_eq!(vlc_millis(invalid, 0), None);
+    }
+    assert_eq!(vlc_millis(65_001, 60_000), None);
+    assert_eq!(vlc_millis(65_000, 60_000), Some(65_000));
+    for valid in [0, 250, 7_200_000, i32::MAX as i64] {
+        assert_eq!(vlc_millis(valid, 0), Some(valid as u64));
+    }
 }
 
 #[test]

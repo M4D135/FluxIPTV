@@ -402,7 +402,7 @@ impl Tv {
             }
         }
         let p = self.player.as_mut().unwrap();
-        let mut state = p.tick(self.root);
+        let mut state = p.tick(self.root, self.launched.elapsed());
         #[cfg(target_abi = "sim")]
         if arg("--test-epg")
             && self.replay.is_some()

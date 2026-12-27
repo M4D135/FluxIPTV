@@ -148,6 +148,7 @@ pub struct Player {
     native_filter: crate::enhancement::Native,
     pub filter_suspended: bool,
     decode_guard: Option<FilterGuard>,
+    pending_surface: Option<Obj>,
     pub software: bool,
 }
 
@@ -170,6 +171,15 @@ pub struct Start<'a> {
     pub profile: Profile,
     pub preview: Option<Preview>,
 }
+
+fn vlc_time(time: Obj, duration_ms: u64) -> Option<u64> {
+    let value = o!(time, "value");
+    if value.is_null() {
+        return None;
+    }
+    dock_tv::quality::vlc_millis(send!(value,"longLongValue";i64), duration_ms)
+}
+
 impl Player {
     pub fn start(root: Obj, item: &Item, request: Start<'_>) -> Option<Self> {
         let Start {
@@ -230,6 +240,7 @@ impl Player {
         let mut live_layer = NIL;
         let mut output = NIL;
         let mut overlay = NIL;
+        let mut pending_surface = None;
         let decoder = if vlc {
             let video = o!(modal, "view");
             let frame = send!(video,"bounds";Rect);
@@ -242,6 +253,11 @@ impl Player {
                 v!(o!(decoder,"audio"),"setMuted:",bool=>false);
                 decoder
             } else {
+                if dock_tv::quality::defer_vlc_start(hd, live, settings.hardware) {
+                    // The modal owns this view until the player is dropped.
+                    v!(host,"setAutoresizingMask:",usize=>2 | 16);
+                    pending_surface = Some(host);
+                }
                 vlc_decoder(host, url, settings, hd, live, resume, &mut transport)
             };
             overlay = label(
@@ -373,7 +389,7 @@ impl Player {
         #[cfg(target_abi = "sim")]
         let probe =
             (crate::arg("--test-sync") && !vlc).then(|| super::media_probe::Probe::new(decoder));
-        if existing.is_none() {
+        if existing.is_none() && pending_surface.is_none() {
             if !vlc && !live && resume > 0. && reference_length.is_none() {
                 let zero = Time::at(0.);
                 v!(decoder,"seekToTime:toleranceBefore:toleranceAfter:",Time=>Time::at(resume),Time=>zero,Time=>zero);
@@ -443,6 +459,7 @@ impl Player {
             native_filter: Default::default(),
             filter_suspended: false,
             software: vlc && !settings.hardware,
+            pending_surface,
             decode_guard: (vlc && settings.hardware && !live && settings.reconnect_vod)
                 .then(FilterGuard::default),
         })
@@ -495,6 +512,7 @@ impl Player {
             4 if self.vlc && self.ready && !self.live && send!(self.decoder,"isSeekable";bool) => {
                 self.sync();
             }
+            4 | 6 if self.pending_surface.is_some() => self.paused = !self.paused,
             4 | 6 => {
                 self.interrupted(self.elapsed());
                 if self.paused {
@@ -527,11 +545,35 @@ impl Player {
         (stamp.scale > 0 && stamp.flags & 0x1d == 1).then(|| stamp.seconds())
     }
 
-    pub fn tick(&mut self, root: Obj) -> Status {
+    pub fn tick(&mut self, root: Obj, app_age: std::time::Duration) -> Status {
         if o!(root, "presentedViewController") != self.modal {
             return Status::Closed;
         }
         let now = self.elapsed();
+        if let Some(host) = self.pending_surface {
+            if self.paused || send!(self.modal,"isBeingDismissed";bool) {
+                return Status::Active;
+            }
+            // As in the original player, attach VLC to a fresh drawable only
+            // once UIKit has put the host on screen and laid it out.
+            let bounds = send!(host,"bounds";Rect);
+            if dock_tv::quality::vlc_surface_ready(
+                app_age,
+                !o!(host, "window").is_null(),
+                bounds.w,
+                bounds.h,
+            ) {
+                let output = view(host, "UIView", bounds);
+                v!(output,"setAutoresizingMask:",usize=>2 | 16);
+                v!(self.decoder,"setDrawable:",Obj=>output);
+                self.pending_surface = None;
+                self.started = Instant::now();
+                v!(self.decoder, "play");
+            } else if now >= u64::from(self.timeout.clamp(5, 90)) * 1000 {
+                return Status::Failed;
+            }
+            return Status::Active;
+        }
         if self.vlc {
             let state = send!(self.decoder,"state";isize);
             self.paused = state == 3;
@@ -570,8 +612,10 @@ impl Player {
             }
             self.shown = stats.shown;
             self.lost = stats.lost;
-            let ms = send!(o!(self.decoder,"time"),"intValue";i32).max(0) as u64;
-            let total = send!(o!(media,"length"),"intValue";i32).max(0) as u64;
+            let total = vlc_time(o!(media, "length"), 0).unwrap_or(0);
+            let clock = vlc_time(o!(self.decoder, "time"), if self.live { 0 } else { total });
+            // Keep checking readiness and timeouts, but never seek from an invalid clock.
+            let ms = clock.unwrap_or((self.position * 1000.) as u64);
             self.position = ms as f64 / 1000.;
             self.length = total as f64 / 1000.;
             if !self.ready && stats.shown > 0 && send!(self.decoder,"hasVideoOut";bool) {
@@ -628,7 +672,7 @@ impl Player {
                     return Status::Software;
                 }
             }
-            if self.hd && self.ready && self.resume == 0. {
+            if self.hd && self.ready && self.resume == 0. && clock.is_some() {
                 let sample = Sample {
                     clock: now,
                     position: ms,
@@ -886,7 +930,15 @@ impl Player {
             return self.resume;
         }
         let clock = if self.vlc {
-            send!(o!(self.decoder,"time"),"intValue";i32).max(0) as f64 / 1000.
+            vlc_time(
+                o!(self.decoder, "time"),
+                if self.live {
+                    0
+                } else {
+                    (self.length * 1000.) as u64
+                },
+            )
+            .map_or(self.position, |ms| ms as f64 / 1000.)
         } else {
             send!(self.decoder,"currentTime";Time).seconds()
         };
@@ -1200,14 +1252,23 @@ fn configure(
             v!(media,"addOption:",Obj=>string(option));
         }
     }
-    // A half-second stale clock can resume on the preceding shot.
+    let pending = dock_tv::quality::defer_vlc_start(hd, live, settings.hardware);
     if !live {
+        // Keep the seek clock precise from the outset. The A8 polls it
+        // directly, so it can leave delegate notifications at VLC's cadence.
         v!(decoder,"setMinimalTimePeriod:",i64=>85_000);
-        v!(decoder,"setTimeChangeUpdateInterval:",f64=>0.10);
+        if !pending {
+            v!(decoder,"setTimeChangeUpdateInterval:",f64=>0.10);
+        }
     }
-    v!(decoder,"setDrawable:",Obj=>host);
+    if !pending {
+        v!(decoder,"setDrawable:",Obj=>host);
+    }
     v!(decoder,"setMedia:",Obj=>media);
-
+    if pending {
+        // Match the Swift player on interlaced material only (VLCDeinterlaceAuto).
+        v!(decoder,"setDeinterlace:withFilter:",isize=>-1,Obj=>string("bob"));
+    }
     decoder
 }
 
@@ -1535,12 +1596,10 @@ impl Player {
         };
         let at = if self.vlc {
             let time = o!(self.decoder, "time");
-            let value = o!(time, "value");
-            if value.is_null() {
+            let Some(milliseconds) = vlc_time(time, (self.length * 1000.) as u64) else {
                 return;
-            }
-            let milliseconds = send!(value,"longLongValue";i64);
-            if milliseconds < 0 {
+            };
+            if milliseconds as f64 > self.length * 1000. {
                 return;
             }
             suspend(self);

@@ -248,8 +248,31 @@ impl PictureWatch {
     }
 }
 
-/// Prefer avcodec's stream-specific negotiation on the HD for on-demand
-/// titles. Fresh 4K starts and live TV keep VLCKit's native decoder priority.
+/// Leave the initial UIKit presentation and video surface setup off the
+/// critical path of the first HD pictures. Do not delay zapping or previews.
+pub fn defer_vlc_start(hd: bool, live: bool, hardware: bool) -> bool {
+    hd && !live && hardware
+}
+
+/// Avoid contending with cold tvOS launch on the A8. Measure from app setup,
+/// not from Play, so browsing and subsequent selections incur no extra delay.
+pub fn vlc_surface_ready(
+    app_age: std::time::Duration,
+    attached: bool,
+    width: f64,
+    height: f64,
+) -> bool {
+    app_age >= std::time::Duration::from_millis(1200) && attached && width >= 32. && height >= 32.
+}
+
+/// VLCTime.value is a signed NSNumber. Reject invalid timestamps before
+/// narrowing them to the millisecond range used by the player's seek API.
+pub fn vlc_millis(raw: i64, duration_ms: u64) -> Option<u64> {
+    let ms = u64::try_from(i32::try_from(raw).ok()?).ok()?;
+    // Allow a small mismatch between the duration metadata and the last PTS.
+    (duration_ms == 0 || ms <= duration_ms.saturating_add(5_000)).then_some(ms)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Decoder {
     Native,
@@ -258,19 +281,19 @@ pub enum Decoder {
 }
 impl Decoder {
     pub fn select(hardware: bool, hd: bool, live: bool) -> Self {
+        Self::opening(hardware, hd, live, 0.)
+    }
+    /// On Apple TV HD, prioritising avcodec for VOD can starve video while
+    /// audio continues. Let VLC pick its hardware decoder. Preserve the 4K
+    /// workaround when resuming away from a keyframe.
+    pub fn opening(hardware: bool, hd: bool, live: bool, resume: f64) -> Self {
         if !hardware {
             Self::Software
-        } else if hd && !live {
+        } else if !hd && !live && resume.is_finite() && resume > 0. {
             Self::AvcodecAuto
         } else {
             Self::Native
         }
-    }
-    /// A resumed VOD starts away from a keyframe. Let avcodec negotiate
-    /// hardware per stream before rendering, as on the HD. Live and fresh
-    /// 4K openings keep their normal native path.
-    pub fn opening(hardware: bool, hd: bool, live: bool, resume: f64) -> Self {
-        Self::select(hardware, hd || resume.is_finite() && resume > 0., live)
     }
     pub fn options(self) -> &'static [&'static str] {
         match self {
