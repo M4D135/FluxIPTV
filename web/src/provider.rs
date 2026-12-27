@@ -1,8 +1,8 @@
 //! Browser transport for dock-core. All URLs are produced by the shared core.
 use crate::{status, window};
 use dock_core::{
-    channel_programmes_with, episodes_with, load_with, movie_info_with, parse_xmltv,
-    parse_xtream_guide, Catalog, Guide, Item, Kind, MovieInfo, Programme, Source,
+    channel_programmes_with, episodes_with, load_with, movie_info_with, parse_xmltv, Catalog,
+    Guide, Item, Kind, MovieInfo, Programme, Source,
 };
 use js_sys::{Reflect, Uint8Array};
 use std::collections::BTreeMap;
@@ -62,10 +62,15 @@ pub fn source(raw: &str, user: &str, password: &str, xtream: bool) -> Result<Sou
 }
 struct Deadline {
     id: i32,
-    _handler: Closure<dyn Fn()>,
+    outer: web_sys::AbortSignal,
+    handler: Closure<dyn Fn()>,
 }
 impl Deadline {
-    fn new(timeout: i32, task: impl Fn() + 'static) -> Result<Self, String> {
+    fn new(
+        timeout: i32,
+        outer: &AbortController,
+        task: impl Fn() + 'static,
+    ) -> Result<Self, String> {
         let handler = Closure::<dyn Fn()>::new(task);
         let id = window()
             .set_timeout_with_callback_and_timeout_and_arguments_0(
@@ -73,14 +78,23 @@ impl Deadline {
                 timeout,
             )
             .map_err(|_| OFFLINE)?;
-        Ok(Self {
+        let timer = Self {
             id,
-            _handler: handler,
-        })
+            outer: outer.signal(),
+            handler,
+        };
+        timer
+            .outer
+            .add_event_listener_with_callback("abort", timer.handler.as_ref().unchecked_ref())
+            .map_err(|_| OFFLINE)?;
+        Ok(timer)
     }
 }
 impl Drop for Deadline {
     fn drop(&mut self) {
+        let _ = self
+            .outer
+            .remove_event_listener_with_callback("abort", self.handler.as_ref().unchecked_ref());
         window().clear_timeout_with_handle(self.id)
     }
 }
@@ -97,15 +111,20 @@ async fn fetch(url: &str, max: usize, outer: &AbortController) -> Reply {
     options.set_referrer("");
     options.set_credentials(RequestCredentials::Omit);
     options.set_redirect(RequestRedirect::Error);
-    let ctrl = outer.clone();
-    options.set_signal(Some(&ctrl.signal()));
-    let _deadline = Deadline::new(if max <= MAX_DETAIL { 18000 } else { 90000 }, move || {
-        ctrl.abort()
-    })?;
+    // A provider timeout affects one request only. User cancellation still
+    // aborts every pending channel on the page, including any fallback calls.
+    let ctrl = AbortController::new().map_err(|_| OFFLINE)?;
+    let signal = ctrl.signal();
+    options.set_signal(Some(&signal));
+    let _deadline = Deadline::new(
+        if max <= MAX_DETAIL { 18000 } else { 90000 },
+        outer,
+        move || ctrl.abort(),
+    )?;
     let response = JsFuture::from(window().fetch_with_str_and_init(url, &options))
         .await
         .map_err(|_| {
-            if outer.signal().aborted() {
+            if signal.aborted() {
                 "Délai dépassé ou requête annulée."
             } else {
                 OFFLINE
@@ -204,7 +223,7 @@ pub fn parts(source: &Source, account: &[u8]) -> Result<Vec<String>, String> {
     Ok(parts)
 }
 
-pub async fn catalogue(source: &Source, ctrl: &AbortController) -> Result<Catalog, String> {
+pub async fn catalogue(source: &Source, ctrl: &AbortController) -> Result<(Catalog, bool), String> {
     let root = addresses(|get| load_with(source, get))?.remove(0);
     let limit = if matches!(source, Source::Xtream { .. }) {
         MAX_DETAIL
@@ -213,6 +232,7 @@ pub async fn catalogue(source: &Source, ctrl: &AbortController) -> Result<Catalo
     };
     let answer = fetch(&root, limit, ctrl).await?;
     let mut replies = BTreeMap::new();
+    let mut complete = true;
     if matches!(source, Source::Xtream { .. }) {
         let urls = parts(source, &answer.1)?;
         let mut total = answer.1.len();
@@ -239,6 +259,10 @@ pub async fn catalogue(source: &Source, ctrl: &AbortController) -> Result<Catalo
                     return Err(LIMIT.into());
                 }
             }
+            // Optional category endpoints may fail on otherwise valid accounts.
+            if i % 2 == 1 && reply.is_err() {
+                complete = false;
+            }
             replies.insert(url, reply);
         }
     }
@@ -246,6 +270,7 @@ pub async fn catalogue(source: &Source, ctrl: &AbortController) -> Result<Catalo
     load_with(source, |url| {
         replies.remove(url).ok_or("Réponse manquante.")?
     })
+    .map(|catalog| (catalog, complete))
 }
 pub async fn public_json(address: &str, c: &AbortController) -> Option<serde_json::Value> {
     let u = url::Url::parse(address).ok()?;
@@ -307,12 +332,27 @@ pub async fn epg(
     }
     let urls = addresses(|get| channel_programmes_with(source, it, get))?;
     for url in urls {
-        if let Ok((_, data)) = fetch(&url, MAX_DETAIL, ctrl).await {
-            if let Ok(v) = parse_xtream_guide(&data) {
-                if !v.is_empty() {
-                    return Ok(v);
-                }
+        if ctrl.signal().aborted() {
+            break;
+        }
+        // The core chooses whether to request its fallback, including HTTP
+        // throttling, and interprets local programme times in the source zone.
+        let mut reply = Some(fetch(&url, MAX_DETAIL, ctrl).await);
+        let mut fallback = false;
+        let guide = channel_programmes_with(source, it, |address| {
+            if address == url {
+                return reply.take().ok_or(INVALID)?;
             }
+            fallback = reply.is_none();
+            Err(INVALID.into())
+        });
+        if let Ok(rows) = guide {
+            if !rows.is_empty() {
+                return Ok(rows);
+            }
+        }
+        if !fallback {
+            break;
         }
     }
     Err("Guide de cette chaîne indisponible.".into())

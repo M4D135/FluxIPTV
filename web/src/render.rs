@@ -270,7 +270,7 @@ impl App {
             .split(',')
             .filter(|s| !s.is_empty())
             .collect::<HashSet<_>>();
-        let by_region = !regions.is_empty() && !shelf.starts_with(['f', 'd']);
+        let by_region = !regions.is_empty() && !shelf.starts_with(['f', 'd', 's', 'c']);
         let mut order = val("sort");
         let p = self.me();
         let mut query = self.query().normalized();
@@ -385,10 +385,16 @@ impl App {
         if matches!(shelf.as_str(), "recent" | "continue") {
             matches
                 .sort_by_key(|i| std::cmp::Reverse(history.get(self.ids[*i].as_str()).map(|r| r.0)))
+        } else if shelf.starts_with('c') && order == "provider" {
+            if let Some(list) = list {
+                let rank: HashMap<_, _> =
+                    list.ids.iter().enumerate().map(|(i, id)| (id, i)).collect();
+                matches.sort_by_key(|&i| rank.get(&self.ids[i]).copied());
+            }
         } else if order == "name" {
             matches.sort_by_cached_key(|&i| natural_key(self.title(i)))
         } else if order == "recent" {
-            matches.reverse()
+            home::by_date(&mut matches, &self.list.items)
         }
         let pref = self.pref();
         let eligible: HashSet<_> = matches.iter().copied().collect();
@@ -453,30 +459,27 @@ impl App {
         match it.kind {
             Kind::Live => {
                 self.play_selected(false);
-                if self.guide.schedule(&it).is_empty() && !self.channel_guide.contains_key(&i) {
-                    if xtream {
-                        self.detail_note = "Guide en cours…".into();
-                        spawn_local(async move {
-                            let data = provider::epg(&h.source, &it, &c).await;
-                            update(|a| {
-                                if a.selected != Some(i) || a.detail_task.as_ref() != Some(&c) {
-                                    return;
+                if self.xml_due() && self.guide_task.is_none() {
+                    self.load_guide(h.guide.clone(), None);
+                }
+                if self.channel_due(i) && xtream {
+                    self.detail_note = "Guide en cours…".into();
+                    spawn_local(async move {
+                        let data = provider::epg(&h.source, &it, &c).await;
+                        update(|a| {
+                            if a.selected != Some(i) || a.detail_task.as_ref() != Some(&c) {
+                                return;
+                            }
+                            match data {
+                                Ok(v) => {
+                                    a.cache_channel(i, v);
+                                    a.detail_note.clear()
                                 }
-                                match data {
-                                    Ok(v) => {
-                                        a.channel_guide.insert(i, v);
-                                        a.detail_note.clear()
-                                    }
-                                    Err(e) => a.detail_note = e,
-                                }
-                                a.draw_detail()
-                            });
+                                Err(e) => a.detail_note = e,
+                            }
+                            a.draw_detail()
                         });
-                    } else if !self.epg_loaded {
-                        if let Some(url) = h.guide {
-                            self.load_guide(Some(url), None)
-                        }
-                    }
+                    });
                 }
             }
             Kind::Series => {
@@ -598,6 +601,12 @@ impl App {
             }
         }
         let it = &self.list.items[i];
+        if info.release_date.is_empty() {
+            info.release_date = it.year.map(|y| y.to_string()).unwrap_or_default();
+        }
+        if info.rating.is_none() {
+            info.rating = it.rating_milli.map(|n| n as f32 / 1000.);
+        }
         self.terms[i] = fold(&format!(
             "{} {} {} {} {} {} {} {} {}",
             it.title,
@@ -627,33 +636,109 @@ impl App {
             .get(self.active_episode)
             .map(|it| it.group.clone())
             .unwrap_or_default();
-        let ids = self
-            .episodes
-            .iter()
-            .map(|it| reference(self.alias(), it))
-            .collect::<BTreeSet<_>>();
-        if let Some(f) = self
-            .family
-            .me_mut()
+        if self
+            .me()
             .followed_series
-            .iter_mut()
-            .find(|f| f.id == self.ids[i])
+            .iter()
+            .any(|f| f.id == self.ids[i])
         {
-            f.new.retain(|v| ids.contains(v));
-            if f.initialized {
-                f.new.extend(ids.difference(&f.episodes).cloned())
-            }
-            f.episodes = ids;
-            f.initialized = true;
-            f.observed = Some(stamp(now()));
-            self.save();
+            let ids = self
+                .episodes
+                .iter()
+                .map(|it| reference(self.alias(), it))
+                .collect();
+            self.save_observation(i, ids);
         }
+    }
+    fn save_observation(&mut self, i: usize, ids: BTreeSet<String>) {
+        let Some(n) = self
+            .me()
+            .followed_series
+            .iter()
+            .position(|f| f.id == self.ids[i] && f.source == self.alias())
+        else {
+            return;
+        };
+        let mut next = self.me().followed_series[n].clone();
+        if !next.observe(ids, now()) {
+            return;
+        }
+        let old = std::mem::replace(&mut self.family.me_mut().followed_series[n], next);
+        if !self.save() {
+            self.family.me_mut().followed_series[n] = old;
+        } else {
+            self.episode_badge(i);
+        }
+    }
+    // Refresh only the visible followed series in this profile. Requests run
+    // sequentially and stop on profile/source changes, just like the Web client.
+    pub fn observe_series(&mut self) {
+        let Some(h) = self.head.as_ref() else { return };
+        let followed: HashSet<_> = self
+            .me()
+            .followed_series
+            .iter()
+            .filter(|f| f.source == self.alias())
+            .map(|f| &f.id)
+            .collect();
+        if followed.is_empty() {
+            return;
+        }
+        let indexes: Vec<_> = self
+            .ids
+            .iter()
+            .enumerate()
+            .filter(|(i, id)| {
+                followed.contains(id)
+                    && self.list.items[*i].kind == Kind::Series
+                    && self.visible(*i)
+            })
+            .map(|(i, _)| i)
+            .collect();
+        let source = h.source.clone();
+        let task = ctrl();
+        self.follow_task = Some(task.clone());
+        spawn_local(async move {
+            for i in indexes {
+                if task.signal().aborted() {
+                    return;
+                }
+                let Some(item) = APP.with_borrow(|a| {
+                    (a.visible(i)
+                        && a.selected != Some(i)
+                        && a.me().followed_series.iter().any(|f| f.id == a.ids[i]))
+                    .then(|| a.list.items[i].clone())
+                }) else {
+                    continue;
+                };
+                if let Ok((rows, _, _)) = provider::series(&source, &item, &task).await {
+                    update(|a| {
+                        if a.follow_task.as_ref() != Some(&task)
+                            || a.selected == Some(i)
+                            || !a.visible(i)
+                        {
+                            return;
+                        }
+                        let ids = rows.iter().map(|it| reference(a.alias(), it)).collect();
+                        a.save_observation(i, ids);
+                    });
+                }
+            }
+            update(|a| {
+                if a.follow_task.as_ref() == Some(&task) {
+                    a.follow_task = None;
+                }
+            });
+        });
     }
     pub fn load_guide(&mut self, url: Option<String>, file: Option<web_sys::File>) {
         cancel(&mut self.guide_task);
         let c = ctrl();
         self.guide_task = Some(c.clone());
-        self.detail_note = "Chargement du guide…".into();
+        if self.item().is_some_and(|it| it.kind == Kind::Live) {
+            self.detail_note = "Chargement du guide…".into();
+        }
+        let url = if file.is_some() { None } else { url };
         spawn_local(async move {
             let result = if let Some(f) = file {
                 provider::file(f, provider::MAX_LIST)
@@ -672,10 +757,12 @@ impl App {
                 match result {
                     Ok(g) => {
                         a.epg_loaded = true;
+                        a.guide_expires = url.as_ref().map(|_| now() + 3_600_000);
                         a.guide = g;
                         a.guide_day.clear();
-                        a.detail_note.clear();
-                        a.channel_guide.clear();
+                        if a.item().is_some_and(|it| it.kind == Kind::Live) {
+                            a.detail_note.clear()
+                        }
                         if let Some(url) = url {
                             if let Some(h) = &mut a.head {
                                 if h.guide.as_ref() != Some(&url) {
@@ -692,18 +779,27 @@ impl App {
                     }
                     Err(e) => {
                         status(&e);
-                        a.detail_note = e
+                        if a.item().is_some_and(|it| it.kind == Kind::Live) {
+                            a.detail_note = e
+                        }
                     }
                 }
+                a.grid_redraw();
+                a.grid_fetch();
+                a.refresh_query();
                 a.draw_detail()
             });
         });
     }
     pub fn programmes(&self, i: usize) -> &[Programme] {
+        let xml = self.guide.schedule(&self.list.items[i]);
+        if !xml.is_empty() {
+            return xml;
+        }
         self.channel_guide
             .get(&i)
-            .map(Vec::as_slice)
-            .unwrap_or_else(|| self.guide.schedule(&self.list.items[i]))
+            .map(|(_, rows)| rows.as_slice())
+            .unwrap_or_default()
     }
     pub fn replay(&self, i: usize, p: &Programme) -> Option<String> {
         if self.demo() {
@@ -865,6 +961,7 @@ impl App {
             let t = now() / 1000;
             let guide = row(&panel);
             append(&guide, "h3", &tr("Guide TV")).set_class_name("grow");
+            button(&guide, "epg-launch", "Grille des programmes");
             if self.admin() {
                 button(&guide, "guide", "XMLTV");
             }
@@ -881,6 +978,7 @@ impl App {
                     }
                 }
                 let current = local_time(t, true);
+                let on_air = times.iter().position(|p| p.start <= t && t < p.end);
                 let day = if days.contains(&self.guide_day) {
                     &self.guide_day
                 } else if days.contains(&current) {
@@ -891,11 +989,9 @@ impl App {
                 set("day", day);
                 let events = with_id(&panel, "div", "programmes", "");
                 events.set_class_name("stack");
-                for (n, p) in times
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, p)| local_time(p.start, true) == *day)
-                {
+                for (n, p) in times.iter().enumerate().filter(|(index, p)| {
+                    local_time(p.start, true) == *day || (day == &current && on_air == Some(*index))
+                }) {
                     let replay = self.replay(i, p).is_some();
                     let current = p.start <= t && t < p.end;
                     let action = if replay {

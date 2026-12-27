@@ -117,7 +117,10 @@ impl Tv {
                 let number = lines(
                     row,
                     rect(w - 57., 22., 48., 38.),
-                    &(index + 1).to_string(),
+                    &item
+                        .channel_number
+                        .map_or(index + 1, |n| n as usize)
+                        .to_string(),
                     18.,
                     0.16,
                     if selected { INK } else { MUTE },

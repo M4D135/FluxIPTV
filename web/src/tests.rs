@@ -522,3 +522,59 @@ fn recent_searches_are_local_to_each_viewer_and_bounded() {
     assert!(family.options().searches.is_empty());
     assert!(!family.backup(1700000000000).unwrap().contains("récherche"));
 }
+
+#[test]
+fn edit_undo_stays_in_memory_and_its_own_profile() {
+    let mut family = Family::restore(LEGACY).unwrap();
+    let old_name = family.me().name.clone();
+    let mut edited = family.me().clone();
+    edited.name = "Parent".into();
+    family.edit(edited.clone());
+    assert!(family.can_undo());
+    let saved = serde_json::to_string(&family).unwrap();
+    assert!(!saved.contains("previous"));
+    assert!(!serde_json::from_str::<Family>(&saved).unwrap().can_undo());
+    assert!(family.undo());
+    assert_eq!(family.me().name, old_name);
+    assert!(!family.undo());
+    family.edit(edited.clone());
+    family.me_mut().name = "Nouveau nom".into();
+    assert!(!family.undo());
+    assert_eq!(family.me().name, "Nouveau nom");
+    family.edit(edited);
+    family.active = 1 - family.active;
+    assert!(!family.undo());
+}
+
+#[test]
+fn player_clock_and_channel_number_match_original() {
+    assert_eq!(elapsed(20.), "0:20");
+    assert_eq!(elapsed(3599.), "59:59");
+    assert_eq!(elapsed(3665.), "1:01:05");
+    let list = M3U.replace("tvg-id=", "tvg-chno=\"42\" tvg-id=");
+    let items = dock_core::parse_m3u(&list, "https://media.invalid")
+        .unwrap()
+        .items;
+    assert_eq!(items[0].channel_number, Some(42));
+    assert_eq!(items[1].channel_number, None);
+}
+
+#[test]
+fn series_alerts_do_not_reannounce_known_or_missing_episodes() {
+    let mut s = Follow::default();
+    let episodes = |keys: &[&str]| {
+        keys.iter()
+            .copied()
+            .map(String::from)
+            .collect::<BTreeSet<_>>()
+    };
+    assert!(s.observe(episodes(&["s:1"]), 1));
+    assert!(s.new.is_empty());
+    assert!(s.observe(episodes(&["s:1", "s:2", "s:3"]), 2));
+    assert_eq!(s.new, episodes(&["s:2", "s:3"]));
+    assert!(!s.observe(BTreeSet::new(), 3));
+    assert_eq!(s.new, episodes(&["s:2", "s:3"]));
+    s.new.remove("s:2");
+    assert!(s.observe(episodes(&["s:1", "s:2", "s:4"]), 4));
+    assert_eq!(s.new, episodes(&["s:4"]));
+}

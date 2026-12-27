@@ -10,6 +10,22 @@ impl UI<'_> {
         metadata: Option<&dock_core::MovieInfo>,
     ) -> String {
         let item = self.browser.effective(self.member, self.scope);
+        let extra = item.and_then(|it| self.browser.extra_for(it, self.member));
+        let cached = |name: &str| {
+            let id = &item?.id;
+            extra?;
+            if !self.member.settings.visuals {
+                return None;
+            }
+            let key = match name {
+                "back" | "poster" => format!("{name}:{id}"),
+                actor => format!("cast:{id}:{actor}"),
+            };
+            self.art
+                .get(&key)
+                .map(|s| escape_url(s))
+                .filter(|s| !s.is_empty())
+        };
         let demo = item
             .and_then(|it| it.id.strip_prefix("demo-film-"))
             .and_then(|n| n.parse::<usize>().ok())
@@ -20,6 +36,9 @@ impl UI<'_> {
                 panel,
                 "<img class='detail-bg' alt='' src='assets/demo/wide-{i}.png'>"
             );
+        }
+        if let Some(background) = cached("back") {
+            let _ = write!(panel, "<img class='detail-bg' alt='' src='{background}'>");
         }
         let options = rows.get(selected) == Some(&"Options du titre");
         let _=write!(panel,"<div class='detail-top'><button class='sign-key'>{}</button><button class='sign-key {}' aria-label='{}'>{}</button><span class='badge orange'>{}</span></div><section class='detail-copy'><h1>{}</h1><div class='tags'>",icon("back"),if options{"tv-focus"}else{""},self.t("Options du titre"),icon("ellipsis"),self.t(ROOMS[room(self.browser)].2),escape(title));
@@ -78,7 +97,10 @@ impl UI<'_> {
             let _ = write!(
                 panel,
                 "<aside class='detail-poster'>{}</aside>",
-                self.cover(it, false, "")
+                cached("poster").map_or_else(
+                    || self.cover(it, false, ""),
+                    |src| format!("<img src='{src}' alt=''>")
+                )
             );
         }
         let mut cast = vec![];
@@ -110,7 +132,14 @@ impl UI<'_> {
                     .map(str::trim)
                     .filter(|v| !v.is_empty())
                     .take(10)
-                    .map(|name| (name, "")),
+                    .map(|name| {
+                        (
+                            name,
+                            extra
+                                .and_then(|e| e.roles.get(name))
+                                .map_or("", String::as_str),
+                        )
+                    }),
             );
         }
         if !cast.is_empty() {
@@ -121,7 +150,11 @@ impl UI<'_> {
                     .take(2)
                     .filter_map(|s| s.chars().next())
                     .collect();
-                let _=write!(panel,"<div><div class='cast-photo'>{}</div><strong>{}</strong><small>{}</small></div>",escape(&initials),escape(name),escape(role));
+                let portrait = cached(name).map_or_else(
+                    || escape(&initials),
+                    |src| format!("<img src='{src}' alt=''>"),
+                );
+                let _=write!(panel,"<div><div class='cast-photo'>{portrait}</div><strong>{}</strong><small>{}</small></div>",escape(name),escape(role));
             }
             panel.push_str("</div>");
         }

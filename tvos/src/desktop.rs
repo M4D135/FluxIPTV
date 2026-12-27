@@ -16,6 +16,7 @@ pub struct Layout {
     pub rating: Option<(Obj, Obj)>,
     pub ink: banner_ink::BannerInk,
     pub summary: Option<Obj>,
+    pub guide_preview: Option<[Obj; 3]>,
     pub scene: Option<(Instant, usize, Obj)>,
     pub art: Option<Obj>,
     pub focus_index: Option<usize>,
@@ -35,26 +36,38 @@ pub fn palette(tag: isize) -> u32 {
     }
 }
 pub fn tile(host: Obj, item: &Item, area: Rect, art: &mut artwork::Artwork) {
+    render_tile(host, item, area, art, false)
+}
+
+// The wide home shelf and compact channel grid use different logo insets.
+fn render_tile(host: Obj, item: &Item, area: Rect, art: &mut artwork::Artwork, home: bool) {
     let live = item.kind == Kind::Live;
     let card = panel(host, area, 0x0d111b, 1., if live { 12. } else { 5. });
     v!(card,"setClipsToBounds:",bool=>true);
-    gradient(
-        card,
-        rect(0., 0., area.w, area.h),
-        &[(0x242938, 0.82), (0x090b0f, 0.96)],
-        false,
-    );
+    if live {
+        v!(card,"setTag:",isize=>-120);
+    }
+    let colors = if live && !home {
+        [(0x1a1f29, 1.), (0x0a0d12, 1.)]
+    } else {
+        [(0x242938, 0.82), (0x090b0f, 0.96)]
+    };
+    gradient(card, rect(0., 0., area.w, area.h), &colors, false);
     stroke(card, 0xffffff, 0.11, 1.);
     if item.url == "demo" || item.id == "demo_series" {
-        let r = if live {
+        let r = if live && home {
             rect(area.w * 0.23, area.h * 0.23, area.w * 0.54, area.h * 0.54)
+        } else if live {
+            rect(area.w * 0.26, area.h * 0.26, area.w * 0.48, area.h * 0.48)
         } else {
             rect(0., 0., area.w, area.h)
         };
         demo::poster(card, item, r);
     } else if !item.logo.is_empty() {
-        let r = if live {
+        let r = if live && home {
             rect(area.w * 0.15, area.h * 0.13, area.w * 0.7, area.h * 0.74)
+        } else if live {
+            rect(area.w * 0.26, area.h * 0.25, area.w * 0.48, area.h * 0.5)
         } else {
             rect(0., 0., area.w, area.h)
         };
@@ -320,7 +333,7 @@ impl Tv {
                 700 + n as isize,
                 &item.title,
             );
-            tile(b, &item, rect(0., 0., w, h), &mut self.art);
+            render_tile(b, &item, rect(0., 0., w, h), &mut self.art, true);
             if live {
                 lines(
                     b,
@@ -614,12 +627,21 @@ impl Tv {
             }
             let focused = button == b;
             let is_card = (100..140).contains(&t) || (700..710).contains(&t);
-            let live = self.desk.tab == 1 || home;
+            let channel = is_card && !o!(b,"viewWithTag:",isize=>-120).is_null();
+            let live = channel || home;
+            if channel && !home {
+                v!(b,"setBackgroundColor:",Obj=>opacity(0x090b11,if focused{1.}else{0.}));
+            }
             let l = o!(b, "layer");
             v!(l,"setZPosition:",f64=>if focused{7.}else{0.});
             v!(l,"setCornerRadius:",f64=>if is_card{if live{18.}else{13.}}else{14.});
+            let frame = if channel {
+                o!(b,"viewWithTag:",isize=>-121)
+            } else {
+                NIL
+            };
             stroke(
-                b,
+                if frame.is_null() { b } else { frame },
                 settings::COLORS[s.color % 8].1,
                 1.,
                 if focused {
@@ -683,10 +705,13 @@ impl Tv {
             }
         }
         if matches!(self.desk.screen, Panel::Detail | Panel::Episodes) {
-            let hint=match tag{950=>"Boîtier 3D     ·     OK pour examiner les deux faces".into(),57=>format!("Enchaîner les épisodes   ·   {}",if self.library.settings.autoplay{"Activé"}else{"Désactivé"}),53=>format!("Lecteur   ·   {}",ENGINES[self.library.engine%3]),51=>"Ajouter aux favoris ou retirer le titre".into(),26=>"Lire la description complète".into(),23=>"Favoris, listes et dock".into(),52=>"Recommencer au début".into(),59=>"Marquer comme vu ou non vu".into(),280=>"Accès enfants".into(),27=>if self.sleeve.show{"Revoir la jaquette".into()}else{"Bande-annonce".into()},_=>"Directions : choisir   ·   Valider : ouvrir   ·   Lecture : regarder   ·   Retour : fermer".into()};
+            let hint=match tag{950=>"Boîtier 3D     ·     OK pour examiner les deux faces".into(),57=>format!("Enchaîner les épisodes   ·   {}",if self.library.settings.autoplay{"Activé"}else{"Désactivé"}),53=>format!("Lecteur   ·   {}",ENGINES[self.library.engine%3]),51=>"Ajouter aux favoris ou retirer le titre".into(),26=>"Lire la description complète".into(),23=>"Favoris, listes et dock".into(),52=>"Recommencer au début".into(),59=>"Marquer comme vu ou non vu".into(),280=>"Accès enfants".into(),28=>"Recherche en ligne".into(),27=>if self.sleeve.show{"Revoir la jaquette".into()}else{"Bande-annonce".into()},_=>"Directions : choisir   ·   Valider : ouvrir   ·   Lecture : regarder   ·   Retour : fermer".into()};
             if let Some(note) = self.layout.summary {
                 v!(note,"setText:",Obj=>ui(&hint));
             }
+        }
+        if self.desk.screen == Panel::Guide {
+            self.programme_preview(tag);
         }
         if self.desk.screen == Panel::Episodes {
             self.clip_focus(tag);

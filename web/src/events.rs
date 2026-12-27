@@ -103,6 +103,10 @@ impl App {
             self.stop_preview();
         }
         self.controls_at = now();
+        if id.starts_with("epg-") {
+            self.grid_action(id);
+            return;
+        }
         if MODES.contains(&id) {
             if self.head.is_none() && id != "settings" {
                 self.source_dialog(id)
@@ -163,6 +167,9 @@ impl App {
                 self.stop();
                 self.abort_load();
                 self.clear_selection();
+                cancel(&mut self.guide_task);
+                self.channel_guide.clear();
+                self.close_grid();
                 self.slot = None;
                 forget(LAST);
                 self.head = None;
@@ -186,6 +193,8 @@ impl App {
             "player-next" => self.skip(true),
             "player-fav" => self.library_action("star"),
             "advanced" | "layout" => {
+                show("smart", self.admin());
+                show("epg-advanced", self.active_kind() == "live");
                 popup("filters");
                 if id == "layout" {
                     focus("#sort")
@@ -488,6 +497,15 @@ impl App {
         if raw == "Enter" && event.repeat() {
             return true;
         }
+        if shown("guide-grid") && !shown("modal") {
+            if raw == "Enter" && event.key() != "Enter" {
+                if let Some(el) = doc().active_element() {
+                    defer(move || el.unchecked_into::<HtmlElement>().click(), 0)
+                }
+                return true;
+            }
+            return self.epg_key(&raw);
+        }
         if shown("studio") && self.studio_key(&raw) {
             return true;
         }
@@ -586,6 +604,10 @@ impl App {
             {
                 return true;
             }
+            if raw == "Enter" && active.as_ref().is_some_and(|a| a.id() == "epg-query") {
+                self.grid_action("epg-submit");
+                return true;
+            }
             if active.as_ref().is_some_and(|a| a.id() == "channel-find")
                 && matches!(raw.as_str(), "Enter" | "ArrowDown")
             {
@@ -646,6 +668,18 @@ impl App {
             }
         }
         let binding = remote::custom(&pref, &token);
+        if binding.is_none()
+            && matches!(raw.as_str(), "Guide" | "g")
+            && !shown("modal")
+            && !shown("filters")
+            && !shown("media-dialog")
+            && !shown("source-dialog")
+            && !shown("detail-dialog")
+            && (self.mode == "live" || shown("play-dialog") && !element("channel-menu").hidden())
+        {
+            self.open_grid();
+            return true;
+        }
         let key = match binding {
             Some("") if !shown("modal") && !shown("source-dialog") && !shown("play-dialog") => {
                 return true
@@ -861,6 +895,20 @@ pub fn start() {
                     e.prevent_default()
                 }
             })
+        }
+    });
+    listen(&element("guide-grid"), "wheel", |e| {
+        if let Some(list) = target(&e).and_then(|el| el.closest(".guide-rows").ok().flatten()) {
+            if list.scroll_height() <= list.client_height() {
+                if let Some(dy) = js_sys::Reflect::get(&e, &"deltaY".into())
+                    .ok()
+                    .and_then(|v| v.as_f64())
+                    .filter(|d| *d != 0.0)
+                {
+                    e.prevent_default();
+                    if_idle(|a| a.grid_wheel(dy > 0.0));
+                }
+            }
         }
     });
     listen(&element("dock-fan"), "click", |e| {

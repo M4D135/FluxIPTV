@@ -6,13 +6,14 @@ use jni::{
     objects::{JByteArray, JObject},
     JNIEnv, JavaVM,
 };
-use std::io;
+use std::{fs, io, path::Path};
 use zeroize::Zeroizing;
 
 const BUILDER: &str = "android/security/keystore/KeyGenParameterSpec$Builder";
 const ALIAS: &str = "fr.estrasse.flux.rust.private-catalogue.v2";
+const TMDB_ALIAS: &str = "fr.estrasse.flux.rust.tmdb.v1";
 static CREATION: std::sync::Mutex<()> = std::sync::Mutex::new(());
-fn key<'a>(env: &mut JNIEnv<'a>, create: bool) -> Result<JObject<'a>> {
+fn key<'a>(env: &mut JNIEnv<'a>, create: bool, alias: &str) -> Result<JObject<'a>> {
     let _guard = CREATION.lock().unwrap_or_else(|e| e.into_inner());
     let provider = env.new_string("AndroidKeyStore")?;
     let store = env
@@ -30,7 +31,7 @@ fn key<'a>(env: &mut JNIEnv<'a>, create: bool) -> Result<JObject<'a>> {
         "(Ljava/io/InputStream;[C)V",
         &[(&null).into(), (&null).into()],
     )?;
-    let alias = env.new_string(ALIAS)?;
+    let alias = env.new_string(alias)?;
     if env
         .call_method(
             &store,
@@ -103,8 +104,13 @@ fn key<'a>(env: &mut JNIEnv<'a>, create: bool) -> Result<JObject<'a>> {
         .l()
 }
 
-fn run(env: &mut JNIEnv, data: &[u8], iv: Option<&[u8]>) -> Result<Zeroizing<Vec<u8>>> {
-    let key = key(env, iv.is_none())?;
+fn run(
+    env: &mut JNIEnv,
+    data: &[u8],
+    iv: Option<&[u8]>,
+    alias: &str,
+) -> Result<Zeroizing<Vec<u8>>> {
+    let key = key(env, iv.is_none(), alias)?;
     let transform = env.new_string("AES/GCM/NoPadding")?;
     let cipher = env
         .call_static_method(
@@ -151,9 +157,14 @@ fn run(env: &mut JNIEnv, data: &[u8], iv: Option<&[u8]>) -> Result<Zeroizing<Vec
     }
     Ok(result)
 }
-fn transform(vm: &JavaVM, data: &[u8], iv: Option<&[u8]>) -> io::Result<Zeroizing<Vec<u8>>> {
+fn transform(
+    vm: &JavaVM,
+    data: &[u8],
+    iv: Option<&[u8]>,
+    alias: &str,
+) -> io::Result<Zeroizing<Vec<u8>>> {
     let mut env = vm.attach_current_thread().map_err(|_| invalid())?;
-    env.with_local_frame(48, |env| run(env, data, iv))
+    env.with_local_frame(48, |env| run(env, data, iv, alias))
         .map_err(|_| {
             let _ = env.exception_clear();
             invalid()
@@ -161,13 +172,44 @@ fn transform(vm: &JavaVM, data: &[u8], iv: Option<&[u8]>) -> io::Result<Zeroizin
 }
 impl Vault for JavaVM {
     fn wrap(&mut self, data: &Key) -> io::Result<[u8; WRAPPED]> {
-        let bytes = transform(self, data.as_ref(), None)?;
+        let bytes = transform(self, data.as_ref(), None, ALIAS)?;
         bytes.as_slice().try_into().map_err(|_| invalid())
     }
     fn unwrap_key(&mut self, envelope: &[u8; WRAPPED]) -> io::Result<Key> {
-        let bytes = transform(self, &envelope[12..], Some(&envelope[..12]))?;
+        let bytes = transform(self, &envelope[12..], Some(&envelope[..12]), ALIAS)?;
         Ok(Zeroizing::new(
             bytes.as_slice().try_into().map_err(|_| invalid())?,
         ))
     }
+}
+
+/// Separate non-exportable alias. Neither catalogue backups nor settings
+/// contain the optional service credential.
+pub const TMDB_FILE: &str = "tmdb.dat";
+pub fn save_tmdb(vm: &JavaVM, dir: &Path, key: &str) -> io::Result<()> {
+    if !dock_core::online::valid_tmdb(key) {
+        return Err(invalid());
+    }
+    let bytes = transform(vm, key.as_bytes(), None, TMDB_ALIAS)?;
+    if bytes.len() != WRAPPED {
+        return Err(invalid());
+    }
+    let stage = dir.join("tmdb.dat.new");
+    let result =
+        fs::write(&stage, &bytes[..]).and_then(|_| fs::rename(&stage, dir.join(TMDB_FILE)));
+    if result.is_err() {
+        let _ = fs::remove_file(&stage);
+    }
+    result
+}
+pub fn read_tmdb(vm: &JavaVM, dir: &Path) -> io::Result<Zeroizing<String>> {
+    let envelope: [u8; WRAPPED] = fs::read(dir.join(TMDB_FILE))?
+        .try_into()
+        .map_err(|_| invalid())?;
+    let bytes = transform(vm, &envelope[12..], Some(&envelope[..12]), TMDB_ALIAS)?;
+    let value = std::str::from_utf8(&bytes).map_err(|_| invalid())?;
+    if !dock_core::online::valid_tmdb(value) {
+        return Err(invalid());
+    }
+    Ok(Zeroizing::new(value.to_owned()))
 }

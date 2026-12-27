@@ -246,6 +246,13 @@ pub fn parse_m3u(text: &str, base_url: &str) -> Result<Catalog, String> {
                 .unwrap_or_default(),
             url: url.into(),
             guide_id: info.get("tvg-id").unwrap_or("").into(),
+            added_on: None,
+            year: None,
+            rating_milli: None,
+            channel_number: info
+                .get("tvg-chno")
+                .or_else(|| info.get("channel-number"))
+                .and_then(|n| channel_number(kind, n)),
             description: info
                 .get("tvg-description")
                 .or_else(|| info.get("description"))

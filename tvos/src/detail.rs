@@ -20,7 +20,7 @@ impl Tv {
                 ..Default::default()
             }
         } else {
-            self.metadata.clone().unwrap_or_default()
+            self.details_with_catalogue()
         };
         if demo {
             demo::scenery(c, self.selection);

@@ -12,7 +12,11 @@ mod demo;
 mod desk;
 mod desktop;
 mod detail;
+mod enhancement;
 mod episodes;
+mod guide_grid;
+#[cfg(target_abi = "sim")]
+mod guide_probe;
 mod inspector;
 #[cfg(target_abi = "sim")]
 mod media_probe;
@@ -114,9 +118,9 @@ struct Tv {
     selection: usize,
     episodes: Vec<Item>,
     episode: Option<usize>,
-    guide: Option<Guide>,
+    guide: epg::Schedules,
     program: usize,
-    channel_guide: Option<(usize, Vec<Programme>)>,
+    grid: guide_grid::Grid,
     replay: Option<Item>,
     player: Option<Player>,
     preview: Option<player::Preview>,
@@ -179,9 +183,9 @@ impl Tv {
             selection: 0,
             episodes: vec![],
             episode: None,
-            guide: None,
+            guide: Default::default(),
             program: 0,
-            channel_guide: None,
+            grid: Default::default(),
             replay: None,
             player: None,
             preview: None,
@@ -235,7 +239,7 @@ impl Tv {
                 })
                 .collect(),
         );
-        self.guide = Some(guide);
+        self.guide.install_xml(guide, now());
     }
 
     fn install(&mut self, c: Catalog, index: Index) {
@@ -256,8 +260,9 @@ impl Tv {
         };
         self.catalog = Arc::new(c);
         self.index = Arc::new(index);
-        self.guide = None;
-        self.channel_guide = None;
+        self.guide = Default::default();
+        self.grid = Default::default();
+        self.cinema.guide_task = None;
         self.replay = None;
         self.episodes.clear();
         self.episode = None;
@@ -322,12 +327,11 @@ impl Tv {
                 });
             }
             Reply::Guide(Ok(g)) => {
-                self.guide = Some(g);
-                self.channel_guide = None;
+                self.guide.install_xml(g, now());
                 self.open_guide()
             }
             Reply::Channel(rows) => {
-                self.channel_guide = Some((self.selection, rows));
+                self.guide.install_channel(self.selection, rows, now());
                 self.open_guide()
             }
             Reply::Episodes(Ok(rows)) if !rows.is_empty() => {
@@ -357,7 +361,13 @@ impl Tv {
             }
             other => {
                 self.note = match other {
-                    Reply::Guide(_) => "Guide indisponible. Le direct reste accessible.",
+                    Reply::Guide(Err(error)) => {
+                        if epg::asks_to_wait(&error) {
+                            self.guide.refused(now())
+                        }
+                        self.note = "Guide indisponible. Le direct reste accessible.".into();
+                        return self.open_guide();
+                    }
                     Reply::Episodes(_) => "Aucun épisode accessible.",
                     _ => "Liste inaccessible. Vérifiez le serveur et vos identifiants.",
                 }
@@ -377,41 +387,36 @@ impl Tv {
     fn catalog_key(&self) -> String {
         self.index.keys[self.selection].clone()
     }
-    fn schedule(&self) -> &[Programme] {
-        if let Some((id, rows)) = &self.channel_guide {
-            if *id == self.selection {
-                return rows;
-            }
-        }
-        self.guide
-            .as_ref()
-            .map(|g| g.schedule(&self.catalog.items[self.selection]))
+    fn schedule_for(&self, id: usize) -> &[Programme] {
+        self.catalog
+            .items
+            .get(id)
+            .map(|item| self.guide.rows(id, item))
             .unwrap_or_default()
     }
-
-    fn open_guide(&mut self) {
-        if self.schedule().is_empty() {
-            self.note = "Aucun programme pour cette chaîne.".into();
-            self.draw(54);
-            return;
-        }
-        let n = self
-            .schedule()
-            .partition_point(|p| p.start <= now())
-            .saturating_sub(1);
-        self.program = n;
-        if self.desk.screen != Panel::Guide {
-            self.desk
-                .stack
-                .push((self.desk.screen, self.desk.last_tag, self.desk.extra_page));
-        }
-        self.desk.screen = Panel::Guide;
-        self.desk.extra_page = n / PAGE;
-        self.draw(100 + (n % PAGE) as isize);
+    fn schedule(&self) -> &[Programme] {
+        self.schedule_for(self.selection)
+    }
+    fn fresh_guide(&self) -> bool {
+        self.catalog
+            .items
+            .get(self.selection)
+            .is_some_and(|item| self.guide.fresh(self.selection, item, now()))
     }
     fn tick(&mut self) {
         player::drain_retired();
         self.cache_tick();
+        #[cfg(target_abi = "sim")]
+        if arg("--test-epg")
+            && arg("--play-replay")
+            && self.desk.screen == Panel::Detail
+            && self.replay.is_some()
+            && self.player.is_none()
+            && !self.recorded
+        {
+            self.select(50);
+            return;
+        }
         if arg("--test-focus") {
             self.test_focus();
         }
@@ -521,11 +526,12 @@ impl Tv {
             self.playback_tick();
             return;
         }
+        self.guide_tick();
         self.art.tick();
         self.tick_desktop();
         self.sleeve_tick();
         if let Some((at, id, button)) = self.preview_target {
-            if at.elapsed().as_secs() >= [1, 2, 4, 8][self.library.settings.preview_delay % 4] {
+            if at.elapsed().as_secs() >= self.library.settings.preview_seconds() {
                 self.preview_target = None;
                 self.preview = player::Preview::start(
                     &self.catalog.items[id],
@@ -550,7 +556,7 @@ impl Tv {
     }
     fn notice(&mut self, text: &str) {
         self.note = text.into();
-        v!(self.status,"setText:",Obj=>string(text));
+        v!(self.status,"setText:",Obj=>ui(text));
     }
     fn setup(&mut self) {
         language_choice(None);
@@ -560,6 +566,10 @@ impl Tv {
                 self.library.settings.edge = 4;
             }
             self.demo();
+            #[cfg(target_abi = "sim")]
+            if arg("--test-epg") {
+                return self.exercise_guide();
+            }
             #[cfg(target_abi = "sim")]
             if arg("--test-classic") || arg("--test-glass") {
                 let mut legacy = serde_json::to_value(&self.library).unwrap();
@@ -622,6 +632,10 @@ impl Tv {
                 self.draw(101);
             }
             if arg("--test-channels") {
+                // TVCatalogUISmoke disables automatic preview in still captures.
+                if arg("--no-preview") {
+                    self.library.settings.preview = 2;
+                }
                 self.switch(11)
             }
             if arg("--test-search") {

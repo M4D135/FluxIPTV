@@ -79,6 +79,7 @@ impl Criteria {
         if self.min_year.is_some() || self.max_year.is_some() {
             let year = info
                 .and_then(|m| m.year)
+                .or(item.year)
                 .or_else(|| dock_core::discovery::title(&item.title).and_then(|(_, stamp)| stamp));
             if !between(year.map(u64::from), self.min_year, self.max_year) {
                 return false;

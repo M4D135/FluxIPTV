@@ -198,3 +198,83 @@ fn xtream_per_channel_fallback_and_mixed_text() {
     }
     assert!(parse_xtream_guide(br#"{"error":"unavailable"}"#).is_err());
 }
+
+#[test]
+fn xmltv_obeys_interface_language_and_preserves_a_missing_translation() {
+    let xml=br#"<tv><programme channel="n" start="202612010900" stop="202612011000"><title lang="fr">Journal</title><title lang="en-GB">News</title><desc lang="fr">Info</desc></programme></tv>"#;
+    let en = parse_xmltv_language(xml, true).unwrap();
+    assert_eq!(en.schedules["n"][0].title, "News");
+    assert_eq!(en.schedules["n"][0].description, "Info");
+    assert_eq!(parse_xmltv(xml).unwrap().schedules["n"][0].title, "Journal");
+}
+
+#[test]
+fn xtream_accepts_indexed_and_flat_listings_and_provider_local_dates() {
+    let src = Source::parse("https://tv.invalid/player_api.php?username=u&password=p").unwrap();
+    let item = Item {
+        id: format!("{}:live:9", src.id()),
+        catchup: Some(Catchup {
+            timezone: "Europe/Paris".into(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let raw = r#"{"epg_listings":{"3":{"title":"Les Alpes","start":"2026-07-01 11:10:00","end":"2026-07-01 11:50:00","desc":"Documentaire"},"1":{"title":"Le journal","start_timestamp":100.5,"end_timestamp":"125.1"},"2":{"title":"Plus long","start_timestamp":100,"end_timestamp":"180"}}}"#;
+    let list = channel_programmes_with(&src, &item, |url| Ok((url.into(), raw.as_bytes().into())))
+        .unwrap();
+    assert_eq!(list.len(), 2);
+    assert_eq!(list[0].title, "Plus long");
+    assert_eq!(list[1].start, time("2026-07-01T09:10:00Z"));
+    assert_eq!(list[1].description, "Documentaire");
+    assert_eq!(
+        parse_xtream_guide(br#"[{"title":"Test","start_timestamp":120,"end_timestamp":180}]"#)
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(parse_xtream_guide(br#"{"epg_listings":null}"#)
+        .unwrap()
+        .is_empty());
+    assert!(parse_xtream_guide(br#"{"epg_listings":[],"error":true}"#).is_err());
+}
+
+#[test]
+fn a_rate_limited_guide_stops_without_a_second_request() {
+    let source = Source::parse("https://tv.invalid/player_api.php?username=u&password=p").unwrap();
+    let item = Item {
+        id: format!("{}:live:35", source.id()),
+        ..Default::default()
+    };
+    let mut calls = 0;
+    let err = channel_programmes_with(&source, &item, |url| {
+        calls += 1;
+        assert!(url.contains("action=get_simple_data_table"));
+        Err("HTTP 429".into())
+    })
+    .unwrap_err();
+    assert_eq!(calls, 1);
+    assert_eq!(err, "HTTP 429");
+}
+
+#[test]
+fn portal_can_be_empty_but_an_export_must_identify_its_rows() {
+    let source = Source::parse("https://tv.invalid/player_api.php?username=u&password=p").unwrap();
+    let item = Item {
+        id: format!("{}:live:9", source.id()),
+        ..Default::default()
+    };
+    for empty in ["{}", r#"{"epg_listings":{}}"#] {
+        assert!(parse_xtream_guide(empty.as_bytes()).is_err());
+        let rows = channel_programmes_with(&source, &item, |url| {
+            Ok((url.into(), empty.as_bytes().into()))
+        })
+        .unwrap();
+        assert!(rows.is_empty());
+    }
+    let previous=br#"{"epg_listings":[{"title":"Q2Fm\r\nw6k=","start":"1969-12-31 23:59:00","end":"1970-01-01 00:00:00"}]}"#;
+    let rows = parse_xtream_guide(previous).unwrap();
+    assert_eq!(
+        (&*rows[0].title, rows[0].start, rows[0].end),
+        ("Café", -60, 0)
+    );
+}

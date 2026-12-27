@@ -41,6 +41,27 @@ pub fn bindable(k: i32) -> bool {
 pub fn handles(k: i32) -> bool {
     bindable(k) || matches!(k, 4 | 19..=23 | 66 | 67 | 111)
 }
+/// Load printable keys through Android's keyboard layout only while typing.
+/// D-pad, media keys and Back keep their ordinary meanings.
+pub fn printable(k: i32) -> bool {
+    matches!(k, 7..=18 | 29..=56 | 62 | 68..=77 | 81 | 144..=159 | 161..=163)
+}
+pub fn wheel(dx: f32, dy: f32) -> Option<i32> {
+    if !dx.is_finite() || !dy.is_finite() || dx.abs().max(dy.abs()) < 0.01 {
+        return None;
+    }
+    Some(if dx.abs() > dy.abs() {
+        if dx > 0. {
+            22
+        } else {
+            21
+        }
+    } else if dy > 0. {
+        19
+    } else {
+        20
+    })
+}
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Remote {
@@ -116,7 +137,7 @@ impl Remote {
     }
 }
 #[derive(Default)]
-pub struct Touch(Option<(f32, f32, i64)>);
+pub struct Touch(Option<(f32, f32, i64, bool)>);
 #[derive(Debug, PartialEq)]
 pub enum Gesture {
     Swipe(i32),
@@ -130,18 +151,27 @@ impl Touch {
         }
         match action {
             0 => {
-                self.0 = Some((x, y, nanos));
+                self.0 = Some((x, y, nanos, false));
                 None
             }
-            1 => {
-                let (sx, sy, t) = self.0.take()?;
+            1 | 2 => {
+                let (sx, sy, t, moved) = self.0.take()?;
                 let dx = x - sx;
                 let dy = y - sy;
                 let gap = nanos.checked_sub(t)?;
                 if !(0..=4_000_000_000).contains(&gap) {
                     return None;
                 }
+                if action == 2 && (dx.abs().max(dy.abs()) < 0.08 || moved && gap < 120_000_000) {
+                    self.0 = Some((sx, sy, t, moved));
+                    return None;
+                }
                 if dx.abs().max(dy.abs()) >= 0.08 {
+                    if action == 2 {
+                        self.0 = Some((x, y, nanos, true));
+                    } else if moved && gap < 120_000_000 {
+                        return None;
+                    }
                     let k = if dx.abs() > dy.abs() {
                         if dx > 0.0 {
                             22
@@ -154,13 +184,12 @@ impl Touch {
                         19
                     };
                     Some(Gesture::Swipe(k))
-                } else if dx.abs().max(dy.abs()) <= 0.035 {
+                } else if !moved && dx.abs().max(dy.abs()) <= 0.035 {
                     Some(Gesture::Tap(x, y, gap >= 550_000_000))
                 } else {
                     None
                 }
             }
-            2 => None,
             _ => {
                 self.0 = None;
                 None
@@ -217,6 +246,23 @@ pub fn live_cell(x: f32, y: f32, selected: usize, count: usize) -> Option<usize>
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn drag_repeats_without_clicking_on_release_and_wheel_follows_axis() {
+        let mut t = Touch::default();
+        assert_eq!(t.input(0, 0.1, 0.1, 0), None);
+        assert_eq!(t.input(2, 0.12, 0.1, 1), None);
+        assert_eq!(t.input(2, 0.2, 0.1, 2), Some(Gesture::Swipe(22)));
+        assert_eq!(t.input(2, 0.4, 0.1, 3), None);
+        assert_eq!(t.input(2, 0.5, 0.1, 150_000_000), Some(Gesture::Swipe(22)));
+        assert_eq!(t.input(1, 0.5, 0.1, 200_000_000), None);
+        assert_eq!(wheel(0., 1.), Some(19));
+        assert_eq!(wheel(0., -1.), Some(20));
+        assert_eq!(wheel(-1., 0.1), Some(21));
+        assert_eq!(wheel(1., -0.5), Some(22));
+        assert_eq!(wheel(f32::NAN, 1.), None);
+        assert!(printable(29) && printable(77) && printable(151));
+        assert!(!printable(4) && !printable(23) && !printable(85));
+    }
     #[test]
     fn all_fourteen_poster_centres_only() {
         for n in 0..14 {

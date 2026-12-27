@@ -139,6 +139,25 @@ fn builder(seconds: u64) -> reqwest::blocking::ClientBuilder {
         .connect_timeout(Duration::from_secs(seconds.min(12)))
         .redirect(Policy::none())
 }
+fn metadata_url(raw: &str) -> Option<Url> {
+    let url = http(raw)?;
+    let host = url.host_str()?;
+    (url.scheme() == "https"
+        && url.port().is_none()
+        && matches!(
+            host,
+            "itunes.apple.com"
+                | "www.wikidata.org"
+                | "fr.wikipedia.org"
+                | "en.wikipedia.org"
+                | "api.themoviedb.org"
+                | "api.tvmaze.com"
+                | "api.kinocheck.com"
+                | "archive.org"
+        )
+        && (host == "api.themoviedb.org" || !url.query_pairs().any(|(k, _)| k == "api_key")))
+    .then_some(url)
+}
 pub struct Http {
     client: Option<Client>,
     provider: Option<Url>,
@@ -154,6 +173,22 @@ impl Http {
             allow_local_art: false,
             max: 1024 * 1024,
         })
+    }
+    /// Each request is built by dock_core. Never forward a key or follow a redirect.
+    pub fn metadata(&self, raw: &str) -> Result<Vec<u8>, String> {
+        let url = metadata_url(raw).ok_or(REJECTED)?;
+        let response = self
+            .client
+            .as_ref()
+            .ok_or(REJECTED)?
+            .get(url)
+            .send()
+            .map_err(|_| INTERRUPTED)?;
+        if !response.status().is_success() {
+            return Err(INTERRUPTED.into());
+        }
+        let length = response.content_length();
+        bounded(response, length, 4 * 1024 * 1024)
     }
     pub fn api(source: &Source, max: usize) -> Result<Self, String> {
         let provider = origin(source).ok_or(REJECTED)?;

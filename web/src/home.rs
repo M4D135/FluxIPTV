@@ -51,6 +51,28 @@ fn daily_indices(count: usize, day: usize) -> impl Iterator<Item = usize> {
     (0..count.min(96)).map(move |turn| (offset + turn * stride) % count)
 }
 
+/// Keep the newest 96 candidates before deduplicating the 16 titles. Equal
+/// dates retain provider order, and a missing date never counts as "new".
+fn newest(media: &[usize], items: &[Item], accepts: impl Fn(usize) -> bool) -> Vec<usize> {
+    let mut latest = Vec::<usize>::new();
+    for &i in media {
+        let Some(day) = items[i].added_on else {
+            continue;
+        };
+        if latest.len() == 96 && items[latest[95]].added_on >= Some(day) || !accepts(i) {
+            continue;
+        }
+        let at = latest.partition_point(|&row| items[row].added_on >= Some(day));
+        latest.insert(at, i);
+        latest.truncate(96);
+    }
+    latest
+}
+
+pub fn by_date(indices: &mut [usize], items: &[Item]) {
+    indices.sort_by_key(|&i| std::cmp::Reverse(items[i].added_on));
+}
+
 fn plates(root: &Element, label: &str, items: Vec<(String, String, &str)>) {
     if items.is_empty() {
         return;
@@ -70,6 +92,23 @@ fn plates(root: &Element, label: &str, items: Vec<(String, String, &str)>) {
     }
 }
 impl App {
+    pub fn episode_badge(&self, i: usize) {
+        let Some(badge) = doc().get_element_by_id(&format!("episodes-new-{i}")) else {
+            return;
+        };
+        let count = self
+            .me()
+            .followed_series
+            .iter()
+            .find(|f| f.id == self.ids[i])
+            .map_or(0, |f| f.new.len());
+        let _ = badge.toggle_attribute_with_force("hidden", count == 0);
+        badge.set_text_content(
+            (count > 0)
+                .then(|| episodes::new_episode_count(count))
+                .as_deref(),
+        );
+    }
     pub fn home_group(
         &self,
         root: &Element,
@@ -99,6 +138,13 @@ impl App {
                     if screen { "screen-face" } else { "cover-face" },
                     None,
                 );
+                if name == "Séries suivies" {
+                    if let Some(cover) = b.first_element_child() {
+                        with_id(&cover, "span", &format!("episodes-new-{i}"), "")
+                            .set_class_name("episode-count");
+                        self.episode_badge(i);
+                    }
+                }
                 if screen {
                     append(&b, "strong", self.title(i));
                     append(&b, "small", &self.group_label(&self.list.items[i].group));
@@ -164,28 +210,38 @@ impl App {
                 .copied()
                 .filter(|&i| self.list.items[i].kind == kind)
                 .collect();
-            let mut best = Vec::new();
+            let mut best = (Vec::new(), false);
             for narrow in [true, false] {
                 if narrow && regions.is_empty() {
                     continue;
                 }
                 for pictures in [true, false] {
-                    let mut seen = HashSet::new();
-                    let picks = daily_indices(media.len(), (now() / 86_400_000) as usize)
-                        .map(|index| media[index])
-                        .filter(|&i| {
-                            (!pictures || !self.list.items[i].logo.is_empty())
-                                && (!narrow || regions.contains(self.locales[i]))
-                                && selected(i)
-                                && seen.insert(fold(self.title(i)))
-                        })
-                        .take(16)
-                        .collect::<Vec<_>>();
-                    if picks.len() >= 6 {
-                        return picks;
-                    }
-                    if picks.len() > best.len() {
-                        best = picks;
+                    let accepts = |i: usize| {
+                        (!pictures || !self.list.items[i].logo.is_empty())
+                            && (!narrow || regions.contains(self.locales[i]))
+                            && selected(i)
+                    };
+                    for dated in [true, false] {
+                        let candidates = if dated {
+                            newest(&media, &self.list.items, accepts)
+                        } else {
+                            daily_indices(media.len(), (now() / 86_400_000) as usize)
+                                .map(|index| media[index])
+                                .filter(|&i| accepts(i))
+                                .collect()
+                        };
+                        let mut seen = HashSet::new();
+                        let picks = candidates
+                            .into_iter()
+                            .filter(|&i| seen.insert(fold(self.title(i))))
+                            .take(16)
+                            .collect::<Vec<_>>();
+                        if picks.len() >= 6 {
+                            return (picks, dated);
+                        }
+                        if picks.len() > best.0.len() {
+                            best = (picks, dated);
+                        }
                     }
                 }
             }
@@ -203,9 +259,9 @@ impl App {
                     .map(|(i, term)| (format!("search-again-{i}"), term, "search"))
                     .collect(),
             );
-            let mut picks = discover(Kind::Movie, "films");
+            let mut picks = discover(Kind::Movie, "films").0;
             if picks.is_empty() {
-                picks = discover(Kind::Series, "series");
+                picks = discover(Kind::Series, "series").0;
             }
             self.home_group(root, "cover", "À découvrir", &picks, false);
             return;
@@ -354,9 +410,17 @@ impl App {
                     } else {
                         Kind::Series
                     };
-                    let mut picks = discover(media, room);
+                    let (mut picks, dated) = discover(media, room);
                     picks.retain(|&i| fits(i));
-                    display("À découvrir", false, picks);
+                    display(
+                        if dated {
+                            "Derniers ajouts"
+                        } else {
+                            "À découvrir"
+                        },
+                        false,
+                        picks,
+                    );
                 }
                 "followed" if room == "series" => display(
                     "Séries suivies",
@@ -410,7 +474,7 @@ impl App {
                         if shelf.order == "name" {
                             by_name(&mut items);
                         } else if shelf.order == "recent" {
-                            items.reverse();
+                            by_date(&mut items, &self.list.items);
                         }
                         items.truncate(16);
                         display(&shelf.name, false, items);
@@ -443,4 +507,27 @@ fn shelf_order_and_daily_sampling_match_the_original() {
     ] {
         assert!(!recommendable(group, title))
     }
+}
+
+#[test]
+fn latest_prefers_dates_then_provider_order_without_inventing_missing_dates() {
+    let items = [None, Some(4), Some(4), Some(12), None, Some(6)].map(|added_on| Item {
+        added_on,
+        ..Default::default()
+    });
+    let mut ids = [0, 1, 2, 3, 4, 5];
+    assert_eq!(newest(&ids, &items, |i| i != 3), [5, 1, 2]);
+    assert!(newest(&[0, 4], &items, |_| true).is_empty());
+    by_date(&mut ids, &items);
+    assert_eq!(ids, [3, 5, 1, 2, 0, 4]);
+
+    let items = vec![
+        Item {
+            added_on: Some(5),
+            ..Default::default()
+        };
+        105
+    ];
+    let ids = (0..105).collect::<Vec<_>>();
+    assert_eq!(newest(&ids, &items, |_| true), ids[..96]);
 }

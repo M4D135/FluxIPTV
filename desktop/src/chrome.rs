@@ -596,6 +596,7 @@ impl Dock {
         }
         let favorite = self.lib.favorites.contains(&item.id);
         if let Some(n) = num {
+            let n = item.channel_number.map_or(n, |v| v as usize);
             let number = if favorite {
                 format!("{n} ★")
             } else {
@@ -640,10 +641,14 @@ impl Dock {
                 bold(18. * u),
                 Color::WHITE.gamma_multiply(0.9),
             );
+            if ui.is_rect_visible(r) {
+                self.epg
+                    .request(ui.ctx(), self.source.as_ref(), self.guide.as_ref(), item);
+                ui.ctx().request_repaint_after(Duration::from_secs(30));
+            }
             let line = self
-                .guide
-                .as_ref()
-                .and_then(|g| g.current(item, now() as i64))
+                .epg
+                .current(self.guide.as_ref(), item, now() as i64)
                 .map_or(&item.group, |g| &g.title);
             p.text(
                 start + egui::vec2(0., 23. * u),
@@ -798,16 +803,39 @@ impl Dock {
         }
         resp.on_hover_text("Défilement du catalogue")
     }
+    fn sort_choices(&mut self, ui: &mut Ui) -> bool {
+        let mut new = if self.sort { 4 } else { self.priority };
+        let before = new;
+        for (i, key) in [
+            "Liste fournisseur",
+            "Les plus récents",
+            "Année",
+            "Mieux notés",
+            "A → Z",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            ui.selectable_value(&mut new, i, self.desk.t(key));
+        }
+        if new == before {
+            return false;
+        }
+        self.sort = new == 4;
+        self.priority = if self.sort { 0 } else { new };
+        self.desk.grouping = 0;
+        true
+    }
     pub fn catalog_screen(&mut self, ui: &mut Ui) {
         let size = ui.ctx().screen_rect().size();
         let u = unit(size);
-        let live = self.desk.space == 1;
-        let space = self.desk.space.min(3);
+        let live = matches!(self.desk.space, 1 | 7);
+        let space = if live { 1 } else { self.desk.space.min(3) };
         let count = self.results.len();
         let tint = Color::from_rgb(255, 195, 99);
         let text = Color::from_rgb(105, 231, 236);
         let mut changed = false;
-        let original = space;
+        let original = self.desk.space;
         let height = ui.available_height();
         ui.spacing_mut().item_spacing = Vec2::splat(7. * u);
         ui.horizontal_top(|ui| {
@@ -868,12 +896,25 @@ impl Dock {
                             p.text(
                                 r.center() + egui::vec2(19. * u, 0.),
                                 Align2::CENTER_CENTER,
-                                "Guide TV",
+                                self.desk.t("Guide TV"),
                                 bold(21. * u),
                                 INK,
                             );
+                            if original == 7 {
+                                p.text(
+                                    r.right_center() - egui::vec2(20. * u, 0.),
+                                    Align2::RIGHT_CENTER,
+                                    "✓",
+                                    bold(21. * u),
+                                    INK,
+                                );
+                            }
                             if button.clicked() {
-                                self.go(7)
+                                if original == 7 {
+                                    self.go(1);
+                                } else {
+                                    self.go(7);
+                                }
                             }
                             ui.add_space(12. * u);
                         }
@@ -881,7 +922,7 @@ impl Dock {
                             ui,
                             &mut self.desk.art,
                             &mut self.desk.search_group,
-                            "Filtrer les catégories",
+                            ("Filtrer les catégories", self.desk.home.english),
                             false,
                             text,
                             u,
@@ -1139,6 +1180,14 @@ impl Dock {
             }
             ui.vertical(|ui| {
                 ui.set_width(ui.available_width());
+                if original == 7 {
+                    if changed {
+                        self.filter();
+                        self.epg.selected = None;
+                    }
+                    self.timeline(ui, u);
+                    return;
+                }
                 let section = if self.desk.scope == 2 {
                     "À reprendre"
                 } else if self.desk.scope == 1 {
@@ -1205,7 +1254,7 @@ impl Dock {
                                 ui,
                                 &mut self.desk.art,
                                 &mut self.query,
-                                placeholder,
+                                (placeholder, self.desk.home.english),
                                 request,
                                 Color::LIGHT_GRAY,
                                 u,
@@ -1230,7 +1279,7 @@ impl Dock {
                                 }
                             }
                             ui.checkbox(&mut self.desk.show_titles, "Titres sous les jaquettes");
-                            changed |= ui.checkbox(&mut self.sort, "A → Z").changed();
+                            changed |= self.sort_choices(ui);
                             for (n, name) in ["Ordre de la source", "Année", "Initiale"]
                                 .iter()
                                 .enumerate()
@@ -1265,7 +1314,7 @@ impl Dock {
                         }
                         let resp = self.axis_button(ui, u);
                         resp.context_menu(|ui| {
-                            changed |= ui.checkbox(&mut self.sort, "A → Z").changed();
+                            changed |= self.sort_choices(ui);
                             for (n, name) in ["Ordre de la source", "Année", "Initiale"]
                                 .iter()
                                 .enumerate()
@@ -1960,7 +2009,7 @@ impl Dock {
                             ui,
                             &mut self.desk.art,
                             &mut self.query,
-                            ["Rechercher", "Rechercher une chaîne", "Rechercher un film", "Rechercher une série"][kind],
+                            (["Rechercher", "Rechercher une chaîne", "Rechercher un film", "Rechercher une série"][kind],self.desk.home.english),
                             request,
                             Color::LIGHT_GRAY,
                             u,

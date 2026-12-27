@@ -125,6 +125,20 @@ impl LoadingPage {
         self.0.replace(label) == label && label.is_some()
     }
 }
+/// Android calls onResume and requestLayout repeatedly after the picker or
+/// standby. Never throw away a completed layout to submit identical content.
+/// Store only a fingerprint: one document may contain many inline posters.
+#[derive(Default)]
+pub struct Document(std::cell::Cell<Option<(usize, u64)>>);
+impl Document {
+    pub fn unchanged(&self, html: &str) -> bool {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let mut h = DefaultHasher::new();
+        html.hash(&mut h);
+        let stamp = Some((html.len(), h.finish()));
+        self.0.replace(stamp) == stamp
+    }
+}
 pub fn poll_nanos(active: bool, waiting: bool) -> i64 {
     match (active, waiting) {
         (false, _) => 0,

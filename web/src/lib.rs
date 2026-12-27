@@ -19,10 +19,12 @@ mod release;
 mod remote;
 mod render;
 mod screen;
+mod shelves;
 mod studio;
 mod tv;
 mod vault;
 use screen::{icon, popup, shown, shut, sign, styled};
+mod epg;
 mod episodes;
 mod library;
 mod player;
@@ -124,7 +126,7 @@ fn local_time(s: i64, day: bool) -> String {
 fn elapsed(t: f64) -> String {
     let s = t.max(0.) as u32;
     if s < 3600 {
-        format!("{:02}:{:02}", s / 60, s % 60)
+        format!("{}:{:02}", s / 60, s % 60)
     } else {
         format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
     }
@@ -324,6 +326,7 @@ struct App {
     auth_busy: bool,
     pending: Option<Family>,
     pending_sources: Vec<String>,
+    collection_draft: Option<(usize, Vec<String>)>,
     mode: String,
     source_tab: String,
     settings_tab: usize,
@@ -361,8 +364,11 @@ struct App {
     loading: Option<AbortController>,
     detail_task: Option<AbortController>,
     guide_task: Option<AbortController>,
+    follow_task: Option<AbortController>,
     guide: Guide,
-    channel_guide: HashMap<usize, Vec<Programme>>,
+    channel_guide: HashMap<usize, (i64, Vec<Programme>)>,
+    grid: epg::Grid,
+    guide_expires: Option<i64>,
     epg_loaded: bool,
     details: HashMap<usize, MovieInfo>,
     extras: HashMap<usize, facts::Extra>,
@@ -535,6 +541,7 @@ impl App {
     fn abort_load(&mut self) {
         self.generation = self.generation.wrapping_add(1);
         cancel(&mut self.loading);
+        cancel(&mut self.follow_task);
         self.busy(false);
     }
     fn begin(&mut self) -> (u32, AbortController) {
@@ -604,11 +611,21 @@ impl App {
         status("Chargement de la source…");
         self.last_refresh = now();
         spawn_local(async move {
-            let answer = provider::catalogue(&source, &c).await.map(|catalog| {
-                let h = Header::new(source, guide.or_else(|| catalog.guide_url.clone()));
-                (h, catalog)
+            let mut observe = false;
+            let answer = provider::catalogue(&source, &c)
+                .await
+                .map(|(catalog, complete)| {
+                    observe = complete && matches!(source, Source::Xtream { .. });
+                    let h = Header::new(source, guide.or_else(|| catalog.guide_url.clone()));
+                    (h, catalog)
+                });
+            update(|a| {
+                let generation = a.save_generation;
+                a.received(ticket, answer, slot, refresh);
+                if observe && generation != a.save_generation {
+                    a.observe_series()
+                }
             });
-            update(|a| a.received(ticket, answer, slot, refresh));
         });
     }
     fn received(
@@ -786,6 +803,9 @@ impl App {
         self.stop();
         self.clear_selection();
         cancel(&mut self.guide_task);
+        self.close_grid();
+        cancel(&mut self.follow_task);
+        self.guide_expires = None;
         self.epg_loaded = false;
         self.guide = Guide::default();
         self.channel_guide.clear();
@@ -805,7 +825,13 @@ impl App {
             .list
             .items
             .iter()
-            .map(|it| fold(&format!("{} {} {}", it.title, it.group, it.description)))
+            .map(|it| {
+                let mut terms = fold(&format!("{} {} {}", it.title, it.group, it.description));
+                if let Some(y) = it.year {
+                    terms.insert_str(0, &format!("{y} "));
+                }
+                terms
+            })
             .collect();
         self.locales = dock_core::locale_index(&self.list);
         // The Web selector also exposes single-entry languages on small playlists.

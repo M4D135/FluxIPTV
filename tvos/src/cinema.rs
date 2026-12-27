@@ -131,7 +131,12 @@ impl Tv {
             (!live && !from_start).then(|| editions::Timeline::saved(&self.library, key));
         self.cinema.resume_paused = false;
         self.cinema.next = None;
-        self.cinema.guide_task = None;
+        self.cinema.guide_task =
+            if live && !self.fresh_guide() && !self.guide.resting(now()) && self.source.is_some() {
+                Some((self.selection, self.guide_task()))
+            } else {
+                None
+            };
         if live && !self.cinema.switching {
             let allowed = if !self.matches.contains(&self.selection) {
                 (0..self.catalog.items.len())
@@ -383,6 +388,16 @@ impl Tv {
             return;
         };
         let mut state = p.tick(self.root);
+        #[cfg(target_abi = "sim")]
+        if arg("--test-epg")
+            && self.replay.is_some()
+            && !self.recorded
+            && p.presenting()
+            && p.position > 1.
+        {
+            self.recorded = true;
+            eprintln!("PASS lecture locale du replay à {:.3} s", p.position);
+        }
         let timed_out = self.cinema.timer.tick(now())
             || matches!(state, Status::Ended)
                 && self.episode.is_some()

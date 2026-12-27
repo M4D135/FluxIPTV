@@ -36,6 +36,7 @@ pub fn identity(title: &str, m: &MovieInfo) -> Film {
             film.add(name);
         }
     }
+    film.tmdb = m.tmdb_id;
     film.year = film.year.or_else(|| m.release_date.get(..4)?.parse().ok());
     film
 }
@@ -170,6 +171,95 @@ pub fn search_options(
     }
     .into())
 }
+/// Only invoked by the search action on a film/series sheet. The application
+/// separately checks the active profile before creating the worker.
+pub fn lookup(
+    mut query: dock_core::online::Query,
+    mut info: MovieInfo,
+    key: &str,
+    mut fetch: impl FnMut(&str) -> Result<Vec<u8>, String>,
+) -> Result<(MovieInfo, Box<dock_core::enrichment::Extra>), String> {
+    use dock_core::{enrichment, online};
+    query.clips &= info.trailer.is_none();
+    if !query.metadata && !query.clips {
+        return Err("Recherche en ligne désactivée.".into());
+    }
+    query.tmdb = online::valid_tmdb(key);
+    let facts = query.metadata;
+    let film = query.film.clone();
+    let english = query.lang == "en";
+    let mut store_tried = false;
+    let mut store_found = false;
+    let result = online::query(query, key, |url| {
+        let apple = url.starts_with("https://itunes.apple.com/");
+        store_tried |= apple;
+        let payload = fetch(url)
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or(Value::Null);
+        if facts && apple && !store_found {
+            store_found = apply_options(&film, &payload, &mut info, false, true);
+        }
+        payload
+    })?;
+    let extra = Box::new(result.extra);
+    let mut success = store_found
+        || !extra.source.is_empty()
+        || !extra.credits.is_empty()
+        || !extra.episodes.is_empty();
+    enrichment::merge(&mut info, result.info);
+    if facts && !store_tried && !film.series && info.description.is_empty() {
+        if let Ok(found) = search_options(film, info.clone(), english, false, true, &mut fetch) {
+            info = found;
+            success = true;
+        }
+    }
+    if let Some(clip) = extra.clips.first() {
+        info.trailer.get_or_insert_with(|| match &clip.route {
+            Route::Stream(url) => url.clone(),
+            Route::Youtube(id) => format!("https://www.youtube.com/watch?v={id}"),
+        });
+        success = true;
+    }
+    if !success {
+        return Err("Aucun résultat certain pour ce titre.".into());
+    }
+    Ok((info, extra))
+}
+
+/// The Xtream parser only adds E<n> when the provider supplied a number.
+/// Never infer an episode number from list position, even for specials.
+pub fn enrich_episode(
+    ep: &mut dock_core::Item,
+    series: &dock_core::Item,
+    extra: &dock_core::enrichment::Extra,
+) {
+    let season = ep
+        .group
+        .rsplit_once(" · Saison ")
+        .and_then(|(_, n)| n.parse().ok());
+    let name = ep
+        .title
+        .split_once(" · ")
+        .map_or(ep.title.as_str(), |(n, _)| n);
+    let number = name
+        .strip_prefix("Épisode ")
+        .or_else(|| name.strip_prefix('E'))
+        .and_then(|v| v.parse().ok());
+    let Some(row) = season.zip(number).and_then(|key| extra.episodes.get(&key)) else {
+        return;
+    };
+    if ep.description.is_empty() {
+        ep.description.clone_from(&row.summary);
+    }
+    if (ep.logo.is_empty() || ep.logo == series.logo) && !row.image.is_empty() {
+        ep.logo.clone_from(&row.image);
+    }
+    if !ep.title.contains(" · ") && ep.title.starts_with("Épisode ") && !row.name.is_empty() {
+        ep.title.push_str(" · ");
+        ep.title.push_str(&row.name);
+    }
+}
 /// Xtream returns runtime as minutes, H:MM:SS, M:SS or a human label.
 /// Round partial minutes up, like the player's measured length.
 pub fn minutes(detail: &str) -> Option<u64> {
@@ -242,6 +332,100 @@ pub fn tags(info: &MovieInfo) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+    #[test]
+    fn public_sources_fill_only_missing_fields_and_consent_is_respected() {
+        let mut info = MovieInfo {
+            director: "Fournisseur".into(),
+            cast: "Luc Morel".into(),
+            playback_urls: vec!["https://media.invalid/film.mov".into()],
+            ..Default::default()
+        };
+        let mut request = dock_core::online::Query {
+            film: identity("La traversée (2020)", &info),
+            actors: vec!["Luc Morel".into()],
+            lang: "fr",
+            metadata: false,
+            clips: false,
+            tmdb: false,
+        };
+        assert!(lookup(request, info.clone(), "", |_| panic!("disabled")).is_err());
+        request = dock_core::online::Query {
+            film: identity("La traversée (2020)", &info),
+            actors: vec!["Luc Morel".into()],
+            lang: "fr",
+            metadata: true,
+            clips: true,
+            tmdb: false,
+        };
+        let portrait = "https://static.tvmaze.com/uploads/person.jpg";
+        let (found, extra) = lookup(request, info.clone(), "", |url| {
+            assert!(!url.contains("media.invalid") && !url.contains("api_key"));
+            let data = if url.contains("api.tvmaze.com/search/people") {
+                json!([{"person":{"name":"Luc Morel","image":{"medium":portrait}}}])
+            } else if url.contains("itunes.apple.com") {
+                json!({"results":[row("https://video.apple.com/preview.m4v",2020)]})
+            } else {
+                Value::Null
+            };
+            Ok(data.to_string().into_bytes())
+        })
+        .unwrap();
+        assert_eq!(found.director, info.director);
+        assert_eq!(found.playback_urls, info.playback_urls);
+        assert_eq!(found.description, "Une traversée.");
+        assert_eq!(
+            found.trailer.as_deref(),
+            Some("https://video.apple.com/preview.m4v")
+        );
+        assert_eq!(extra.credits["Luc Morel"], portrait);
+        info.trailer = Some("https://example.invalid/preview.mp4".into());
+        let request = dock_core::online::Query {
+            film: identity("La traversée (2020)", &info),
+            actors: vec![],
+            lang: "fr",
+            metadata: false,
+            clips: true,
+            tmdb: false,
+        };
+        assert!(lookup(request, info, "", |_| panic!("provider wins")).is_err());
+    }
+    #[test]
+    fn episode_facts_require_an_explicit_season_and_number() {
+        use dock_core::{enrichment, Item};
+        let series = Item {
+            logo: "cover".into(),
+            ..Default::default()
+        };
+        let mut ep = Item {
+            group: "Le port · Saison 2".into(),
+            title: "Épisode 12".into(),
+            logo: series.logo.clone(),
+            ..Default::default()
+        };
+        let mut extra = enrichment::Extra::default();
+        extra.episodes.insert(
+            (2, 12),
+            enrichment::Episode {
+                name: "Le bateau".into(),
+                image: "still".into(),
+                summary: "Au large".into(),
+            },
+        );
+        let mut other = Item {
+            group: ep.group.clone(),
+            title: "Le port".into(),
+            ..Default::default()
+        };
+        enrich_episode(&mut other, &series, &extra);
+        assert!(other.description.is_empty());
+        enrich_episode(&mut ep, &series, &extra);
+        assert_eq!(ep.title, "Épisode 12 · Le bateau");
+        assert_eq!(ep.description, "Au large");
+        assert_eq!(ep.logo, "still");
+        ep.description = "Synopsis du fournisseur".into();
+        enrich_episode(&mut ep, &series, &extra);
+        assert_eq!(ep.description, "Synopsis du fournisseur");
+    }
     fn row(url: &str, year: u16) -> Value {
         json!({"kind":"feature-movie","trackName":"La traversée","releaseDate":format!("{year}-09-10T00:00:00Z"),"previewUrl":url,"artistName":"A. Morel","longDescription":"Une traversée.","primaryGenreName":"Drame"})
     }

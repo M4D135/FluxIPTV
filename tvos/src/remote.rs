@@ -295,6 +295,7 @@ pub extern "C" fn search(_: Obj, _: Obj, f: Obj) {
             match tv.desk.screen {
                 Panel::Browse => tv.select(30),
                 Panel::Groups => tv.select(361),
+                Panel::Guide => tv.select(1001),
                 _ => {}
             }
         }

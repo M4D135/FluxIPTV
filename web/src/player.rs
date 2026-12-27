@@ -1064,23 +1064,18 @@ impl Playback {
         } else {
             "Lecture"
         };
-        text(
-            "play-state",
-            &format!(
-                "{} · {}{}",
-                tr(state),
-                if live && lag > 2. {
-                    format!("−{}", elapsed(lag))
-                } else {
-                    elapsed(pos)
-                },
-                if !live && v.duration().is_finite() {
-                    format!(" / {}", elapsed(v.duration()))
-                } else {
-                    String::new()
-                }
-            ),
-        );
+        // A running or paused film already has its clock, duration and state in
+        // the tray. Keep the overlay for the live buffer and actionable notices.
+        if !live && matches!(state, "Lecture" | "Pause") {
+            text("play-state", "");
+        } else {
+            let time = if live && lag > 2. {
+                format!("−{}", elapsed(lag))
+            } else {
+                elapsed(pos)
+            };
+            text("play-state", &format!("{} · {time}", tr(state)));
+        }
         text(
             "stats",
             &format!(
@@ -1490,6 +1485,9 @@ impl App {
             .into_iter()
             .filter(|&i| {
                 query.is_empty()
+                    || self.list.items[i]
+                        .channel_number
+                        .is_some_and(|n| n.to_string() == query)
                     || fold(&format!(
                         "{} {}",
                         self.title(i),
@@ -1530,7 +1528,11 @@ impl App {
             button(&nav, "channel-after", "Suivante");
         }
         for &i in channels.iter().skip(current * SIZE).take(SIZE) {
-            let b = button(&root, &format!("channel-{i}"), self.title(i));
+            let title = self.title(i);
+            let label = self.list.items[i]
+                .channel_number
+                .map_or_else(|| title.to_owned(), |n| format!("{n} · {title}"));
+            let b = button(&root, &format!("channel-{i}"), &label);
             pressed(&b.id(), self.selected == Some(i))
         }
     }

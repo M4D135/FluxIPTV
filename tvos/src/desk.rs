@@ -6,6 +6,7 @@ pub enum Panel {
     Home,
     Browse,
     Groups,
+    Sort,
     Facets,
     Detail,
     Case,
@@ -200,6 +201,9 @@ impl Tv {
         if self.pending.take().is_some() {
             self.draw(self.desk.last_tag);
             return;
+        }
+        if self.desk.screen == Panel::Guide {
+            self.restore_guide_origin();
         }
         let d = &mut self.desk;
         if d.screen == Panel::Connect && !d.stack.is_empty() {
@@ -409,7 +413,8 @@ impl Tv {
         }
     }
     pub fn guide_request(&mut self) {
-        if !self.schedule().is_empty() {
+        self.desk.last_tag = self.focused_tag;
+        if self.fresh_guide() || self.guide.resting(now()) {
             self.open_guide();
             return;
         }
@@ -426,10 +431,10 @@ impl Tv {
         task(move || {
             if !custom {
                 if let Some(src @ Source::Xtream { .. }) = source {
-                    if let Ok(rows) = dock_core::channel_programmes(&src, &item) {
-                        if !rows.is_empty() {
-                            return Reply::Channel(rows);
-                        }
+                    match dock_core::channel_programmes(&src, &item) {
+                        Ok(rows) if !rows.is_empty() => return Reply::Channel(rows),
+                        Err(error) if epg::asks_to_wait(&error) => return Reply::Guide(Err(error)),
+                        _ => {}
                     }
                 }
             }
@@ -439,22 +444,14 @@ impl Tv {
             )
         })
     }
-    pub fn seek_guide(&mut self, day: isize) {
-        let rows = self.schedule();
-        let clock = if day == 0 {
-            now()
-        } else {
-            day_offset(rows.get(self.program).map_or(now(), |p| p.start), day)
-        };
-        let idx = rows.partition_point(|p| p.start <= clock).saturating_sub(1);
-        self.program = idx;
-        self.desk.extra_page = idx / PAGE;
-        self.draw(100 + (idx % PAGE) as isize)
-    }
     pub fn setup_guide(&mut self) {
+        let selected = self.desk.page * self.slots()
+            + self.desk.remembered_tag.saturating_sub(100).max(0) as usize;
         let first = self
             .matches
-            .iter()
+            .get(selected)
+            .into_iter()
+            .chain(self.matches.iter())
             .copied()
             .chain(0..self.catalog.items.len())
             .find(|&i| {

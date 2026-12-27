@@ -24,6 +24,7 @@ impl Channels {
                 let it = cat.items.get(id)?;
                 (wanted.is_none_or(|name| name == &it.group)
                     && (needle.is_empty()
+                        || shown_number(it, pos).to_string() == needle
                         || it.title.to_lowercase().contains(&needle)
                         || it.group.to_lowercase().contains(&needle)))
                 .then_some(pos)
@@ -290,7 +291,7 @@ pub fn channels(
                     let number = p.text(
                         right,
                         Align2::RIGHT_CENTER,
-                        (pos + 1).to_string(),
+                        shown_number(it, pos).to_string(),
                         chrome::bold(18. * k),
                         Color::WHITE.gamma_multiply(if focused { 0.9 } else { 0.68 }),
                     );
@@ -681,7 +682,7 @@ fn language_names_keep_the_original_title() {
 pub fn title_line(s: &Session, info: Option<&MovieInfo>, channel: usize) -> String {
     let it = &s.item;
     if s.live() {
-        let n = format!("N° {}", channel + 1);
+        let n = format!("N° {}", shown_number(&s.item, channel));
         return if it.group.is_empty() {
             n
         } else {
@@ -841,17 +842,14 @@ pub fn programmes(
     desk: &mut desk::Desk,
     cat: &Catalog,
     guide: Option<&Guide>,
-    fallback: &[Programme],
-) -> Option<usize> {
-    let all = desk.flyout == 91;
+    epg: &mut epg::Schedules,
+    source: Option<&Source>,
+) {
     let en = desk.home.english;
-    let mut launch = None;
     let now = now() as i64;
     let width = (ctx.screen_rect().width() * 0.8).min(980.);
     let height = ctx.screen_rect().height() * 0.62;
-    let title = if all {
-        "Guide TV"
-    } else if en {
+    let title = if en {
         "Channel schedule"
     } else {
         "Programmes de la chaîne"
@@ -868,44 +866,13 @@ pub fn programmes(
             } else {
                 "Aucun programme disponible"
             };
-            if all {
-                egui::ScrollArea::vertical().max_height(height).show_rows(
-                    ui,
-                    46.,
-                    desk.playing_group.len(),
-                    |ui, range| {
-                        for pos in range {
-                            let i = desk.playing_group[pos];
-                            let it = &cat.items[i];
-                            let line = guide
-                                .and_then(|g| g.current(it, now))
-                                .map(|p| format!("{}  ·  {}", stamp(p.start), p.title))
-                                .unwrap_or_else(|| unavailable.to_string());
-                            let label = format!("{}   {}    ·    {line}", pos + 1, it.title);
-                            if ui
-                                .add_sized(
-                                    [width, 46.],
-                                    egui::Button::new(label)
-                                        .selected(pos == desk.zap_cursor)
-                                        .truncate(),
-                                )
-                                .clicked()
-                            {
-                                launch = Some(i);
-                                desk.flyout = 0;
-                            }
-                        }
-                    },
-                );
-            } else if let Some(item) = desk
+            if let Some(item) = desk
                 .playing_group
                 .get(desk.zap_cursor)
                 .and_then(|i| cat.items.get(*i))
             {
-                let schedule = guide
-                    .map(|g| g.schedule(item))
-                    .filter(|rows| !rows.is_empty())
-                    .unwrap_or(fallback);
+                epg.request(ctx, source, guide, item);
+                let schedule = epg.rows(guide, item);
                 let upcoming = &schedule[schedule.partition_point(|p| p.end <= now)..];
                 if upcoming.is_empty() {
                     ui.label(unavailable);
@@ -931,7 +898,6 @@ pub fn programmes(
                 desk.flyout = 0;
             }
         });
-    launch
 }
 
 #[cfg(test)]
@@ -1074,6 +1040,95 @@ fn channel_drawer_filters_only_on_request_and_accepts_enter() {
     }
     assert_eq!(titles.len(), 10);
     assert_eq!(frame(0, Some(Key::Enter)).0, Some(1));
+}
+
+fn shown_number(it: &Item, pos: usize) -> usize {
+    it.channel_number.map_or(pos + 1, |n| n as usize)
+}
+
+#[derive(Default)]
+pub struct Dial {
+    digits: String,
+    deadline: Option<Instant>,
+}
+
+impl Dial {
+    // Resolve only within the playing, already permission-filtered list.
+    // Prefer a real provider number to a positional fallback with the same label.
+    fn resolve(&mut self, group: &[usize], cat: &Catalog) -> Option<usize> {
+        self.deadline = None;
+        let number = std::mem::take(&mut self.digits).parse::<u32>().ok()?;
+        group
+            .iter()
+            .copied()
+            .find(|&i| {
+                cat.items
+                    .get(i)
+                    .is_some_and(|it| it.channel_number == Some(number))
+            })
+            .or_else(|| {
+                let &id = group.get(number.checked_sub(1)? as usize)?;
+                cat.items.get(id)?.channel_number.is_none().then_some(id)
+            })
+    }
+
+    pub fn input(&mut self, ctx: &Context, group: &[usize], cat: &Catalog) -> Option<usize> {
+        let now = Instant::now();
+        ctx.input_mut(|input| {
+            for event in &input.events {
+                if let egui::Event::Key {
+                    key,
+                    pressed: true,
+                    repeat: false,
+                    modifiers,
+                    ..
+                } = event
+                {
+                    if modifiers.command || modifiers.alt || modifiers.ctrl {
+                        continue;
+                    }
+                    if let Some(ch) = key
+                        .name()
+                        .chars()
+                        .next()
+                        .filter(|c| c.is_ascii_digit() && key.name().len() == 1)
+                    {
+                        if self.digits.len() == 5 {
+                            self.digits.clear();
+                        }
+                        self.digits.push(ch);
+                        self.deadline = Some(now + Duration::from_millis(1200));
+                    }
+                }
+            }
+            if self.deadline.is_some() {
+                if input.consume_key(egui::Modifiers::NONE, Key::Escape) {
+                    *self = Self::default();
+                } else if input.consume_key(egui::Modifiers::NONE, Key::Enter) {
+                    self.deadline = Some(now);
+                } else if input.consume_key(egui::Modifiers::NONE, Key::Backspace) {
+                    self.digits.pop();
+                    if self.digits.is_empty() {
+                        self.deadline = None;
+                    }
+                }
+            }
+        });
+        let until = self.deadline?;
+        if now >= until {
+            return self.resolve(group, cat);
+        }
+        ctx.request_repaint_after(until - now);
+        egui::Area::new(egui::Id::new("live-channel-number"))
+            .anchor(Align2::RIGHT_TOP, vec2(-32., 30.))
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                egui::Frame::popup(ui.style()).show(ui, |ui| {
+                    ui.label(RichText::new(&self.digits).size(32.).monospace().strong());
+                });
+            });
+        None
+    }
 }
 
 #[cfg(test)]

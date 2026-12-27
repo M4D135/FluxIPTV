@@ -15,7 +15,27 @@ pub fn english(choice: u8) -> bool {
 pub fn translate(text: &str) -> &str {
     static TABLE: OnceLock<std::collections::HashMap<String, String>> = OnceLock::new();
     let t = TABLE.get_or_init(|| {
-        serde_json::from_str(include_str!("../../web/assets/en.json")).unwrap_or_default()
+        let mut table: std::collections::HashMap<String,String> = serde_json::from_str(include_str!("../../web/assets/en.json")).unwrap_or_default();
+        for (original,translation) in [
+            ("La recherche à la demande transmet le titre, son année et ses identifiants publics à Wikidata, Wikipédia, TMDB si configuré, KinoCheck, iTunes ou Internet Archive. TVmaze reçoit le titre de la série ou le nom des acteurs. Les résultats complètent les données du fournisseur.","On request, we send the title, year and public identifiers to Wikidata, Wikipedia, TMDB if configured, KinoCheck, iTunes or Internet Archive. TVmaze receives the series title or cast names. Results fill gaps in your provider’s information."),
+            ("Facultative, enregistrée sur cet appareil.","Optional, saved on this device."),
+            ("Chaîne introuvable dans cette liste.","Channel not found in this list."),
+            ("Ce programme n’a pas encore commencé.","This programme hasn’t started yet."),
+            ("Guide TV et replay","TV guide and replay"),
+            ("Guide TV","TV guide"),
+            ("Programme à venir","Upcoming programme"),
+            ("Replay indisponible","Replay unavailable"),
+            ("Terminé","Ended"),("À venir","Upcoming"),
+            ("OK　Regarder le direct","OK　Watch live"),("OK　Voir le replay","OK　Watch replay"),
+            ("chaîne","channel"),("chaînes","channels"),("film","movie"),("films","movies"),("série","series"),("séries","series"),("titre","title"),("titres","titles"),
+            ("Derniers ajouts","Recently added"),("Les mieux notés","Top rated"),
+            ("Année","Year"),("À suivre","Up next"),
+            ("Rechercher la bande-annonce et la fiche","Find trailer and information"),
+            ("Rechercher la bande-annonce","Find trailer"),("Rechercher la fiche","Find information"),
+        ]{
+            table.entry(original.into()).or_insert_with(||translation.into());
+        }
+        table
     });
     t.get(text).map(String::as_str).unwrap_or(text)
 }

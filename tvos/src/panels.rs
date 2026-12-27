@@ -268,6 +268,21 @@ impl Tv {
     pub fn collection_page(&mut self) {
         let c = self.canvas;
         match self.desk.screen {
+            Panel::Sort => {
+                let mut y = 210.;
+                for order in CatalogOrder::ALL {
+                    if order.available(&self.catalog, &self.matches) {
+                        self.card(
+                            rect(490., y, 940., 78.),
+                            order.title(),
+                            340 + order as isize,
+                            self.library.settings.ordering() == order,
+                        );
+                        y += 100.;
+                    }
+                }
+                return;
+            }
             Panel::Groups => {
                 self.input(
                     0,

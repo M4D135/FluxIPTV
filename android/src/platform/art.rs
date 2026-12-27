@@ -120,7 +120,8 @@ fn fetch(client: &network::Http, env: &mut JNIEnv, url: &str) -> Option<String> 
 }
 impl App {
     pub(super) fn artwork(&mut self, env: &mut JNIEnv) -> Result<()> {
-        if self.play.is_some()
+        if self.grid.is_some()
+            || self.play.is_some()
             || self.waiting.is_some()
             || self.entry.is_some()
             || self.view.web.is_none()
@@ -179,6 +180,24 @@ impl App {
             Some((Page::Item, _)) => {
                 if let Some(it) = b.effective(&self.house.current, &self.scope) {
                     consider(it);
+                    if let Some(details) = b.extra_for(it, &self.house.current) {
+                        let mut add = |name: String, url: &str| {
+                            if !url.is_empty() {
+                                consider(&Item {
+                                    id: name,
+                                    logo: url.into(),
+                                    ..Default::default()
+                                })
+                            }
+                        };
+                        if it.logo.is_empty() {
+                            add(format!("poster:{}", it.id), &details.art)
+                        }
+                        add(format!("back:{}", it.id), &details.backdrop);
+                        for (actor, url) in details.credits.iter().take(10) {
+                            add(format!("cast:{}:{actor}", it.id), url);
+                        }
+                    }
                 }
             }
             _ => {}

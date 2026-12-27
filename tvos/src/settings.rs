@@ -52,7 +52,10 @@ impl Tv {
                 ),
                 (
                     62,
-                    format!("Image vive VLC   ·   {}", state(self.library.data.enhance)),
+                    format!(
+                        "Améliorer l’image   ·   {}",
+                        state(self.library.data.enhance)
+                    ),
                 ),
                 (210, format!("Saut de lecture   ·   {} s", s.skip)),
                 (
@@ -549,7 +552,7 @@ impl Tv {
                 1,
             );
         }
-        let info = format!("Dock IPTV {} · build 9", env!("CARGO_PKG_VERSION"));
+        let info = format!("Dock IPTV {} · build 10", env!("CARGO_PKG_VERSION"));
         label(
             c,
             rect(left + 26., top + height - 44., 282., 32.),
@@ -879,7 +882,7 @@ impl Tv {
                     1,
                 );
                 center(line);
-                v!(line,"setText:",Obj=>string(&format!("{}{}",title,if selected{"  ✓"}else{""})));
+                v!(line,"setText:",Obj=>string(&format!("{}{}",language::caption(title),if selected{"  ✓"}else{""})));
                 dx += width + 9.;
             }
             let y = y + 213.;
@@ -979,10 +982,7 @@ impl Tv {
                 ),
                 (
                     207,
-                    format!(
-                        "Délai de l’aperçu     ·     {} s",
-                        [1, 2, 4, 8][s.preview_delay % 4]
-                    ),
+                    format!("Délai de l’aperçu     ·     {} s", s.preview_seconds()),
                 ),
                 (240, "Marges du téléviseur".into()),
                 (239, "Espacement des vignettes".into()),
@@ -1032,7 +1032,7 @@ impl Tv {
                 (
                     62,
                     format!(
-                        "Image vive VLC     ·     {}",
+                        "Améliorer l’image     ·     {}",
                         state(self.library.data.enhance)
                     ),
                 ),

@@ -107,7 +107,7 @@ pub(super) fn cards(
             if selected.is_some_and(|n| n >= 4) {
                 out.clear();
             }
-            out.push_str("<section class='prefs-card'><h2>Fiches</h2><p>Dans les fiches de films, choisir les informations à rechercher sur Apple.</p><hr>");
+            out.push_str("<section class='prefs-card'><h2>Fiches</h2><p>La recherche à la demande transmet le titre, son année et ses identifiants publics à Wikidata, Wikipédia, TMDB si configuré, KinoCheck, iTunes ou Internet Archive. TVmaze reçoit le titre de la série ou le nom des acteurs. Les résultats complètent les données du fournisseur.</p><hr>");
             out.push_str(&checkbox(
                 "Chercher les bandes-annonces en ligne",
                 s.trailers,
@@ -118,6 +118,7 @@ pub(super) fn cards(
                 s.film_facts,
                 5,
             ));
+            let _=write!(out,"<button class='source-row {}'>{}Clé TMDB</button><p>Facultative, enregistrée sur cet appareil.</p>",focus(6),icon("lock"));
             out.push_str("</section>");
         }
         "Graphismes" => {
@@ -140,6 +141,59 @@ pub(super) fn cards(
             out.push_str("</section><section class='prefs-card'><h2>Aperçu des chaînes TV</h2><p>La chaîne sélectionnée s’anime dans son écran après un délai.</p><hr>");
             out.push_str(&checkbox("Aperçu TV automatique", s.preview_delay != 0, 3));
             out.push_str("</section>");
+        }
+        "Vidéo" => {
+            out.push_str("<section class='prefs-card'><h2>Lecture et décodage</h2><p>Choisissez les déplacements et la reprise dans la vidéo.</p><hr>");
+            out.push_str(&choice(
+                "Saut avant / arrière",
+                &["5 s", "10 s", "15 s", "30 s", "60 s", "120 s"],
+                [5, 10, 15, 30, 60, 120]
+                    .iter()
+                    .position(|&n| n == s.skip)
+                    .unwrap_or(2),
+                0,
+            ));
+            out.push_str(&choice(
+                "Tampon du direct",
+                &["15 min", "Illimité"],
+                s.unlimited_live as usize,
+                1,
+            ));
+            out.push_str("<p class='secondary-text'>La durée disponible dépend du flux et de l’espace disponible sur l’appareil.</p>");
+            out.push_str(&checkbox(
+                "Proposer de reprendre les films et les épisodes",
+                s.offer_resume,
+                2,
+            ));
+            out.push_str(&checkbox("Enchaîner les épisodes", s.autoplay, 3));
+            out.push_str(&choice(
+                "Lecture automatique",
+                &["Activée", "Attendre Lecture"],
+                (!s.start_playing) as usize,
+                4,
+            ));
+            out.push_str("</section>");
+        }
+        "Audio et sous-titres" => {
+            let _=write!(out,"<span class='captioned-key'><button class='sign-key'>{}</button><span class='key-caption'>Préférences de pistes du profil</span></span>",icon("audio"));
+            out.push_str(&choice(
+                "Son à l’ouverture (VLC)",
+                &["Activé", "Muet"],
+                s.muted as usize,
+                0,
+            ));
+            out.push_str(&choice(
+                "Sous-titres disponibles",
+                &["Masqués", "Affichés"],
+                (s.sub_mode != "off") as usize,
+                3,
+            ));
+            out.push_str(&checkbox(
+                "Son numérique vers l’ampli (passthrough)",
+                s.spdif,
+                4,
+            ));
+            out.push_str("<p class='secondary-text'>Pour un ampli ou une barre de son en HDMI qui décode le Dolby et le DTS. S’applique au prochain démarrage de Dock IPTV. À couper si le son disparaît.</p>");
         }
         "Réseau" => {
             out.push_str("<section class='prefs-card'><h2>Profils réseau</h2><p>Durée accordée à chaque tentative de lecture.</p><hr>");

@@ -324,7 +324,7 @@ impl Tv {
                         .join(" · ")
                 })
                 .unwrap_or_else(|| "Tous les pays".into());
-            self.line_choice(
+            let menu = self.line_choice(
                 rect(left, y, 304., 47.),
                 &name,
                 33,
@@ -332,6 +332,14 @@ impl Tv {
                 TEAL,
                 code.is_some(),
             );
+            if self.desk.facet.is_none() {
+                image(
+                    menu,
+                    rect(272., 13., 17., 20.),
+                    symbol("chevron.up.chevron.down", TEAL),
+                    true,
+                );
+            }
             y += 59.;
         }
         let title = if tab == 1 {
@@ -515,7 +523,7 @@ impl Tv {
         let x = g.x;
         let width = g.right - x;
         let spread = self.library.settings.spacing % 3;
-        let gap = [4., 8., 15.][spread];
+        let gap = if g.live { [2., 4., 10.] } else { [4., 8., 15.] }[spread];
         let demo = self.source_id == "demo";
         let search = self.desk.tab == 0;
         if !g.live {
@@ -615,7 +623,7 @@ impl Tv {
         let top = g.top
             + if g.live {
                 if self.library.settings.edge % 5 == 4 {
-                    99.
+                    98.
                 } else {
                     112.
                 }
@@ -632,10 +640,10 @@ impl Tv {
         let has_next = (self.desk.page + 1) * slots < self.matches.len();
         let paging = self.desk.page > 0 || has_next;
         let pitch = (height - if paging && !g.live { 57. } else { 0. }) / g.rows as f64;
-        let w = (width - if g.live { 22. } else { 15. } - gap * (g.columns - 1) as f64)
+        let w = (width - if g.live { 28. } else { 15. } - gap * (g.columns - 1) as f64)
             / g.columns as f64;
         let h = if g.live {
-            (pitch - 55.).min(w * 9. / 16.)
+            (pitch - 63.).min(w * 9. / 16.)
         } else {
             (w * 1.50).min(pitch - 7.)
         };
@@ -671,40 +679,99 @@ impl Tv {
             let item = self.catalog.items[id].clone();
             let b = self.hit(
                 rect(
-                    x + if g.live { 12. } else { 8. } + col as f64 * (w + gap),
+                    x + if g.live { 15. } else { 8. } + col as f64 * (w + gap),
                     top + row as f64 * pitch,
                     w,
-                    h + if g.live { 50. } else { 0. },
+                    h + if g.live { 44.75 } else { 0. },
                 ),
                 100 + n as isize,
                 &item.title,
             );
             tile(b, &item, rect(0., 0., w, h), &mut self.art);
+            let key = &self.index.keys[id];
+            let favorite = self.library.data.favorites.contains(key);
             if g.live {
-                let number = (first + n + 1).to_string();
-                panel(b, rect(6., 6., 32., 23.), 0, 0.6, 12.);
-                center(lines(b, rect(7., 6., 30., 23.), &number, 13., 0.3, INK, 1));
-                lines(
-                    b,
-                    rect(12., h + 3., w - 24., 23.),
-                    &item.title,
-                    17.,
-                    0.34,
+                // CALayer paints its border inward. Keep all of the caption visible.
+                let halo = panel(b, rect(-5., -5., w + 10., h + 54.75), 0, 0., 22.);
+                v!(halo,"setTag:",isize=>-121);
+                v!(halo,"setUserInteractionEnabled:",bool=>false);
+                let number = item
+                    .channel_number
+                    .map_or(first + n + 1, |v| v as usize)
+                    .to_string();
+                let mut caption = number.clone();
+                let mut offset = 7. + number.len() as f64 * 8.;
+                let days = item.catchup.as_ref().map(|c| c.days).filter(|v| *v > 0);
+                let mut badge_width = offset + 7. + if favorite { 16. } else { 0. };
+                if let Some(days) = days {
+                    badge_width += 34. + (days.to_string().len() - 1) as f64 * 8.;
+                }
+                let badge = panel(b, rect(8., 8., badge_width, 23.), 0, 0.55, 11.5);
+                let digits = lines(
+                    badge,
+                    rect(7., 0., offset - 6., 23.),
+                    &number,
+                    13.,
+                    0.23,
                     INK,
                     1,
                 );
+                v!(digits,"setFont:",Obj=>o!(class("UIFont"),"monospacedDigitSystemFontOfSize:weight:",f64=>13.,f64=>0.23));
+                if favorite {
+                    image(
+                        badge,
+                        rect(offset + 5., 6., 11., 11.),
+                        symbol("star.fill", GOLD),
+                        true,
+                    );
+                    offset += 16.;
+                    caption.push_str(if language::english() {
+                        ", favorite"
+                    } else {
+                        ", favori"
+                    });
+                }
+                if let Some(days) = days {
+                    image(
+                        badge,
+                        rect(offset + 5., 5., 12., 12.),
+                        symbol("clock.arrow.circlepath", INK),
+                        true,
+                    );
+                    let suffix = if language::english() { "d" } else { "j" };
+                    lines(
+                        badge,
+                        rect(offset + 20., 0., badge_width - offset - 24., 23.),
+                        &format!("{days} {suffix}"),
+                        12.,
+                        0.14,
+                        INK,
+                        1,
+                    );
+                    caption.push_str(&format!(", replay {days} {suffix}"));
+                }
+                v!(b,"setAccessibilityLabel:",Obj=>string(&format!("{caption}, {}, {}",item.title,item.group)));
+                let inset = w * 0.04 + 6.;
                 lines(
                     b,
-                    rect(12., h + 26., w - 24., 20.),
+                    rect(inset, h + 5., w - 2. * inset, 21.25),
+                    &item.title,
+                    17.,
+                    0.23,
+                    0xe0e0e0,
+                    1,
+                );
+                lines(
+                    b,
+                    rect(inset, h + 27.25, w - 2. * inset, 17.5),
                     &item.group,
                     14.,
-                    0.08,
-                    0xb2b1be,
+                    0.,
+                    0x9b989b,
                     1,
                 );
             }
-            let key = &self.index.keys[id];
-            if self.library.data.favorites.contains(key) {
+            if favorite && !g.live {
                 image(
                     b,
                     rect(w - 36., 8., 26., 26.),
@@ -796,7 +863,7 @@ impl Tv {
             let mut x = r.x + size.x.clamp(0., r.w) + if size.x > 0. { 14. } else { 0. };
             v!(score,"setHidden:",bool=>!has);
             if let Some(rating) = rating {
-                v!(score,"setText:",Obj=>string(&format!("Note {rating}")));
+                v!(score,"setText:",Obj=>ui(&format!("Note {rating}")));
                 v!(score,"setFrame:",Rect=>rect(x,r.y,105.,34.));
                 x += 119.;
             }

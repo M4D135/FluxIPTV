@@ -1,0 +1,103 @@
+use super::*;
+use crate::epg::grid::{cells, Focus, Grid};
+impl UI<'_> {
+    pub(super) fn timeline(&self, grid: &Grid, label: fn(i64) -> (String, String)) -> String {
+        let Some((guide, now)) = self.guide else {
+            return self.catalog();
+        };
+        let mut html = if self.browser.filter == 1 {
+            format!(
+                "<div class='guide-underlay' aria-hidden='true'>{}</div>",
+                self.catalog()
+            )
+        } else {
+            String::new()
+        };
+        html.push_str(
+            "<div class='guide-dimmer'></div><dialog open class='sheet desktop-guide' aria-label='",
+        );
+        let title = self.t("Guide TV");
+        let _ = write!(html, "{title}'><header>");
+        let focus = |v| if v == grid.focus { "tv-focus" } else { "" };
+        for (n, (name, glyph)) in [
+            ("Retour", "back"),
+            ("Heure précédente", "back"),
+            ("Maintenant", "clock"),
+            ("Heure suivante", "next"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let _ = write!(
+                html,
+                "<button class='sign-key {1}' data-sign='{glyph}' aria-label='{0}' title='{0}'>{2}</button>",
+                self.t(name),focus(Focus::Header(n)),icon(glyph)
+            );
+            if n == 0 {
+                let _ = write!(html, "<h2>{title}</h2>");
+            }
+        }
+        html.push_str("</header><div class='guide-days'>");
+        for (i, &day) in grid.days.iter().take(7).enumerate() {
+            let date = label(day).0;
+            let name = match i {
+                0 => self.t("Aujourd’hui"),
+                1 => self.t("Demain"),
+                _ => date.split_whitespace().next().unwrap_or(&date),
+            };
+            let _ = write!(
+                html,
+                "<button class='{}' aria-pressed='{}'>{}</button>",
+                focus(Focus::Day(i)),
+                i == grid.day(),
+                escape(name)
+            );
+        }
+        let _ = write!(
+            html,
+            "</div><div class='guide-hours'><strong>{}</strong>",
+            self.t("Chaînes")
+        );
+        for step in 0..4 {
+            let _ = write!(html, "<span>{}</span>", label(grid.start + step * 1800).1);
+        }
+        html.push_str("</div><div class='guide-rows'>");
+        for slot in grid.first()..grid.last() {
+            let Some(it) = grid.item(self.browser, slot) else {
+                continue;
+            };
+            let row_focus = |i| {
+                if slot == grid.slot {
+                    focus(Focus::Row(i))
+                } else {
+                    ""
+                }
+            };
+            let _=write!(html,"<div class='guide-row'><button class='{}' aria-current='{}'>{}</button><div class='guide-track'>",row_focus(0),grid.channels[slot]==self.browser.selected,self.title(it));
+            let list = guide.rows(it, now, false);
+            let mut shown = false;
+            for (i, c) in cells(list.unwrap_or_default(), grid.start).enumerate() {
+                shown = true;
+                let time = label(c.row.start).1;
+                let name = escape(&c.row.title);
+                let live = if c.row.start <= now && now < c.row.end {
+                    "on-air"
+                } else {
+                    ""
+                };
+                let _=write!(html,"<button class='{live} {}' style='left:{:.4}%;width:{:.4}%' title='{time} · {name}'><small>{time}</small><span>{name}</span></button>",row_focus(i+1),c.left,c.width);
+            }
+            if !shown {
+                let msg = if list.is_none() && !grid.failed.contains(&slot) {
+                    "Chargement…"
+                } else {
+                    "Programme non communiqué"
+                };
+                let _ = write!(html, "<span>{}</span>", self.t(msg));
+            }
+            html.push_str("</div></div>");
+        }
+        let _=write!(html,"</div><footer><button class='sign-key {0}' {1} data-sign='back' aria-label='{3}' title='{3}'>{2}</button><span>{4} – {5} / {6}</span><button class='sign-key {7}' {8} data-sign='next' aria-label='{10}' title='{10}'>{9}</button></footer></dialog>",focus(Focus::Footer(false)),if grid.first()==0{"disabled"}else{""},icon("back"),self.t("Précédente"),grid.first()+1,grid.last(),grid.channels.len(),focus(Focus::Footer(true)),if grid.last()==grid.channels.len(){"disabled"}else{""},icon("next"),self.t("Suivante"));
+        html
+    }
+}

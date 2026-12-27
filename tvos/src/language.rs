@@ -52,26 +52,71 @@ pub fn text(s: &str) -> &str {
         s
     }
 }
-pub fn caption(s: &str) -> Cow<'_, str> {
-    if !english() {
-        return Cow::Borrowed(s);
-    }
+fn translated(s: &str) -> Cow<'_, str> {
     if let Some(t) = dictionary().get(s) {
         return Cow::Borrowed(t);
     }
-    if !s.contains('·') || s.len() > 350 {
+    if s.len() > 350 {
         return Cow::Borrowed(s);
     }
-    Cow::Owned(
-        s.split('·')
-            .map(|v| v.replacen(v.trim(), text(v.trim()), 1))
-            .collect::<Vec<_>>()
-            .join("·"),
-    )
+    if s.contains('·') {
+        return Cow::Owned(
+            s.split('·')
+                .map(|part| {
+                    let word = part.trim();
+                    part.replacen(word, &translated(word), 1)
+                })
+                .collect::<Vec<_>>()
+                .join("·"),
+        );
+    }
+    if let Some((count, noun)) = s.split_once(' ') {
+        if let (Ok(n), Some(translation)) = (count.parse::<u32>(), dictionary().get(noun)) {
+            let unit = match (n, noun) {
+                (1, "films") => "movie",
+                (1, "chaînes") => "channel",
+                (1, "épisodes") => "episode",
+                (1, "éléments") => "item",
+                _ => translation.as_str(),
+            };
+            return Cow::Owned(format!("{count} {unit}"));
+        }
+    }
+    for (fr, en) in [
+        ("Reprendre à ", "Resume at "),
+        ("Réalisation    ", "Directed by    "),
+        ("Réalisation : ", "Directed by "),
+        ("Avec ", "With "),
+        ("Note ", "Rating "),
+    ] {
+        if let Some(value) = s.strip_prefix(fr) {
+            return Cow::Owned(format!("{en}{value}"));
+        }
+    }
+    Cow::Borrowed(s)
+}
+pub fn caption(s: &str) -> Cow<'_, str> {
+    if english() {
+        translated(s)
+    } else {
+        Cow::Borrowed(s)
+    }
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn programme_controls_and_dynamic_counts() {
+        assert_eq!(
+            translated("Guide TV  ·  17 chaînes  ·  1 films"),
+            "TV Guide  ·  17 channels  ·  1 movie"
+        );
+        assert_eq!(translated("Jour précédent"), "Previous day");
+        assert_eq!(translated("Reprendre à 1:15:17"), "Resume at 1:15:17");
+        assert_eq!(translated("Rechercher un programme"), "Search programs");
+        assert_eq!(translated("Réalisation    Denis"), "Directed by    Denis");
+        assert_eq!(translated("Améliorer l’image"), "Enhance picture");
+    }
     #[test]
     fn native_language_preference_and_common_apple_catalogue() {
         let fr = vec!["it-IT".into(), "fr_CA".into(), "en-US".into()];

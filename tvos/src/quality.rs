@@ -15,6 +15,26 @@ impl Profile {
     }
 }
 
+/// Same limits as StreamPolicy.enhancementScale. Keep the output even for
+/// 4:2:0 and retain the original aspect ratio to the nearest pixel.
+pub fn enhanced_size(width: f64, height: f64, fps: f64, hd: bool) -> Option<(u32, u32)> {
+    if !((1.0..=1280.).contains(&width)
+        && (1.0..=720.).contains(&height)
+        && fps > 0.
+        && fps <= 30.1)
+    {
+        return None;
+    }
+    let (max_w, max_h) = if hd { (1280., 720.) } else { (1920., 1080.) };
+    let ratio = (max_w / width).min(max_h / height).min(2.);
+    let even = |value: f64| 2 * (value * ratio / 2.).round() as u32;
+    (ratio > 1.).then(|| (even(width), even(height)))
+}
+pub fn vlc_standard_range(codec: u32, profile: i32) -> bool {
+    let code = codec.to_le_bytes().map(|b| b.to_ascii_lowercase());
+    matches!(&code, b"h264" | b"mpgv" | b"mp4v") || (&code == b"hevc" && profile == 1)
+}
+
 #[derive(Clone, Copy)]
 struct Reading {
     clock: u64,

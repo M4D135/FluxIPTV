@@ -239,3 +239,19 @@ fn movie_edits_use_the_original_duration_tolerance() {
     assert!(!compatible_duration(7200., f64::INFINITY));
     assert!(!compatible_duration(0., 2.));
 }
+
+#[test]
+fn enhancement_is_limited_to_small_sdr_sources_and_respects_the_device() {
+    assert_eq!(enhanced_size(640., 360., 30., true), Some((1280, 720)));
+    assert_eq!(enhanced_size(1280., 720., 24., true), None);
+    assert_eq!(enhanced_size(1280., 720., 24., false), Some((1920, 1080)));
+    assert_eq!(enhanced_size(853., 480., 29.97, true), Some((1280, 720)));
+    assert_eq!(enhanced_size(640., 360., 60., false), None);
+    assert_eq!(enhanced_size(f64::NAN, 360., 24., false), None);
+    assert_eq!(enhanced_size(1920., 1080., 25., false), None);
+    let codec = |v: &[u8; 4], p| vlc_standard_range(u32::from_le_bytes(*v), p);
+    assert!(codec(b"H264", 100));
+    assert!(codec(b"hevc", 1));
+    assert!(!codec(b"hevc", 2));
+    assert!(!codec(b"vp09", 0));
+}

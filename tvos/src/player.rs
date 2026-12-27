@@ -142,6 +142,8 @@ pub struct Player {
     next_native_seek: u64,
     delay_us: isize,
     filter_guard: Option<FilterGuard>,
+    filter_pending: bool,
+    native_filter: crate::enhancement::Native,
     pub filter_suspended: bool,
     decode_guard: Option<FilterGuard>,
     pub software: bool,
@@ -379,19 +381,6 @@ impl Player {
             }
             v!(decoder, "play");
         }
-        let filter_guard = if vlc && profile.vivid {
-            let adjust = o!(decoder, "adjustFilter");
-            v!(adjust,"setEnabled:",bool=>true);
-            for (parameter, value) in [
-                (o!(adjust, "contrast"), 1.035f32),
-                (o!(adjust, "saturation"), 1.04),
-            ] {
-                v!(parameter,"setValue:",Obj=>o!(class("NSNumber"),"numberWithFloat:",f32=>value));
-            }
-            Some(FilterGuard::default())
-        } else {
-            None
-        };
         Some(Self {
             id,
             vlc,
@@ -441,7 +430,9 @@ impl Player {
             probe,
             next_native_seek: 4000,
             delay_us: profile.audio_delay_us,
-            filter_guard,
+            filter_guard: None,
+            filter_pending: profile.vivid && !live,
+            native_filter: Default::default(),
             filter_suspended: false,
             software: vlc && !settings.hardware,
             decode_guard: (vlc && settings.hardware && !live && settings.reconnect_vod)
@@ -581,6 +572,14 @@ impl Player {
                 }
             }
             let playing = self.ready && self.resume == 0. && state == 2;
+            if playing && self.filter_pending {
+                if let Some(ok) = crate::enhancement::vlc_eligible(self.decoder, self.hd) {
+                    self.filter_pending = false;
+                    if ok {
+                        self.enable_vlc(true);
+                    }
+                }
+            }
             if let Some(transport) = self.transport.as_mut() {
                 self.position = transport.update(self.position, playing, &mut self.window);
                 if playing && transport.pause_when_ready {
@@ -588,11 +587,10 @@ impl Player {
                     transport.pause_when_ready = false;
                 }
             }
-            if self
-                .filter_guard
-                .as_mut()
-                .is_some_and(|g| g.should_disable(playing, now, ms, stats.shown, stats.lost))
-            {
+            if self.filter_guard.as_mut().is_some_and(|g| {
+                crate::enhancement::hot()
+                    || g.should_disable(playing, now, ms, stats.shown, stats.lost)
+            }) {
                 v!(o!(self.decoder,"adjustFilter"),"setEnabled:",bool=>false);
                 self.filter_guard = None;
                 self.filter_suspended = true;
@@ -703,6 +701,27 @@ impl Player {
                 } else {
                     Status::Ended
                 };
+            }
+            if self.filter_pending
+                && self.ready
+                && self.resume == 0.
+                && !send!(self.decoder,"isExternalPlaybackActive";bool)
+            {
+                if let Some(ok) = self.native_filter.prepare(media, self.hd) {
+                    self.filter_pending = false;
+                    self.filter_guard = ok.then(FilterGuard::default);
+                }
+            }
+            if self.filter_guard.is_some()
+                && self.native_filter.over_budget(
+                    media,
+                    now,
+                    self.position,
+                    !self.paused && self.resume == 0.,
+                )
+            {
+                self.set_vivid(false);
+                self.filter_suspended = true;
             }
             if self.live {
                 let values = o!(media, "seekableTimeRanges");
@@ -1147,7 +1166,9 @@ impl Preview {
         if item.kind != Kind::Live || host.is_null() {
             return None;
         }
-        Self::begin(item, host, settings, prefer_vlc(item, engine), true)
+        let mut options = settings.clone();
+        options.cache = settings.effective_cache(&[], 0, true);
+        Self::begin(item, host, &options, prefer_vlc(item, engine), true)
     }
     pub fn inline(route: &str, host: Obj, settings: &Options) -> Option<Self> {
         let item = Item {
@@ -1191,8 +1212,21 @@ impl Preview {
         if url.is_null() || vlc && class("VLCMediaPlayer").is_null() {
             return None;
         }
+        // The picture is a separate clipped view so the channel number,
+        // catch-up badge and labels remain visible as the decoder starts.
+        let picture = if live {
+            o!(host,"viewWithTag:",isize=>-120)
+        } else {
+            NIL
+        };
+        let host = if picture.is_null() { host } else { picture };
         let bounds = send!(host,"bounds";Rect);
-        let frame = rect(0., 0., bounds.w, bounds.h - if live { 68. } else { 0. });
+        let frame = rect(
+            0.,
+            0.,
+            bounds.w,
+            bounds.h - if live && picture.is_null() { 68. } else { 0. },
+        );
         let mut transport = None;
         let (decoder, drawable) = if vlc {
             let surface = o!(view(host, "UIView", frame), "retain");
@@ -1338,8 +1372,23 @@ impl Player {
         }
     }
     pub fn set_vivid(&mut self, active: bool) {
-        if !self.vlc {
+        if self.live {
             return;
+        }
+        self.filter_pending = active;
+        self.filter_suspended = false;
+        if !active {
+            self.filter_guard = None;
+            if self.vlc {
+                self.enable_vlc(false);
+            } else {
+                self.native_filter.disable();
+            }
+        }
+    }
+    fn enable_vlc(&mut self, active: bool) {
+        if active && crate::arg("--test-video") {
+            eprintln!("FILTRE VLC activé");
         }
         let adjust = o!(self.decoder, "adjustFilter");
         v!(adjust,"setEnabled:",bool=>active);
@@ -1363,7 +1412,7 @@ impl Player {
         {
             return;
         }
-        if self.filter_guard.is_some() {
+        if self.filter_guard.is_some() || self.filter_pending {
             self.set_vivid(false);
             self.filter_suspended = true;
         }
@@ -1407,9 +1456,6 @@ impl Player {
             self.window = Window::default();
         }
         v!(self.decoder, "play");
-        if self.filter_guard.is_some() {
-            self.set_vivid(true);
-        }
     }
     pub fn move_live(&mut self, offset: i32) {
         if !self.live || !self.window.ready() || !self.ready {

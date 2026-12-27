@@ -46,10 +46,42 @@ unsafe extern "C" fn on_input(_: i32, _: i32, data: *mut c_void) -> i32 {
         let mut handled = false;
         if AInputEvent_getType(event) == AINPUT_EVENT_TYPE_KEY as i32 {
             let code = AKeyEvent_getKeyCode(event);
-            handled = remote::handles(code);
+            let typing = (*(*a).instance.cast::<App>()).entry.is_some() && remote::printable(code);
+            handled = remote::handles(code) || typing;
             let down = AKeyEvent_getAction(event) == AKEY_EVENT_ACTION_DOWN as i32;
             let repeat = AKeyEvent_getRepeatCount(event);
-            if handled && matches!(code, 23 | 66) {
+            if typing && down {
+                dispatch(a, |app, env| {
+                    let mapped = (|| -> Result<i32> {
+                        let map = env
+                            .call_static_method(
+                                "android/view/KeyCharacterMap",
+                                "load",
+                                "(I)Landroid/view/KeyCharacterMap;",
+                                &[AInputEvent_getDeviceId(event).into()],
+                            )?
+                            .l()?;
+                        env.call_method(
+                            &map,
+                            "get",
+                            "(II)I",
+                            &[code.into(), AKeyEvent_getMetaState(event).into()],
+                        )?
+                        .i()
+                    })();
+                    match mapped {
+                        Ok(value)
+                            if app.entry.as_mut().is_some_and(|e| e.type_character(value)) =>
+                        {
+                            app.note.clear();
+                            return app.draw(env);
+                        }
+                        Err(_) => env.exception_clear()?,
+                        _ => {}
+                    }
+                    app.button(env, code, repeat == 0)
+                });
+            } else if handled && matches!(code, 23 | 66) {
                 dispatch(a, |app, env| {
                     if let Some(key) = center_key(
                         &mut app.held,
@@ -74,7 +106,21 @@ unsafe extern "C" fn on_input(_: i32, _: i32, data: *mut c_void) -> i32 {
         {
             let action = AMotionEvent_getAction(event) & 255;
             handled = matches!(action, 0..=3 | 5 | 6);
-            if handled && action != 2 {
+            if action == 8 {
+                if let Some(key) = remote::wheel(
+                    AMotionEvent_getAxisValue(event, 10, 0),
+                    AMotionEvent_getAxisValue(event, 9, 0),
+                ) {
+                    handled = true;
+                    dispatch(a, |app, env| {
+                        if app.bind_key.is_some() {
+                            Ok(())
+                        } else {
+                            app.key(env, key, true)
+                        }
+                    });
+                }
+            } else if handled {
                 dispatch(a, |app, env| {
                     let root = &app.view.surfaces.root;
                     let width = env.call_method(root, "getWidth", "()I", &[])?.i()?.max(1) as f32;
@@ -93,6 +139,15 @@ unsafe extern "C" fn on_input(_: i32, _: i32, data: *mut c_void) -> i32 {
                     let key = match gesture {
                         remote::Gesture::Swipe(k) => k,
                         remote::Gesture::Tap(x, y, long) => {
+                            if let Some(grid) = app.grid.as_mut() {
+                                let Some(key) =
+                                    grid.touch(&app.browser, &app.guide, epoch() as i64, x, y)
+                                else {
+                                    return Ok(());
+                                };
+                                return app
+                                    .grid_key(env, if long && key == 23 { 186 } else { key });
+                            }
                             let content =
                                 app.menu.is_empty() && app.waiting.is_none() && app.entry.is_none();
                             if content && app.play.is_some() {

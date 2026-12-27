@@ -5,6 +5,10 @@ pub(in crate::platform) enum Preference {
     Cache,
     Relay,
     Autoplay,
+    OfferResume,
+    StartPlaying,
+    LiveBuffer,
+    Muted,
     PreviewDelay,
     Sync,
     Boost,
@@ -274,6 +278,36 @@ impl App {
             }
             Page::Image => {
                 m.head("Vidéo","Les réglages VLC nécessitent un appareil ARM. Le filtre utilise le décodage logiciel.");
+                row(m, Skip, "Saut avant / arrière", format!("{} s", s.skip));
+                row(
+                    m,
+                    LiveBuffer,
+                    "Tampon du direct",
+                    if s.unlimited_live {
+                        "Illimité"
+                    } else {
+                        "15 min"
+                    }
+                    .into(),
+                );
+                row(
+                    m,
+                    OfferResume,
+                    "Proposer de reprendre les films et les épisodes",
+                    on(s.offer_resume).into(),
+                );
+                row(m, Autoplay, "Enchaîner les épisodes", on(s.autoplay).into());
+                row(
+                    m,
+                    StartPlaying,
+                    "Lecture automatique",
+                    if s.start_playing {
+                        "Activée"
+                    } else {
+                        "Attendre Lecture"
+                    }
+                    .into(),
+                );
                 row(m, Decoder, "Lecteur", s.engine.name().into());
                 row(m, Cache, "Mémoire tampon VLC", format!("{} ms", s.cache));
                 row(m, Sync, "Recalage automatique", on(s.auto_sync).into());
@@ -305,13 +339,17 @@ impl App {
                         format!("{} s", s.preview_delay)
                     },
                 );
-                row(m, Autoplay, "Épisode suivant", on(s.autoplay).into());
-                row(m, Skip, "Saut de lecture", format!("{} s", s.skip));
                 row(m, Diagnose, "Statistiques", on(s.diagnose).into());
                 m.row("Réactiver VLC après un échec", Command::Pref(Reset));
             }
             Page::Sound => {
                 m.head("Audio et sous-titres","Les réglages s’appliquent à VLC. La sortie numérique requiert un équipement HDMI compatible.");
+                row(
+                    m,
+                    Muted,
+                    "Son à l’ouverture (VLC)",
+                    if s.muted { "Muet" } else { "Activé" }.into(),
+                );
                 row(m, Audio, "Langue audio", language(&s.audio).into());
                 row(
                     m,
@@ -401,6 +439,12 @@ impl App {
                     "Compléter les fiches avec des sources extérieures",
                     on(s.film_facts).into(),
                 );
+                if !p.child {
+                    m.edit("Clé TMDB", Field::Tmdb);
+                    if self.dir.join(crate::keystore::TMDB_FILE).is_file() {
+                        m.open("Retirer la clé", Page::Confirm(Confirm::ClearTmdb));
+                    }
+                }
                 row(
                     m,
                     Magnify,
@@ -456,6 +500,7 @@ impl App {
                     .is_some_and(|p| p.item.kind == Kind::Live)
                 {
                     m.open("Changer de chaîne", Page::Channels);
+                    m.row("Guide TV et replay", Command::Guide);
                 }
                 if self.player.is_some() {
                     m.open("Piste audio", Page::Tracks(false));
@@ -495,15 +540,22 @@ impl App {
             }
             Cache => s.cache = next(s.cache, &[500, 1000, 1500, 2500, 4000, 8000]),
             Autoplay => s.autoplay = !s.autoplay,
+            OfferResume => s.offer_resume = !s.offer_resume,
+            StartPlaying => s.start_playing = !s.start_playing,
+            LiveBuffer => s.unlimited_live = !s.unlimited_live,
+            Muted => s.muted = !s.muted,
             Sync => s.auto_sync = !s.auto_sync,
             Boost => p.library.enhance = !p.library.enhance,
-            Skip => s.skip = next(s.skip, &[10, 15, 30, 60]),
+            Skip => s.skip = next(s.skip, &[5, 10, 15, 30, 60, 120]),
             Diagnose => s.diagnose = !s.diagnose,
             Sleep => {
                 s.sleep = next(s.sleep, &[0, 15, 30, 45, 60, 90, 120]);
                 self.update_sleep();
             }
-            Volume(d) => p.library.volume = p.library.volume.saturating_add_signed(d * 5).min(200),
+            Volume(d) => {
+                s.muted = false;
+                p.library.volume = p.library.volume.saturating_add_signed(d * 5).min(200);
+            }
             Speed => s.speed = next(s.speed, &[50, 75, 90, 100, 110, 125, 150, 175, 200]),
             AudioDelay(d) => {
                 p.library.delay_ms = (p.library.delay_ms + d * 50).clamp(-10000, 10000)

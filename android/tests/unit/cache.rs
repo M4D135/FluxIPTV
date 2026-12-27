@@ -231,6 +231,7 @@ fn production_import_once_then_local_reopen_without_fetch() {
     let art = std::collections::BTreeMap::new();
     let render = |b: &crate::browse::Browser| {
         UI {
+            guide: None,
             member: &member,
             browser: b,
             scope: &scope,
@@ -340,6 +341,7 @@ fn profile_import_and_reopen() {
     let art = std::collections::BTreeMap::new();
     let render = |b: &Browser| {
         UI {
+            guide: None,
             member: &member,
             browser: b,
             scope: &restored.scope,
@@ -506,4 +508,21 @@ fn volatile_playlist_never_touches_vault_or_slot() {
     assert!(batch.draft.is_none() && vault.0.is_none());
     assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
     std::fs::remove_dir(dir).unwrap();
+}
+
+#[test]
+fn resume_keeps_the_completed_layout_and_publishes_changes_once() {
+    use crate::import::{Document, FirstLayout, Layout};
+    let frame = Document::default();
+    let mut layout = FirstLayout::default();
+    assert!(!frame.unchanged("Loading"));
+    assert!(!frame.unchanged("Home"));
+    assert_eq!(layout.poll(Some(true)), Layout::Waiting);
+    for _ in 0..1000 {
+        assert!(frame.unchanged("Home"));
+    }
+    assert_eq!(layout.poll(Some(true)), Layout::Ready);
+    assert!(!frame.unchanged("Film"));
+    assert!(frame.unchanged("Film"));
+    assert!(!frame.unchanged("Home"));
 }

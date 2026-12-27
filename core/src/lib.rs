@@ -26,9 +26,23 @@ pub struct Item {
     pub logo: String,
     pub url: String,
     pub guide_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel_number: Option<u32>,
+    /// Day since 2000-01-01 UTC, matching the original catalogue format.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub added_on: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub year: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rating_milli: Option<u16>,
     pub description: String,
     #[serde(default)]
     pub catchup: Option<Catchup>,
+}
+
+fn channel_number(kind: Kind, raw: &str) -> Option<u32> {
+    let number = raw.trim().parse().ok()?;
+    (kind == Kind::Live && (1..100_000).contains(&number)).then_some(number)
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -312,19 +326,28 @@ fn connection_error(err: reqwest::Error) -> &'static str {
 
 #[cfg(feature = "network")]
 fn client() -> Result<reqwest::blocking::Client, String> {
-    use reqwest::redirect::Policy;
+    client_with(reqwest::redirect::Policy::custom(|attempt| {
+        if redirect_allowed(attempt.previous(), attempt.url()) {
+            attempt.follow()
+        } else {
+            attempt.stop()
+        }
+    }))
+}
+
+#[cfg(feature = "network")]
+mod consent;
+#[cfg(feature = "network")]
+pub use consent::load_interactive;
+
+#[cfg(feature = "network")]
+fn client_with(policy: reqwest::redirect::Policy) -> Result<reqwest::blocking::Client, String> {
     reqwest::blocking::Client::builder()
         .user_agent("DockIPTV/1.0")
         .timeout(Duration::from_secs(90))
         .connect_timeout(Duration::from_secs(12))
         .referer(false)
-        .redirect(Policy::custom(|attempt| {
-            if redirect_allowed(attempt.previous(), attempt.url()) {
-                attempt.follow()
-            } else {
-                attempt.stop()
-            }
-        }))
+        .redirect(policy)
         .build()
         .map_err(|_| "Initialisation réseau impossible.".into())
 }
@@ -339,6 +362,14 @@ fn fetch(
         .get(remote(address)?)
         .send()
         .map_err(connection_error)?;
+    response_bytes(response, max)
+}
+
+#[cfg(feature = "network")]
+fn response_bytes(
+    response: reqwest::blocking::Response,
+    max: usize,
+) -> Result<(String, Vec<u8>), String> {
     let status = response.status();
     if status.is_redirection() {
         return Err(format!(
@@ -462,12 +493,16 @@ pub fn channel_programmes(source: &Source, channel: &Item) -> Result<Vec<Program
 }
 
 mod guide;
-pub use guide::{load_guide, parse_xmltv, replay_url, Guide, Programme};
+pub use guide::{
+    load_guide, load_guide_language, parse_xmltv, parse_xmltv_language, replay_url, Guide,
+    Programme,
+};
 
 mod locale;
 pub use locale::{country, country_name, language, language_name, locale_index, title_label};
 pub mod discovery;
 pub mod enrichment;
+pub mod online;
 pub mod portable;
 
 pub mod versions;

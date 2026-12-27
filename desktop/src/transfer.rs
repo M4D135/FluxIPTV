@@ -1,5 +1,6 @@
 //! Read cached catalogues one at a time. Only the UI thread commits an
 //! import or writes a file, so a cancelled job can never apply a result.
+mod legacy;
 use super::*;
 use dock_core::portable as wire;
 use personal::Directory;
@@ -14,12 +15,14 @@ use std::{
 pub struct Panel {
     path: String,
     data: Option<Value>,
+    marks: Option<BTreeMap<String, dock_playback::Bookmark>>,
     mapping: BTreeMap<String, String>,
     extras: BTreeSet<String>,
     pending: Pending<Outcome>,
 }
 enum Outcome {
     Preview(Value),
+    History(BTreeMap<String, dock_playback::Bookmark>),
     Export(PathBuf, Vec<u8>),
     Restore(Value, Box<Directory>),
 }
@@ -49,6 +52,11 @@ impl Dock {
                         return Err("Transfert indisponible.".into());
                     }
                     match outcome {
+                        Outcome::History(mut marks) => {
+                            marks.retain(|id, _| !self.lib.history.contains_key(id));
+                            self.desk.transfer.marks = Some(marks);
+                            Ok(String::new())
+                        }
                         Outcome::Preview(data) => {
                             let mut aliases = BTreeSet::new();
                             personal::aliases(&data, &mut aliases);
@@ -81,9 +89,15 @@ impl Dock {
         }
     }
     pub(crate) fn transfer(&mut self, ui: &mut Ui) {
-        ui.heading("Sauvegarde personnelle · format v1");
+        ui.heading(desk::translated(
+            self.desk.home.english,
+            "Sauvegarde personnelle · format v1",
+        ));
         if self.source.is_none() || self.damaged || self.desk.person.child {
-            ui.label("Ouvrez une source depuis un profil adulte pour transférer vos profils.");
+            ui.label(desk::translated(
+                self.desk.home.english,
+                "Ouvrez une source depuis un profil adulte pour transférer vos profils.",
+            ));
             return;
         }
         let current = &self.desk.person.active_source;
@@ -91,8 +105,14 @@ impl Dock {
         if panel.pending.is_some() {
             ui.horizontal(|ui| {
                 ui.spinner();
-                ui.label("Préparation de la sauvegarde…");
-                if ui.button("Annuler").clicked() {
+                ui.label(desk::translated(
+                    self.desk.home.english,
+                    "Préparation de la sauvegarde…",
+                ));
+                if ui
+                    .button(desk::translated(self.desk.home.english, "Annuler"))
+                    .clicked()
+                {
                     panel.pending = None;
                 }
             });
@@ -106,21 +126,66 @@ impl Dock {
                 sources[0].1 = format!("{} · ouverte", s.name);
             }
         }
-        ui.label("Profils, listes et progressions. Les identifiants de connexion et le code parental sont exclus.");
+        ui.label(desk::translated(self.desk.home.english,"Profils, listes et progressions. Les identifiants de connexion et le code parental sont exclus."));
         if ui
             .add(
                 egui::TextEdit::singleline(&mut panel.path)
                     .desired_width(500.)
-                    .hint_text("Chemin du fichier .json"),
+                    .hint_text(desk::translated(
+                        self.desk.home.english,
+                        "Chemin du fichier .json",
+                    )),
             )
             .changed()
         {
             panel.data = None;
+            panel.marks = None;
             panel.mapping.clear();
         }
         let path = PathBuf::from(panel.path.trim());
         let mut export = false;
         let mut restore = false;
+        if let Some(marks) = panel.marks.as_ref() {
+            let count = marks.len();
+            ui.label(format!(
+                "{} · {} · {}",
+                self.profiles.current(),
+                count,
+                desk::translated(self.desk.home.english, "lectures sans doublon")
+            ));
+            ui.small(desk::translated(self.desk.home.english,"Seules les correspondances exactes avec cette source seront ajoutées au profil ouvert. Les autres lectures restent inchangées."));
+            if ui
+                .add_enabled(
+                    count > 0,
+                    egui::Button::new(desk::translated(
+                        self.desk.home.english,
+                        "Ajouter à mon historique",
+                    )),
+                )
+                .clicked()
+            {
+                let mut next = self.lib.clone();
+                for (id, mark) in panel.marks.take().unwrap_or_default() {
+                    next.history.entry(id).or_insert(mark);
+                }
+                let mut profiles = self.profiles.clone();
+                profiles.update(&next);
+                if self.desk.transient || storage::persist(&profiles, &self.desk.home).is_ok() {
+                    self.profiles = profiles;
+                    self.lib = next;
+                    self.save_library();
+                    self.filter();
+                } else {
+                    self.notice = "Échec d’écriture. Import annulé.".into();
+                }
+            } else if ui
+                .button(desk::translated(self.desk.home.english, "Annuler"))
+                .clicked()
+            {
+                panel.marks = None;
+            }
+            return;
+        }
         if let Some(data) = panel.data.as_ref() {
             ui.label(format!(
                 "Profils · {}",
@@ -133,7 +198,7 @@ impl Dock {
                     .join(", ")
             ));
             if !panel.mapping.is_empty() {
-                ui.label("Associez chaque source à un catalogue local. Les titres sans correspondance seront ignorés.");
+                ui.label(desk::translated(self.desk.home.english,"Associez chaque source à un catalogue local. Les titres sans correspondance seront ignorés."));
             }
             let mut used = BTreeSet::new();
             let mut duplicate = false;
@@ -156,7 +221,10 @@ impl Dock {
                 duplicate |= !dest.is_empty() && !used.insert(dest.clone());
             }
             if duplicate {
-                ui.label("Un même catalogue ne peut pas être associé deux fois.");
+                ui.label(desk::translated(
+                    self.desk.home.english,
+                    "Un même catalogue ne peut pas être associé deux fois.",
+                ));
             }
             restore = ui
                 .add_enabled(
@@ -164,14 +232,20 @@ impl Dock {
                     egui::Button::new("Importer dans de nouveaux profils"),
                 )
                 .clicked();
-            if ui.button("Fermer l’aperçu").clicked() {
+            if ui
+                .button(desk::translated(self.desk.home.english, "Fermer l’aperçu"))
+                .clicked()
+            {
                 panel.data = None;
                 panel.mapping.clear();
             }
         } else {
             ui.label(format!("Incluse · {}", sources[0].1));
             if sources.len() > 1 {
-                ui.label("Ajouter des catalogues enregistrés hors ligne");
+                ui.label(desk::translated(
+                    self.desk.home.english,
+                    "Ajouter des catalogues enregistrés hors ligne",
+                ));
                 for (id, label) in sources.iter().skip(1) {
                     let mut selected = panel.extras.contains(*id);
                     if ui.checkbox(&mut selected, label).changed() {
@@ -185,12 +259,32 @@ impl Dock {
             }
             ui.add_enabled_ui(!path.as_os_str().is_empty(), |ui| {
                 ui.horizontal(|ui| {
-                    export = ui.button("Exporter sans écraser").clicked();
-                    if ui.button("Prévisualiser").clicked() {
+                    export = ui
+                        .button(desk::translated(
+                            self.desk.home.english,
+                            "Exporter sans écraser",
+                        ))
+                        .clicked();
+                    if ui
+                        .button(desk::translated(self.desk.home.english, "Prévisualiser"))
+                        .clicked()
+                    {
                         let file = path.clone();
                         panel.pending = Some(task(ui.ctx(), move || preview(file)));
                     }
-                })
+                });
+                if ui
+                    .button(desk::translated(
+                        self.desk.home.english,
+                        "Prévisualiser un historique PC",
+                    ))
+                    .clicked()
+                {
+                    let file = path.clone();
+                    let source = self.source.clone().unwrap();
+                    let cat = self.catalog.clone();
+                    panel.pending = Some(task(ui.ctx(), move || legacy::read(file, source, cat)));
+                }
             });
         }
         if export || restore {

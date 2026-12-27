@@ -217,3 +217,38 @@ fn selection_tracks_id_after_reordering_or_refresh() {
         assert_eq!(b.current().unwrap().id, "demo-0");
     }
 }
+
+#[test]
+fn original_recent_order_uses_source_dates_and_stable_provider_order_for_ties() {
+    let mut b = Browser::new(crate::browse::showroom(), false);
+    b.matches = vec![0, 1, 2, 3, 4];
+    for (i, date) in [None, Some(99), Some(102), Some(99), None]
+        .into_iter()
+        .enumerate()
+    {
+        b.catalog.items[i].added_on = date
+    }
+    let mut member = Member::new("Maison", false);
+    member.record(&b.catalog.items[0], 20_000, 90_000, 1000);
+    Selection {
+        sort: 4,
+        ..Default::default()
+    }
+    .refine(&mut b, &member, "demo");
+    assert_eq!(b.matches, [2, 1, 3, 0, 4]);
+}
+
+#[test]
+fn old_profiles_keep_playback_and_can_turn_resume_off_without_erasing_history() {
+    let mut member = Member::new("Salon", false);
+    member.settings = serde_json::from_str("{}").unwrap();
+    let it = demo().items.remove(0);
+    member.record(&it, 20_000, 90_000, 1);
+    assert!(member.settings.start_playing && member.settings.autoplay);
+    assert!(!member.settings.unlimited_live && !member.settings.muted);
+    assert_eq!(member.resume(&it.id), 20_000);
+    member.settings.offer_resume = false;
+    assert_eq!(member.resume(&it.id), 0);
+    member.settings.offer_resume = true;
+    assert_eq!(member.resume(&it.id), 20_000);
+}

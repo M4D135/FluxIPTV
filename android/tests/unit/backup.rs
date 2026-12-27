@@ -203,6 +203,8 @@ fn old_shelves_keep_multi_language_bounds_credit_and_binding_across_export() {
     let shelves = &again["profiles"][1]["smartShelves"];
     assert_eq!(shelves[0]["languageCodes"], json!(["fr", "unclassified"]));
     assert_eq!(shelves[0]["sourceID"], alias);
+    assert_eq!(shelves[0]["order"], "recent");
+    assert_eq!(p.smart[0].sort, 4);
     assert_eq!(shelves[1]["enabled"], false);
     for k in [
         "person",

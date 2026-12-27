@@ -22,6 +22,7 @@ fn same_historical_assets_and_markup_without_a_script_or_stream_url() {
     let art = Map::new();
     let draw = |b: &Browser, screen| {
         UI {
+            guide: None,
             bar: &Bar::build(b, &p, "demo"),
             member: &p,
             browser: b,
@@ -99,6 +100,7 @@ fn same_historical_assets_and_markup_without_a_script_or_stream_url() {
     let p = Member::new("Maison", false);
     let draw = |b: &Browser, screen| {
         UI {
+            guide: None,
             bar: &Bar::build(b, &p, "demo"),
             member: &p,
             browser: b,
@@ -134,7 +136,9 @@ fn same_historical_assets_and_markup_without_a_script_or_stream_url() {
         (1, "Apparence"),
         (2, "Graphismes"),
         (3, "Dock"),
+        (5, "Video"),
         (6, "Reseau"),
+        (7, "Audio"),
     ] {
         capture(
             title,
@@ -175,6 +179,7 @@ fn dock_uses_stable_identity_for_magnification_and_escaped_fan_labels() {
     let art = Map::new();
     let draw = |screen| {
         UI {
+            guide: None,
             member: &p,
             browser: &b,
             scope: "demo",
@@ -227,6 +232,7 @@ fn expanded_dock_and_overflow_never_lose_the_selected_tile() {
     let bar = Bar::build(&b, &p, "demo");
     let art = Map::new();
     let ui = UI {
+        guide: None,
         member: &p,
         browser: &b,
         scope: "demo",
@@ -258,6 +264,7 @@ fn old_profile_restores_original_dock_and_keeps_magnification_controls() {
     let art = Map::new();
     let draw = |p: &Member| {
         UI {
+            guide: None,
             member: p,
             browser: &b,
             scope: "demo",
@@ -320,6 +327,7 @@ fn secondary_dock_retains_the_catalogue_and_works_on_all_four_sides() {
         m.settings.dock_top = top;
         let bar = Bar::build(&b, &m, "demo");
         let ui = UI {
+            guide: None,
             member: &m,
             browser: &b,
             scope: "demo",
@@ -351,6 +359,16 @@ fn film_sheet_has_credits_and_keeps_playback_addresses_out_of_html() {
     b.refresh(&p.library);
     let i = b.matches[0];
     b.catalog.items[i].id = "fixture-test".into();
+    let mut extra = dock_core::enrichment::Extra::default();
+    extra.backdrop = "https://media.invalid/backdrop.jpg".into();
+    extra
+        .roles
+        .insert("Camille Morel".into(), "L’ouvreuse".into());
+    extra.credits.insert(
+        "Camille Morel".into(),
+        "https://media.invalid/portrait.jpg".into(),
+    );
+    b.extra = Some(("fixture-test".into(), Box::new(extra)));
     let item = b.current().unwrap();
     let info = dock_core::MovieInfo {
         original_title: "The Last Screening".into(),
@@ -370,13 +388,26 @@ fn film_sheet_has_credits_and_keeps_playback_addresses_out_of_html() {
         "Bande-annonce",
         "Options du titre",
     ];
+    let mut child = Member::new("Enfant", true);
+    assert!(b.extra_for(item, &child).is_none());
+    child.child = false;
+    child.settings.private = true;
+    assert!(b.extra_for(item, &child).is_none());
+    let art = Map::from([
+        ("back:fixture-test".into(), "assets/demo/wide-0.png".into()),
+        (
+            "cast:fixture-test:Camille Morel".into(),
+            "https://media.invalid/portrait.jpg".into(),
+        ),
+    ]);
     let render = |m: &dock_core::MovieInfo| {
         UI {
+            guide: None,
             member: &p,
             browser: &b,
             scope: "demo",
             note: "",
-            art: &Map::new(),
+            art: &art,
             group: "",
             folder: None,
             bar: &Bar::build(&b, &p, "demo"),
@@ -397,6 +428,11 @@ fn film_sheet_has_credits_and_keeps_playback_addresses_out_of_html() {
             && html.contains("Camille Morel")
     );
     assert!(!html.contains("example.mp4") && !html.contains("fixture.m4v"));
+    assert!(
+        !html.contains("media.invalid")
+            && html.contains("L’ouvreuse")
+            && html.contains("assets/demo/wide-0.png")
+    );
     capture("Fiche-film", &html);
     let mut bad = info;
     bad.director = "<script>".into();
@@ -420,6 +456,7 @@ fn historical_episode_scene_focus_and_spoiler_protection() {
     let art = Map::new();
     let draw = |p: &Member| {
         UI {
+            guide: None,
             member: p,
             bar: &bar,
             art: &art,
@@ -485,6 +522,7 @@ fn guide_uses_local_times_indicates_replay_and_skips_days_with_remote() {
     let art = Map::new();
     let draw = |b: &Browser| {
         UI {
+            guide: None,
             member: &member,
             browser: b,
             scope: "demo",
@@ -537,6 +575,7 @@ fn network_panel_relay_default_is_off_and_selection_is_visible() {
     let bar = Bar::default();
     let art = Map::new();
     let ui = UI {
+        guide: None,
         member: &p,
         browser: &b,
         scope: "demo",
@@ -572,6 +611,7 @@ fn english_translation_keeps_source_names_and_provider_titles_intact() {
     let bar = Bar::build(&b, &p, "demo");
     let art = Map::new();
     let ui = UI {
+        guide: None,
         member: &p,
         browser: &b,
         scope: "demo",
@@ -607,6 +647,7 @@ fn studio_uses_packaged_assets_and_focused_film_preferences() {
     let art = Map::new();
     let draw = |p: &Member, screen| {
         UI {
+            guide: None,
             bar: &Bar::build(&b, p, "demo"),
             member: p,
             browser: &b,
@@ -644,7 +685,11 @@ fn studio_uses_packaged_assets_and_focused_film_preferences() {
     assert!(themes.contains("assets/dock/ceramique-movie.png"));
     capture("Studio-themes", &themes);
     let infos = draw(&p, Screen::Focused("Apparence", 4));
-    assert!(infos.contains("Chercher les bandes-annonces en ligne"));
+    assert!(
+        infos.contains("Chercher les bandes-annonces en ligne")
+            && infos.contains("Wikidata")
+            && infos.contains("Clé TMDB")
+    );
     capture("Fiches", &infos);
     p.settings.language = 1;
     capture(

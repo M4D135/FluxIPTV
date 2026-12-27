@@ -211,12 +211,18 @@ impl Tv {
         } else {
             if !matches!(
                 self.desk.screen,
-                Panel::Browse | Panel::Detail | Panel::Episodes | Panel::Case | Panel::Settings
+                Panel::Browse
+                    | Panel::Detail
+                    | Panel::Episodes
+                    | Panel::Case
+                    | Panel::Settings
+                    | Panel::Guide
             ) {
                 self.header();
             }
             match self.desk.screen {
                 Panel::Browse => self.catalogue(),
+                Panel::Guide => self.guide_grid(),
                 Panel::Case => self.case_panel(),
                 Panel::Episodes => self.episode_panel(),
                 Panel::Detail => self.detail(),
@@ -279,7 +285,10 @@ impl Tv {
         tag: isize,
     ) {
         let f = field(self.canvas, area, hint, value, secret);
-        if matches!(self.desk.screen, Panel::Browse | Panel::Groups) {
+        if matches!(
+            self.desk.screen,
+            Panel::Browse | Panel::Groups | Panel::Guide
+        ) {
             v!(f,"addTarget:action:forControlEvents:",Obj=>self.root,Obj=>sel("searchReturn:\0"),usize=>1<<19);
         }
         self.fields[idx] = f;
@@ -320,6 +329,7 @@ impl Tv {
                 _ => "Série",
             },
             Panel::Groups => "Catégories",
+            Panel::Sort => "Trier",
             Panel::Facets => {
                 if self.desk.tab == 1 {
                     "Pays"

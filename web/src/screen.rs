@@ -181,6 +181,9 @@ impl App {
         self.apply_room(&body, &pref, room);
     }
     pub fn navigate(&mut self, room: &str) {
+        if shown("guide-grid") {
+            self.close_grid()
+        }
         shut("dock-fan");
         let loaded = self.head.is_some();
         let room = if !loaded && room != "settings" {
@@ -278,6 +281,10 @@ impl App {
         }
         if shown("modal") {
             close();
+            return;
+        }
+        if shown("guide-grid") {
+            self.close_grid();
             return;
         }
         for id in ["media-dialog", "filters", "notices"] {
@@ -619,7 +626,8 @@ impl App {
             toggle_class(&s, "pictured", true);
         }
         if let Some(n) = channel {
-            styled(&s, "span", "channel-no", &n.to_string());
+            let number = it.channel_number.map_or(n, |v| v as usize);
+            styled(&s, "span", "channel-no", &number.to_string());
         }
         if let Some(v) = self.versions.get(&i) {
             let count = v.iter().filter(|&&j| self.visible(j)).count();
@@ -650,9 +658,13 @@ impl App {
                 _ => String::new(),
             };
         }
-        let Some(info) = self.details.get(&i) else {
-            return String::new();
+        let it = &self.list.items[i];
+        let fallback = MovieInfo {
+            release_date: it.year.map(|v| v.to_string()).unwrap_or_default(),
+            rating: it.rating_milli.map(|n| n as f32 / 1000.),
+            ..Default::default()
         };
+        let info = self.details.get(&i).unwrap_or(&fallback);
         let mut facts = [info.release_date.as_str(), &info.genre]
             .into_iter()
             .filter(|s| !s.is_empty())
@@ -1260,6 +1272,11 @@ impl App {
             }),
         );
         show("layout", !live);
+        let guide_sidebar = self.mode == "live" && (device::tv() || self.pref().remote);
+        show("epg-open", guide_sidebar);
+        toggle_class(&element("sidebar"), "guide-column", guide_sidebar);
+        toggle_class(&element("side-list"), "guide-scopes", guide_sidebar);
+        show("epg-find", live && self.mode == "all");
         if let Some(&i) = self.matches.first() {
             self.banner(i)
         } else {

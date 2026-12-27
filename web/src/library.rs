@@ -166,7 +166,7 @@ impl App {
             &nav,
             "small",
             "version",
-            concat!("Dock IPTV ", env!("CARGO_PKG_VERSION"), " (9)"),
+            concat!("Dock IPTV ", env!("CARGO_PKG_VERSION"), " (10)"),
         );
         let (name, _, subtitle) = tabs[self.settings_tab];
         let header = styled(&root, "header", "settings-heading", "");
@@ -963,6 +963,7 @@ impl App {
                 }
             }
         }
+        self.undo_button(&root);
         if self.admin() && self.family.profiles.len() < MAX_PROFILES {
             let line = row(&root);
             button(&line, "new-profile", "+ Adulte");
@@ -1121,12 +1122,18 @@ impl App {
         close();
         self.tmdb_session.clear();
         self.reset_public();
+        let previous = self.family.active;
         self.family.active = i;
+        if !self.save() {
+            self.family.active = previous;
+            return;
+        }
+        self.family.previous = None;
+        self.collection_draft = None;
         self.home_room.clear();
         self.category.clear();
         self.active_episode = 0;
         self.back_stack.clear();
-        self.save();
         self.apply_style();
         self.navigate("home");
         if self.me().is_child {
@@ -1152,7 +1159,7 @@ impl App {
                     }
                     return;
                 }
-                if self.me().is_child && !p.is_child {
+                if self.me().is_child {
                     self.pin_dialog(Some(n))
                 } else {
                     self.activate(n)
@@ -1161,6 +1168,7 @@ impl App {
             "unlock" => self.validate_code(Some(n), false),
             "rename-profile" if self.admin() => {
                 if let Some(name) = ask_name("Nom du profil", &p.name) {
+                    self.family.previous = None;
                     self.family.profiles[n].name = name;
                     self.save();
                     self.profiles();
@@ -1172,6 +1180,7 @@ impl App {
                     && n != self.family.active
                     && confirm("Effacer ce profil et son historique ?") =>
             {
+                self.family.previous = None;
                 let p = self.family.profiles.remove(n);
                 self.family.options.remove(&p.id);
                 if self.family.active > n {
@@ -1182,6 +1191,7 @@ impl App {
             }
             "allow" if self.admin() && p.is_child => {
                 if let Some(i) = self.selected {
+                    self.family.previous = None;
                     toggle(&mut self.family.profiles[n].allowed, &self.ids[i]);
                     self.save();
                     self.organize()
@@ -1302,8 +1312,10 @@ impl App {
                 self.clear_selection();
                 let old = std::mem::replace(&mut self.family, next);
                 if self.save() {
+                    cancel(&mut self.follow_task);
                     self.pending = None;
                     self.pending_sources.clear();
+                    self.collection_draft = None;
                     self.tmdb_session.clear();
                     self.reset_public();
                     self.home_room.clear();
@@ -1421,7 +1433,7 @@ impl App {
             );
             return;
         }
-        *self.family.me_mut() = p;
+        self.family.edit(p);
         self.save();
         close();
         self.filter();
@@ -1581,8 +1593,32 @@ impl App {
             button(&line, "hide-group", "Masquer la catégorie");
         }
     }
+    fn undo_button(&self, root: &Element) {
+        if self.admin() && self.family.can_undo() {
+            button(root, "undo-last", "Annuler la dernière modification");
+        }
+    }
+    fn undo_last(&mut self) {
+        if !self.admin() || !self.family.undo() {
+            return;
+        }
+        self.save();
+        if self.selected.is_some_and(|i| !self.visible(i)) {
+            self.stop();
+            self.clear_selection();
+        }
+        self.filters();
+        self.render_dock();
+        self.draw_detail();
+        if doc().get_element_by_id("profile-0").is_some() {
+            self.profiles();
+        } else {
+            self.manage();
+        }
+    }
     fn manage(&self) {
         let root = dialog("Mes listes");
+        self.undo_button(&root);
         let p = self.me();
         let line = row(&root);
         button(&line, "new-collection", "+ Collection");
@@ -1610,6 +1646,9 @@ impl App {
                 )
                 .set_class_name("grow");
                 button(&line, &format!("rename-{k}-{n}"), "Renommer");
+                if k == "c" && self.admin() {
+                    button(&line, &format!("organize-list-{n}"), "Organiser");
+                }
                 if k == "d" {
                     if l.id != "shortcuts" {
                         button(&line, &format!("parent-d-{n}"), "Dossier parent");
@@ -1625,6 +1664,10 @@ impl App {
         for (n, s) in p.smart_shelves.iter().enumerate() {
             let line = row(&root);
             button(&line, &format!("view-s-{n}"), &format!("⌕ {}", s.name)).set_class_name("grow");
+            if !self.admin() {
+                continue;
+            }
+            button(&line, &format!("edit-rule-{n}"), "Modifier");
             button(
                 &line,
                 &format!("toggle-s-{n}"),
@@ -1677,7 +1720,7 @@ impl App {
             status("Limite de listes atteinte.");
             return;
         }
-        *self.family.me_mut() = p;
+        self.family.edit(p);
         self.save();
         self.filters();
         self.render_dock();
@@ -1766,7 +1809,7 @@ impl App {
             status("Modification de liste invalide.");
             return;
         }
-        *self.family.me_mut() = p;
+        self.family.edit(p);
         self.save();
         self.filters();
         self.render_dock();
@@ -1784,7 +1827,7 @@ impl App {
         }
         lists[n].parent = lists.get(parent).map(|d| d.id.clone());
         if p.validate() {
-            *self.family.me_mut() = p;
+            self.family.edit(p);
             self.save();
             self.render_dock()
         } else {
@@ -1796,11 +1839,15 @@ impl App {
         let Some(name) = ask_name("Nom de la recherche", "") else {
             return;
         };
-        let locale = val("locale");
+        let codes = val("locale")
+            .split(',')
+            .filter(|v| !v.is_empty())
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
         let filter = Shelf {
             id: uid(),
             name,
-            kind: match self.mode.as_str() {
+            kind: match self.active_kind() {
                 "live" => "live",
                 "series" => "series",
                 _ => "movie",
@@ -1809,7 +1856,7 @@ impl App {
             query: self.query(),
             order: val("sort"),
             source: Some(self.alias().into()),
-            language_codes: (!locale.is_empty()).then(|| vec![locale]),
+            language_codes: (!codes.is_empty()).then_some(codes),
             enabled: Some(true),
         };
         let mut p = self.me().clone();
@@ -1818,8 +1865,9 @@ impl App {
             status("Vérifiez les critères et les bornes.");
             return;
         }
-        *self.family.me_mut() = p;
+        self.family.edit(p);
         self.save();
+        shut("filters");
         self.filters();
         status("Recherche enregistrée dans Mes listes.")
     }
@@ -1932,7 +1980,7 @@ impl App {
             })
         }
         if p.validate() {
-            *self.family.me_mut() = p;
+            self.family.edit(p);
             self.save();
             self.draw_detail();
             self.filter()
@@ -1972,6 +2020,7 @@ impl App {
                 if self.admin() && self.family.profiles.len() < MAX_PROFILES =>
             {
                 if let Some(name) = ask_name("Nom du profil", "") {
+                    self.family.previous = None;
                     self.family.profiles.push(Profile {
                         id: uid(),
                         name,
@@ -2017,10 +2066,13 @@ impl App {
             }
             "tmdb" => self.tmdb(),
             "visibility" => self.visibility(),
+            _ if id.starts_with("order-") && self.admin() => self.collection_action(&id[6..]),
+            "undo-last" => self.undo_last(),
             "show-all" if self.admin() => {
-                let p = self.family.me_mut();
+                let mut p = self.me().clone();
                 p.hidden.clear();
                 p.hidden_groups.clear();
+                self.family.edit(p);
                 self.save();
                 self.visibility();
                 self.filters()
@@ -2028,7 +2080,7 @@ impl App {
             "organize" => self.organize(),
             "manage" | "lists" => self.manage(),
             "new-collection" | "new-folder" | "new-favorites" => self.new_list(id),
-            "smart" => self.smart(),
+            "smart" if self.admin() => self.smart(),
             "home-edit" | "dock-edit" => self.order(id == "home-edit"),
             "clear-history" if confirm("Effacer l’historique et les reprises de ce profil ?") => {
                 self.stop();
@@ -2045,7 +2097,7 @@ impl App {
                         return;
                     }
                     let scope = self.alias().to_owned();
-                    let p = self.family.me_mut();
+                    let mut p = self.me().clone();
                     if id == "hide" {
                         p.hidden.insert(self.ids[i].clone());
                     } else {
@@ -2057,6 +2109,7 @@ impl App {
                     close();
                     self.stop();
                     self.clear_selection();
+                    self.family.edit(p);
                     self.save();
                     self.filters();
                     self.render_dock()
@@ -2099,17 +2152,24 @@ impl App {
                 };
                 let Ok(n) = n.parse::<usize>() else { return };
                 match name {
+                    "edit-rule" if self.admin() => self.edit_rule(n),
+                    "save-rule" if self.admin() => self.save_rule(n),
+                    "organize-list" if self.admin() => self.edit_collection(n),
                     "profile" | "rename-profile" | "delete-profile" | "unlock" | "allow" => {
                         self.profile_action(name, n)
                     }
                     "unhide" if self.admin() && n < self.ids.len() => {
-                        self.family.me_mut().hidden.remove(&self.ids[n]);
+                        let mut p = self.me().clone();
+                        p.hidden.remove(&self.ids[n]);
+                        self.family.edit(p);
                         self.save();
                         self.visibility();
                         self.filters()
                     }
                     "show-group" if self.admin() && n < self.me().hidden_groups.len() => {
-                        self.family.me_mut().hidden_groups.remove(n);
+                        let mut p = self.me().clone();
+                        p.hidden_groups.remove(n);
+                        self.family.edit(p);
                         self.save();
                         self.visibility();
                         self.filters()

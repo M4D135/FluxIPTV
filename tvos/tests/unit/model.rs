@@ -475,3 +475,64 @@ fn compressed_snapshot_roundtrips_old_settings_and_rejects_bad_data() {
     assert!(backup::unpack(&packed).is_none());
     assert!(backup::pack(&"x".repeat(dock_core::portable::LIMIT + 1)).is_none());
 }
+
+#[test]
+fn preview_delay_and_tv_live_cache_follow_original_policy() {
+    let mut o = Options::default();
+    assert!(o.preview_on(true));
+    for (i, seconds) in [1, 3, 5, 10].into_iter().enumerate() {
+        o.preview_delay = i;
+        assert_eq!(o.preview_seconds(), seconds);
+    }
+    assert_eq!(o.effective_cache(&[], 10, true), 3000);
+    assert_eq!(o.effective_cache(&[1, 2], 10, true), 5000);
+    assert_eq!(o.effective_cache(&[1, 2, 3, 4], 10, true), 8000);
+    assert_eq!(o.effective_cache(&[], 10, false), 1500);
+    o.cache = 5000;
+    assert_eq!(o.effective_cache(&[1, 2], 10, false), 8000);
+    assert_eq!(o.effective_cache(&[1, 2], 10, true), 8000);
+}
+
+#[test]
+fn sort_preserves_equal_ranks_missing_dates_day_zero_and_legacy_alpha() {
+    use CatalogOrder::*;
+    let mut c = Catalog {
+        items: (0..4).map(movie).collect(),
+        ..Default::default()
+    };
+    let q = Query {
+        scope: 0,
+        tab: 2,
+        text: String::new(),
+        source: String::new(),
+        facet: None,
+        group: None,
+        list: None,
+    };
+    let mut p = Personal::default();
+    let rows = q.results(&c, &p);
+    assert!(!Recent.available(&c, &rows));
+    c.items[0].title = "Zèbre [2021]".into();
+    c.items[1].title = "Été".into();
+    c.items[1].rating_milli = Some(8412);
+    c.items[1].added_on = Some(0);
+    c.items[2].title = "ÉTÉ".into();
+    c.items[2].year = Some(2022);
+    c.items[2].added_on = Some(22);
+    c.items[3].rating_milli = Some(8413);
+    c.items[3].added_on = Some(22);
+    c.items[3].title = "Film".into();
+    assert!(Recent.available(&c, &rows));
+    for (order, expected) in [
+        (Provider, [0, 1, 2, 3]),
+        (Name, [1, 2, 3, 0]),
+        (Recent, [2, 3, 1, 0]),
+        (Year, [2, 0, 1, 3]),
+        (Rating, [3, 1, 0, 2]),
+    ] {
+        p.settings.catalog_order = order;
+        assert_eq!(q.results(&c, &p), expected);
+    }
+    p.settings = serde_json::from_str(r#"{"alpha":true}"#).unwrap();
+    assert_eq!(q.results(&c, &p), [1, 2, 3, 0]);
+}

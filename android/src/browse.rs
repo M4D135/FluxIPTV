@@ -104,6 +104,7 @@ pub fn write_library(library: &Library, file: &Path) -> std::io::Result<()> {
 pub struct Browser {
     pub catalog: Catalog,
     pub details: crate::shelves::Details,
+    pub extra: Option<(String, Box<dock_core::enrichment::Extra>)>,
     pub toolbar: Option<crate::multiple::Tool>,
     pub batch: crate::multiple::Batch,
     pub versions: dock_core::versions::Versions,
@@ -117,6 +118,21 @@ pub struct Browser {
 }
 
 impl Browser {
+    pub fn extra_for(
+        &self,
+        item: &Item,
+        profile: &crate::house::Member,
+    ) -> Option<&dock_core::enrichment::Extra> {
+        self.extra
+            .as_ref()
+            .filter(|(id, _)| {
+                id == &item.id
+                    && !profile.child
+                    && !profile.settings.private
+                    && profile.settings.film_facts
+            })
+            .map(|(_, extra)| extra.as_ref())
+    }
     // Prepare the filtered list on the loading thread, not once per remote key press.
     pub fn new(catalog: Catalog, episodes: bool) -> Self {
         let matches = (0..catalog.items.len()).collect();
@@ -230,6 +246,13 @@ impl Play {
             progress: VideoProgress::default(),
         }
     }
+    pub fn seek_window(&mut self, delta: i32, now: Instant, unlimited: bool) -> Option<i32> {
+        let target = self.seek(delta, now)?;
+        if self.item.kind == Kind::Live && !unlimited {
+            self.position = target.max(self.duration.saturating_sub(900_000));
+        }
+        Some(self.position)
+    }
     pub fn seek(&mut self, delta: i32, now: Instant) -> Option<i32> {
         if (self.item.kind == Kind::Live && !self.dvr) || self.duration <= 0 {
             return None;
@@ -305,6 +328,15 @@ pub struct Entry {
     pub col: usize,
 }
 impl Entry {
+    pub fn type_character(&mut self, unicode: i32) -> bool {
+        let Some(c) = char::from_u32(unicode as u32).filter(|c| !c.is_control()) else {
+            return false;
+        };
+        if self.value.len() + c.len_utf8() <= 32_000 {
+            self.value.push(c);
+        }
+        true
+    }
     pub fn horizontal(&mut self, n: isize) {
         self.col = (self.col as isize + n).rem_euclid(if self.row == 5 { 5 } else { 13 }) as usize;
     }
@@ -334,8 +366,9 @@ impl Entry {
                 self.value.pop();
             }
             (5, 1) => self.upper = !self.upper,
-            (5, 0) => self.value.push(' '),
-            _ => self.value.push_str(&self.label(self.row, self.col)),
+            (5, 0) if self.value.len() < 32_000 => self.value.push(' '),
+            _ if self.value.len() < 32_000 => self.value.push_str(&self.label(self.row, self.col)),
+            _ => {}
         }
         false
     }
@@ -348,16 +381,16 @@ pub fn programmes(
     now: i64,
 ) -> Browser {
     let mut items = Vec::new();
-    let mut current = 0;
+    let mut current = None;
     let mut broadcasts = Vec::new();
     for programme in schedule {
         let age = programme.start.saturating_sub(now);
-        if !(-86400 * 14..=86400).contains(&age) {
+        if !(-86400 * 90..=86400 * 7).contains(&age) || programme.end <= programme.start {
             continue;
         }
         let playing = age <= 0 && programme.end > now;
-        if playing {
-            current = items.len();
+        if playing || (current.is_none() && age > 0) {
+            current = Some(items.len());
         }
         let replay = dock_core::replay_url(source, channel, programme, now);
         if !playing && programme.end <= now && replay.is_none() {
@@ -392,7 +425,7 @@ pub fn programmes(
         },
         true,
     );
-    browser.selected = current;
+    browser.selected = current.unwrap_or_else(|| browser.matches.len().saturating_sub(1));
     browser.broadcasts = broadcasts;
     browser
 }
@@ -438,24 +471,70 @@ pub struct Landing {
     target: i32,
     since: Option<Instant>,
     retried: bool,
+    last: Option<(i32, Instant)>,
+    corrections: u8,
+    corrected: Option<Instant>,
 }
 impl Landing {
     pub fn expect(&mut self, at: i32, now: Instant) {
-        self.target = at;
-        self.since = (at >= 5000).then_some(now);
-        self.retried = false;
+        // A rewind to the beginning also needs acknowledgement. Otherwise
+        // the decoder's previous timestamp can overwrite the zero seek.
+        *self = Self {
+            target: at,
+            since: Some(now),
+            ..Default::default()
+        };
+    }
+    pub fn pending(&self) -> bool {
+        self.since.is_some()
+    }
+    fn plausible(target: i32, pos: i32, age: Duration) -> bool {
+        // The fastest playback setting is 2x. Allow keyframe rounding
+        // behind the requested point, never elapsed time backwards.
+        let forward = age.as_millis().min(10_000) as i32 * 2;
+        pos >= 0
+            && pos >= target.saturating_sub(4000)
+            && pos <= target.saturating_add(4000 + forward)
+    }
+    pub fn clock(&mut self, pos: i32, now: Instant, auto_sync: bool) -> LandingState {
+        if auto_sync && !self.pending() {
+            if let Some((good, when)) = self.last {
+                let age = now.saturating_duration_since(when);
+                if !Self::plausible(good, pos, age) {
+                    if self
+                        .corrected
+                        .is_none_or(|t| now.saturating_duration_since(t) >= Duration::from_secs(30))
+                    {
+                        self.corrections = 0;
+                    }
+                    if self.corrections >= 2 {
+                        return LandingState::Failed;
+                    }
+                    self.corrections += 1;
+                    self.corrected = Some(now);
+                    self.target = good;
+                    self.since = Some(now);
+                    self.retried = true;
+                    return LandingState::Seek(good);
+                }
+            }
+        }
+        let state = self.observe(pos, now);
+        if state == LandingState::Ready {
+            self.last = Some((pos, now));
+        }
+        state
     }
     pub fn observe(&mut self, pos: i32, now: Instant) -> LandingState {
         let Some(start) = self.since else {
             return LandingState::Ready;
         };
         let age = now.saturating_duration_since(start);
-        if self.target.abs_diff(pos) <= 4000 + age.as_millis().min(10000) as u32 {
+        if Self::plausible(self.target, pos, age) {
             self.since = None;
             return LandingState::Ready;
         }
         if age >= Duration::from_secs(10) {
-            self.since = None;
             return LandingState::Failed;
         }
         if age >= Duration::from_secs(2) && !self.retried {
@@ -463,6 +542,48 @@ impl Landing {
             return LandingState::Seek(self.target);
         }
         LandingState::Wait
+    }
+}
+/// Numeric tuning is scoped to the visible list. Prefer the provider's
+/// number to a positional fallback when the two would collide.
+impl Browser {
+    pub fn channel(&self, number: u32) -> Option<usize> {
+        let mut fallback = None;
+        for (i, &j) in self.matches.iter().enumerate() {
+            let item = &self.catalog.items[j];
+            if item.kind != Kind::Live {
+                continue;
+            }
+            if item.channel_number == Some(number) {
+                return Some(i);
+            }
+            if item.channel_number.is_none() && number as usize == i + 1 {
+                fallback = Some(i);
+            }
+        }
+        fallback
+    }
+}
+#[derive(Default)]
+pub struct Digits(Option<(u32, Instant)>);
+impl Digits {
+    pub fn push(&mut self, digit: u32, now: Instant) {
+        let n = self.0.filter(|&(_, end)| now < end).map_or(0, |(n, _)| n);
+        let next = n * 10 + digit;
+        self.0 = Some((
+            if next > 100_000 { digit } else { next },
+            now + Duration::from_millis(1500),
+        ));
+    }
+    pub fn number(&self) -> Option<u32> {
+        self.0.map(|(n, _)| n)
+    }
+    pub fn take(&mut self, now: Instant, confirm: bool) -> Option<u32> {
+        if self.0.is_some_and(|(_, end)| confirm || now >= end) {
+            self.0.take().map(|(n, _)| n)
+        } else {
+            None
+        }
     }
 }
 #[derive(Debug, PartialEq, Eq)]
@@ -591,7 +712,9 @@ impl Entry {
                     return EditAction::Submit;
                 }
             }
-            7..=16 => self.value.push((b'0' + (code - 7) as u8) as char),
+            7..=16 if self.value.len() < 32_000 => {
+                self.value.push((b'0' + (code - 7) as u8) as char)
+            }
             67 => {
                 self.value.pop();
             }
@@ -713,25 +836,35 @@ impl Browser {
 }
 
 impl Browser {
-    pub fn update_guide(&mut self, source: &dock_core::Source, channel: &Item, now: i64) {
-        if self.broadcasts.is_empty() {
-            return;
-        }
-        let changed = self
+    pub fn update_guide(&mut self, source: &dock_core::Source, channel: &Item, now: i64) -> bool {
+        let mut changed = false;
+        for (i, (&(a, z), it)) in self
             .broadcasts
             .iter()
-            .zip(&self.catalog.items)
-            .any(|(&(a, z), it)| (a <= now && now < z) != (it.kind == Kind::Live));
-        if !changed {
-            return;
-        }
-        for (&(a, z), it) in self.broadcasts.iter().zip(&mut self.catalog.items) {
-            if a <= now && now < z {
-                it.kind = Kind::Live;
-                it.url = channel.url.clone();
-            } else if it.kind == Kind::Live || (z <= now && it.url.is_empty()) {
-                it.kind = Kind::Movie;
-                it.url = dock_core::replay_url(
+            .zip(&mut self.catalog.items)
+            .enumerate()
+        {
+            let live = a <= now && now < z;
+            let expired = channel
+                .catchup
+                .as_ref()
+                .is_some_and(|c| a < now.saturating_sub(i64::from(c.days) * 86400));
+            if live == (it.kind == Kind::Live)
+                && (live
+                    || z > now
+                    || (expired && it.url.is_empty())
+                    || (i != self.selected && !expired && !it.url.is_empty()))
+            {
+                continue;
+            }
+            // Re-evaluate the selected replay just before playback. Some
+            // templates include the current UTC time and can expire in-place.
+            let (kind, url, label) = if live {
+                (Kind::Live, channel.url.clone(), "En ce moment")
+            } else if a > now {
+                (Kind::Movie, String::new(), "À venir")
+            } else {
+                let u = dock_core::replay_url(
                     source,
                     channel,
                     &dock_core::Programme {
@@ -740,10 +873,22 @@ impl Browser {
                         ..Default::default()
                     },
                     now,
-                )
-                .unwrap_or_default();
+                );
+                let label = if u.is_some() { "Replay" } else { "Terminé" };
+                (Kind::Movie, u.unwrap_or_default(), label)
+            };
+            if it.kind != kind || it.url.is_empty() != url.is_empty() {
+                changed = true;
+                let title = it
+                    .title
+                    .split_once("  ·  ")
+                    .map_or(it.title.as_str(), |(_, t)| t);
+                it.title = format!("{label}  ·  {title}");
             }
+            it.kind = kind;
+            it.url = url;
         }
+        changed
     }
     pub fn jump_day(&mut self, forward: bool, day: impl Fn(i64) -> i64) {
         let Some(&(stamp, _)) = self.broadcasts.get(self.selected) else {

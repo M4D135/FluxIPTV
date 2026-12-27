@@ -20,6 +20,7 @@ use super::{network, remote};
 mod preview;
 use super::preview::{Preview, Take};
 mod provider;
+mod timeline;
 mod web;
 use menu::{Field, Menu, Page};
 
@@ -445,8 +446,12 @@ mod picker;
 enum Loaded {
     Catalog(Catalogue),
     Episodes(Browser),
-    Programme(Browser, Option<dock_core::Guide>),
-    Movie(String, dock_core::MovieInfo),
+    Programme(crate::epg::Download),
+    Movie(
+        String,
+        dock_core::MovieInfo,
+        Option<Box<dock_core::enrichment::Extra>>,
+    ),
 }
 struct App {
     view: View,
@@ -460,7 +465,14 @@ struct App {
     browser: Browser,
     parent: Option<Browser>,
     scope: String,
-    guide: Option<dock_core::Guide>,
+    grid: Option<crate::epg::grid::Grid>,
+    guide: crate::epg::Cache,
+    guide_background: Pending<Loaded>,
+    guide_pending_id: String,
+    guide_retry: Option<Instant>,
+    guide_cooldown: Option<Instant>,
+    guide_delay: u64,
+    guide_tick: i64,
     guide_url: Option<String>,
     selection: Selection,
     menu: Vec<Menu>,
@@ -474,6 +486,7 @@ struct App {
     touch: remote::Touch,
     pending_backup: Option<Value>,
     movie: Option<(String, dock_core::MovieInfo)>,
+    lookup: Option<std::sync::Arc<()>>,
     core: Option<vlc::Core>,
     player: Option<vlc::Player>,
     preview: Preview,
@@ -490,6 +503,7 @@ struct App {
     engine: Engine,
     alternatives: Vec<String>,
     recent_zap: Option<(usize, Instant)>,
+    digits: Digits,
     blocked: bool,
     landing: Landing,
     art: std::collections::BTreeMap<String, String>,
@@ -526,7 +540,14 @@ impl App {
             browser: Default::default(),
             parent: None,
             scope: String::new(),
-            guide: None,
+            grid: None,
+            guide: Default::default(),
+            guide_background: None,
+            guide_pending_id: String::new(),
+            guide_retry: None,
+            guide_cooldown: None,
+            guide_delay: 120,
+            guide_tick: 0,
             guide_url: None,
             selection: Default::default(),
             menu: Vec::new(),
@@ -540,6 +561,7 @@ impl App {
             touch: Default::default(),
             pending_backup: None,
             movie: None,
+            lookup: None,
             core: None,
             player: None,
             preview: Preview::Idle,
@@ -556,6 +578,7 @@ impl App {
             engine: Engine::Auto,
             alternatives: vec![],
             recent_zap: None,
+            digits: Default::default(),
             blocked,
             landing: Landing::default(),
             art: Default::default(),
@@ -591,6 +614,9 @@ impl App {
             || self.play.is_some()
             || self.preview.timed()
             || self.layout.is_some()
+            || self.grid.is_some()
+            || self.guide_background.is_some()
+            || !self.browser.broadcasts.is_empty()
             || self.images.active();
         // An idle slideshow needs one wake-up at its actual deadline, not
         // repeated video polling during a 15-minute interval.
@@ -634,7 +660,11 @@ impl App {
         if self.blocked {
             return;
         }
-        if let Some(p) = self.play.as_ref().filter(|p| p.ready) {
+        if let Some(p) = self
+            .play
+            .as_ref()
+            .filter(|p| p.ready && (p.item.kind == Kind::Live || !self.landing.pending()))
+        {
             self.house.current.record(
                 &p.item,
                 p.position.max(0) as u64,
@@ -656,6 +686,7 @@ impl App {
     fn leave_details(&mut self) {
         if let Some(b) = self.parent.take() {
             self.browser = b;
+            self.timer_mode();
         }
     }
     fn draw(&mut self, env: &mut JNIEnv) -> Result<()> {
@@ -803,11 +834,7 @@ impl App {
                 } else {
                     member.title(item).to_owned()
                 };
-                let group = if let Some(now) = self
-                    .guide
-                    .as_ref()
-                    .and_then(|g| g.current(item, epoch() as i64))
-                {
+                let group = if let Some(now) = self.guide.current(item, epoch() as i64) {
                     &now.title
                 } else {
                     &item.group
@@ -863,12 +890,42 @@ impl App {
     }
     fn tick(&mut self, env: &mut JNIEnv) -> Result<()> {
         if let Some(result) = take_finished(&mut self.waiting) {
+            self.lookup = None;
             match result {
                 Ok(data) => self.loaded(env, data)?,
-                Err(e) => self.note = e,
+                Err(e) => {
+                    if self.loading.contains("guide") && crate::epg::throttled(&e) {
+                        self.guide_cooldown = Some(Instant::now() + Duration::from_secs(120));
+                    }
+                    self.note = e;
+                }
             }
             self.timer_mode();
             return self.draw(env);
+        }
+        if self.poll_programmes() {
+            self.draw(env)?;
+        }
+        if self.play.is_none()
+            && !self.browser.broadcasts.is_empty()
+            && self.menu.is_empty()
+            && self.entry.is_none()
+            && self.waiting.is_none()
+        {
+            let now = epoch() as i64;
+            if now != self.guide_tick {
+                if let (Some(source), Some(ch)) = (
+                    self.source.as_deref(),
+                    self.parent.as_ref().and_then(Browser::current),
+                ) {
+                    let changed = self.browser.update_guide(source, ch, now);
+                    let refresh = changed || now.div_euclid(30) != self.guide_tick.div_euclid(30);
+                    self.guide_tick = now;
+                    if refresh {
+                        self.draw(env)?;
+                    }
+                }
+            }
         }
         if let Some((slot, layout)) = &mut self.layout {
             let web = self

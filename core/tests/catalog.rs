@@ -297,3 +297,77 @@ fn multi_section_failure_keeps_earlier_statuses_and_no_login() {
     assert!(result.contains("HTTP 521") && result.contains("HTTP 503"));
     assert!(!result.contains("tv.invalid") && !result.contains("username"));
 }
+
+#[test]
+fn live_numbers_use_provider_precedence_and_legacy_cache_default() {
+    let list = parse_m3u("#EXTM3U\n#EXTINF:-1 channel-number=4 tvg-chno=' 27 ',One\nhttps://tv.invalid/1.ts\n#EXTINF:-1 channel-number=99999,Two\nhttps://tv.invalid/2.ts\n#EXTINF:-1 tvg-chno=0 channel-number=3,Three\nhttps://tv.invalid/3.ts\n#EXTINF:-1 tvg-chno=100000,Four\nhttps://tv.invalid/4.ts\n#EXTINF:-1 tvg-chno=99,Movie\nhttps://tv.invalid/movie/u/p/5.mp4", "").unwrap();
+    assert_eq!(
+        list.items
+            .iter()
+            .map(|it| it.channel_number)
+            .collect::<Vec<_>>(),
+        [Some(27), Some(99999), None, None, None]
+    );
+    let bytes = serde_json::to_string(&list.items[2]).unwrap();
+    assert!(!bytes.contains("channel_number"));
+    assert_eq!(
+        serde_json::from_str::<Item>(&bytes).unwrap().channel_number,
+        None
+    );
+}
+
+#[test]
+fn xtream_accepts_numeric_or_text_live_numbers_only() {
+    let catalog = load_with(&login(), |url| {
+        let data = match action(url).as_str() {
+            "" => r#"{"user_info":{"auth":1}}"#,
+            "get_live_streams" => r#"[{"name":"TV1","num":570,"stream_id":1},{"name":"TV2","num":"025","stream_id":2}]"#,
+            "get_vod_streams" => r#"[{"name":"Film","num":7,"stream_id":8}]"#,
+            _ => "[]",
+        };
+        Ok((url.into(), data.as_bytes().into()))
+    }).unwrap();
+    assert_eq!(
+        catalog
+            .items
+            .iter()
+            .map(|it| it.channel_number)
+            .collect::<Vec<_>>(),
+        [Some(570), Some(25), None]
+    );
+}
+
+#[test]
+fn xtream_added_day_falls_back_to_modification_without_wrapping() {
+    let list=load_with(&login(),|url| {
+        let data=match action(url).as_str() {
+            ""=>r#"{"user_info":{"auth":1}}"#,
+            "get_vod_streams"=>r#"[{"name":"A","stream_id":1,"added":"946684801","last_modified":946771200},{"name":"B","stream_id":2,"added":"bad","last_modified":946771200},{"name":"C","stream_id":3,"added":946684800},{"name":"D","stream_id":4,"added":9999999999999}]"#,
+            _=>"[]"
+        };
+        Ok((url.into(),data.as_bytes().into()))
+    }).unwrap();
+    assert_eq!(
+        list.items.iter().map(|it| it.added_on).collect::<Vec<_>>(),
+        [Some(0), Some(1), None, None]
+    );
+}
+#[test]
+fn provider_scores_preserve_thousandths_and_fall_back_to_five_stars() {
+    let data=load_with(&login(),|url|{
+        let body=match action(url).as_str(){
+            ""=>r#"{"user_info":{"auth":1}}"#,
+            "get_vod_streams"=>r#"[{"name":"Film","stream_id":1,"rating":"7,993 / 10","year":"2022-01-02"},{"name":"Film2","stream_id":2,"rating":72},{"name":"Film3","stream_id":3,"rating":0,"rating_5based":"4.2"}]"#,
+            _=>"[]"
+        };
+        Ok((url.into(),body.as_bytes().into()))
+    }).unwrap();
+    assert_eq!(data.items[0].year, Some(2022));
+    assert_eq!(
+        data.items
+            .iter()
+            .map(|it| it.rating_milli)
+            .collect::<Vec<_>>(),
+        [Some(7993), Some(7200), Some(8400)]
+    );
+}

@@ -147,10 +147,9 @@ impl Shelf {
         }
         if self.min_year != 0 || self.max_year != 0 {
             let year = it
-                .title
-                .split(|c: char| !c.is_ascii_digit())
-                .filter_map(|s| s.parse::<u32>().ok())
-                .find(|n| (1800..2200).contains(n));
+                .year
+                .or_else(|| dock_core::discovery::year(&it.title))
+                .map(u32::from);
             if !year
                 .is_some_and(|y| y >= self.min_year && (self.max_year == 0 || y <= self.max_year))
             {

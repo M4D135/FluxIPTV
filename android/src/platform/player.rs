@@ -5,7 +5,16 @@ impl App {
         let alternatives = crate::film::playback(&mut item, self.movie.as_ref());
         if !local(&item.url) && !remote(&item.url) {
             self.note = if item.url.is_empty() {
-                "Ce programme n’a pas encore commencé.".into()
+                if self
+                    .browser
+                    .broadcasts
+                    .get(self.browser.selected)
+                    .is_some_and(|&(_, end)| end <= epoch() as i64)
+                {
+                    "Replay indisponible".into()
+                } else {
+                    "Ce programme n’a pas encore commencé.".into()
+                }
             } else {
                 "Adresse vidéo non prise en charge.".into()
             };
@@ -36,6 +45,7 @@ impl App {
         }
         self.menu.clear();
         self.recent_zap = None;
+        self.digits = Digits::default();
         self.alternatives = alternatives;
         self.note.clear();
         if self.house.current.settings.engine == Engine::Auto {
@@ -71,8 +81,15 @@ impl App {
         self.sample = None;
         let mut play = Play::new(item, at, self.clock);
         play.timeout = self.house.current.settings.timeout;
+        // Waiting for Play must not contact the stream or consume a
+        // provider slot. The ordinary resume path performs authorization.
+        self.suspended = !self.house.current.settings.start_playing;
+        play.paused = self.suspended;
         self.play = Some(play);
-        self.suspended = false;
+        if self.suspended {
+            self.timer_mode();
+            return self.draw(env);
+        }
         if transfer == Take::Promote && self.player.is_some() {
             if self.promote_preview(env).is_err() {
                 env.exception_clear()?;
@@ -233,6 +250,7 @@ impl App {
         self.relay_pending = None;
         self.sample = None;
         self.recent_zap = None;
+        self.digits = Digits::default();
         if let Some(player) = self.player.take() {
             self.closing = player.close(env);
             vlc::safe(&self.dir);
@@ -300,6 +318,7 @@ impl App {
             || p.paused
             || now < p.show_until
             || next.is_some()
+            || self.digits.number().is_some()
             || self.recent_zap.is_some()
             || m.settings.diagnose;
         int(
@@ -331,27 +350,40 @@ impl App {
             } else {
                 m.title(&p.item)
             };
-        let title = if let Some((i, _)) = self.recent_zap {
+        let title = if let Some(number) = self.digits.number() {
+            format!("{number}…   •   {title}")
+        } else if let Some((i, _)) = self.recent_zap {
+            let channel = &self.browser.catalog.items[self.browser.matches[i]];
             format!(
                 "{}   ▶   {}",
-                i + 1,
-                m.title(&self.browser.catalog.items[self.browser.matches[i]])
+                channel.channel_number.map_or(i + 1, |v| v as usize),
+                m.title(channel)
             )
         } else {
             title.to_string()
         };
         let detail = if live {
-            if let Some(g) = self.guide.as_ref() {
-                let ts = epoch() as i64;
-                let now = g.current(&p.item, ts).map_or("", |x| x.title.as_str());
-                let next = g
-                    .schedule(&p.item)
-                    .iter()
-                    .find(|r| r.start > ts)
-                    .map_or("", |x| x.title.as_str());
-                format!("{now}     →     {next}    •    ↑ ↓   Chaînes")
-            } else {
-                "↑ ↓   Chaînes   •   Info   Programme".into()
+            let (on_air, after) = self.guide.next_pair(&p.item, epoch() as i64);
+            let format_show = |show: &dock_core::Programme| {
+                let (_, time) = web::guide_time(show.start);
+                format!("{time} {}", show.title)
+            };
+            let t = |fr, en| {
+                if crate::locale::english(m.settings.language) {
+                    en
+                } else {
+                    fr
+                }
+            };
+            match (on_air, after) {
+                (Some(a), Some(b)) => format!("{}   →   {}", format_show(a), format_show(b)),
+                (Some(a), None) => format_show(a),
+                (None, Some(b)) => format!("{}   {}", t("À suivre", "Up next"), format_show(b)),
+                _ => t(
+                    "↑ ↓   Chaînes   •   Info   Programme",
+                    "↑ ↓   Channels   •   Info   TV guide",
+                )
+                .into(),
             }
         } else if next.is_some() {
             format!(
@@ -401,7 +433,11 @@ impl App {
             return Ok(());
         }
         let now = Instant::now();
-        if let Some(at) = self.play.as_mut().and_then(|p| p.seek(delta, now)) {
+        if let Some(at) = self
+            .play
+            .as_mut()
+            .and_then(|p| p.seek_window(delta, now, self.house.current.settings.unlimited_live))
+        {
             self.watch
                 .interrupt(self.clock.elapsed().as_millis() as u64);
             self.landing.expect(at, now);
@@ -437,6 +473,24 @@ impl App {
         let now = Instant::now();
         p.show_until = now + Duration::from_secs(5);
         let kind = p.item.kind;
+        if kind == Kind::Live && !self.suspended {
+            if (7..=16).contains(&key) {
+                self.recent_zap = None;
+                self.digits.push((key - 7) as u32, now);
+                return self.hud(env);
+            }
+            if self.digits.number().is_some() {
+                if matches!(key, 23 | 66) {
+                    if let Some(n) = self.digits.take(now, true) {
+                        return self.tune(env, n);
+                    }
+                }
+                self.digits = Digits::default();
+                if key == 4 {
+                    return self.hud(env);
+                }
+            }
+        }
         match key {
             4 | 86 => return self.stop(env),
             23 | 66 | 85 | 126 | 127 => {
@@ -453,6 +507,9 @@ impl App {
                     p.paused = paused;
                     p.progress = VideoProgress::default();
                     p.changed = now;
+                    if !paused && kind != Kind::Live {
+                        self.landing.expect(p.position, now);
+                    }
                     self.watch
                         .interrupt(self.clock.elapsed().as_millis() as u64);
                     if let Some(v) = self.player.as_ref() {
@@ -506,9 +563,9 @@ impl App {
                 self.seek(env, if matches!(key, 21 | 89) { -step } else { step })?;
             }
             82 | 186 | 20 | 19 => self.push(Page::Player),
-            165 | 172 if kind == Kind::Live => {
+            35 | 165 | 172 if kind == Kind::Live => {
                 self.stop(env)?;
-                self.guide();
+                self.open_grid();
             }
             165 => self.push(Page::Player),
             183 => self.resync(env)?,
@@ -516,6 +573,20 @@ impl App {
             _ => {}
         }
         self.draw(env)
+    }
+    fn tune(&mut self, env: &mut JNIEnv, number: u32) -> Result<()> {
+        if let Some(i) = self.browser.channel(number) {
+            if i != self.browser.selected {
+                return self.switch_item(env, i);
+            }
+        } else {
+            self.note = crate::locale::label(
+                self.house.current.settings.language,
+                "Chaîne introuvable dans cette liste.",
+            )
+            .into();
+        }
+        self.hud(env)
     }
     pub(super) fn switch_item(&mut self, env: &mut JNIEnv, i: usize) -> Result<()> {
         if let Some(&j) = self.browser.matches.get(i) {
@@ -550,6 +621,9 @@ impl App {
         if self.sleep.is_some_and(|until| now >= until) {
             self.note = "Minuterie terminée.".into();
             return self.stop(env);
+        }
+        if let Some(number) = self.digits.take(now, false) {
+            return self.tune(env, number);
         }
         if let Some((i, until)) = self.recent_zap {
             if now >= until {
@@ -619,11 +693,29 @@ impl App {
             )
         };
         if playing && !live && !p.paused {
-            match self.landing.observe(pos, now) {
+            match self
+                .landing
+                .clock(pos, now, self.house.current.settings.auto_sync)
+            {
                 LandingState::Wait => return Ok(()),
-                LandingState::Seek(at) => return self.seek_to(env, at),
+                LandingState::Seek(at) => {
+                    self.watch
+                        .interrupt(self.clock.elapsed().as_millis() as u64);
+                    p.progress = VideoProgress::default();
+                    return self.seek_to(env, at);
+                }
                 LandingState::Failed => error = true,
                 LandingState::Ready => {}
+            }
+        }
+        if !live && !playing && self.landing.pending() && !p.paused {
+            // Seeking near the credits can transiently return !playing.
+            // Do not complete a title or autoplay until the new clock lands.
+            error |= ended
+                || now.saturating_duration_since(p.changed)
+                    >= Duration::from_secs(u64::from(p.timeout.clamp(5, 90)));
+            if !error && matches!(action, Action::Hold) {
+                return Ok(());
             }
         }
         let pulse = if error || action == Action::Reopen {

@@ -2,7 +2,7 @@ use super::*;
 use std::collections::BTreeSet;
 
 impl Tv {
-    fn text(&self, n: usize) -> String {
+    pub fn text(&self, n: usize) -> String {
         rust_string(o!(self.fields[n], "text"))
     }
     fn connect_source(&mut self) {
@@ -444,7 +444,7 @@ impl Tv {
             1 => self.connect_source(),
             2 => {
                 self.save_source = !self.save_source;
-                v!(self.control(2),"setTitle:forState:",Obj=>string(self.memory_text()),usize=>0);
+                v!(self.control(2),"setTitle:forState:",Obj=>ui(self.memory_text()),usize=>0);
             }
             3 => {
                 self.desk.source_edit = None;
@@ -486,6 +486,7 @@ impl Tv {
             24 => self.go(Panel::Profiles, if self.library.child { 100 } else { 29 }),
             26 => self.go(Panel::Description, 40),
             27 if self.desk.screen == Panel::Detail => self.trailer(),
+            28 if self.desk.screen == Panel::Detail => self.complete_sheet(),
             30 => self.search_field(),
             31 => {
                 self.desk.group_query.clear();
@@ -535,7 +536,18 @@ impl Tv {
                 self.draw(374);
             }
             34 => {
-                self.library.settings.alpha = !self.library.settings.alpha;
+                let order = self.library.settings.ordering();
+                let focus = if order.available(&self.catalog, &self.matches) {
+                    340 + order as isize
+                } else {
+                    340
+                };
+                self.go(Panel::Sort, focus);
+            }
+            340..=344 if self.desk.screen == Panel::Sort => {
+                let order = CatalogOrder::ALL[(tag - 340) as usize];
+                self.library.settings.alpha = false;
+                self.library.settings.catalog_order = order;
                 self.persist();
                 self.open_results(true, 100)
             }
@@ -719,7 +731,7 @@ impl Tv {
                 }
                 self.draw(tag)
             }
-            352..=354 => self.seek_guide([0, -1, 1][(tag - 352) as usize]),
+            1000.. if self.desk.screen == Panel::Guide => self.guide_action(tag),
             355 => self.start_video(false),
             356 => {
                 if let Some(replay) = self.replay_item(self.program) {

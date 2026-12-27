@@ -7,9 +7,11 @@ mod catalog_ui;
 mod chrome;
 mod clarity;
 mod desk;
+mod epg;
 mod history;
 mod home;
 mod live;
+mod login;
 mod magnifier;
 mod multitrack;
 mod personal;
@@ -139,12 +141,12 @@ struct Dock {
     tab: usize,
     release: release::Versions,
     import: Pending<(Source, Catalog)>,
+    prompt: login::Prompt,
+    epg: epg::Schedules,
     schedule: Pending<Guide>,
     season: Pending<Vec<Item>>,
     movie: Pending<MovieInfo>,
     metadata: Option<MovieInfo>,
-    channel: Pending<Vec<Programme>>,
-    programmes: Vec<Programme>,
     episodes: Vec<Item>,
     notice: String,
     selected: Option<usize>,
@@ -160,6 +162,7 @@ struct Dock {
     full: bool,
     mini: Option<player_ui::Window>,
     sort: bool,
+    priority: usize,
     timer: Option<Instant>,
     playing_episode: Option<usize>,
     series: series::Browser,
@@ -334,7 +337,7 @@ impl Dock {
                     matches!(std::env::args().nth(4).as_deref(), Some("live"));
                 d.desk.preview_play = matches!(
                     std::env::args().nth(4).as_deref(),
-                    Some("play" | "delayed" | "zap" | "languages" | "live-play")
+                    Some("play" | "delayed" | "zap" | "languages" | "live-play" | "guide-play")
                 );
                 d.desk.preview_detail = matches!(
                     std::env::args().nth(4).as_deref(),
@@ -393,6 +396,8 @@ impl Dock {
             self.notice = e.into();
             return;
         }
+        self.epg.selected = None;
+        self.desk.guide_url.clear();
         self.release = Default::default();
         self.lib = self.profiles.library().clone();
         let home = std::mem::take(&mut self.desk.home);
@@ -428,7 +433,10 @@ impl Dock {
     fn profile_menu(&mut self, ui: &mut Ui) {
         let mut next = None;
         ui.menu_button(format!("{} ▾", self.profiles.current()), |ui| {
-            ui.label("Profils de lecture");
+            ui.label(desk::translated(
+                self.desk.home.english,
+                "Profils de lecture",
+            ));
             for name in self.profiles.names() {
                 if ui
                     .selectable_label(self.profiles.current() == name, name)
@@ -445,13 +453,19 @@ impl Dock {
             ui.add(
                 egui::TextEdit::singleline(&mut self.new_profile)
                     .char_limit(32)
-                    .hint_text("Nouveau profil"),
+                    .hint_text(desk::translated(self.desk.home.english, "Nouveau profil")),
             );
-            if ui.button("Créer ou ouvrir").clicked() {
+            if ui
+                .button(desk::translated(self.desk.home.english, "Créer ou ouvrir"))
+                .clicked()
+            {
                 next = Some(std::mem::take(&mut self.new_profile));
                 ui.close_menu();
             }
-            ui.small("Favoris, progression et réglages séparés.");
+            ui.small(desk::translated(
+                self.desk.home.english,
+                "Favoris, progression et réglages séparés.",
+            ));
         });
         if let Some(name) = next {
             self.switch(&name, false)
@@ -463,13 +477,8 @@ impl Dock {
         }
         self.desk.remember = false;
         self.desk.updating = None;
+        self.prompt = Default::default();
         self.import = Some(task(ctx, move || storage::load(&id)));
-    }
-    fn begin(&mut self, ctx: &Context, source: Source) {
-        self.notice.clear();
-        self.import = Some(task(ctx, move || {
-            dock_core::load(&source).map(|cat| (source, cat))
-        }));
     }
     fn dismiss_details(&mut self) {
         self.desk.full_description = false;
@@ -482,8 +491,6 @@ impl Dock {
         self.season = None;
         self.movie = None;
         self.metadata = None;
-        self.channel = None;
-        self.programmes.clear();
     }
     fn select(&mut self, ctx: &Context, i: usize) {
         if !self
@@ -518,13 +525,11 @@ impl Dock {
                 self.season = Some(task(ctx, move || dock_core::episodes(&src, &it)))
             }
             Kind::Movie => self.movie = Some(task(ctx, move || dock_core::movie_info(&src, &it))),
-            Kind::Live => {
-                self.channel = Some(task(ctx, move || dock_core::channel_programmes(&src, &it)))
-            }
             _ => {}
         }
     }
     fn poll(&mut self, ctx: &Context) {
+        self.poll_guide(ctx);
         if self.session.is_some() {
             return;
         }
@@ -581,12 +586,11 @@ impl Dock {
                     self.home_selections();
                     self.refresh_rail();
                     self.guide = None;
-                    self.schedule = self
-                        .catalog
-                        .guide_url
-                        .clone()
-                        .filter(|_| !matches!(self.source, Some(Source::Xtream { .. })))
-                        .map(|u| task(ctx, move || dock_core::load_guide(&u)));
+                    self.epg = Default::default();
+                    self.reload_xml(ctx);
+                    if self.desk.preview_path.is_some() && self.desk.preview_space == 7 {
+                        self.guide = Some(epg::sample(&self.catalog));
+                    }
                     self.loading_form = false;
                     self.address.clear();
                     self.user.clear();
@@ -689,6 +693,10 @@ impl Dock {
                                 self.lib.volume = 0;
                                 self.watch(ctx, it, 0);
                                 self.desk.channel_bar = mode == "zap";
+                                if mode == "guide-play" {
+                                    self.guide = Some(epg::sample(&self.catalog));
+                                    self.desk.flyout = 91;
+                                }
                                 if mode == "languages" {
                                     self.desk.flyout = 33
                                 }
@@ -698,25 +706,11 @@ impl Dock {
                 }
             }
         }
-        if let Some(result) = finished(&mut self.schedule) {
-            match result {
-                Ok(g) => self.guide = Some(g),
-                Err(_) => {
-                    self.notice = "Guide indisponible. Les chaînes restent accessibles.".into()
-                }
-            }
-        }
         if let Some(Ok(mut info)) = finished(&mut self.movie) {
             if let Some(extra) = self.metadata.take() {
                 dock_core::enrichment::merge(&mut info, extra);
             }
             self.metadata = Some(info);
-        }
-        if let Some(result) = finished(&mut self.channel) {
-            match result {
-                Ok(list) => self.programmes = list,
-                Err(_) => self.notice = "Pas de programme disponible pour cette chaîne.".into(),
-            }
         }
         if let Some(result) = finished(&mut self.season) {
             match result {
@@ -798,6 +792,17 @@ impl Dock {
                     .caption(&self.catalog.items[i])
                     .to_lowercase()
             })
+        } else if self.priority > 0 && sh.is_none() && matches!(self.desk.space, 1..=3 | 7) {
+            self.results.sort_by_key(|&i| {
+                let item = &self.catalog.items[i];
+                std::cmp::Reverse(match self.priority {
+                    1 => item.added_on,
+                    2 => item
+                        .year
+                        .or_else(|| dock_core::discovery::year(&item.title)),
+                    _ => item.rating_milli,
+                })
+            });
         } else if let Some(sh) = sh.filter(|s| !s.items.is_empty()) {
             let order: std::collections::HashMap<_, _> =
                 sh.items.iter().enumerate().map(|(n, id)| (id, n)).collect();
@@ -812,11 +817,11 @@ impl Dock {
             self.results.sort_by_cached_key(|&i| {
                 let title = &self.catalog.items[i].title;
                 if self.desk.grouping == 1 {
-                    title
-                        .split(|c: char| !c.is_ascii_digit())
-                        .find(|s| s.len() == 4)
+                    self.catalog.items[i]
+                        .year
+                        .or_else(|| dock_core::discovery::year(title))
+                        .map(|year| year.to_string())
                         .unwrap_or_default()
-                        .into()
                 } else {
                     title
                         .chars()
@@ -835,6 +840,7 @@ impl Dock {
         self.desk.flyout = 0;
         self.desk.stay = Some(Instant::now());
         self.desk.channels = Default::default();
+        self.desk.dial = Default::default();
         self.desk.channel_bar = false;
         if item.kind == Kind::Live {
             self.desk.playing_group = self
@@ -979,38 +985,50 @@ impl Dock {
         if self.xtream {
             ui.add(
                 egui::TextEdit::singleline(&mut self.user)
-                    .hint_text("Identifiant")
+                    .hint_text(desk::translated(self.desk.home.english, "Identifiant"))
                     .desired_width(f32::INFINITY),
             );
             ui.add(
                 egui::TextEdit::singleline(&mut self.password)
                     .password(true)
-                    .hint_text("Mot de passe")
+                    .hint_text(desk::translated(self.desk.home.english, "Mot de passe"))
                     .desired_width(f32::INFINITY),
             );
         }
         if cfg!(any(target_os = "macos", target_os = "linux", windows)) && !self.desk.transient {
             ui.checkbox(
                 &mut self.desk.remember,
-                "Mémoriser dans le coffre système et chiffrer le catalogue sur cet ordinateur",
+                desk::translated(
+                    self.desk.home.english,
+                    "Mémoriser dans le coffre système et chiffrer le catalogue sur cet ordinateur",
+                ),
             );
             if self.desk.remember {
                 ui.add(
                     egui::TextEdit::singleline(&mut self.desk.name)
-                        .hint_text("Nom de la source")
+                        .hint_text(desk::translated(self.desk.home.english, "Nom de la source"))
                         .char_limit(45),
                 );
             }
         }
         if !self.desk.remember {
-            ui.small("Source conservée uniquement pour cette session.");
+            ui.small(desk::translated(
+                self.desk.home.english,
+                "Source conservée uniquement pour cette session.",
+            ));
         }
         ui.add_space(8.);
         ui.horizontal(|ui| {
             if self.import.is_some() {
                 ui.spinner();
-                ui.label("Chargement de la liste…");
-                if ui.button("Annuler").clicked() {
+                ui.label(desk::translated(
+                    self.desk.home.english,
+                    "Chargement de la liste…",
+                ));
+                if ui
+                    .button(desk::translated(self.desk.home.english, "Annuler"))
+                    .clicked()
+                {
                     self.import = None
                 }
             } else if pill(ui, "Charger la liste", true) || enter {
@@ -1374,7 +1392,13 @@ impl Dock {
                         self.desk.sleeve.show_back();
                         s.pause();
                     }
-                    if ui.button("Voir la bande-annonce").clicked() {
+                    if ui
+                        .button(desk::translated(
+                            self.desk.home.english,
+                            "Voir la bande-annonce",
+                        ))
+                        .clicked()
+                    {
                         selected = Some(s.item.clone());
                     }
                 });
@@ -1440,7 +1464,10 @@ impl Dock {
                 }
                 if self.desk.person.fresh.contains(&item.id)
                     && ui
-                        .button("Nouveaux épisodes · marquer comme consultés")
+                        .button(desk::translated(
+                            self.desk.home.english,
+                            "Nouveaux épisodes · marquer comme consultés",
+                        ))
                         .clicked()
                 {
                     self.desk.person.acknowledge(&item.id);
@@ -1647,15 +1674,12 @@ impl Dock {
                     });
                 }
             }
-            if self.season.is_some() || self.movie.is_some() || self.channel.is_some() {
+            if self.season.is_some() || self.movie.is_some() || self.epg.loading(item) {
                 ui.spinner();
             }
             if let Some(source) = self.source.as_ref().filter(|_| item.kind == Kind::Live) {
                 let t = now() as i64;
-                let programmes = self
-                    .guide
-                    .as_ref()
-                    .map_or(self.programmes.as_slice(), |g| g.schedule(item));
+                let programmes = self.epg.rows(self.guide.as_ref(), item);
                 let days = item.catchup.as_ref().map_or(1, |c| c.days.max(1));
                 for p in programmes
                     .iter()
@@ -1674,7 +1698,10 @@ impl Dock {
                         );
                         ui.strong(&p.title);
                         if let Some(url) = dock_core::replay_url(source, item, p, t) {
-                            if ui.button("Revoir").clicked() {
+                            if ui
+                                .button(desk::translated(self.desk.home.english, "Revoir"))
+                                .clicked()
+                            {
                                 selected = Some(Item {
                                     title: p.title.clone(),
                                     url,
@@ -1775,6 +1802,18 @@ impl Dock {
         if idle >= 12 {
             self.desk.channel_bar = false;
         }
+        let mut switch = if s.live()
+            && !self.desk.channel_bar
+            && self.desk.flyout == 0
+            && !ctx.wants_keyboard_input()
+        {
+            self.desk
+                .dial
+                .input(ctx, &self.desk.playing_group, &self.catalog)
+        } else {
+            self.desk.dial = Default::default();
+            None
+        };
         let escape = ctx.input(|i| i.key_pressed(Key::Escape));
         if ctx.input(|i| i.key_pressed(Key::O))
             && !ctx.wants_keyboard_input()
@@ -1787,7 +1826,7 @@ impl Dock {
             self.desk.flyout = 0;
         }
         let in_list = self.desk.channel_bar;
-        let mut switch = None;
+
         let mut retry = false;
         let mut step = 0;
         if s.live() {
@@ -1871,7 +1910,7 @@ impl Dock {
         if self.desk.flyout != 33 {
             ctx.data_mut(|d| d.remove::<(usize, usize)>(egui::Id::new("tracks-focus")));
         }
-        if visible && !self.desk.channel_bar {
+        if visible && !self.desk.channel_bar && self.desk.flyout != 91 {
             let item_selected = self
                 .selected
                 .and_then(|i| self.catalog.items.get(i))
@@ -1895,20 +1934,16 @@ impl Dock {
             toggle_mini |= small;
             if self.desk.flyout == 33 {
                 player_ui::tracks(ctx, s, &mut self.desk);
-            } else if matches!(self.desk.flyout, 17 | 91) && s.live() {
-                let fallback = if item_selected {
-                    self.programmes.as_slice()
-                } else {
-                    &[]
-                };
-                switch = player_ui::programmes(
+            } else if self.desk.flyout == 17 && s.live() {
+                player_ui::programmes(
                     ctx,
                     &mut self.desk,
                     &self.catalog,
                     self.guide.as_ref(),
-                    fallback,
+                    &mut self.epg,
+                    self.source.as_ref(),
                 );
-            } else {
+            } else if self.desk.flyout != 91 {
                 let unit = chrome::unit(ctx.screen_rect().size());
                 egui::Area::new(egui::Id::new("transport")).order(egui::Order::Foreground).movable(false).anchor(egui::Align2::CENTER_BOTTOM,egui::vec2(0.,-56.*unit)).show(ctx,|ui|{
             let episode=self.playing_episode;
@@ -1977,23 +2012,23 @@ impl Dock {
                     }
                     if id==6{
                     if ui.button(if self.mini.is_some(){"Rétablir la fenêtre (P)"}else{"Mini-lecteur (P)"}).clicked(){toggle_mini=true;self.desk.flyout=0;}
-                    ui.label("Décalage audio");
+                    ui.label(desk::translated(self.desk.home.english,"Décalage audio"));
                     if ui.add(egui::Slider::new(&mut self.lib.delay_ms,-3000..=3000).step_by(50.).suffix(" ms")).changed(){
                         s.player.sound(self.lib.volume,self.lib.delay_ms);
                     }
-                    if ui.button("Rétablir la synchro").clicked(){
+                    if ui.button(desk::translated(self.desk.home.english,"Rétablir la synchro")).clicked(){
                         self.lib.delay_ms=0;s.player.sound(self.lib.volume,0);s.sync()
                     }
                     if !s.live(){
-                        if ui.checkbox(&mut self.lib.enhance,"Contraste renforcé en basse définition").changed(){s.enhanced=self.lib.enhance}
-                        if ui.checkbox(&mut self.desk.home.detail,"Netteté douce en basse définition").changed(){s.detail=self.desk.home.detail}
+                        if ui.checkbox(&mut self.lib.enhance,desk::translated(self.desk.home.english,"Contraste renforcé en basse définition")).changed(){s.enhanced=self.lib.enhance}
+                        if ui.checkbox(&mut self.desk.home.detail,desk::translated(self.desk.home.english,"Netteté douce en basse définition")).changed(){s.detail=self.desk.home.detail}
                         ui.horizontal(|ui|{
                             for rate in [0.75,1.,1.25,1.5,2.]{
                                 if ui.selectable_label(s.speed==rate,format!("{rate}×")).clicked() && s.player.rate(rate){s.speed=rate;}
                             }
                         });
                     }
-                    ui.label("Arrêt automatique");
+                    ui.label(desk::translated(self.desk.home.english,"Arrêt automatique"));
                     ui.horizontal(|ui|for min in [0,15,30,60,90]{
                         if ui.button(if min==0{"Non".into()}else{format!("{min} min")}).clicked(){
                             self.timer=(min>0).then(||Instant::now()+Duration::from_secs(min*60));self.desk.flyout=0;
@@ -2002,7 +2037,7 @@ impl Dock {
                                     if pill(ui,"Diagnostic",s.show_stats){s.show_stats = !s.show_stats;}
                     if !s.live()&&pill(ui,"Recaler",false){s.sync()}
                     }
-                    if ui.button("Fermer").clicked(){self.desk.flyout=0;}
+                    if ui.button(desk::translated(self.desk.home.english,"Fermer")).clicked(){self.desk.flyout=0;}
                 });
             }
             if s.show_stats {
@@ -2102,6 +2137,11 @@ impl Dock {
         } else if self.saved.is_none_or(|t| t.elapsed().as_secs() >= 30) {
             self.save_library();
         }
+        if !close && self.desk.flyout == 91 && self.session.as_ref().is_some_and(|s| s.live()) {
+            self.player_guide(ctx);
+        } else {
+            self.epg.player_cursor = None;
+        }
     }
 }
 impl eframe::App for Dock {
@@ -2119,6 +2159,9 @@ impl eframe::App for Dock {
     }
     fn update(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
         self.poll(ctx);
+        if self.confirm_provider(ctx) {
+            return;
+        }
         #[cfg(target_os = "macos")]
         if self.trailer.embedded(
             ctx,
@@ -2193,7 +2236,7 @@ impl eframe::App for Dock {
         }
         if self.damaged {
             egui::CentralPanel::default().show(ctx, |ui| {
-                ui.heading("Dock IPTV");
+                ui.heading(desk::translated(self.desk.home.english, "Dock IPTV"));
                 ui.label(&self.notice);
             });
             return;
@@ -2263,7 +2306,7 @@ impl eframe::App for Dock {
                     self.stars(ui);
                     return;
                 }
-                if !self.loading_form && matches!(self.desk.space, 1..=3) {
+                if !self.loading_form && matches!(self.desk.space, 1..=3 | 7) {
                     self.catalog_screen(ui);
                     return;
                 }
@@ -2292,7 +2335,10 @@ impl eframe::App for Dock {
                             if self.import.is_some() || self.desk.store.is_some() {
                                 ui.spinner();
                             } else if let Some(src) = self.source.clone() {
-                                if ui.button("Actualiser").clicked() {
+                                if ui
+                                    .button(desk::translated(self.desk.home.english, "Actualiser"))
+                                    .clicked()
+                                {
                                     if matches!(&src,Source::Playlist(p) if p=="demo") {
                                         self.demo(ctx)
                                     } else {
@@ -2309,7 +2355,10 @@ impl eframe::App for Dock {
                 if !self.notice.is_empty() {
                     ui.horizontal_wrapped(|ui| {
                         ui.colored_label(Color::LIGHT_RED, &self.notice);
-                        if ui.button("Fermer").clicked() {
+                        if ui
+                            .button(desk::translated(self.desk.home.english, "Fermer"))
+                            .clicked()
+                        {
                             self.notice.clear()
                         }
                     });
@@ -2334,9 +2383,15 @@ impl eframe::App for Dock {
                 .anchor(egui::Align2::CENTER_CENTER, [0., 0.])
                 .show(ctx, |ui| {
                     egui::Frame::popup(ui.style()).show(ui, |ui| {
-                        ui.heading("Plan de l’écran");
-                        ui.label("↑  Recherche     ←  Colonne     →  Contenu     ↓  Dock");
-                        ui.label("Entrée pour fermer · Échap pour revenir");
+                        ui.heading(desk::translated(self.desk.home.english, "Plan de l’écran"));
+                        ui.label(desk::translated(
+                            self.desk.home.english,
+                            "↑  Recherche     ←  Colonne     →  Contenu     ↓  Dock",
+                        ));
+                        ui.label(desk::translated(
+                            self.desk.home.english,
+                            "Entrée pour fermer · Échap pour revenir",
+                        ));
                     });
                 });
         }

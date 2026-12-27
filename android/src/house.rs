@@ -80,6 +80,10 @@ pub struct Settings {
     pub contrast: bool,
     pub no_motion: bool,
     pub autoplay: bool,
+    pub offer_resume: bool,
+    pub start_playing: bool,
+    pub unlimited_live: bool,
+    pub muted: bool,
     pub private: bool,
     pub spoilers: bool,
     pub diagnose: bool,
@@ -147,6 +151,10 @@ impl Default for Settings {
             contrast: false,
             no_motion: crate::quality::automatic() == 2,
             autoplay: true,
+            offer_resume: true,
+            start_playing: true,
+            unlimited_live: false,
+            muted: false,
             private: false,
             spoilers: false,
             diagnose: false,
@@ -281,7 +289,7 @@ impl Member {
         }
     }
     pub fn resume(&self, id: &str) -> u64 {
-        if self.seen.contains(id) || self.settings.private {
+        if self.seen.contains(id) || self.settings.private || !self.settings.offer_resume {
             0
         } else {
             self.library.resume(id)
@@ -416,6 +424,15 @@ impl Selection {
                 .sort_by_cached_key(|&i| p.title(&items[i]).to_lowercase()),
             2 => b.matches.sort_by_key(seen),
             3 => b.matches.reverse(),
+            // The wire order "recent" is the provider's addition date, not
+            // the date that this member last played a title.
+            4 => b
+                .matches
+                .sort_by_key(|&i| std::cmp::Reverse(items[i].added_on)),
+            5 => b.matches.sort_by_key(|&i| std::cmp::Reverse(items[i].year)),
+            6 => b
+                .matches
+                .sort_by_key(|&i| std::cmp::Reverse(items[i].rating_milli)),
             _ if folder.is_some() => b.matches.sort_by_key(|&i| rank[items[i].id.as_str()]),
             _ if b.filter == 5 || self.deck == Deck::Recent => b.matches.sort_by_key(seen),
             _ => {}

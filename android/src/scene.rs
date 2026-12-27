@@ -4,6 +4,7 @@
 mod film;
 mod preferences;
 pub mod studio;
+mod timeline;
 use super::{
     browse::{Browser, Entry, PAGE},
     dock::{self, Bar, Key},
@@ -155,6 +156,7 @@ pub enum Screen<'a> {
     Order(&'a [&'a str], usize),
     Catalog,
     Episodes(&'a Item),
+    Timeline(&'a crate::epg::grid::Grid, fn(i64) -> (String, String)),
     Guide(&'a Item, i64, fn(i64) -> (String, String)),
     Quick(usize, Option<(&'a [&'a str], usize)>),
     Preferences(&'a str, &'a [&'a str], usize),
@@ -190,6 +192,7 @@ pub struct Sidebar {
     html: String,
 }
 pub struct UI<'a> {
+    pub guide: Option<(&'a crate::epg::Cache, i64)>,
     pub member: &'a Member,
     pub bar: &'a Bar,
     pub browser: &'a Browser,
@@ -202,6 +205,13 @@ pub struct UI<'a> {
 impl UI<'_> {
     fn t<'a>(&self, label: &'a str) -> &'a str {
         crate::locale::label(self.member.settings.language, label)
+    }
+    fn programme(&self, it: &Item) -> String {
+        escape(
+            self.guide
+                .and_then(|(g, now)| g.current(it, now))
+                .map_or(&it.group, |p| &p.title),
+        )
     }
     fn title(&self, it: &Item) -> String {
         if self.member.settings.spoilers
@@ -407,9 +417,16 @@ impl UI<'_> {
             Key::Room(0) => (
                 "En direct",
                 "Télévision".into(),
-                format!("{total} chaînes en direct"),
+                format!(
+                    "{total} chaîne{} en direct",
+                    if total == 1 { "" } else { "s" }
+                ),
             ),
-            Key::Room(1) => ("Films", "Cinéma".into(), format!("{total} films")),
+            Key::Room(1) => (
+                "Films",
+                "Cinéma".into(),
+                format!("{total} film{}", if total == 1 { "" } else { "s" }),
+            ),
             Key::Room(2) => (
                 "Séries",
                 "Vidéoclub".into(),
@@ -478,7 +495,7 @@ impl UI<'_> {
             (title, line)
         };
         let title = active.map_or(title, |it| self.title(it));
-        let line = active.map_or(line, |it| escape(&it.group));
+        let line = active.map_or(line, |it| self.programme(it));
         let _=write!(header,"<header id='home-bar'><span class='pill'>{}<strong>DOCK IPTV</strong><span id='home-source'>{}</span></span><time class='pill' id='clock'>{}</time></header>",icon("flux"),escape(source),escape(clock));
         if chosen.is_empty() {
             let _=write!(header,"<section class='home-name'><h1 id='room-title'>{title}</h1><p id='room-line'>{line}</p></section>");
@@ -506,7 +523,7 @@ impl UI<'_> {
                     header,
                     "<strong>{}</strong><small>{}</small>",
                     self.title(it),
-                    escape(&it.group)
+                    self.programme(it)
                 );
             }
             header.push_str("</button>");
@@ -647,7 +664,11 @@ impl UI<'_> {
             2 => "séries",
             _ => "titres",
         };
-        let count = self.t(count);
+        let count = self.t(if b.matches.len() == 1 {
+            count.strip_suffix('s').unwrap_or(count)
+        } else {
+            count
+        });
         let query = if b.query.is_empty() {
             self.t(query)
         } else {
@@ -729,7 +750,16 @@ impl UI<'_> {
                         if i % 4 == 1 { "1994" } else { "2011" }
                     )
                 })
-                .unwrap_or_default();
+                .unwrap_or_else(|| {
+                    let mut tags = vec![];
+                    if let Some(y) = it.year {
+                        tags.push(y.to_string())
+                    }
+                    if let Some(score) = it.rating_milli {
+                        tags.push(format!("★ {:.1}/10", score as f32 / 1000.))
+                    }
+                    tags.join(" · ")
+                });
             let _ = write!(
                 out,
                 "<p class='eyebrow'>{}</p><h2>{}</h2><p>{year}</p><p class='synopsis'>{syn}</p>",
@@ -754,7 +784,10 @@ impl UI<'_> {
                 ""
             };
             let num = if channels {
-                format!("<span class='channel-no'>{}</span>", n + 1)
+                format!(
+                    "<span class='channel-no'>{}</span>",
+                    it.channel_number.map_or(n + 1, |v| v as usize)
+                )
             } else {
                 String::new()
             };
@@ -792,7 +825,7 @@ impl UI<'_> {
                     out,
                     "<strong>{}</strong><small>{}</small>",
                     self.title(it),
-                    escape(&it.group)
+                    self.programme(it)
                 );
             }
             out.push_str("</button>");
@@ -863,7 +896,7 @@ impl UI<'_> {
             _ => "État du lecteur, sans adresse ni mot de passe.",
         };
         let line = self.t(line);
-        let _=write!(panel,"<small class='version'>Dock IPTV 0.2.6 (9)</small></aside><section class='settings-panel glass'><header class='settings-heading'><h1>{}</h1><p>{line}</p></header>",escape(self.t(section)));
+        let _=write!(panel,"<small class='version'>Dock IPTV 0.2.7 (10)</small></aside><section class='settings-panel glass'><header class='settings-heading'><h1>{}</h1><p>{line}</p></header>",escape(self.t(section)));
         let mut cards = String::new();
         if preferences::cards(&mut cards, section, &self.member.settings, focused) {
             if crate::locale::english(self.member.settings.language) {
@@ -918,6 +951,7 @@ impl UI<'_> {
            if let Some((rows,sel))=fan {content.push_str(&self.fan_items(i,rows,sel));}
            (if self.folder.is_some(){"favoris"}else{ROOMS[room(self.browser)].0},"",Some(i),content)
        }
+       Screen::Timeline(grid,label)=>("direct","",None,self.timeline(grid,label)),
        Screen::Guide(channel,now,label)=>("direct","",None,self.programme_guide(channel,now,label)),
        Screen::Episodes(series)=>("series","",None,self.episodes(series)),
        Screen::Catalog=>(if self.folder.is_some(){"favoris"}else{ROOMS[room(self.browser)].0},"",None,self.catalog()),
@@ -1124,7 +1158,7 @@ fn settings(title: &str, subtitle: &str, rows: &[&str], selected: usize, hint: &
             escape(row)
         );
     }
-    let _=write!(panel,"<small class='version'>Dock IPTV Rust 0.2.6</small></aside><section class='tv-choices glass'><h1>{}</h1><p class='eyebrow'>{}</p>{}<small>{}</small></section></section>",escape(title),escape(subtitle),buttons(rows,selected),escape(hint));
+    let _=write!(panel,"<small class='version'>Dock IPTV Rust 0.2.7</small></aside><section class='tv-choices glass'><h1>{}</h1><p class='eyebrow'>{}</p>{}<small>{}</small></section></section>",escape(title),escape(subtitle),buttons(rows,selected),escape(hint));
     panel
 }
 #[cfg(test)]
@@ -1245,7 +1279,8 @@ impl UI<'_> {
                     .map_or(it.title.as_str(), |(_, value)| value),
             )
         };
-        let mut html=format!("<section class='tv-guide glass'><header><span class='tv-guide-title'>{} Guide TV</span><strong>{}</strong><span>←　{}　→</span></header><aside><div class='tv-guide-cover'>{}</div><span class='eyebrow'>{hour} – {}　·　{} min</span><h2>{}</h2><p>{}</p>",icon("guide"),self.title(channel),escape(&day),self.cover(channel,true,""),label(end).1,end.saturating_sub(start).max(0)/60,title(item),escape(&item.description));
+        let guide_label = self.t("Guide TV");
+        let mut html=format!("<section class='tv-guide glass'><header><span class='tv-guide-title'>{} {guide_label}</span><strong>{}</strong><span>←　{}　→</span></header><aside><div class='tv-guide-cover'>{}</div><span class='eyebrow'>{hour} – {}　·　{} min</span><h2>{}</h2><p>{}</p>",icon("guide"),self.title(channel),escape(&day),self.cover(channel,true,""),label(end).1,end.saturating_sub(start).max(0)/60,title(item),escape(&item.description));
         let action = if item.url.is_empty() && end <= now {
             "Replay indisponible"
         } else if item.url.is_empty() {
@@ -1255,6 +1290,7 @@ impl UI<'_> {
         } else {
             "OK　Voir le replay"
         };
+        let action = self.t(action);
         let _ = write!(
             html,
             "<strong>{action}</strong></aside><div class='tv-guide-list'>"
@@ -1275,6 +1311,7 @@ impl UI<'_> {
             } else {
                 "Replay"
             };
+            let mode = self.t(mode);
             let focus = if index == b.selected { "tv-focus" } else { "" };
             let _=write!(html,"<button class='{focus}' aria-current='{}'><small>{}<br>{time} – {}</small><strong>{}</strong><span class='badge'>{mode}</span>",index==b.selected,escape(&d),label(z).1,title(ep));
             if a <= now && z > now {
@@ -1287,7 +1324,9 @@ impl UI<'_> {
             }
             html.push_str("</button>");
         }
-        html.push_str("</div><footer>↑ ↓ Émissions　　 ← → Journées　　 <span>●</span> Maintenant　　 Retour　Chaînes</footer></section>");
+        html.push_str(if crate::locale::english(self.member.settings.language){
+            "</div><footer>↑ ↓ Programmes　　 ← → Days　　 <span>●</span> Now　　 Back　Channels</footer></section>"
+        }else{"</div><footer>↑ ↓ Émissions　　 ← → Journées　　 <span>●</span> Maintenant　　 Retour　Chaînes</footer></section>"});
         html
     }
 }

@@ -93,11 +93,17 @@ impl Dock {
         response.clone().on_hover_text(title);
         response.context_menu(|ui| {
             more = false;
-            if ui.button("Ouvrir").clicked() {
+            if ui
+                .button(desk::translated(self.desk.home.english, "Ouvrir"))
+                .clicked()
+            {
                 clicked = true;
                 ui.close_menu()
             }
-            if ui.button("Fiche et guide").clicked() {
+            if ui
+                .button(desk::translated(self.desk.home.english, "Fiche et guide"))
+                .clicked()
+            {
                 details = true;
                 ui.close_menu()
             }
@@ -112,7 +118,13 @@ impl Dock {
                 star = true;
                 ui.close_menu()
             }
-            if ui.button("Listes et options").clicked() {
+            if ui
+                .button(desk::translated(
+                    self.desk.home.english,
+                    "Listes et options",
+                ))
+                .clicked()
+            {
                 more = true;
                 ui.close_menu()
             }
@@ -153,10 +165,16 @@ impl Dock {
                 .add(
                     egui::TextEdit::singleline(&mut self.query)
                         .desired_width(214.)
-                        .hint_text("Rechercher un titre…"),
+                        .hint_text(desk::translated(
+                            self.desk.home.english,
+                            "Rechercher un titre…",
+                        )),
                 )
                 .changed();
-            if ui.button("Effacer").clicked() {
+            if ui
+                .button(desk::translated(self.desk.home.english, "Effacer"))
+                .clicked()
+            {
                 self.query.clear();
                 self.group.clear();
                 self.desk.locale.clear();
@@ -178,34 +196,6 @@ impl Dock {
             }
             ui.colored_label(self.desk.accent(), format!("{} titres", self.results.len()));
         });
-        if self.desk.space == 7 {
-            ui.horizontal_wrapped(|ui| {
-                for n in -2..=3 {
-                    if ui
-                        .selectable_label(
-                            self.desk.day == n,
-                            match n {
-                                0 => "Aujourd’hui".into(),
-                                -1 => "Hier".into(),
-                                1 => "Demain".into(),
-                                n => format!("J{n:+}"),
-                            },
-                        )
-                        .clicked()
-                    {
-                        self.desk.day = n;
-                    }
-                }
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.desk.guide_search)
-                        .desired_width(165.)
-                        .hint_text("Programme…"),
-                );
-                if self.schedule.is_some() {
-                    ui.spinner();
-                }
-            });
-        }
         if changed {
             self.filter()
         }
@@ -291,8 +281,9 @@ impl Dock {
                             }
                         });
                     ui.add(
-                        egui::TextEdit::singleline(&mut self.desk.search_group)
-                            .hint_text("Filtrer les catégories"),
+                        egui::TextEdit::singleline(&mut self.desk.search_group).hint_text(
+                            desk::translated(self.desk.home.english, "Filtrer les catégories"),
+                        ),
                     );
                     changed |= ui
                         .selectable_value(&mut self.group, String::new(), "Toutes les catégories")
@@ -340,11 +331,10 @@ impl Dock {
             }
             ui.vertical(|ui| {
                 if self.results.is_empty() {
-                    ui.label("Aucun résultat pour cette sélection.");
-                    return;
-                }
-                if self.desk.space == 7 {
-                    self.timeline(ui);
+                    ui.label(desk::translated(
+                        self.desk.home.english,
+                        "Aucun résultat pour cette sélection.",
+                    ));
                     return;
                 }
                 let grid = self.desk.home.grid;
@@ -394,90 +384,6 @@ impl Dock {
             self.filter()
         }
     }
-    fn timeline(&mut self, ui: &mut Ui) {
-        let now = now() as i64;
-        let start = chrono::Local::now()
-            .date_naive()
-            .and_hms_opt(0, 0, 0)
-            .and_then(|d| d.and_local_timezone(chrono::Local).earliest())
-            .map_or(now, |t| t.timestamp())
-            + i64::from(self.desk.day) * 86400;
-        let needle = self.desk.guide_search.to_lowercase();
-        let list: Vec<_> = self
-            .results
-            .iter()
-            .copied()
-            .filter(|&i| {
-                needle.is_empty()
-                    || self.guide.as_ref().is_some_and(|g| {
-                        g.schedule(&self.catalog.items[i]).iter().any(|p| {
-                            p.end > start
-                                && p.start < start + 86400
-                                && p.title.to_lowercase().contains(&needle)
-                        })
-                    })
-            })
-            .collect();
-        let mut show = None;
-        let mut watch = None;
-        egui::ScrollArea::vertical()
-            .id_salt("epg")
-            .show_rows(ui, 65., list.len(), |ui, range| {
-                for n in range {
-                    let i = list[n];
-                    let it = &self.catalog.items[i];
-                    ui.horizontal(|ui| {
-                        if ui
-                            .add_sized([144., 61.], egui::Button::new(&it.title).truncate())
-                            .clicked()
-                        {
-                            show = Some(i);
-                        }
-                        if ui.button("Lire").clicked() {
-                            watch = Some(i)
-                        }
-                        egui::ScrollArea::horizontal()
-                            .id_salt(("channel", i))
-                            .show(ui, |ui| {
-                                ui.horizontal(|ui| {
-                                    if let Some(g) = self.guide.as_ref() {
-                                        for p in g.schedule(it).iter().filter(|p| {
-                                            p.end > start
-                                                && p.start < start + 86400
-                                                && p.title.to_lowercase().contains(&needle)
-                                        }) {
-                                            if ui
-                                                .add_sized(
-                                                    [162., 58.],
-                                                    egui::Button::new(format!(
-                                                        "{}\n{}",
-                                                        stamp(p.start),
-                                                        p.title
-                                                    ))
-                                                    .selected(p.start <= now && p.end > now)
-                                                    .truncate(),
-                                                )
-                                                .on_hover_text(&p.description)
-                                                .clicked()
-                                            {
-                                                show = Some(i)
-                                            }
-                                        }
-                                    } else if ui.button("Consulter la programmation").clicked() {
-                                        show = Some(i)
-                                    }
-                                });
-                            });
-                    });
-                }
-            });
-        if let Some(i) = show {
-            self.select(ui.ctx(), i)
-        }
-        if let Some(i) = watch {
-            self.show_title(ui.ctx(), i)
-        }
-    }
     pub fn manage(&mut self, ctx: &Context, i: usize) {
         let Some(it) = self.catalog.items.get(i) else {
             self.desk.manage = None;
@@ -517,7 +423,12 @@ impl Dock {
                     update = true
                 }
                 if history::History::from(&self.lib).has(&id)
-                    && ui.button("Effacer la progression").clicked()
+                    && ui
+                        .button(desk::translated(
+                            self.desk.home.english,
+                            "Effacer la progression",
+                        ))
+                        .clicked()
                 {
                     history::forget(&mut self.lib, &id);
                     self.desk.person.last_episode.remove(&id);
@@ -525,7 +436,10 @@ impl Dock {
                 }
             });
             ui.separator();
-            ui.label("Listes et dossiers");
+            ui.label(desk::translated(
+                self.desk.home.english,
+                "Listes et dossiers",
+            ));
             egui::ScrollArea::vertical()
                 .max_height(136.)
                 .show(ui, |ui| {
@@ -549,9 +463,15 @@ impl Dock {
                 ui.add(
                     egui::TextEdit::singleline(&mut self.desk.new_list)
                         .char_limit(60)
-                        .hint_text("Nouvelle collection"),
+                        .hint_text(desk::translated(
+                            self.desk.home.english,
+                            "Nouvelle collection",
+                        )),
                 );
-                if ui.button("Créer et ajouter").clicked() {
+                if ui
+                    .button(desk::translated(self.desk.home.english, "Créer et ajouter"))
+                    .clicked()
+                {
                     let name = std::mem::take(&mut self.desk.new_list);
                     match self.desk.new_shelf(&name, false, "", String::new()) {
                         Ok(n) => {
@@ -564,7 +484,10 @@ impl Dock {
             });
             if !self.desk.person.child {
                 ui.separator();
-                ui.label("Autoriser pour les enfants");
+                ui.label(desk::translated(
+                    self.desk.home.english,
+                    "Autoriser pour les enfants",
+                ));
                 for (name, p) in self.desk.home.people.iter_mut().filter(|(_, p)| p.child) {
                     if ui
                         .selectable_label(p.allowed.contains(&id), name.as_str())
@@ -576,7 +499,10 @@ impl Dock {
                 }
                 ui.horizontal(|ui| {
                     ui.text_edit_singleline(&mut self.desk.edit_title);
-                    if ui.button("Renommer").clicked() {
+                    if ui
+                        .button(desk::translated(self.desk.home.english, "Renommer"))
+                        .clicked()
+                    {
                         if self.desk.edit_title.trim().is_empty() || self.desk.edit_title == default
                         {
                             self.desk.person.credits.remove(&id);
@@ -590,12 +516,22 @@ impl Dock {
                     }
                 });
                 ui.horizontal_wrapped(|ui| {
-                    if ui.button("Masquer ce titre").clicked() {
+                    if ui
+                        .button(desk::translated(self.desk.home.english, "Masquer ce titre"))
+                        .clicked()
+                    {
                         self.desk.person.hidden.insert(id.clone());
                         close = true;
                         update = true;
                     }
-                    if !group.is_empty() && ui.button("Masquer la catégorie").clicked() {
+                    if !group.is_empty()
+                        && ui
+                            .button(desk::translated(
+                                self.desk.home.english,
+                                "Masquer la catégorie",
+                            ))
+                            .clicked()
+                    {
                         self.desk
                             .person
                             .groups_by_source
@@ -607,7 +543,10 @@ impl Dock {
                     }
                 });
             }
-            close |= ui.button("Terminé").clicked() || ctx.input(|k| k.key_pressed(Key::Escape));
+            close |= ui
+                .button(desk::translated(self.desk.home.english, "Terminé"))
+                .clicked()
+                || ctx.input(|k| k.key_pressed(Key::Escape));
         });
         if update {
             self.desk.home_index(&self.catalog);
@@ -778,7 +717,7 @@ pub(super) fn search(
     ui: &mut Ui,
     art: &mut art::Art,
     query: &mut String,
-    hint: &str,
+    (hint, english): (&str, bool),
     request: bool,
     color: Color,
     u: f32,
@@ -816,7 +755,9 @@ pub(super) fn search(
             chrome::bold(24. * u),
             color,
         );
-        if c.on_hover_text("Effacer").clicked() {
+        if c.on_hover_text(desk::translated(english, "Effacer"))
+            .clicked()
+        {
             query.clear();
             changed = true;
         }
@@ -825,7 +766,9 @@ pub(super) fn search(
         edit,
         egui::TextEdit::singleline(query)
             .font(FontId::proportional(20. * u))
-            .hint_text(RichText::new(hint).color(color.gamma_multiply(0.85)))
+            .hint_text(
+                RichText::new(desk::translated(english, hint)).color(color.gamma_multiply(0.85)),
+            )
             .vertical_align(egui::Align::Center)
             .frame(false),
     );

@@ -167,6 +167,12 @@ impl ListItems {
     pub fn iter(&self) -> std::slice::Iter<'_, String> {
         self.order.iter()
     }
+    pub fn from_order(order: Vec<String>) -> Self {
+        Self {
+            index: order.iter().cloned().collect(),
+            order,
+        }
+    }
     pub fn move_to(&mut self, from: &str, to: &str) {
         let find = |id: &str| self.order.iter().position(|v| v == id);
         if let (Some(a), Some(b)) = (find(from), find(to)) {
@@ -285,6 +291,22 @@ pub struct Follow {
     pub initialized: bool,
     #[serde(rename = "observedAt", skip_serializing_if = "Option::is_none")]
     pub observed: Option<String>,
+}
+impl Follow {
+    /// An empty or invalid provider response must not erase the last good list.
+    pub fn observe(&mut self, ids: BTreeSet<String>, at: i64) -> bool {
+        if ids.is_empty() || !bounded(&ids, 10000) {
+            return false;
+        }
+        self.new.retain(|v| ids.contains(v));
+        if self.initialized {
+            self.new.extend(ids.difference(&self.episodes).cloned())
+        }
+        self.episodes = ids;
+        self.initialized = true;
+        self.observed = Some(stamp(at));
+        true
+    }
 }
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -823,6 +845,9 @@ pub struct Family {
     pub active: usize,
     pub profiles: Vec<Profile>,
     pub options: BTreeMap<String, Appearance>,
+    /// One edit only, never persisted or shared with a different profile.
+    #[serde(skip)]
+    pub(crate) previous: Option<Box<Profile>>,
 }
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -842,6 +867,7 @@ impl Default for Family {
                 ..Default::default()
             }],
             options: BTreeMap::new(),
+            previous: None,
         }
     }
 }
@@ -850,7 +876,26 @@ impl Family {
         &self.profiles[self.active]
     }
     pub fn me_mut(&mut self) -> &mut Profile {
+        // A later edit (including a new playback position) supersedes undo.
+        self.previous = None;
         &mut self.profiles[self.active]
+    }
+    pub fn edit(&mut self, changed: Profile) {
+        let previous = std::mem::replace(self.me_mut(), changed);
+        if !previous.is_child {
+            self.previous = Some(Box::new(previous));
+        }
+    }
+    pub fn can_undo(&self) -> bool {
+        !self.me().is_child && self.previous.as_ref().is_some_and(|p| p.id == self.me().id)
+    }
+    pub fn undo(&mut self) -> bool {
+        if !self.can_undo() {
+            return false;
+        }
+        let profile = self.previous.take().unwrap();
+        *self.me_mut() = *profile;
+        true
     }
     pub fn options(&mut self) -> &mut Appearance {
         let id = self.me().id.clone();
@@ -898,6 +943,7 @@ impl Family {
             profiles: doc.profiles,
             active,
             options: BTreeMap::new(),
+            previous: None,
         };
         if !group.valid() {
             return Err(error);

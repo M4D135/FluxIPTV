@@ -107,3 +107,14 @@ body.contrast #shade{background:#000c}
 @media (hover: hover) {
   .advanced-settings:not([open]) > summary:not(:hover):not(:focus-visible)::after {opacity:0}
 }
+
+/* Saved search fields use the original sheet and its focus ring. */
+#modal:has(#rule-name){width:min(750px,93vw)}
+#modal-content:has(#rule-name) .row{align-items:flex-end;margin:.4rem 0;gap:.8rem}
+#modal-content:has(#rule-name) .row label{flex:1 1 9rem;min-width:0}
+#modal-content:has(#rule-name) input{margin:0;min-width:0}
+#rule-languages{display:flex;flex-wrap:wrap;gap:.4rem 1rem;margin:.5rem 0 0}
+#rule-languages legend{margin-bottom:.55rem}
+#modal #rule-languages label.check{flex-direction:row;align-items:center;gap:.55rem}
+#modal #rule-languages input[type=checkbox]{width:1.15em;height:1.15em;accent-color:var(--cyan)}
+#rule-problem:empty{display:none}

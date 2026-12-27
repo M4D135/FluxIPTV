@@ -8,6 +8,7 @@ pub(super) struct Surface {
     legacy: bool,
     pub slides: std::cell::RefCell<crate::scene::studio::Slides>,
     loading: crate::import::LoadingPage,
+    document: crate::import::Document,
     pub(super) broken: Cell<bool>,
 }
 impl Surface {
@@ -73,12 +74,16 @@ impl Surface {
             legacy,
             slides: Default::default(),
             loading: Default::default(),
+            document: Default::default(),
             broken: Cell::new(false),
         })
     }
     fn render(&self, env: &mut JNIEnv, mut html: String) -> Result<()> {
         if self.legacy {
             html = html.replacen("href='style.css'", "href='tv-compat.css'", 1);
+        }
+        if self.document.unchanged(&html) {
+            return int(env, &self.view, "setVisibility", 0);
         }
         let base = env.new_string("file:///android_asset/")?;
         let data = env.new_string(html)?;
@@ -100,25 +105,61 @@ fn local(stamp: i64) -> Option<libc::tm> {
         }
     }
 }
+pub(super) fn midnights(stamp: i64) -> [i64; 8] {
+    // Use the box time zone at each midnight, including 23/25-hour days.
+    let days = std::array::from_fn(|i| {
+        local(stamp).map_or(0, |mut t| {
+            t.tm_mday += i as i32;
+            t.tm_hour = 0;
+            t.tm_min = 0;
+            t.tm_sec = 0;
+            t.tm_isdst = -1;
+            unsafe { libc::mktime(&mut t) as i64 }
+        })
+    });
+    if days
+        .windows(2)
+        .all(|p| (20 * 3600..=28 * 3600).contains(&(p[1] - p[0])))
+    {
+        days
+    } else {
+        std::array::from_fn(|i| stamp.div_euclid(86400) * 86400 + (i as i64) * 86400)
+    }
+}
 pub(super) fn day(stamp: i64) -> i64 {
     local(stamp).map_or_else(
         || stamp.div_euclid(86400),
         |tm| i64::from(tm.tm_year) * 400 + i64::from(tm.tm_yday),
     )
 }
-fn guide_time(stamp: i64) -> (String, String) {
+pub(super) fn guide_time(stamp: i64) -> (String, String) {
+    programme_time(stamp, false)
+}
+fn programme_time(stamp: i64, english: bool) -> (String, String) {
     let Some(t) = local(stamp) else {
         return ("—".into(), "—".into());
     };
-    let d = [
-        "Dimanche", "Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi",
-    ][t.tm_wday.clamp(0, 6) as usize];
+    let d = if english {
+        [
+            "Sunday",
+            "Monday",
+            "Tuesday",
+            "Wednesday",
+            "Thursday",
+            "Friday",
+            "Saturday",
+        ]
+    } else {
+        [
+            "Dimanche", "Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi",
+        ]
+    }[t.tm_wday.clamp(0, 6) as usize];
     (
         format!("{d} {:02}/{:02}", t.tm_mday, t.tm_mon + 1),
         format!("{:02}:{:02}", t.tm_hour, t.tm_min),
     )
 }
-fn local_time() -> String {
+fn local_time(english: bool) -> String {
     let now = epoch() as libc::time_t;
     let mut dt = std::mem::MaybeUninit::uninit();
     unsafe {
@@ -126,6 +167,35 @@ fn local_time() -> String {
             return String::new();
         }
         let date = dt.assume_init();
+        if english {
+            let day = [
+                "Sunday",
+                "Monday",
+                "Tuesday",
+                "Wednesday",
+                "Thursday",
+                "Friday",
+                "Saturday",
+            ][date.tm_wday.clamp(0, 6) as usize];
+            let month = [
+                "January",
+                "February",
+                "March",
+                "April",
+                "May",
+                "June",
+                "July",
+                "August",
+                "September",
+                "October",
+                "November",
+                "December",
+            ][date.tm_mon.clamp(0, 11) as usize];
+            return format!(
+                "{day} {} {month}  {:02}:{:02}",
+                date.tm_mday, date.tm_hour, date.tm_min
+            );
+        }
         let day = [
             "dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi",
         ][date.tm_wday.clamp(0, 6) as usize];
@@ -174,6 +244,7 @@ impl App {
         }
         let member = &self.house.current;
         let ui = UI {
+            guide: Some((&self.guide, epoch() as i64)),
             bar: &self.bar,
             member,
             browser: &self.browser,
@@ -197,7 +268,8 @@ impl App {
                 .map(|i| self.source_name(i))
                 .unwrap_or_else(|| member.name.clone())
         };
-        let time = local_time();
+        let english = crate::locale::english(member.settings.language);
+        let time = local_time(english);
         let rows: Vec<&str> = lines[2..8]
             .iter()
             .map(String::as_str)
@@ -213,6 +285,15 @@ impl App {
         let localized_rows;
         let screen = if self.waiting.is_some() {
             Screen::Loading(self.loading)
+        } else if let Some(grid) = &self.grid {
+            Screen::Timeline(
+                grid,
+                if english {
+                    |t| programme_time(t, true)
+                } else {
+                    guide_time
+                },
+            )
         } else if let Some(editor) = &self.entry {
             Screen::Typing(&lines[0], &lines[1], editor)
         } else if let Some(m) = self.menu.last() {
@@ -246,10 +327,13 @@ impl App {
                 Page::Options => Screen::Options(self.format, sel, &self.options),
                 Page::Studio(state) => Screen::Studio(state),
                 Page::Settings => Screen::Preferences(&text, &all, m.selected),
-                Page::Appearance if m.selected < 6 => Screen::Focused(&m.title, m.selected),
+                Page::Appearance if m.selected < 7 && !member.child => {
+                    Screen::Focused(&m.title, m.selected)
+                }
                 Page::DockPreferences if m.selected < 4 => Screen::Focused(&m.title, m.selected),
                 Page::Graphics if m.selected < 3 => Screen::Focused(&m.title, m.selected),
                 Page::Network if m.selected == 0 => Screen::Focused(&m.title, m.selected),
+                Page::Image if m.selected < 5 => Screen::Focused(&m.title, m.selected),
                 Page::Item => Screen::Details(
                     &m.title,
                     &m.subtitle,
@@ -314,7 +398,15 @@ impl App {
             .and_then(Browser::current)
             .filter(|it| it.kind == Kind::Live && !self.browser.broadcasts.is_empty())
         {
-            Screen::Guide(channel, epoch() as i64, guide_time)
+            Screen::Guide(
+                channel,
+                epoch() as i64,
+                if english {
+                    |t| programme_time(t, true)
+                } else {
+                    guide_time
+                },
+            )
         } else if let Some(series) = self.parent.as_ref().and_then(Browser::current).filter(|i| {
             i.kind == Kind::Series
                 && self

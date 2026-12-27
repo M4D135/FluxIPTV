@@ -116,6 +116,11 @@ impl<'a> Login<'a> {
     }
 }
 
+#[cfg(feature = "network")]
+pub(super) fn login_url(source: &Source) -> Result<Url, String> {
+    remote(&Login::new(source)?.endpoint("player_api.php", "", &[]))
+}
+
 fn extension(data: &Value) -> Option<&str> {
     data["container_extension"]
         .as_str()
@@ -236,6 +241,46 @@ fn rows(data: &[u8], mut push: impl FnMut(Value)) -> Result<(), String> {
         push(row);
     }
     Ok(())
+}
+
+// Preserve thousandths for sorting. An integer 11..100 is a percentage.
+fn rating_milli(row: &Value) -> Option<u16> {
+    let raw = field(row, &["rating"]);
+    let mut digits = raw.bytes().peekable();
+    let mut whole = 0u32;
+    if digits.peek().is_some_and(u8::is_ascii_digit) {
+        while let Some(d) = digits.next_if(u8::is_ascii_digit) {
+            whole = (whole * 10 + u32::from(d - b'0')).min(101);
+        }
+        let mut milli = whole * 1000;
+        if matches!(digits.peek(), Some(b'.' | b',')) {
+            digits.next();
+            for place in [100, 10, 1] {
+                let Some(d) = digits.next_if(u8::is_ascii_digit) else {
+                    break;
+                };
+                milli += u32::from(d - b'0') * place;
+            }
+        } else if (11..=100).contains(&whole) {
+            milli /= 10;
+        }
+        if (1..=10000).contains(&milli) {
+            return Some(milli as u16);
+        }
+    }
+    let half = field(row, &["rating_5based"])
+        .replace(',', ".")
+        .parse::<f64>()
+        .ok()?;
+    (half > 0. && half <= 5.).then(|| (half * 20.).round() as u16 * 100)
+}
+
+fn added_day(row: &Value) -> Option<u16> {
+    ["added", "last_modified"].into_iter().find_map(|key| {
+        let seconds = field(row, &[key]).parse::<u64>().ok()?;
+        let since_2000 = seconds.checked_sub(946_684_800).filter(|&t| t > 0)?;
+        (since_2000 / 86_400).try_into().ok()
+    })
 }
 
 fn http_status(message: &str) -> Option<u16> {
@@ -360,6 +405,19 @@ pub(super) fn catalog(
                         login.media(&row, route, &id)
                     },
                     guide_id: field(&row, &["epg_channel_id", "tvg_id"]),
+                    channel_number: channel_number(kind, &field(&row, &["num"])),
+                    added_on: added_day(&row),
+                    year: discovery::year(&field(
+                        &row,
+                        &[
+                            "year",
+                            "releaseDate",
+                            "release_date",
+                            "releasedate",
+                            "air_date",
+                        ],
+                    )),
+                    rating_milli: rating_milli(&row),
                     description: details(&row),
                 });
             })
@@ -505,73 +563,131 @@ fn epg_text(row: &Value, key: &str, max: usize) -> String {
     let raw = row[key].as_str().unwrap_or("").trim();
     // Some portals mix unencoded words, encoded UTF-8 and numeric timestamps.
     let decoded = (raw.len() <= max * 2)
-        .then(|| STANDARD.decode(raw).ok())
+        .then(|| {
+            if raw.contains(['\n', '\r']) {
+                STANDARD.decode(raw.replace(['\n', '\r'], "")).ok()
+            } else {
+                STANDARD.decode(raw).ok()
+            }
+        })
         .flatten()
         .and_then(|b| String::from_utf8(b).ok())
         .filter(|s| !s.chars().any(|c| c.is_control() && !c.is_whitespace()));
-    decoded
-        .as_deref()
-        .unwrap_or(raw)
-        .trim()
-        .chars()
-        .take(max)
-        .collect()
-}
-
-fn epg_time(row: &Value, timestamp: &str, dates: &[&str]) -> Option<i64> {
-    use chrono::{DateTime, NaiveDateTime};
-    if let Some(seconds) = field(row, &[timestamp])
-        .parse::<i64>()
-        .ok()
-        .filter(|s| (1..=253402300799).contains(s))
-    {
-        return Some(seconds);
+    let text = decoded.as_deref().unwrap_or(raw).trim();
+    let mut end = text.len().min(max);
+    while !text.is_char_boundary(end) {
+        end -= 1;
     }
-    dates.iter().find_map(|key| {
-        let text = row[key].as_str()?.trim();
-        if let Ok(date) = DateTime::parse_from_rfc3339(text) {
-            return Some(date.timestamp());
-        }
-        NaiveDateTime::parse_from_str(text, "%Y-%m-%d %H:%M:%S")
-            .ok()
-            .map(|d| d.and_utc().timestamp())
-    })
+    text[..end].to_owned()
 }
 
+fn epg_time(row: &Value, timestamps: &[&str], dates: &[&str], tz: chrono_tz::Tz) -> Option<i64> {
+    use chrono::{DateTime, NaiveDateTime, TimeZone};
+    if let Some(seconds) = field(row, timestamps)
+        .parse::<f64>()
+        .ok()
+        .filter(|s| *s >= 1. && *s < 253402300800.)
+    {
+        return Some(seconds as i64);
+    }
+    dates
+        .iter()
+        .find_map(|key| {
+            let text = row[key].as_str()?.trim();
+            if let Ok(date) = DateTime::parse_from_rfc3339(text) {
+                return Some(date.timestamp());
+            }
+            let local = text.replace(['T', 't'], " ");
+            if let Ok(date) = DateTime::parse_from_str(&local, "%Y-%m-%d %H:%M:%S%.f%z") {
+                return Some(date.timestamp());
+            }
+            let d = NaiveDateTime::parse_from_str(&local, "%Y-%m-%d %H:%M:%S%.f").ok()?;
+            tz.from_local_datetime(&d).earliest().map(|t| t.timestamp())
+        })
+        .filter(|s| (-62135596800..253402300800).contains(s))
+}
+
+/// A standalone document must identify its listings. Unlike a portal
+/// response, an empty object here cannot be distinguished from a bad export.
 pub fn parse_xtream_guide(data: &[u8]) -> Result<Vec<Programme>, String> {
+    parse_xtream_guide_in(data, None)
+}
+
+fn parse_xtream_guide_in(
+    data: &[u8],
+    provider_zone: Option<chrono_tz::Tz>,
+) -> Result<Vec<Programme>, String> {
     if data.len() > 4 * 1024 * 1024 {
         return Err("Guide de chaîne trop volumineux.".into());
     }
     let body = json(data)?;
-    let entries = body["epg_listings"].as_array().ok_or(INVALID)?;
+    let listings = match &body {
+        Value::Array(_) => &body,
+        Value::Object(o) if !o.contains_key("error") && body["message"].is_null() => {
+            if provider_zone.is_some() && o.is_empty() {
+                return Ok(vec![]);
+            }
+            o.get("epg_listings").ok_or(INVALID)?
+        }
+        _ => return Err(INVALID.into()),
+    };
+    let entries: Vec<_> = match listings {
+        Value::Null => return Ok(vec![]),
+        Value::Array(a) => a.iter().collect(),
+        Value::Object(o) if !o.is_empty() && o.keys().all(|k| k.parse::<usize>().is_ok()) => {
+            o.values().collect()
+        }
+        Value::Object(o) if provider_zone.is_some() && o.is_empty() => return Ok(vec![]),
+        _ => return Err(INVALID.into()),
+    };
+    let tz = provider_zone.unwrap_or(chrono_tz::UTC);
     let mut list = Vec::new();
-    for row in entries {
-        let Some(start) = epg_time(row, "start_timestamp", &["start"]) else {
+    for row in &entries {
+        let Some(start) = epg_time(row, &["start_timestamp"], &["start"], tz) else {
             continue;
         };
-        let Some(end) = epg_time(row, "stop_timestamp", &["end", "stop"]) else {
+        let Some(end) = epg_time(
+            row,
+            &["stop_timestamp", "end_timestamp"],
+            &["end", "stop"],
+            tz,
+        ) else {
             continue;
         };
-        if end <= start {
-            continue;
-        }
         let title = epg_text(row, "title", 1024);
-        if title.is_empty() {
+        if end <= start || title.is_empty() {
             continue;
         }
+        let field = if row["description"].is_null() {
+            "desc"
+        } else {
+            "description"
+        };
         list.push(Programme {
             start,
             end,
             title,
-            description: epg_text(row, "description", 8192),
-            category: epg_text(row, "category", 1024),
+            description: epg_text(row, field, 8192),
+            category: epg_text(row, "category", 256),
         });
     }
     if !entries.is_empty() && list.is_empty() {
         return Err(INVALID.into());
     }
-    list.sort_by_key(|row| (row.start, row.description.is_empty()));
-    list.dedup_by_key(|row| row.start);
+    list.sort_by(|a, b| {
+        a.start
+            .cmp(&b.start)
+            .then(a.description.is_empty().cmp(&b.description.is_empty()))
+            .then_with(|| {
+                if a.description.is_empty() {
+                    b.end.cmp(&a.end)
+                } else {
+                    a.end.cmp(&b.end)
+                }
+            })
+            .then(a.title.cmp(&b.title))
+    });
+    list.dedup_by_key(|r| r.start);
     Ok(list)
 }
 
@@ -586,10 +702,19 @@ pub fn channel_programmes_with(
         .strip_prefix(&format!("{}:live:", login.scope))
         .filter(|s| !s.is_empty() && channel.kind == Kind::Live)
         .ok_or("Chaîne invalide pour cette source.")?;
+    let tz = channel
+        .catchup
+        .as_ref()
+        .and_then(|c| c.timezone.parse().ok())
+        .unwrap_or(chrono_tz::UTC);
     let full = login
         .request(&mut get, "get_simple_data_table", &[("stream_id", stream)])
-        .and_then(|data| parse_xtream_guide(&data));
-    if full.as_ref().is_ok_and(|list| !list.is_empty()) {
+        .and_then(|data| parse_xtream_guide_in(&data, Some(tz)));
+    // A rate-limited portal explicitly asks to wait. Never turn its refusal
+    // into an immediate second request for the short guide.
+    if full.as_ref().is_ok_and(|list| !list.is_empty())
+        || full.as_ref().is_err_and(|e| http_status(e) == Some(429))
+    {
         return full;
     }
     let short = login
@@ -598,7 +723,7 @@ pub fn channel_programmes_with(
             "get_short_epg",
             &[("stream_id", stream), ("limit", "12")],
         )
-        .and_then(|data| parse_xtream_guide(&data));
+        .and_then(|data| parse_xtream_guide_in(&data, Some(tz)));
     match (full, short) {
         (Ok(empty), Err(error)) if http_status(&error) == Some(404) => Ok(empty),
         (Err(first), Err(second)) => match http_status(&first) {

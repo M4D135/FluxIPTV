@@ -212,7 +212,7 @@ pub fn export(
             } else {
                 vec![r.language.clone()]
             };
-            let mut shelf = json!({"id":format!("tv-rule-{i}"),"name":r.name,"kind":kind_name(r.kind),"query":query,"order":(["provider","name","recent"][r.sort.min(2) as usize]),"languageCodes":codes});
+            let mut shelf = json!({"id":format!("tv-rule-{i}"),"name":r.name,"kind":kind_name(r.kind),"query":query,"order":(match r.sort {1 => "name", 4 => "recent", _ => "provider"}),"languageCodes":codes});
             if !r.bound.is_empty() {
                 shelf["sourceID"] = json!(l.scope);
             }
@@ -462,7 +462,7 @@ pub fn append(
                     },
                     sort: match value(&r["order"]) {
                         "name" => 1,
-                        "recent" => 2,
+                        "recent" => 4,
                         _ => 0,
                     },
                 });

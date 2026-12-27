@@ -425,9 +425,10 @@ impl Player {
             "(Lorg/videolan/libvlc/interfaces/IMedia;)V",
             &[(&media).into()],
         )?;
-        if views.texture {
+        if views.texture || prefs.muted {
             self.mute(env)?;
-        } else {
+        }
+        if !views.texture {
             self.acquire_audio(env, ctx)?;
         }
         env.call_method(&self.player, "play", "()V", &[])?;
@@ -480,7 +481,12 @@ impl Player {
             &self.player,
             "setVolume",
             "(I)I",
-            &[(m.library.volume.min(200) as i32).into()],
+            &[(if s.muted {
+                0
+            } else {
+                m.library.volume.min(200) as i32
+            })
+            .into()],
         )?;
         env.call_method(
             &self.player,

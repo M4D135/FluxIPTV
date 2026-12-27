@@ -153,3 +153,28 @@ fn only_generated_xtream_hls_can_try_transport_stream_on_retry() {
         assert!(transport_stream(&src, &item).is_none());
     }
 }
+
+#[test]
+fn film_service_queries_are_https_only_and_restricted_to_expected_hosts() {
+    for host in [
+        "www.wikidata.org",
+        "fr.wikipedia.org",
+        "en.wikipedia.org",
+        "itunes.apple.com",
+        "archive.org",
+        "api.tvmaze.com",
+        "api.themoviedb.org",
+        "api.kinocheck.com",
+    ] {
+        assert!(metadata_url(&format!("https://{host}/example")).is_some());
+    }
+    for raw in [
+        "http://archive.org/",
+        "https://archive.org:444/",
+        "https://api.themoviedb.org.invalid/",
+        "https://example@www.wikidata.org/",
+        "https://fr.wikipedia.org/?api_key=ignored",
+    ] {
+        assert!(metadata_url(raw).is_none());
+    }
+}

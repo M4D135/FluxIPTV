@@ -9,6 +9,8 @@ mod cache;
 #[cfg(any(test, target_os = "android"))]
 mod dock;
 #[cfg(any(test, target_os = "android"))]
+mod epg;
+#[cfg(any(test, target_os = "android"))]
 mod film;
 #[cfg(any(test, target_os = "android"))]
 mod house;

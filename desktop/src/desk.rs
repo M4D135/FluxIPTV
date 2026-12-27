@@ -202,10 +202,10 @@ pub struct Desk {
     pub new_list: String,
     pub transfer: transfer::Panel,
     pub pending_delete: Option<String>,
-    pub day: i32,
     pub guide_search: String,
     pub guide_url: String,
     pub channel_bar: bool,
+    pub dial: player_ui::Dial,
     pub channels: player_ui::Channels,
     pub muted: Option<u32>,
     pub stay: Option<Instant>,
@@ -385,6 +385,17 @@ impl Dock {
     pub fn go(&mut self, space: usize) {
         let current = self.place();
         self.desk.saved.insert(current.space, current.clone());
+        if self.desk.space == 7 && space == 1 {
+            if self.desk.locations.last().is_some_and(|l| l.space == 1) {
+                self.desk.locations.pop();
+            }
+            let mut loc = self.place();
+            loc.space = 1;
+            self.desk.guide_search.clear();
+            self.epg.search = false;
+            self.enter(loc);
+            return;
+        }
         if self.desk.space != space && self.desk.space != 0 {
             self.desk.locations.push(current);
             if self.desk.locations.len() > 32 {
@@ -401,6 +412,14 @@ impl Dock {
             8 => 5,
             _ => 0,
         };
+        if space == 7 && self.desk.space == 1 {
+            let mut loc = self.place();
+            loc.space = 7;
+            self.epg.selected = None;
+            self.epg.start = None;
+            self.enter(loc);
+            return;
+        }
         let loc = self.desk.saved.get(&space).cloned().unwrap_or(Place {
             space,
             tab,
@@ -492,7 +511,11 @@ impl Dock {
     pub fn wallpaper(&mut self, ctx: &Context) {
         self.desk.art.wall.visible = false;
         self.desk.art.poll(ctx);
-        let space = self.desk.space;
+        let space = if self.desk.space == 7 {
+            1
+        } else {
+            self.desk.space
+        };
         let region = ctx.screen_rect();
         let p = ctx.layer_painter(egui::LayerId::background());
         p.rect_filled(region, 0, INK);
@@ -799,6 +822,9 @@ impl Dock {
                 self.filter();
                 self.set_zone(ctx, 0);
             }
+            return;
+        }
+        if self.desk.space == 7 && !self.desk.bar {
             return;
         }
         if self.desk.space == 0 && !self.desk.bar {
@@ -1369,6 +1395,7 @@ impl Dock {
             }
         }
         self.desk.remember = false;
+        self.prompt = Default::default();
         self.import = Some(task(ctx, move || {
             Ok((
                 Source::Playlist("demo".into()),

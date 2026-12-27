@@ -38,12 +38,13 @@
 <aside id="sidebar" class="sidebar glass">
 <div class="side-title"><div class="screen-navigation"><button id="back" class="sign-key" data-sign="back" aria-label="Retour"><i data-icon="back"></i></button><button id="home" class="sign-key" data-sign="home" aria-label="Accueil"><i data-icon="home"></i></button></div>
 <h2 class="eyebrow" id="side-title"></h2><button class="sign-key" data-sign="layout" id="collapse" aria-label="Masquer les catégories"><i data-icon="layout"></i></button></div>
-<div id="side-list"></div></aside>
+<button class="open-guide" id="epg-open" aria-keyshortcuts="G" hidden><i data-icon="guide"></i>Guide TV</button><div id="side-list"></div></aside>
 <section class="catalog-content"><div class="catalog-top">
 <button id="reveal" class="reveal" data-sign="layout" aria-label="Afficher les catégories" hidden><i data-icon="layout"></i></button>
 <div class="title-block"><h1 id="heading"></h1><small id="count"></small></div>
 <label class="catalog-search"><i data-icon="search"></i><input id="search" type="search" autocomplete="off" placeholder="Rechercher une chaîne"></label>
 <button id="advanced" class="sign-key" data-sign="search" aria-label="Recherche avancée"><i data-icon="search"></i></button>
+<button id="epg-find" class="sign-key" aria-label="Rechercher dans le guide" hidden><i data-icon="clock"></i></button>
 <button id="manage" class="sign-key" data-sign="list" aria-label="Mes listes"><i data-icon="list"></i></button>
 <button id="layout" class="sign-key" data-sign="list" aria-label="Tri et affichage"><i data-icon="list"></i></button>
 <button id="refresh" class="sign-key" data-sign="refresh" data-refresh aria-label="Actualiser"><i data-icon="refresh"></i></button>
@@ -214,6 +215,7 @@
 
 <button id="media-close" class="action">Fermer</button></dialog>
 <dialog id="studio" class="studio"></dialog>
+<dialog id="guide-grid" class="sheet desktop-guide"></dialog>
 <dialog id="filters" class="sheet compact"><h2>Recherche avancée</h2><div class="row"><select id="group" aria-label="Catégorie"></select><select id="locale" aria-label="Pays ou langue"></select><select id="shelf" aria-label="Sélection"></select>
 <select id="sort" aria-label="Tri"><option value="provider">Ordre du fournisseur</option><option value="name">Titre A–Z</option><option value="recent">Plus récents</option></select></div>
 <div id="criteria" class="row">
@@ -221,7 +223,7 @@
 <input class="grow" id="genre" placeholder="Genre" aria-label="Genre"><input class="grow" id="person" placeholder="Acteur ou réalisateur" aria-label="Acteur ou réalisateur">
 <label>Année min.<input type="number" id="minY" min="1800" max="2199"></label><label>Année max.<input type="number" id="maxY" min="1800" max="2199"></label>
 <label>Durée min.<input type="number" id="minM" min="1" max="1440"></label><label>Durée max.<input type="number" id="maxM" min="1" max="1440"></label>
-<button id="smart">Enregistrer la recherche</button></div>
+<button id="epg-advanced" hidden>Guide TV</button><button id="smart">Enregistrer la recherche</button></div>
 
 <div class="row"><button id="apply" class="action">Afficher</button><button id="clear" class="action">Effacer</button></div></dialog>
 <div id="status" role="status" aria-live="polite"></div>

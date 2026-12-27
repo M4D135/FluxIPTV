@@ -54,7 +54,7 @@ impl Tv {
             2 => vec![
                 (
                     62,
-                    format!("Image vive VLC    ·    {}", enabled(data.enhance)),
+                    format!("Améliorer l’image    ·    {}", enabled(data.enhance)),
                 ),
                 (
                     213,
@@ -69,10 +69,7 @@ impl Tv {
                 ),
                 (
                     207,
-                    format!(
-                        "Délai de l’aperçu    ·    {} s",
-                        [1, 2, 4, 8][s.preview_delay % 4]
-                    ),
+                    format!("Délai de l’aperçu    ·    {} s", s.preview_seconds()),
                 ),
             ],
             5 => vec![
@@ -257,7 +254,7 @@ impl Tv {
         label(
             menu,
             rect(26., 839., 282., 32.),
-            &format!("Dock IPTV {} · build 9", env!("CARGO_PKG_VERSION")),
+            &format!("Dock IPTV {} · build 10", env!("CARGO_PKG_VERSION")),
             17.,
             0.07,
             MUTE,

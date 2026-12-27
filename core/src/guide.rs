@@ -168,6 +168,10 @@ fn append(text: &mut String, value: &str, limit: &mut usize) {
 }
 
 pub fn parse_xmltv(data: &[u8]) -> Result<Guide, String> {
+    parse_xmltv_language(data, false)
+}
+
+pub fn parse_xmltv_language(data: &[u8], english: bool) -> Result<Guide, String> {
     if data.len() > MAX_XML {
         return Err(LIMIT.into());
     }
@@ -255,8 +259,8 @@ pub fn parse_xmltv(data: &[u8]) -> Result<Guide, String> {
                             .next()
                             .unwrap_or("")
                         {
-                            "fr" => 0,
-                            "en" => 1,
+                            "fr" => u8::from(english),
+                            "en" => u8::from(!english),
                             "" => 2,
                             _ => 3,
                         };
@@ -333,14 +337,17 @@ pub fn parse_xmltv(data: &[u8]) -> Result<Guide, String> {
 }
 
 pub fn load_guide(url: &str) -> Result<Guide, String> {
+    load_guide_language(url, false)
+}
+pub fn load_guide_language(url: &str, english: bool) -> Result<Guide, String> {
     #[cfg(feature = "network")]
     {
         let (_, body) = fetch(&client()?, url, 64 * 1024 * 1024)?;
-        parse_xmltv(&body)
+        parse_xmltv_language(&body, english)
     }
     #[cfg(not(feature = "network"))]
     {
-        let _ = url;
+        let _ = (url, english);
         Err("Le transport réseau doit être fourni par l’application.".into())
     }
 }

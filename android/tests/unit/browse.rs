@@ -482,3 +482,108 @@ fn collapse_after_permissions_and_filters_preserves_remakes_and_latest_progress(
     assert_eq!(b.matches, [1]);
     assert_eq!(b.current().unwrap().id, "movie:1");
 }
+
+#[test]
+fn vod_ignores_stale_start_and_rewinds_then_bounds_unrequested_clock_jumps() {
+    let now = Instant::now();
+    let mut landing = Landing::default();
+    landing.expect(0, now);
+    assert_eq!(landing.clock(600_000, now, true), LandingState::Wait);
+    assert!(landing.pending());
+    assert_eq!(landing.clock(0, now, true), LandingState::Ready);
+    assert!(!landing.pending());
+    // Continuous 2x playback is valid even if the main thread briefly stalled.
+    let now = now + Duration::from_secs(5);
+    assert_eq!(landing.clock(10_000, now, true), LandingState::Ready);
+    for _ in 0..2 {
+        assert_eq!(
+            landing.clock(200_000, now, true),
+            LandingState::Seek(10_000)
+        );
+        assert!(landing.pending());
+        assert_eq!(landing.clock(10_000, now, true), LandingState::Ready);
+    }
+    assert_eq!(landing.clock(200_000, now, true), LandingState::Failed);
+    landing.expect(200_000, now);
+    assert_eq!(landing.clock(200_000, now, true), LandingState::Ready);
+    assert_eq!(landing.clock(0, now, true), LandingState::Seek(200_000));
+    landing.expect(1_000, now);
+    assert_eq!(landing.clock(200_000, now, false), LandingState::Wait);
+    assert_eq!(landing.clock(1_000, now, false), LandingState::Ready);
+    assert_eq!(landing.clock(200_000, now, false), LandingState::Ready);
+}
+
+#[test]
+fn tuning_uses_the_visible_provider_number_before_position_and_commits_once() {
+    let mut tv = demo().items.remove(1);
+    let mut items = vec![tv.clone(), tv.clone(), tv.clone(), demo().items.remove(0)];
+    items[1].channel_number = Some(1);
+    tv.channel_number = Some(42);
+    items.push(tv);
+    let mut b = Browser::new(
+        Catalog {
+            items,
+            guide_url: None,
+        },
+        false,
+    );
+    b.matches = vec![0, 1, 2, 3];
+    assert_eq!(b.channel(1), Some(1));
+    assert_eq!(b.channel(2), None);
+    assert_eq!(b.channel(3), Some(2));
+    assert_eq!(b.channel(4), None);
+    assert_eq!(b.channel(42), None);
+    b.matches.push(4);
+    assert_eq!(b.channel(42), Some(4));
+    let now = Instant::now();
+    let mut digits = Digits::default();
+    digits.push(4, now);
+    digits.push(2, now);
+    assert_eq!(digits.number(), Some(42));
+    assert_eq!(digits.take(now, false), None);
+    assert_eq!(
+        digits.take(now + Duration::from_millis(1500), false),
+        Some(42)
+    );
+    assert_eq!(digits.take(now, true), None);
+    for n in [1, 0, 0, 0, 0, 0] {
+        digits.push(n, now);
+    }
+    assert_eq!(digits.take(now, true), Some(100_000));
+    digits.push(4, now);
+    let later = now + Duration::from_secs(2);
+    digits.push(2, later);
+    assert_eq!(digits.take(later, true), Some(2));
+}
+
+#[test]
+fn hardware_editor_accepts_layout_unicode_and_respects_the_paste_byte_limit() {
+    let mut editor = Entry::default();
+    for c in "élève@/✓".chars() {
+        assert!(editor.type_character(c as i32));
+    }
+    assert!(!editor.type_character(-1));
+    assert!(!editor.type_character(0));
+    assert!(!editor.type_character(10));
+    assert_eq!(editor.value, "élève@/✓");
+    editor.value = "a".repeat(31999);
+    editor.type_character('é' as i32);
+    assert_eq!(editor.value.len(), 31999);
+    editor.type_character('z' as i32);
+    editor.remote(8);
+    editor.apply();
+    assert_eq!(editor.value.len(), 32000);
+}
+
+#[test]
+fn live_rewind_uses_the_broadcast_window_and_vod_keeps_full_length() {
+    let now = Instant::now();
+    let mut live = Play::new(demo().items.remove(1), 2_400_000, now);
+    live.duration = 2_500_000;
+    live.dvr = true;
+    assert_eq!(live.seek_window(-2_000_000, now, false), Some(1_600_000));
+    assert_eq!(live.seek_window(-2_000_000, now, true), Some(0));
+    let mut movie = Play::new(demo().items.remove(0), 2_400_000, now);
+    movie.duration = 2_500_000;
+    assert_eq!(movie.seek_window(-2_000_000, now, false), Some(400_000));
+}

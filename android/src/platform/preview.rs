@@ -47,7 +47,8 @@ impl App {
         }
         let b = &self.browser;
         let s = &self.house.current.settings;
-        let eligible = !self.blocked
+        let eligible = self.grid.is_none()
+            && !self.blocked
             && self.menu.is_empty()
             && self.waiting.is_none()
             && self.entry.is_none()
@@ -58,6 +59,7 @@ impl App {
             && b.query.is_empty()
             && !matches!(self.selection.deck, Deck::Hidden | Deck::Folder(_))
             && !s.dock_visible
+            && s.start_playing
             && !s.spdif
             && s.engine != Engine::Android
             && self.view.web.as_ref().is_some_and(|w| !w.broken.get())

@@ -1,6 +1,7 @@
 {
   " en direct": " live",
   "0 à 9 · Atteindre 0 à 90 % du film": "0 to 9 · Jump to 0–90% of a movie",
+  "Affichage limité aux 200 premiers résultats. Affinez votre recherche.": "Showing the first 200 results. Refine your search.",
   "Activer TMDB": "Enable TMDB",
   "Actualisation": "Refresh",
   "Actualisation reportée après la lecture.": "Refresh postponed until playback ends.",
@@ -428,6 +429,7 @@
   "mardi": "Tuesday",
   "mars": "March",
   "mercredi": "Wednesday",
+  "nouvel épisode": "new episode",
   "nouveaux épisodes": "new episodes",
   "novembre": "November",
   "octobre": "October",

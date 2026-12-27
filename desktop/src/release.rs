@@ -65,7 +65,7 @@ impl Versions {
         ui.label(concat!(
             "Dock IPTV Rust · ",
             env!("CARGO_PKG_VERSION"),
-            " · build 9"
+            " · build 10"
         ));
         ui.label(t(
             "Version d’origine de référence · 0.9.92 (136)",

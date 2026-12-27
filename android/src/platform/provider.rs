@@ -90,7 +90,7 @@ impl App {
         self.options = Default::default();
         self.house.slot = None;
         self.source = None;
-        self.guide = None;
+        self.clear_guide();
         self.guide_url = None;
         self.scope = "demo".into();
         self.selection = Default::default();
@@ -119,7 +119,7 @@ impl App {
             self.browser = Default::default();
             self.parent = None;
             self.movie = None;
-            self.guide = None;
+            self.clear_guide();
             self.guide_url = None;
             self.selection = Default::default();
         }
@@ -158,6 +158,174 @@ impl App {
         });
         self.timer_mode();
     }
+    pub(super) fn clear_guide(&mut self) {
+        self.grid = None;
+        self.guide = Default::default();
+        self.guide_background = None;
+        self.guide_pending_id.clear();
+        self.guide_retry = None;
+        self.guide_cooldown = None;
+        self.guide_delay = 120;
+    }
+    fn guide_read(&self, channel: Item) -> Pending<Loaded> {
+        let source = self.source.clone()?;
+        let url = self
+            .root()
+            .catalog
+            .guide_url
+            .clone()
+            .filter(|url| remote(url));
+        let manual = self.guide_url.is_some();
+        worker(move || {
+            let client = if matches!(&*source, Source::Xtream { .. }) {
+                network::Http::api(&source, 4 * 1024 * 1024).ok()
+            } else {
+                None
+            };
+            crate::epg::read(
+                &source,
+                &channel,
+                manual,
+                url.as_deref(),
+                epoch() as i64,
+                |url| client.as_ref().ok_or("Guide indisponible.")?.fetch(url),
+                |url| {
+                    network::Http::auxiliary(network::origin(&source), network::GUIDE)
+                        .fetch(url)
+                        .map(|(_, data)| data)
+                },
+            )
+            .map(Loaded::Programme)
+        })
+    }
+    pub(super) fn poll_programmes(&mut self) -> bool {
+        let now = epoch() as i64;
+        let mut redraw = false;
+        if let Some(result) = take_finished(&mut self.guide_background) {
+            if result.as_ref().is_err_and(|e| crate::epg::throttled(e)) {
+                self.guide_cooldown = Some(Instant::now() + Duration::from_secs(self.guide_delay));
+            }
+            match result {
+                Ok(Loaded::Programme(data)) => {
+                    if let Some(p) = self.play.as_mut().filter(|p| {
+                        p.item.id == data.id && self.guide.rows(&p.item, now, false).is_none()
+                    }) {
+                        p.show_until = Instant::now() + Duration::from_secs(5);
+                    }
+                    self.guide.remember(data, now);
+                    self.guide_delay = 120;
+                    self.guide_retry = None;
+                }
+                _ => {
+                    if let Some(grid) = self.grid.as_mut() {
+                        if let Some(slot) = (grid.first()..grid.last()).find(|&n| {
+                            grid.item(&self.browser, n)
+                                .is_some_and(|it| it.id == self.guide_pending_id)
+                        }) {
+                            grid.failed.insert(slot);
+                        }
+                    }
+                    self.guide_retry = Some(Instant::now() + Duration::from_secs(self.guide_delay));
+                    self.guide_delay = (self.guide_delay * 2).min(1800);
+                }
+            }
+            redraw = self.grid.is_some();
+            self.timer_mode();
+        }
+        if let Some(deadline) = self.guide_cooldown {
+            if Instant::now() < deadline {
+                if let Some(grid) = self.grid.as_mut() {
+                    for slot in grid.first()..grid.last() {
+                        redraw |= grid.failed.insert(slot);
+                    }
+                }
+                return redraw;
+            }
+            self.guide_cooldown = None;
+            if let Some(grid) = self.grid.as_mut() {
+                grid.failed.clear();
+            }
+        }
+        if let Some(grid) = self.grid.as_mut() {
+            if now.div_euclid(30) != self.guide_tick.div_euclid(30) {
+                self.guide_tick = now;
+                redraw = true;
+                if now >= grid.days[1] {
+                    grid.days = web::midnights(now);
+                    grid.start = grid.start.max(grid.days[0]);
+                    grid.failed.clear();
+                }
+            }
+            if self.guide_background.is_none() && !self.suspended {
+                let have_file = self.guide.fresh_xml(now)
+                    && matches!(self.source.as_deref(), Some(Source::Playlist(_)));
+                if have_file
+                    || (self.browser.catalog.guide_url.is_none()
+                        && matches!(self.source.as_deref(), Some(Source::Playlist(_))))
+                {
+                    for slot in grid.first()..grid.last() {
+                        if grid
+                            .item(&self.browser, slot)
+                            .is_some_and(|it| self.guide.rows(it, now, true).is_none())
+                        {
+                            redraw |= grid.failed.insert(slot);
+                        }
+                    }
+                }
+                if let Some(slot) = grid.pending(&self.browser, &self.guide, now) {
+                    if let Some(item) = grid.item(&self.browser, slot).cloned() {
+                        self.guide_pending_id = item.id.clone();
+                        self.guide_background = self.guide_read(item);
+                    }
+                }
+            }
+            return redraw;
+        }
+        let Some(p) = self
+            .play
+            .as_ref()
+            .filter(|p| p.ready && !p.paused && p.item.kind == Kind::Live)
+        else {
+            return false;
+        };
+        if self.guide_pending_id != p.item.id {
+            self.guide_retry = None;
+            self.guide_delay = 120;
+        }
+        if self.guide_background.is_some()
+            || self.suspended
+            || self.opening
+            || self.guide_retry.is_some_and(|retry| Instant::now() < retry)
+            || self.source.is_none()
+            || self.guide_url.is_none()
+                && self.root().catalog.guide_url.is_none()
+                && !matches!(self.source.as_deref(), Some(Source::Xtream { .. }))
+            || self.guide.rows(&p.item, now, true).is_some()
+            || matches!(self.source.as_deref(), Some(Source::Playlist(_)))
+                && self.guide.fresh_xml(now)
+        {
+            return false;
+        }
+        self.guide_pending_id = p.item.id.clone();
+        self.guide_background = self.guide_read(p.item.clone());
+        false
+    }
+    pub(super) fn show_guide(&mut self, channel: &Item, now: i64) -> bool {
+        let Some(source) = self.source.as_deref() else {
+            return false;
+        };
+        let Some(rows) = self.guide.rows(channel, now, true) else {
+            return false;
+        };
+        let b = programmes(rows, source, channel, now);
+        if b.matches.is_empty() {
+            return false;
+        }
+        self.guide_tick = now;
+        self.accept(b);
+        self.timer_mode();
+        true
+    }
     pub(super) fn guide(&mut self) {
         let Some(channel) = self
             .browser
@@ -168,46 +336,28 @@ impl App {
             self.note = "Choisissez une chaîne du direct.".into();
             return;
         };
-        let Some(source) = self.source.clone() else {
+        if self.source.is_none() {
             self.note = "Cette liste ne fournit pas de guide.".into();
             return;
-        };
-        let now = epoch() as i64;
-        if let Some(g) = self.guide.as_ref() {
-            let b = programmes(g.schedule(&channel), &source, &channel, now);
-            if !b.matches.is_empty() {
-                self.accept(b);
-                return;
-            }
         }
-        let url = self.browser.catalog.guide_url.clone();
+        if self.show_guide(&channel, epoch() as i64) {
+            return;
+        }
+        if self
+            .guide_cooldown
+            .is_some_and(|deadline| Instant::now() < deadline)
+        {
+            self.note = "Le fournisseur demande de patienter avant de rouvrir le guide.".into();
+            return;
+        }
         self.loading = "Ouverture du guide TV et des replays…";
-        self.waiting = worker(move || {
-            if matches!(&*source, Source::Xtream { .. }) {
-                if let Ok(schedule) =
-                    network::Http::api(&source, 4 * 1024 * 1024).and_then(|http| {
-                        dock_core::channel_programmes_with(&source, &channel, |u| http.fetch(u))
-                    })
-                {
-                    let b = programmes(&schedule, &source, &channel, now);
-                    if !b.matches.is_empty() {
-                        return Ok(Loaded::Programme(b, None));
-                    }
-                }
-            }
-            let url = url
-                .filter(|u| remote(u))
-                .ok_or("Aucun guide. Configurez XMLTV dans Sources.")?;
-            let g = network::Http::auxiliary(network::origin(&source), network::GUIDE)
-                .fetch(&url)
-                .and_then(|(_, bytes)| dock_core::parse_xmltv(&bytes))
-                .map_err(|_| "Guide indisponible.")?;
-            let b = programmes(g.schedule(&channel), &source, &channel, now);
-            if b.matches.is_empty() {
-                return Err("Aucun programme pour cette chaîne.".into());
-            }
-            Ok(Loaded::Programme(b, Some(g)))
-        });
+        // Transfer an in-flight automatic fetch instead of issuing a second
+        // full XMLTV download when Guide is pressed during playback.
+        self.waiting = if self.guide_pending_id == channel.id && self.guide_background.is_some() {
+            self.guide_background.take()
+        } else {
+            self.guide_read(channel)
+        };
         self.timer_mode();
     }
     pub(super) fn details(&mut self, item: &Item) {
@@ -246,6 +396,7 @@ impl App {
                 network::Http::api(&src, 4 * 1024 * 1024)
                     .and_then(|http| dock_core::movie_info_with(&src, &item, |u| http.fetch(u)))
                     .unwrap_or_default(),
+                None,
             ))
         });
         self.timer_mode();
@@ -281,7 +432,7 @@ impl App {
                 self.mpeg = header.mpeg;
                 self.source = Some(std::sync::Arc::new(header.source));
                 self.scope = next;
-                self.guide = None;
+                self.clear_guide();
                 self.guide_url = header.guide;
                 let old_slot = self.house.slot;
                 self.house.slot = stored.then_some(slot);
@@ -331,13 +482,16 @@ impl App {
                 }
             }
             Loaded::Episodes(b) => self.accept(b),
-            Loaded::Programme(b, g) => {
-                if g.is_some() {
-                    self.guide = g;
+            Loaded::Programme(data) => {
+                if let Some(channel) = self.browser.current().filter(|i| i.id == data.id).cloned() {
+                    let now = epoch() as i64;
+                    self.guide.remember(data, now);
+                    if !self.show_guide(&channel, now) {
+                        self.note = "Aucun programme pour cette chaîne.".into();
+                    }
                 }
-                self.accept(b);
             }
-            Loaded::Movie(id, m) => {
+            Loaded::Movie(id, m, extra) => {
                 if self
                     .browser
                     .effective(&self.house.current, &self.scope)
@@ -345,6 +499,7 @@ impl App {
                 {
                     let trailer = m.trailer.is_some();
                     self.browser.details.remember(&id, &m);
+                    self.browser.extra = extra.map(|v| (id.clone(), v));
                     self.movie = Some((id, m));
                     if self
                         .menu
@@ -367,6 +522,11 @@ impl App {
     }
     fn accept(&mut self, mut b: Browser) {
         if let Some(series) = self.browser.current().filter(|i| i.kind == Kind::Series) {
+            if let Some(extra) = self.browser.extra_for(series, &self.house.current) {
+                for ep in &mut b.catalog.items {
+                    crate::film::enrich_episode(ep, series, extra);
+                }
+            }
             if let Some(f) = self.house.current.follows.get_mut(&series.id) {
                 f.observe(&b.catalog.items);
                 self.save();
@@ -386,19 +546,23 @@ impl App {
         self.menu.clear();
         self.parent = Some(std::mem::replace(&mut self.browser, b));
     }
-    pub(super) fn search_film(&mut self) {
+    pub(super) fn search_film(&mut self, env: &mut JNIEnv) {
         let profile = &self.house.current;
         let Some(item) = self
             .browser
             .effective(profile, &self.scope)
-            .filter(|i| i.kind == Kind::Movie)
+            .filter(|i| matches!(i.kind, Kind::Movie | Kind::Series))
         else {
             return;
         };
         let id = item.id.clone();
         let trailers = profile.settings.trailers;
         let facts = profile.settings.film_facts;
-        if profile.child || profile.settings.private || !(trailers || facts) {
+        if self.source.is_none()
+            || profile.child
+            || profile.settings.private
+            || !(trailers || facts)
+        {
             return;
         }
         let mut info = self
@@ -410,15 +574,49 @@ impl App {
         if info.description.is_empty() {
             info.description = item.description.clone();
         }
-        let film = crate::film::identity(profile.title(item), &info);
+        let mut film = crate::film::identity(profile.title(item), &info);
+        film.series = item.kind == Kind::Series;
+        film.year = film.year.or(item.year);
         let english = crate::locale::english(profile.settings.language);
-        self.loading = "Recherche Apple demandée…";
+        let query = dock_core::online::Query {
+            film,
+            actors: if facts {
+                dock_core::enrichment::people(&info.cast)
+                    .take(6)
+                    .map(str::to_owned)
+                    .collect()
+            } else {
+                vec![]
+            },
+            lang: if english { "en" } else { "fr" },
+            metadata: facts,
+            clips: trailers,
+            tmdb: false,
+        };
+        let dir = self.dir.clone();
+        let vm = env.get_java_vm().ok();
+        self.loading = if english {
+            "Searching online…"
+        } else {
+            "Recherche en ligne…"
+        };
+        let owner = std::sync::Arc::new(());
+        let alive = std::sync::Arc::downgrade(&owner);
+        self.lookup = Some(owner);
         self.waiting = worker(move || {
             let http = network::Http::store()?;
-            crate::film::search_options(film, info, english, trailers, facts, |url| {
-                http.fetch(url).map(|(_, b)| b)
+            let key = vm
+                .as_ref()
+                .and_then(|vm| crate::keystore::read_tmdb(vm, &dir).ok())
+                .unwrap_or_default();
+            let start = Instant::now();
+            crate::film::lookup(query, info, &key, |url| {
+                if alive.strong_count() == 0 || start.elapsed() >= Duration::from_secs(25) {
+                    return Err("Recherche interrompue.".into());
+                }
+                http.metadata(url)
             })
-            .map(|m| Loaded::Movie(id, m))
+            .map(|(m, extra)| Loaded::Movie(id, m, Some(extra)))
         });
         self.timer_mode();
     }

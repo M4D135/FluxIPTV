@@ -4,6 +4,7 @@ pub mod case_model;
 pub mod catalog_cache;
 pub mod cinema_info;
 pub mod editions;
+pub mod epg;
 pub mod language;
 pub mod live;
 pub mod quality;
@@ -114,6 +115,66 @@ impl Collection {
         }
     }
 }
+#[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CatalogOrder {
+    #[default]
+    Provider,
+    Name,
+    Recent,
+    Year,
+    Rating,
+}
+impl CatalogOrder {
+    pub const ALL: [Self; 5] = [
+        Self::Provider,
+        Self::Name,
+        Self::Recent,
+        Self::Year,
+        Self::Rating,
+    ];
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Provider => "Liste du fournisseur",
+            Self::Name => "A à Z",
+            Self::Recent => "Les plus récents",
+            Self::Year => "Année de sortie",
+            Self::Rating => "Mieux notés",
+        }
+    }
+    fn year(item: &Item) -> Option<u16> {
+        item.year.or_else(|| {
+            item.title.split(['[', '(']).skip(1).find_map(|s| {
+                let (bracketed, _) = s.split_once([']', ')'])?;
+                dock_core::discovery::year(bracketed)
+            })
+        })
+    }
+    pub fn available(self, catalog: &Catalog, rows: &[usize]) -> bool {
+        match self {
+            Self::Recent => rows.iter().any(|&i| catalog.items[i].added_on.is_some()),
+            Self::Year => rows
+                .iter()
+                .any(|&i| Self::year(&catalog.items[i]).is_some()),
+            Self::Rating => rows
+                .iter()
+                .any(|&i| catalog.items[i].rating_milli.is_some()),
+            _ => true,
+        }
+    }
+    fn apply(self, catalog: &Catalog, rows: &mut [usize]) {
+        use std::cmp::Reverse;
+        let item = |i: usize| &catalog.items[i];
+        match self {
+            Self::Provider => (),
+            Self::Name => rows.sort_by_cached_key(|&i| dock_core::discovery::fold(&item(i).title)),
+            Self::Recent => rows.sort_by_key(|&i| Reverse(item(i).added_on)),
+            Self::Year => rows.sort_by_cached_key(|&i| Reverse(Self::year(item(i)))),
+            Self::Rating => rows.sort_by_key(|&i| Reverse(item(i).rating_milli)),
+        }
+    }
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Options {
@@ -144,6 +205,7 @@ pub struct Options {
     pub history: bool,
     pub back_direct: bool,
     pub alpha: bool,
+    pub catalog_order: CatalogOrder,
     pub pointer: bool,
     pub pointer_size: usize,
     pub pointer_speed: usize,
@@ -196,6 +258,7 @@ impl Default for Options {
             history: true,
             back_direct: false,
             alpha: false,
+            catalog_order: CatalogOrder::Provider,
             pointer: false,
             pointer_size: 1,
             pointer_speed: 1,
@@ -221,6 +284,13 @@ impl Default for Options {
     }
 }
 impl Options {
+    pub fn ordering(&self) -> CatalogOrder {
+        if self.alpha {
+            CatalogOrder::Name
+        } else {
+            self.catalog_order
+        }
+    }
     pub fn preset(&mut self, n: usize) {
         self.profile = n % 3;
         (self.cache, self.timeout, self.stall, self.retries) =
@@ -237,12 +307,22 @@ impl Options {
             .filter(|t| **t <= now && **t >= now.saturating_sub(600))
             .count()
             / 2;
-        self.cache
-            .clamp(250, 15000)
-            .max(if step > 0 { ladder[step.min(3)] } else { 0 })
+        let base = if live && self.cache == 1500 {
+            3000
+        } else {
+            self.cache.clamp(250, 15000)
+        };
+        if step == 0 {
+            return base;
+        }
+        let first = ladder.iter().position(|v| *v == base).unwrap_or_default();
+        base.max(ladder[(first + step).min(3)])
+    }
+    pub fn preview_seconds(&self) -> u64 {
+        [1, 3, 5, 10][self.preview_delay % 4]
     }
     pub fn preview_on(&self, hd: bool) -> bool {
-        self.preview == 1 || self.preview == 0 && !hd
+        self.preview == 1 || self.preview == 0 && (!hd || self.profile != 0)
     }
 }
 
@@ -583,8 +663,8 @@ pub fn search(c: &Catalog, index: &Index, personal: &Personal, q: &Query) -> Res
     facets.sort_by_key(|(code, _)| facet_name(code, q.tab == 1));
     if list.is_some() {
         rows.sort_by_key(|i| ranks.get(&index.keys[*i]).copied().unwrap_or(usize::MAX))
-    } else if personal.settings.alpha {
-        rows.sort_by_cached_key(|&i| c.items[i].title.to_lowercase())
+    } else {
+        personal.settings.ordering().apply(c, &mut rows)
     }
     Results {
         sidebar,

@@ -57,3 +57,26 @@ fn password_rotation_preserves_catalog_and_profile_links() {
     assert!(library.favorites.contains(&restored.items[0].id));
     assert_eq!(library.resume(&restored.items[0].id), 45000);
 }
+
+#[test]
+fn guide_file_is_separate_from_the_catalogue_and_requires_the_same_account() {
+    let p = std::env::temp_dir().join(format!("dock-epg-cache-{}", std::process::id()));
+    std::fs::create_dir(&p).unwrap();
+    let f = GuideFile {
+        key: [44; 32],
+        id: "guide-v1:alpha".into(),
+        path: p.join("test.epg"),
+    };
+    let schedule = vec![Programme {
+        title: "Doc".into(),
+        ..Default::default()
+    }];
+    assert!(f.write(&schedule).is_err());
+    std::fs::write(f.path.with_extension("bin"), "catalogue").unwrap();
+    f.write(&schedule).unwrap();
+    assert_eq!(f.read::<Vec<Programme>>(), schedule);
+    let data = std::fs::read(&f.path).unwrap();
+    assert!(unseal::<Vec<Programme>>(data.clone(), "alpha", &f.key, LIMIT).is_err());
+    assert!(unseal::<Vec<Programme>>(data, "guide-v1:beta", &f.key, LIMIT).is_err());
+    std::fs::remove_dir_all(p).unwrap();
+}

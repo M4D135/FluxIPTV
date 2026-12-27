@@ -1,5 +1,15 @@
 //! Season rail, episode details and the in-player list share the same episode order.
 use super::*;
+pub fn new_episode_count(n: usize) -> String {
+    format!(
+        "{n} {}",
+        tr(if n == 1 {
+            "nouvel épisode"
+        } else {
+            "nouveaux épisodes"
+        })
+    )
+}
 fn season_label(group: &str) -> &str {
     match group.rsplit_once(" · ").map(|p| p.1) {
         Some("Saison 0") => "Spéciaux",
@@ -80,6 +90,14 @@ impl App {
             }
         }
         if panel {
+            if let Some(h) = history.filter(|h| !h.completed && h.resume() > 0. && h.duration > 0.)
+            {
+                attr(
+                    &append(&label, "progress", ""),
+                    "value",
+                    &(h.seconds / h.duration).to_string(),
+                );
+            }
             let mark = sign(
                 root,
                 &format!("seen-{n}"),
@@ -157,7 +175,7 @@ impl App {
             "p",
             "series-season-note",
             &if fresh > 0 {
-                format!("{fresh} {}", tr("nouveaux épisodes"))
+                new_episode_count(fresh)
             } else if let Some(s) = season.filter(|_| !self.me().preferences.hide_spoilers) {
                 s.summary.clone()
             } else {
@@ -265,7 +283,7 @@ impl App {
             append(&aside, "p", &item.description);
         }
     }
-    pub fn episode_panel(&mut self, move_by: i32) {
+    fn episode_panel(&self, move_by: i32, marked: Option<usize>) {
         let Some(current) = self.playing_episode() else {
             return;
         };
@@ -275,7 +293,9 @@ impl App {
         }
         let root = element("episode-panel");
         root.set_text_content(None);
-        let base = if move_by == 0 {
+        let base = if let Some(marked) = marked {
+            marked
+        } else if move_by == 0 {
             current
         } else {
             root.get_attribute("data-first")
@@ -321,7 +341,8 @@ impl App {
         } else {
             first
         };
-        let _ = element(&format!("pick-{start}")).focus();
+        let focus = marked.map_or_else(|| format!("pick-{start}"), |n| format!("seen-{n}"));
+        let _ = element(&focus).focus();
     }
     pub fn episode_click(&mut self, id: &str) -> bool {
         if id == "show-episode" {
@@ -333,7 +354,7 @@ impl App {
         }
         if id == "episode-menu" {
             if element("episode-panel").hidden() {
-                self.episode_panel(0)
+                self.episode_panel(0, None)
             } else {
                 show("episode-panel", false)
             }
@@ -345,7 +366,7 @@ impl App {
             return true;
         }
         if id == "previous-season" || id == "next-season" {
-            self.episode_panel(if id == "next-season" { 1 } else { -1 });
+            self.episode_panel(if id == "next-season" { 1 } else { -1 }, None);
             return true;
         }
         let Some((action, n)) = id.rsplit_once('-') else {
@@ -364,7 +385,7 @@ impl App {
                 let key = reference(self.alias(), &self.episodes[n]);
                 self.family.me_mut().mark(&key, now());
                 self.save();
-                self.episode_panel(0)
+                self.episode_panel(0, Some(n))
             }
             _ => return false,
         }

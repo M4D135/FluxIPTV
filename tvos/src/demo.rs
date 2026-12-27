@@ -97,6 +97,7 @@ pub fn items() -> Vec<Item> {
             },
             kind: Kind::Live,
             guide_id: "studio".into(),
+            channel_number: (n % 3 == 1).then_some(101 + n as u32),
             group: if cfg!(target_abi = "sim") && arg("--test-countries") {
                 ["FR | Cinéma", "DE | Sport", "IT | TV"][n % 3].into()
             } else if named {

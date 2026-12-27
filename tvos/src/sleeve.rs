@@ -30,6 +30,54 @@ impl Drop for Sleeve {
     }
 }
 impl Tv {
+    pub fn details_with_catalogue(&self) -> MovieInfo {
+        let mut info = self.metadata.clone().unwrap_or_default();
+        let item = self.item();
+        if matches!(info.release_date.trim(), "" | "0") {
+            if let Some(year) = item.year {
+                info.release_date = year.to_string();
+            }
+        }
+        if !info.rating.is_some_and(|v| v.is_finite() && v > 0.) {
+            info.rating = item.rating_milli.map(|value| value as f32 / 1000.);
+        }
+        info
+    }
+    fn can_complete(&self) -> bool {
+        self.desk.screen == Panel::Detail
+            && self.replay.is_none()
+            && self.item().kind == Kind::Movie
+            && self.library.settings.history
+            && !self.library.child
+            && self.source_id != "demo"
+            && !testing()
+            && self.fetch_info.is_none()
+            && self.sleeve.requested
+            && !self.sleeve.searching
+            && self.trailer_route().is_none()
+    }
+    pub fn complete_sheet(&mut self) {
+        if self.can_complete() {
+            self.sleeve.cancelled.store(true, Ordering::Release);
+            self.sleeve.cancelled = Arc::default();
+            self.lookup_movie(true);
+        }
+    }
+    fn lookup_movie(&mut self, extended: bool) {
+        let cancel = self.sleeve.cancelled.clone();
+        let title = self.item().title.clone();
+        let info = self.details_with_catalogue();
+        let (tx, rx) = channel();
+        self.sleeve.searching = true;
+        self.sleeve.lookup = Some(rx);
+        let english = language::english();
+        std::thread::spawn(move || {
+            cinema_info::lookup(&title, info, english, now(), &cancel, tx, extended)
+        });
+        if self.layout.inline.is_none() {
+            self.draw(if extended { 50 } else { self.focused_tag });
+        }
+    }
     fn trailer_route(&self) -> Option<String> {
         #[cfg(target_abi = "sim")]
         if arg("--test-trailer") && self.source_id == "demo" {
@@ -74,6 +122,20 @@ impl Tv {
                 self.layout.countdown = Some(panel(b, rect(5., 54., 0., 4.), 0x5ee6ff, 0.96, 2.));
             }
             return 60.;
+        }
+        if self.can_complete() {
+            let label = "Recherche en ligne";
+            self.glyph(rect(x, y, 48., 64.), 28, label, "magnifyingglass");
+            lines(
+                self.canvas,
+                rect(x + 60., y, 220., 64.),
+                label,
+                19.,
+                0.18,
+                MUTE,
+                1,
+            );
+            return 282.;
         }
         let plate = panel(self.canvas, rect(x, y, 48., 64.), 0, 0.12, 12.);
         stroke(plate, INK, 0.14, 1.);
@@ -149,9 +211,7 @@ impl Tv {
                 >= 350
         {
             self.sleeve.requested = true;
-            let cancel = self.sleeve.cancelled.clone();
-            let title = self.item().title.clone();
-            let info = self.metadata.clone().unwrap_or_default();
+            let info = self.details_with_catalogue();
             if info
                 .trailer
                 .as_deref()
@@ -159,16 +219,7 @@ impl Tv {
                 .is_none()
                 || !info.cast.is_empty()
             {
-                let (tx, rx) = channel();
-                self.sleeve.searching = true;
-                self.sleeve.lookup = Some(rx);
-                let english = language::english();
-                std::thread::spawn(move || {
-                    cinema_info::lookup(&title, info, english, now(), &cancel, tx)
-                });
-                if self.layout.inline.is_none() {
-                    self.draw(self.focused_tag);
-                }
+                self.lookup_movie(false);
             }
         }
         if let Some(rx) = &self.sleeve.lookup {

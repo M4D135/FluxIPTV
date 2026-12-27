@@ -23,7 +23,7 @@ fn cipher(key: &[u8]) -> Result<LessSafeKey, String> {
         UnboundKey::new(&aead::AES_256_GCM, key).map_err(|_| INVALID)?,
     ))
 }
-fn seal(c: &Catalog, id: &str, key: &[u8]) -> Result<Vec<u8>, String> {
+fn seal(c: &impl serde::Serialize, id: &str, key: &[u8]) -> Result<Vec<u8>, String> {
     let mut compressed = flate2::write::GzEncoder::new(vec![], flate2::Compression::fast());
     serde_json::to_writer(&mut compressed, c).map_err(|_| INVALID)?;
     let mut body = compressed.finish().map_err(|_| INVALID)?;
@@ -41,7 +41,15 @@ fn seal(c: &Catalog, id: &str, key: &[u8]) -> Result<Vec<u8>, String> {
     body.extend(nonce);
     Ok(body)
 }
-fn open(mut bytes: Vec<u8>, id: &str, key: &[u8]) -> Result<Catalog, String> {
+fn open(bytes: Vec<u8>, id: &str, key: &[u8]) -> Result<Catalog, String> {
+    unseal(bytes, id, key, LIMIT)
+}
+fn unseal<T: serde::de::DeserializeOwned>(
+    mut bytes: Vec<u8>,
+    id: &str,
+    key: &[u8],
+    limit: u64,
+) -> Result<T, String> {
     let split = bytes.len().checked_sub(12).ok_or(INVALID)?;
     let (body, nonce) = bytes.split_at_mut(split);
     let plain = cipher(key)?
@@ -52,7 +60,7 @@ fn open(mut bytes: Vec<u8>, id: &str, key: &[u8]) -> Result<Catalog, String> {
         )
         .map_err(|_| INVALID)?;
     let gz = flate2::read::GzDecoder::new(&*plain);
-    serde_json::from_reader(gz.take(LIMIT)).map_err(|_| INVALID.into())
+    serde_json::from_reader(gz.take(limit)).map_err(|_| INVALID.into())
 }
 fn location(id: &str) -> Result<PathBuf, String> {
     if id.len() != 32 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -156,10 +164,58 @@ pub fn load(id: &str) -> Result<(Source, Catalog), String> {
     };
     Ok((s, cat))
 }
+// A guide can be discarded independently of the offline catalogue. The
+// record uses the same vault key with a distinct authenticated purpose.
+static GUIDE_IO: std::sync::Mutex<()> = std::sync::Mutex::new(());
+pub(super) struct GuideFile {
+    id: String,
+    key: [u8; 32],
+    path: PathBuf,
+}
+impl GuideFile {
+    pub fn unlock_for(id: String) -> Result<Self, String> {
+        let (_, key) = unlock(&id)?;
+        let path = location(&id)?.with_extension("epg");
+        Ok(Self {
+            id: format!("guide-v1:{id}"),
+            key,
+            path,
+        })
+    }
+    pub fn read<T: serde::de::DeserializeOwned + Default>(&self) -> T {
+        let read = || {
+            let mut bytes = Vec::new();
+            std::fs::File::open(&self.path)
+                .ok()?
+                .take(8 * 1024 * 1024)
+                .read_to_end(&mut bytes)
+                .ok()?;
+            unseal(bytes, &self.id, &self.key, 32 * 1024 * 1024).ok()
+        };
+        read().unwrap_or_default()
+    }
+    pub fn write(&self, data: &impl serde::Serialize) -> Result<(), String> {
+        let bytes = seal(data, &self.id, &self.key)?;
+        let _guard = GUIDE_IO.lock().map_err(|_| INVALID)?;
+        if bytes.len() > 8 * 1024 * 1024 || !self.path.with_extension("bin").is_file() {
+            return Err(INVALID.into());
+        }
+        let tmp = self.path.with_extension("epg.new");
+        std::fs::write(&tmp, bytes)
+            .and_then(|_| std::fs::rename(&tmp, &self.path))
+            .map_err(|_| INVALID.into())
+    }
+}
 pub fn forget(id: &str) -> Result<(), String> {
     let path = location(id)?;
     vault::remove(id)?;
-    for p in [path.with_extension("pending"), path] {
+    let _guard = GUIDE_IO.lock().map_err(|_| INVALID)?;
+    for p in [
+        path.with_extension("pending"),
+        path.with_extension("epg"),
+        path.with_extension("epg.new"),
+        path,
+    ] {
         if let Err(e) = std::fs::remove_file(p) {
             if e.kind() != std::io::ErrorKind::NotFound {
                 return Err(INVALID.into());
@@ -220,9 +276,7 @@ pub fn persist(p: &Profiles, h: &personal::Home) -> std::io::Result<()> {
 }
 
 const TMDB_SLOT: &str = "tmdb-v3";
-pub fn valid_tmdb(value: &str) -> bool {
-    value.len() == 32 && value.bytes().all(|b| b.is_ascii_hexdigit())
-}
+pub use dock_core::online::valid_tmdb;
 pub fn read_tmdb() -> Option<String> {
     let s = String::from_utf8(vault::read(TMDB_SLOT).ok()?).ok()?;
     valid_tmdb(s.trim()).then(|| s.trim().into())

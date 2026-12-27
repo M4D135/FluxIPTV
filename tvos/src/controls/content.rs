@@ -20,12 +20,10 @@ impl Tv {
     }
     fn player_now(&self) -> usize {
         let t = now();
-        self.schedule()
-            .partition_point(|p| p.start <= t)
-            .saturating_sub(1)
+        epg::cursor(self.schedule(), t)
     }
     pub(super) fn open_player_guide(&mut self, details: bool) {
-        if self.schedule().is_empty() && self.cinema.guide_task.is_none() {
+        if !self.fresh_guide() && !self.guide.resting(now()) && self.cinema.guide_task.is_none() {
             self.cinema.guide_task = Some((self.selection, self.guide_task()));
         }
         let current = self.player_now();
@@ -45,16 +43,19 @@ impl Tv {
         }
         match rx.try_recv() {
             Err(TryRecvError::Empty) => return,
+            Ok(Reply::Guide(Err(error))) if epg::asks_to_wait(&error) => self.guide.refused(now()),
             Ok(Reply::Guide(Ok(g))) => {
-                self.guide = Some(g);
-                self.channel_guide = None;
+                self.guide.install_xml(g, now());
             }
             Ok(Reply::Channel(rows)) => {
-                self.channel_guide = Some((self.selection, rows));
+                self.guide.install_channel(channel.to_owned(), rows, now());
             }
             _ => {}
         }
         self.cinema.guide_task = None;
+        if !self.cinema.list && self.cinema.visible_until > now() {
+            self.banner(false);
+        }
         if matches!(self.cinema.controls.mode, 6 | 8) {
             self.cinema.controls.at = self.player_now();
             self.draw_controls();

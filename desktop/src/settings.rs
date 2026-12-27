@@ -52,7 +52,7 @@ impl Dock {
             return;
         };
         egui::Modal::new(egui::Id::new("unlock")).show(ctx, |ui| {
-            ui.heading("Code parental");
+            ui.heading(desk::translated(self.desk.home.english, "Code parental"));
             if let Some(t) = self.desk.blocked.filter(|t| *t > Instant::now()) {
                 ui.label(format!(
                     "Réessayez dans {} s",
@@ -66,7 +66,11 @@ impl Dock {
                         .char_limit(12),
                 );
                 r.request_focus();
-                if ui.button("Valider").clicked() || ctx.input(|k| k.key_pressed(Key::Enter)) {
+                if ui
+                    .button(desk::translated(self.desk.home.english, "Valider"))
+                    .clicked()
+                    || ctx.input(|k| k.key_pressed(Key::Enter))
+                {
                     if self
                         .desk
                         .home
@@ -90,7 +94,11 @@ impl Dock {
                     ui.colored_label(Color::LIGHT_RED, "Code incorrect.");
                 }
             }
-            if ui.button("Annuler").clicked() || ctx.input(|k| k.key_pressed(Key::Escape)) {
+            if ui
+                .button(desk::translated(self.desk.home.english, "Annuler"))
+                .clicked()
+                || ctx.input(|k| k.key_pressed(Key::Escape))
+            {
                 self.desk.secret.clear();
                 self.desk.unlock = None;
             }
@@ -186,10 +194,10 @@ impl Dock {
                 let hints=egui::Rect::from_center_size(r.right_center()+egui::vec2(-122.,7.)*u,egui::vec2(142.,43.)*u);
                 let mut hint_ui=ui.new_child(egui::UiBuilder::new().max_rect(hints));
                 Self::layout_menu(&mut hint_ui,u,|ui|{
-                        ui.label("Tab · Passer au dock");
-                        ui.label("↑ ↓ · Changer de rubrique");
-                        ui.label("Échap · Retour");
-                        if !child && ui.button("Télécommande").clicked(){
+                        ui.label(desk::translated(self.desk.home.english,"Tab · Passer au dock"));
+                        ui.label(desk::translated(self.desk.home.english,"↑ ↓ · Changer de rubrique"));
+                        ui.label(desk::translated(self.desk.home.english,"Échap · Retour"));
+                        if !child && ui.button(desk::translated(self.desk.home.english,"Télécommande")).clicked(){
                             self.desk.settings=8;
                             ui.close_menu();
                         }
@@ -216,17 +224,17 @@ impl Dock {
                             0=>self.preferences(ui),
                             1|2=>self.appearance(ui),
                             3=>{ui.horizontal_wrapped(|ui|{
-                                if ui.button("Famille et contrôle parental").clicked(){self.desk.settings=5}
-                                if ui.button("Sauvegarde et transfert").clicked(){self.desk.settings=6}
-                                if ui.button("Historique").clicked(){self.go(9)}
-                                if ui.button("À reprendre").clicked(){self.go(8)}
+                                if ui.button(desk::translated(self.desk.home.english,"Famille et contrôle parental")).clicked(){self.desk.settings=5}
+                                if ui.button(desk::translated(self.desk.home.english,"Sauvegarde et transfert")).clicked(){self.desk.settings=6}
+                                if ui.button(desk::translated(self.desk.home.english,"Historique")).clicked(){self.go(9)}
+                                if ui.button(desk::translated(self.desk.home.english,"À reprendre")).clicked(){self.go(8)}
                             });ui.separator();self.shelves(ui)},
                             4=>self.sources(ui),
                             5=>self.family(ui),
                             6=>self.transfer(ui),
                             7=>{
-                                ui.checkbox(&mut self.desk.person.contrast,"Contraste élevé");ui.checkbox(&mut self.desk.person.still,"Réduire les animations");
-                                ui.checkbox(&mut self.desk.home.grid,"Afficher les jaquettes en grille");
+                                ui.checkbox(&mut self.desk.person.contrast,desk::translated(self.desk.home.english,"Contraste élevé"));ui.checkbox(&mut self.desk.person.still,desk::translated(self.desk.home.english,"Réduire les animations"));
+                                ui.checkbox(&mut self.desk.home.grid,desk::translated(self.desk.home.english,"Afficher les jaquettes en grille"));
                                 let home = &mut self.desk.home;
                                 ui.add_space(12.);
                                 ui.heading(if home.english {"Backdrop shading"}else{"Assombrissement"});
@@ -236,17 +244,17 @@ impl Dock {
                                     }
                                 });
                                 ui.label(if home.english {"Applies to movie and series backgrounds."}else{"Pour le fond des films et des séries du catalogue."});
-                                ui.checkbox(&mut self.desk.show_titles,"Titres sous les jaquettes");
+                                ui.checkbox(&mut self.desk.show_titles,desk::translated(self.desk.home.english,"Titres sous les jaquettes"));
                             }
                             8=>{
-                                ui.checkbox(&mut self.desk.home.remote,"Télécommande à l’écran");ui.heading("Retour");
+                                ui.checkbox(&mut self.desk.home.remote,desk::translated(self.desk.home.english,"Télécommande à l’écran"));ui.heading(desk::translated(self.desk.home.english,"Retour"));
                                 ui.horizontal_wrapped(|ui|{ui.selectable_value(&mut self.desk.home.back_mode,0,"Remonter à la barre");ui.selectable_value(&mut self.desk.home.back_mode,1,"Quitter l’écran");ui.selectable_value(&mut self.desk.home.back_mode,2,"Montrer le plan");});
-                                ui.label("Tab et Maj+Tab parcourent les zones. Commande et les flèches vont à la recherche, à la barre, à la colonne et au contenu.");
-                                ui.label("Maintenir Échap ramène à l’accueil.");
+                                ui.label(desk::translated(self.desk.home.english,"Tab et Maj+Tab parcourent les zones. Commande et les flèches vont à la recherche, à la barre, à la colonne et au contenu."));
+                                ui.label(desk::translated(self.desk.home.english,"Maintenir Échap ramène à l’accueil."));
                             }
                             9=>{
-                                ui.add(egui::Slider::new(&mut self.desk.home.cache,0..=12000).step_by(250.).suffix(" ms").text("Tampon réseau"));
-                                ui.label("0 pour le choix automatique. Le changement s’applique au prochain flux.");
+                                ui.add(egui::Slider::new(&mut self.desk.home.cache,0..=12000).step_by(250.).suffix(" ms").text(desk::translated(self.desk.home.english,"Tampon réseau")));
+                                ui.label(desk::translated(self.desk.home.english,"0 pour le choix automatique. Le changement s’applique au prochain flux."));
                                 ui.separator();
                                 let h=&mut self.desk.home;
                                 let en=h.english;
@@ -260,9 +268,9 @@ impl Dock {
                                 ui.label(if en {"HTTP MPEG-TS only. Up to 188 MiB in memory, or 376 MiB in extended mode. The buffer clears when you switch channels."}else{"Pour les chaînes HTTP au format .ts. La réserve en mémoire est limitée à 188 Mio ou 376 Mio en mode étendu. Changer de chaîne l’efface."});
                             }
                             10=>{
-                                ui.add(egui::Slider::new(&mut self.lib.volume,0..=100).text("Volume"));
-                                ui.add(egui::Slider::new(&mut self.lib.delay_ms,-3000..=3000).suffix(" ms").text("Décalage audio"));
-                                ui.label("Langues audio et sous-titres");
+                                ui.add(egui::Slider::new(&mut self.lib.volume,0..=100).text(desk::translated(self.desk.home.english,"Volume")));
+                                ui.add(egui::Slider::new(&mut self.lib.delay_ms,-3000..=3000).suffix(" ms").text(desk::translated(self.desk.home.english,"Décalage audio")));
+                                ui.label(desk::translated(self.desk.home.english,"Langues audio et sous-titres"));
                                 ui.horizontal_wrapped(|ui|{
                                     ui.add(egui::TextEdit::singleline(&mut self.desk.person.audio).hint_text("fr").char_limit(20));
                                     ui.add(egui::TextEdit::singleline(&mut self.desk.person.sub).hint_text("auto").char_limit(20));
@@ -272,7 +280,7 @@ impl Dock {
                                 ui.label(format!("{} titres · {} chargements terminés",self.catalog.items.len(),self.year));
                                 ui.label(format!("{} favoris · {} progressions",self.lib.favorites.len(),self.lib.history.len()));
                                 ui.label(&self.desk.diagnosis);
-                                if ui.button("Tester avec une mire").clicked(){
+                                if ui.button(desk::translated(self.desk.home.english,"Tester avec une mire")).clicked(){
                                     if let Ok(url)=fixture(){self.watch(ui.ctx(),Item{title:"Mire locale".into(),id:"local-mire".into(),kind:Kind::Movie,url,..Default::default()},0)}
                                 }
                                 self.release.panel(ui,self.desk.home.english);
@@ -288,17 +296,26 @@ impl Dock {
         }
     }
     fn preferences(&mut self, ui: &mut Ui) {
-        ui.heading("Lecture et accessibilité");
+        ui.heading(desk::translated(
+            self.desk.home.english,
+            "Lecture et accessibilité",
+        ));
         if !self.desk.person.child {
             ui.checkbox(
                 &mut self.desk.home.auto_preview,
-                "Aperçu silencieux dans la vignette du direct",
+                desk::translated(
+                    self.desk.home.english,
+                    "Aperçu silencieux dans la vignette du direct",
+                ),
             );
             if self.desk.home.auto_preview {
                 ui.add(
                     egui::Slider::new(&mut self.desk.home.preview_delay, 1..=10)
                         .suffix(" s")
-                        .text("Délai avant l’aperçu"),
+                        .text(desk::translated(
+                            self.desk.home.english,
+                            "Délai avant l’aperçu",
+                        )),
                 );
             }
         }
@@ -306,76 +323,113 @@ impl Dock {
         self.desk.changed |= p.edit_home(ui, self.desk.home.english);
         ui.checkbox(
             &mut self.lib.enhance,
-            "Contraste renforcé en basse définition",
+            desk::translated(
+                self.desk.home.english,
+                "Contraste renforcé en basse définition",
+            ),
         );
         ui.checkbox(
             &mut self.desk.home.detail,
-            "Netteté douce en basse définition",
+            desk::translated(self.desk.home.english, "Netteté douce en basse définition"),
         )
-        .on_hover_text(
+        .on_hover_text(desk::translated(
+            self.desk.home.english,
             "Films et séries uniquement. Suspension en cas de ralentissement ou de recalage.",
+        ));
+        ui.add(
+            egui::Slider::new(&mut self.lib.volume, 0..=100)
+                .text(desk::translated(self.desk.home.english, "Volume")),
         );
-        ui.add(egui::Slider::new(&mut self.lib.volume, 0..=100).text("Volume"));
         ui.add(
             egui::Slider::new(&mut self.lib.delay_ms, -3000..=3000)
                 .suffix(" ms")
-                .text("Décalage audio"),
+                .text(desk::translated(self.desk.home.english, "Décalage audio")),
         );
         if !p.child {
             ui.add(
                 egui::Slider::new(&mut self.desk.home.cache, 0..=12000)
                     .step_by(250.)
                     .suffix(" ms")
-                    .text("Tampon réseau · 0 pour automatique"),
+                    .text(desk::translated(
+                        self.desk.home.english,
+                        "Tampon réseau · 0 pour automatique",
+                    )),
             );
         }
         ui.horizontal(|ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut p.audio)
-                    .hint_text("Langue audio")
+                    .hint_text(desk::translated(self.desk.home.english, "Langue audio"))
                     .char_limit(20),
             );
             ui.add(
                 egui::TextEdit::singleline(&mut p.sub)
-                    .hint_text("Langue des sous-titres")
+                    .hint_text(desk::translated(
+                        self.desk.home.english,
+                        "Langue des sous-titres",
+                    ))
                     .char_limit(20),
             );
         });
-        ui.checkbox(&mut p.spoiler, "Masquer les spoilers");
-        ui.checkbox(&mut p.contrast, "Contraste élevé");
-        ui.checkbox(&mut p.still, "Réduire les animations");
+        ui.checkbox(
+            &mut p.spoiler,
+            desk::translated(self.desk.home.english, "Masquer les spoilers"),
+        );
+        ui.checkbox(
+            &mut p.contrast,
+            desk::translated(self.desk.home.english, "Contraste élevé"),
+        );
+        ui.checkbox(
+            &mut p.still,
+            desk::translated(self.desk.home.english, "Réduire les animations"),
+        );
         p.scale = p.scale.clamp(100, 160);
         if ui
             .add(
                 egui::Slider::new(&mut p.scale, 100..=160)
                     .suffix(" %")
-                    .text("Taille du texte"),
+                    .text(desk::translated(self.desk.home.english, "Taille du texte")),
             )
             .drag_stopped()
         {
             ui.ctx().set_zoom_factor(p.scale as f32 / 100.);
         }
-        if ui.button("Enregistrer les préférences").clicked() {
+        if ui
+            .button(desk::translated(
+                self.desk.home.english,
+                "Enregistrer les préférences",
+            ))
+            .clicked()
+        {
             self.save_library();
         }
         ui.separator();
-        ui.label("Navigation · Tab bascule entre le dock et la grille. Entrée ouvre un titre. Échap revient en arrière. Maintenir Échap ramène à l’accueil.");
-        ui.label("Lecture · Espace pour la pause, F pour le plein écran, M pour le son, R pour recaler le flux, flèches pour naviguer.");
-        ui.label("Clic droit sur une vignette pour gérer un titre ou ouvrir sa fiche.");
+        ui.label(desk::translated(self.desk.home.english,"Navigation · Tab bascule entre le dock et la grille. Entrée ouvre un titre. Échap revient en arrière. Maintenir Échap ramène à l’accueil."));
+        ui.label(desk::translated(self.desk.home.english,"Lecture · Espace pour la pause, F pour le plein écran, M pour le son, R pour recaler le flux, flèches pour naviguer."));
+        ui.label(desk::translated(
+            self.desk.home.english,
+            "Clic droit sur une vignette pour gérer un titre ou ouvrir sa fiche.",
+        ));
     }
     fn appearance(&mut self, ui: &mut Ui) {
         let u = chrome::unit(ui.ctx().screen_rect().size());
         let h = &mut self.desk.home;
         if self.desk.settings == 2 {
-            ui.heading("Disposition du dock");
+            ui.heading(desk::translated(h.english, "Disposition du dock"));
             ui.horizontal(|ui| {
                 for (i, name) in ["Bas", "Haut", "Gauche", "Droite"].iter().enumerate() {
                     ui.selectable_value(&mut h.edge, i, *name);
                 }
             });
-            ui.checkbox(&mut h.hide_bar, "Masquer le dock hors de l’accueil");
-            ui.checkbox(&mut h.recent_off, "Masquer les titres récents");
-            ui.heading("Agrandissement au survol");
+            ui.checkbox(
+                &mut h.hide_bar,
+                desk::translated(h.english, "Masquer le dock hors de l’accueil"),
+            );
+            ui.checkbox(
+                &mut h.recent_off,
+                desk::translated(h.english, "Masquer les titres récents"),
+            );
+            ui.heading(desk::translated(h.english, "Agrandissement au survol"));
             ui.horizontal_wrapped(|ui| {
                 for (i, label) in ["Aucun", "Léger", "Normal", "Fort", "Maximal"]
                     .into_iter()
@@ -388,8 +442,14 @@ impl Dock {
                 ui.selectable_value(&mut h.focus, 0, "Contour");
                 ui.selectable_value(&mut h.focus, 1, "Halo");
             });
-            ui.label("Glissez les icônes du dock pour les réordonner.");
-            if ui.button("Rétablir l’ordre").clicked() {
+            ui.label(desk::translated(
+                h.english,
+                "Glissez les icônes du dock pour les réordonner.",
+            ));
+            if ui
+                .button(desk::translated(h.english, "Rétablir l’ordre"))
+                .clicked()
+            {
                 h.order = (1..=6).collect();
             }
         } else {
@@ -695,19 +755,28 @@ impl Dock {
                 }
             });
         }
-        if ui.button("Enregistrer").clicked() {
+        if ui
+            .button(desk::translated(self.desk.home.english, "Enregistrer"))
+            .clicked()
+        {
             self.save_library()
         }
     }
     fn family(&mut self, ui: &mut Ui) {
-        ui.heading("Profils de la famille");
+        ui.heading(desk::translated(
+            self.desk.home.english,
+            "Profils de la famille",
+        ));
         ui.horizontal(|ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut self.desk.rename)
                     .char_limit(32)
-                    .hint_text("Nom de ce profil"),
+                    .hint_text(desk::translated(self.desk.home.english, "Nom de ce profil")),
             );
-            if ui.button("Renommer").clicked() {
+            if ui
+                .button(desk::translated(self.desk.home.english, "Renommer"))
+                .clicked()
+            {
                 let old = self.profiles.current().to_string();
                 match self.profiles.rename(&self.desk.rename) {
                     Ok(()) => {
@@ -719,12 +788,15 @@ impl Dock {
                 }
             }
         });
-        ui.small("Le code parental sert à sortir d’un profil enfant.");
+        ui.small(desk::translated(
+            self.desk.home.english,
+            "Le code parental sert à sortir d’un profil enfant.",
+        ));
         ui.horizontal(|ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut self.desk.secret)
                     .password(true)
-                    .hint_text("4 à 12 chiffres")
+                    .hint_text(desk::translated(self.desk.home.english, "4 à 12 chiffres"))
                     .char_limit(12),
             );
             if ui
@@ -745,14 +817,23 @@ impl Dock {
             }
         });
         if self.desk.home.lock.is_some() {
-            ui.small("Un enfant n’accède qu’aux titres autorisés depuis la fiche d’un adulte.");
+            ui.small(desk::translated(
+                self.desk.home.english,
+                "Un enfant n’accède qu’aux titres autorisés depuis la fiche d’un adulte.",
+            ));
             ui.horizontal(|ui| {
                 ui.add(
                     egui::TextEdit::singleline(&mut self.new_profile)
                         .char_limit(32)
-                        .hint_text("Nom de l’enfant"),
+                        .hint_text(desk::translated(self.desk.home.english, "Nom de l’enfant")),
                 );
-                if ui.button("Ajouter un profil enfant").clicked() {
+                if ui
+                    .button(desk::translated(
+                        self.desk.home.english,
+                        "Ajouter un profil enfant",
+                    ))
+                    .clicked()
+                {
                     let name = std::mem::take(&mut self.new_profile).trim().to_owned();
                     let old = self.profiles.current().to_owned();
                     if self.profiles.get(&name).is_none() && self.profiles.select(&name).is_ok() {
@@ -781,7 +862,12 @@ impl Dock {
                 ui.label(name);
                 if let Some(p) = self.desk.home.people.get_mut(name) {
                     if self.desk.home.lock.is_some()
-                        && ui.checkbox(&mut p.child, "Enfant").changed()
+                        && ui
+                            .checkbox(
+                                &mut p.child,
+                                desk::translated(self.desk.home.english, "Enfant"),
+                            )
+                            .changed()
                     {
                         self.desk.changed = true;
                     }
@@ -790,13 +876,25 @@ impl Dock {
                     }
                 }
                 if self.desk.pending_delete.as_deref() == Some(name) {
-                    if ui.button("Confirmer la suppression").clicked() {
+                    if ui
+                        .button(desk::translated(
+                            self.desk.home.english,
+                            "Confirmer la suppression",
+                        ))
+                        .clicked()
+                    {
                         remove = Some(name.to_string());
                     }
-                    if ui.button("Annuler").clicked() {
+                    if ui
+                        .button(desk::translated(self.desk.home.english, "Annuler"))
+                        .clicked()
+                    {
                         self.desk.pending_delete = None;
                     }
-                } else if ui.button("Supprimer").clicked() {
+                } else if ui
+                    .button(desk::translated(self.desk.home.english, "Supprimer"))
+                    .clicked()
+                {
                     self.desk.pending_delete = Some(name.into());
                 }
             });
@@ -813,7 +911,10 @@ impl Dock {
             ui.spinner();
             return;
         }
-        if ui.button("Nouvelle source").clicked() {
+        if ui
+            .button(desk::translated(self.desk.home.english, "Nouvelle source"))
+            .clicked()
+        {
             self.loading_form = true;
             self.desk.name.clear();
             self.desk.remember = false;
@@ -825,11 +926,20 @@ impl Dock {
         for src in self.desk.home.sources.clone() {
             ui.horizontal_wrapped(|ui| {
                 ui.label(format!("{} · {} titres", src.name, src.titles));
-                if ui.button("Ouvrir").clicked() {
+                if ui
+                    .button(desk::translated(self.desk.home.english, "Ouvrir"))
+                    .clicked()
+                {
                     self.saved_source(ui.ctx(), src.id.clone())
                 }
                 let mut startup = self.desk.home.startup == src.id;
-                if ui.checkbox(&mut startup, "Au démarrage").changed() {
+                if ui
+                    .checkbox(
+                        &mut startup,
+                        desk::translated(self.desk.home.english, "Au démarrage"),
+                    )
+                    .changed()
+                {
                     self.desk.home.startup = if startup {
                         src.id.clone()
                     } else {
@@ -837,7 +947,10 @@ impl Dock {
                     };
                     self.desk.changed = true
                 }
-                if ui.button("Modifier").clicked() {
+                if ui
+                    .button(desk::translated(self.desk.home.english, "Modifier"))
+                    .clicked()
+                {
                     match storage::edit(&src.id) {
                         Ok(source) => {
                             self.desk.name = src.name.clone();
@@ -891,6 +1004,7 @@ impl Dock {
                         self.desk.transfer = Default::default();
                         self.catalog = Catalog::default();
                         self.guide = None;
+                        self.epg = Default::default();
                         self.schedule = None;
                         self.desk.index(&self.catalog);
                         self.go(0);
@@ -901,27 +1015,66 @@ impl Dock {
             });
         }
         ui.separator();
-        ui.heading("Guide XMLTV");
+        ui.heading(desk::translated(self.desk.home.english, "Guide XMLTV"));
         ui.add(
             egui::TextEdit::singleline(&mut self.desk.guide_url)
                 .password(true)
-                .hint_text("URL XMLTV ou fichier local"),
+                .hint_text(desk::translated(
+                    self.desk.home.english,
+                    "URL XMLTV ou fichier local",
+                )),
         );
-        if ui.button("Charger pour cette session").clicked() {
+        if ui
+            .button(desk::translated(
+                self.desk.home.english,
+                "Charger pour cette session",
+            ))
+            .clicked()
+        {
             let url = std::mem::take(&mut self.desk.guide_url);
-            self.schedule = Some(task(ui.ctx(), move || dock_core::load_guide(url.trim())));
+            self.epg.manual = Some(url);
+            self.reload_xml(ui.ctx());
+        }
+        if self.epg.manual.is_some()
+            && ui
+                .button(self.desk.t("Revenir au guide de la source"))
+                .clicked()
+        {
+            self.epg.manual = None;
+            self.guide = None;
+            self.reload_xml(ui.ctx());
+        }
+        if self.epg.xml_error {
+            ui.label(
+                self.desk
+                    .t("Guide indisponible. Les chaînes restent accessibles."),
+            );
+        }
+        if let Some(g) = self.guide.as_ref() {
+            ui.label(format!(
+                "{} · {}",
+                self.desk.t("Guide TV"),
+                g.schedules.len()
+            ));
+        } else if matches!(self.source, Some(Source::Xtream { .. })) {
+            ui.label(self.desk.t("Guide Xtream à la demande"));
         }
     }
     fn shelves(&mut self, ui: &mut Ui) {
-        ui.heading("Listes et collections");
+        ui.heading(desk::translated(
+            self.desk.home.english,
+            "Listes et collections",
+        ));
         ui.add(
             egui::TextEdit::singleline(&mut self.desk.draft)
                 .char_limit(60)
-                .hint_text("Nom de la liste"),
+                .hint_text(desk::translated(self.desk.home.english, "Nom de la liste")),
         );
         ui.add(
-            egui::TextEdit::singleline(&mut self.desk.automatic)
-                .hint_text("Recherche automatique facultative"),
+            egui::TextEdit::singleline(&mut self.desk.automatic).hint_text(desk::translated(
+                self.desk.home.english,
+                "Recherche automatique facultative",
+            )),
         );
         egui::ComboBox::from_id_salt("parent")
             .selected_text(if self.desk.group_name.is_empty() {
@@ -981,8 +1134,16 @@ impl Dock {
                     if ui.button(&s.title).clicked() {
                         open = Some(n)
                     }
-                    self.desk.changed |= ui.checkbox(&mut s.dock, "Dock").changed();
-                    if ui.button("Renommer").clicked() {
+                    self.desk.changed |= ui
+                        .checkbox(
+                            &mut s.dock,
+                            desk::translated(self.desk.home.english, "Dock"),
+                        )
+                        .changed();
+                    if ui
+                        .button(desk::translated(self.desk.home.english, "Renommer"))
+                        .clicked()
+                    {
                         self.desk.shelf_edit = Some((n, s.title.clone()))
                     }
                     if s.dock {
@@ -1013,7 +1174,13 @@ impl Dock {
                                 &s.parent
                             })
                             .show_ui(ui, |ui| {
-                                if ui.button("Au premier niveau").clicked() {
+                                if ui
+                                    .button(desk::translated(
+                                        self.desk.home.english,
+                                        "Au premier niveau",
+                                    ))
+                                    .clicked()
+                                {
                                     change_parent = Some((n, String::new()));
                                     ui.close_menu();
                                 }
@@ -1028,175 +1195,206 @@ impl Dock {
                     if n > 0 && ui.button("↑").clicked() {
                         move_to = Some(n)
                     }
-                    if ui.button("Retirer").clicked() {
+                    if ui
+                        .button(desk::translated(self.desk.home.english, "Retirer"))
+                        .clicked()
+                    {
                         remove = Some(n)
                     }
                 });
-                ui.collapsing("Filtres et ordre", |ui| {
-                    if s.smart() {
-                        let mut enabled = !s.disabled;
-                        if ui.checkbox(&mut enabled, "Activer la sélection").changed() {
-                            s.disabled = !enabled;
-                            self.desk.changed = true;
-                        }
-                        ui.horizontal_wrapped(|ui| {
-                            for (value, label) in
-                                [("movie", "Films"), ("series", "Séries"), ("live", "Direct")]
+                ui.collapsing(
+                    desk::translated(self.desk.home.english, "Filtres et ordre"),
+                    |ui| {
+                        if s.smart() {
+                            let mut enabled = !s.disabled;
+                            if ui
+                                .checkbox(
+                                    &mut enabled,
+                                    desk::translated(
+                                        self.desk.home.english,
+                                        "Activer la sélection",
+                                    ),
+                                )
+                                .changed()
                             {
-                                self.desk.changed |= ui
-                                    .selectable_value(&mut s.kind, value.into(), label)
-                                    .changed();
+                                s.disabled = !enabled;
+                                self.desk.changed = true;
                             }
-                        });
-                        ui.horizontal_wrapped(|ui| {
-                            for (value, label) in [
-                                ("provider", "Ordre du catalogue"),
-                                ("recent", "Récents"),
-                                ("name", "Nom"),
-                            ] {
-                                self.desk.changed |= ui
-                                    .selectable_value(&mut s.order, value.into(), label)
-                                    .changed();
-                            }
-                        });
-                        let current = &self.desk.person.active_source;
-                        ui.horizontal_wrapped(|ui| {
-                            self.desk.changed |= ui
-                                .selectable_value(&mut s.scope, String::new(), "Toutes les sources")
-                                .changed();
-                            if !current.is_empty() {
+                            ui.horizontal_wrapped(|ui| {
+                                for (value, label) in
+                                    [("movie", "Films"), ("series", "Séries"), ("live", "Direct")]
+                                {
+                                    self.desk.changed |= ui
+                                        .selectable_value(&mut s.kind, value.into(), label)
+                                        .changed();
+                                }
+                            });
+                            ui.horizontal_wrapped(|ui| {
+                                for (value, label) in [
+                                    ("provider", "Ordre du catalogue"),
+                                    ("recent", "Récents"),
+                                    ("name", "Nom"),
+                                ] {
+                                    self.desk.changed |= ui
+                                        .selectable_value(&mut s.order, value.into(), label)
+                                        .changed();
+                                }
+                            });
+                            let current = &self.desk.person.active_source;
+                            ui.horizontal_wrapped(|ui| {
                                 self.desk.changed |= ui
                                     .selectable_value(
                                         &mut s.scope,
-                                        current.clone(),
-                                        "Source ouverte",
+                                        String::new(),
+                                        "Toutes les sources",
                                     )
                                     .changed();
-                            }
-                            if !s.scope.is_empty() && *current != s.scope {
-                                ui.label("Associée à une autre source");
-                            }
-                        });
-                        ui.horizontal_wrapped(|ui| {
-                            self.desk.changed |= ui
-                                .add(
-                                    egui::TextEdit::singleline(&mut s.genre)
-                                        .char_limit(100)
-                                        .desired_width(140.)
-                                        .hint_text("Genre"),
-                                )
-                                .changed();
-                            self.desk.changed |= ui
-                                .add(
-                                    egui::TextEdit::singleline(&mut s.person)
-                                        .char_limit(100)
-                                        .desired_width(170.)
-                                        .hint_text("Personne dans la fiche"),
-                                )
-                                .changed();
-                        });
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label("Durée connue en minutes");
-                            self.desk.changed |= ui
-                                .add(
-                                    egui::DragValue::new(&mut s.min_minutes)
-                                        .range(0..=1440)
-                                        .prefix("De "),
-                                )
-                                .changed();
-                            self.desk.changed |= ui
-                                .add(
-                                    egui::DragValue::new(&mut s.max_minutes)
-                                        .range(0..=1440)
-                                        .prefix("À "),
-                                )
-                                .changed();
-                        });
-                        ui.collapsing(
-                            format!(
-                                "Langues et régions · {}",
-                                if s.languages.is_empty() {
-                                    "Toutes".into()
-                                } else {
-                                    s.languages.join(", ")
+                                if !current.is_empty() {
+                                    self.desk.changed |= ui
+                                        .selectable_value(
+                                            &mut s.scope,
+                                            current.clone(),
+                                            "Source ouverte",
+                                        )
+                                        .changed();
                                 }
-                            ),
-                            |ui| {
-                                let mut codes: BTreeSet<_> = self
-                                    .desk
-                                    .codes
-                                    .iter()
-                                    .copied()
-                                    .map(str::to_string)
-                                    .collect();
-                                codes.extend(s.languages.iter().cloned());
-                                ui.horizontal_wrapped(|ui| {
-                                    for code in codes {
-                                        let label = if s.kind == "live" {
-                                            dock_core::country_name(&code)
-                                        } else {
-                                            dock_core::language_name(&code)
-                                        };
-                                        let mut selected = s.languages.contains(&code);
-                                        if ui.checkbox(&mut selected, label).changed() {
-                                            if selected {
-                                                s.languages.push(code)
-                                            } else {
-                                                s.languages.retain(|v| v != &code)
-                                            }
-                                            self.desk.changed = true;
-                                        }
+                                if !s.scope.is_empty() && *current != s.scope {
+                                    ui.label(desk::translated(
+                                        self.desk.home.english,
+                                        "Associée à une autre source",
+                                    ));
+                                }
+                            });
+                            ui.horizontal_wrapped(|ui| {
+                                self.desk.changed |= ui
+                                    .add(
+                                        egui::TextEdit::singleline(&mut s.genre)
+                                            .char_limit(100)
+                                            .desired_width(140.)
+                                            .hint_text(desk::translated(
+                                                self.desk.home.english,
+                                                "Genre",
+                                            )),
+                                    )
+                                    .changed();
+                                self.desk.changed |= ui
+                                    .add(
+                                        egui::TextEdit::singleline(&mut s.person)
+                                            .char_limit(100)
+                                            .desired_width(170.)
+                                            .hint_text(desk::translated(
+                                                self.desk.home.english,
+                                                "Personne dans la fiche",
+                                            )),
+                                    )
+                                    .changed();
+                            });
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label(desk::translated(
+                                    self.desk.home.english,
+                                    "Durée connue en minutes",
+                                ));
+                                self.desk.changed |= ui
+                                    .add(
+                                        egui::DragValue::new(&mut s.min_minutes)
+                                            .range(0..=1440)
+                                            .prefix("De "),
+                                    )
+                                    .changed();
+                                self.desk.changed |= ui
+                                    .add(
+                                        egui::DragValue::new(&mut s.max_minutes)
+                                            .range(0..=1440)
+                                            .prefix("À "),
+                                    )
+                                    .changed();
+                            });
+                            ui.collapsing(
+                                format!(
+                                    "Langues et régions · {}",
+                                    if s.languages.is_empty() {
+                                        "Toutes".into()
+                                    } else {
+                                        s.languages.join(", ")
                                     }
-                                });
-                            },
-                        );
-                        ui.label("Texte recherché");
-                        self.desk.changed |= ui.text_edit_singleline(&mut s.query).changed();
-                        for (label, k) in [
-                            ("Tout", "any"),
-                            ("À voir", "unseen"),
-                            ("En cours", "progress"),
-                            ("Vu", "seen"),
-                        ] {
-                            self.desk.changed |= ui
-                                .selectable_value(&mut s.watched, k.into(), label)
-                                .changed();
-                        }
-                        ui.horizontal(|ui| {
-                            self.desk.changed |= ui
-                                .add(
-                                    egui::DragValue::new(&mut s.min_year)
-                                        .range(0..=2200)
-                                        .prefix("De "),
-                                )
-                                .changed();
-                            self.desk.changed |= ui
-                                .add(
-                                    egui::DragValue::new(&mut s.max_year)
-                                        .range(0..=2200)
-                                        .prefix("À "),
-                                )
-                                .changed();
-                        });
-                    } else {
-                        let mut up = None;
-                        for (idx, id) in s.items.iter().enumerate() {
-                            if let Some(i) = self.desk.by_id.get(id) {
-                                if ui
-                                    .button(format!("↑  {}", self.catalog.items[*i].title))
-                                    .clicked()
-                                    && idx > 0
-                                {
-                                    up = Some(idx)
+                                ),
+                                |ui| {
+                                    let mut codes: BTreeSet<_> = self
+                                        .desk
+                                        .codes
+                                        .iter()
+                                        .copied()
+                                        .map(str::to_string)
+                                        .collect();
+                                    codes.extend(s.languages.iter().cloned());
+                                    ui.horizontal_wrapped(|ui| {
+                                        for code in codes {
+                                            let label = if s.kind == "live" {
+                                                dock_core::country_name(&code)
+                                            } else {
+                                                dock_core::language_name(&code)
+                                            };
+                                            let mut selected = s.languages.contains(&code);
+                                            if ui.checkbox(&mut selected, label).changed() {
+                                                if selected {
+                                                    s.languages.push(code)
+                                                } else {
+                                                    s.languages.retain(|v| v != &code)
+                                                }
+                                                self.desk.changed = true;
+                                            }
+                                        }
+                                    });
+                                },
+                            );
+                            ui.label(desk::translated(self.desk.home.english, "Texte recherché"));
+                            self.desk.changed |= ui.text_edit_singleline(&mut s.query).changed();
+                            for (label, k) in [
+                                ("Tout", "any"),
+                                ("À voir", "unseen"),
+                                ("En cours", "progress"),
+                                ("Vu", "seen"),
+                            ] {
+                                self.desk.changed |= ui
+                                    .selectable_value(&mut s.watched, k.into(), label)
+                                    .changed();
+                            }
+                            ui.horizontal(|ui| {
+                                self.desk.changed |= ui
+                                    .add(
+                                        egui::DragValue::new(&mut s.min_year)
+                                            .range(0..=2200)
+                                            .prefix("De "),
+                                    )
+                                    .changed();
+                                self.desk.changed |= ui
+                                    .add(
+                                        egui::DragValue::new(&mut s.max_year)
+                                            .range(0..=2200)
+                                            .prefix("À "),
+                                    )
+                                    .changed();
+                            });
+                        } else {
+                            let mut up = None;
+                            for (idx, id) in s.items.iter().enumerate() {
+                                if let Some(i) = self.desk.by_id.get(id) {
+                                    if ui
+                                        .button(format!("↑  {}", self.catalog.items[*i].title))
+                                        .clicked()
+                                        && idx > 0
+                                    {
+                                        up = Some(idx)
+                                    }
                                 }
                             }
+                            if let Some(i) = up {
+                                s.items.swap(i - 1, i);
+                                self.desk.changed = true;
+                            }
                         }
-                        if let Some(i) = up {
-                            s.items.swap(i - 1, i);
-                            self.desk.changed = true;
-                        }
-                    }
-                });
+                    },
+                );
             });
         }
         if let Some((n, parent)) = change_parent {
@@ -1210,7 +1408,10 @@ impl Dock {
             let mut finished = false;
             ui.horizontal(|ui| {
                 ui.text_edit_singleline(&mut title);
-                if ui.button("Valider le nom").clicked() {
+                if ui
+                    .button(desk::translated(self.desk.home.english, "Valider le nom"))
+                    .clicked()
+                {
                     if self.desk.person.rename_shelf(n, &title) {
                         self.desk.changed = true;
                         finished = true
@@ -1218,7 +1419,9 @@ impl Dock {
                         self.notice = "Choisissez un nom de liste distinct.".into()
                     }
                 }
-                finished |= ui.button("Annuler").clicked();
+                finished |= ui
+                    .button(desk::translated(self.desk.home.english, "Annuler"))
+                    .clicked();
             });
             if !finished && remove.is_none() && move_to.is_none() {
                 self.desk.shelf_edit = Some((n, title));
@@ -1242,7 +1445,10 @@ impl Dock {
         }
         ui.separator();
         if ui
-            .button("Réafficher tous les titres et catégories masqués")
+            .button(desk::translated(
+                self.desk.home.english,
+                "Réafficher tous les titres et catégories masqués",
+            ))
             .clicked()
         {
             self.desk.person.hidden.clear();

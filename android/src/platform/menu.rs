@@ -11,6 +11,7 @@ pub(super) enum Field {
     Password,
     Search,
     Guide,
+    Tmdb,
     SourceName(u8),
     NewSourceName,
     Member(bool),
@@ -30,6 +31,7 @@ impl Field {
                 | Self::User
                 | Self::Password
                 | Self::Guide
+                | Self::Tmdb
                 | Self::Pin
                 | Self::Unlock(_)
         )
@@ -41,6 +43,7 @@ impl Field {
             Self::User => "Xtream    2 / 3    •    Identifiant",
             Self::Password => "Xtream    3 / 3    •    Mot de passe",
             Self::Search => "Recherche par titre ou catégorie",
+            Self::Tmdb => "Clé de l’API TMDB (32 caractères)",
             Self::Guide => "Guide XMLTV    •    Lien HTTP(S) ou vide pour rétablir",
             Self::NewSourceName => "Nom de la source (facultatif)",
             Self::SourceName(_) => "Renommer la source",
@@ -59,6 +62,7 @@ impl Field {
 pub(super) enum Confirm {
     Remove(u8),
     Purge,
+    ClearTmdb,
     Profile(usize),
     Folder(usize),
     Rule(usize),
@@ -532,8 +536,15 @@ impl App {
                 m.row(
                     format!(
                         "Trier    •    {}",
-                        ["Fournisseur", "Titre", "Récemment vus", "Ordre inverse"]
-                            [self.selection.sort as usize]
+                        [
+                            "Fournisseur",
+                            "Titre",
+                            "Récemment vus",
+                            "Ordre inverse",
+                            "Derniers ajouts",
+                            "Année",
+                            "Les mieux notés"
+                        ][self.selection.sort.min(6) as usize]
                     ),
                     Sort,
                 );
@@ -553,6 +564,16 @@ impl App {
             }
             Page::Facet(k) => {
                 m.head(["Catégories", "Langues", "Pays"][k as usize], "");
+                if k == 0
+                    && !self.browser.episodes
+                    && self.selection.deck != Deck::Hidden
+                    && self
+                        .browser
+                        .current()
+                        .is_some_and(|it| it.kind == Kind::Live)
+                {
+                    m.row("Guide TV et replay", Guide);
+                }
                 m.row("Tous", Facet(k, String::new()));
                 let mut choices = BTreeSet::new();
                 for item in self.root().catalog.items.iter().filter(|it| {
@@ -712,20 +733,22 @@ impl App {
                         }
                         if info.is_some_and(|x| x.trailer.is_some()) && adult {
                             m.row("Bande-annonce", Trailer);
-                        } else if adult
-                            && it.kind == Kind::Movie
+                        }
+                        if adult
+                            && matches!(it.kind, Kind::Movie | Kind::Series)
                             && !p.settings.private
                             && self.source.is_some()
                         {
-                            match (p.settings.trailers, p.settings.film_facts) {
-                                (true, true) => m.row(
-                                    "Rechercher la bande-annonce et la fiche sur Apple",
-                                    SearchFilm,
-                                ),
-                                (true, false) => {
-                                    m.row("Rechercher la bande-annonce sur Apple", SearchFilm)
+                            let missing_trailer =
+                                p.settings.trailers && info.is_none_or(|x| x.trailer.is_none());
+                            let missing_info = p.settings.film_facts
+                                && self.browser.extra_for(chosen, p).is_none();
+                            match (missing_trailer, missing_info) {
+                                (true, true) => {
+                                    m.row("Rechercher la bande-annonce et la fiche", SearchFilm)
                                 }
-                                (false, true) => m.row("Rechercher la fiche sur Apple", SearchFilm),
+                                (true, false) => m.row("Rechercher la bande-annonce", SearchFilm),
+                                (false, true) => m.row("Rechercher la fiche", SearchFilm),
                                 _ => {}
                             }
                         }
@@ -964,6 +987,7 @@ impl App {
             }
             Page::Confirm(action) => {
                 let question = match action {
+                    Confirm::ClearTmdb => "Retirer la clé TMDB de cet appareil ?",
                     Confirm::Remove(_) => "Retirer la source et son cache ?",
                     Confirm::Profile(_) => "Supprimer ce profil et son historique ?",
                     Confirm::Folder(_) => "Supprimer ce dossier ?",
@@ -996,7 +1020,7 @@ impl App {
             }
             Page::About => {
                 m.head(
-                    "Dock IPTV Rust 0.2.6",
+                    "Dock IPTV Rust 0.2.7",
                     "Décodeur VLC pour ARM sous LGPL. Notices dans assets/licences.",
                 );
                 for s in [
@@ -1073,6 +1097,7 @@ impl App {
         } else if let Some(parent) = self.parent.take() {
             self.browser = parent;
             self.refresh();
+            self.timer_mode();
         } else if !self.browser.query.is_empty() || self.selection.deck != Deck::All {
             self.reset(0, Deck::All);
         } else {
@@ -1131,6 +1156,11 @@ impl App {
             Ok(()) => {
                 self.reset(0, Deck::All);
                 self.movie = None;
+                self.browser.extra = None;
+                self.images.cancel();
+                self.art.clear();
+                self.art_order.clear();
+                self.clear_guide();
                 self.home();
             }
             Err(reason) => self.note = reason,
@@ -1195,6 +1225,23 @@ impl App {
                     );
                 }
                 self.note = "Identifiants invalides.".into();
+                return Ok(());
+            }
+            Field::Tmdb => {
+                if !self.house.current.child {
+                    let key = raw.trim();
+                    self.note = if !dock_core::online::valid_tmdb(key) {
+                        "Une clé TMDB fait 32 caractères, chiffres et lettres de a à f."
+                    } else if crate::keystore::save_tmdb(&env.get_java_vm()?, &self.dir, key)
+                        .is_ok()
+                    {
+                        "Clé enregistrée sur cet appareil."
+                    } else {
+                        "Enregistrement impossible."
+                    }
+                    .into();
+                    self.rebuild();
+                }
                 return Ok(());
             }
             Field::Guide => {
@@ -1316,6 +1363,17 @@ impl App {
             Confirm::Remove(i) => {
                 self.remove(i);
                 return Ok(());
+            }
+            Confirm::ClearTmdb => {
+                self.note =
+                    if std::fs::remove_file(self.dir.join(crate::keystore::TMDB_FILE)).is_ok() {
+                        "Clé retirée."
+                    } else {
+                        "Suppression impossible."
+                    }
+                    .into();
+                self.menu.pop();
+                self.rebuild();
             }
             Confirm::Purge => {
                 self.house.current.purge();
@@ -1441,7 +1499,12 @@ impl App {
             }
             Play(resume) => self.play_item(env, resume)?,
             StartIndex(i) => self.switch_item(env, i)?,
-            Guide => self.guide(),
+            Guide => {
+                if self.play.is_some() {
+                    self.stop(env)?;
+                }
+                self.open_grid()
+            }
             Version(n) => {
                 if self
                     .browser
@@ -1462,7 +1525,7 @@ impl App {
                 }
             }
             Trailer => self.trailer(env)?,
-            SearchFilm => self.search_film(),
+            SearchFilm => self.search_film(env),
             Favorite | Pin | Follow | Hide | HideGroup | See | Grant(_) | Save(_) => {
                 if let Some(item) = self.browser.current() {
                     let p = &mut self.house.current;
@@ -1553,7 +1616,7 @@ impl App {
                 }
             }
             Sort => {
-                self.selection.sort = (self.selection.sort + 1) % 4;
+                self.selection.sort = (self.selection.sort.min(6) + 1) % 7;
                 self.rebuild();
             }
             Watch => {
@@ -1786,6 +1849,7 @@ impl App {
             if key == 4 {
                 let movie = self.loading.contains("film");
                 self.waiting = None;
+                self.lookup = None;
                 self.timer_mode();
                 self.note = "Chargement annulé.".into();
                 if movie {
@@ -1794,6 +1858,9 @@ impl App {
                 return self.draw(env);
             }
             return Ok(());
+        }
+        if self.grid.is_some() {
+            return self.grid_key(env, key);
         }
         if let Some(Page::Studio(mut state)) = self.menu.last().map(|m| m.page) {
             use crate::scene::studio::Event;
@@ -1863,7 +1930,16 @@ impl App {
                                     }
                                 }
                                 Tool::Order => {
-                                    self.selection.sort = (self.selection.sort + 1) % 3;
+                                    self.selection.sort = match self.selection.sort {
+                                        0 => 1,
+                                        1 if self.browser.matches.iter().any(|&i| {
+                                            self.browser.catalog.items[i].added_on.is_some()
+                                        }) =>
+                                        {
+                                            4
+                                        }
+                                        _ => 0,
+                                    };
                                     self.refresh();
                                 }
                                 Tool::Refresh if !self.house.current.child => {
@@ -2065,10 +2141,10 @@ impl App {
                     }
                 }
                 84 | 185 => self.edit(Field::Search),
-                165 | 172 => {
+                35 | 165 | 172 => {
                     if let Some(item) = b.current().cloned() {
                         if item.kind == Kind::Live && self.selection.deck != Deck::Hidden {
-                            self.guide();
+                            self.open_grid();
                         } else {
                             self.details(&item);
                         }
@@ -2076,7 +2152,7 @@ impl App {
                 }
                 183 => match self.house.current.settings.red {
                     1 => self.edit(Field::Search),
-                    2 => self.guide(),
+                    2 => self.open_grid(),
                     3 => self.home(),
                     _ => self.handle(env, Command::Favorite)?,
                 },

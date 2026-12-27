@@ -231,6 +231,22 @@ pub enum Update {
     Details(Box<MovieInfo>),
     Faces(BTreeMap<String, String>),
 }
+fn fill_sheet(details: &mut MovieInfo, result: dock_core::online::ResultSet) {
+    dock_core::enrichment::merge(details, result.info);
+    if details.trailer.as_deref().and_then(stream).is_none() {
+        if let Some(url) = result
+            .extra
+            .clips
+            .into_iter()
+            .find_map(|clip| match clip.route {
+                Route::Stream(url) => stream(&url),
+                _ => None,
+            })
+        {
+            details.trailer = Some(url);
+        }
+    }
+}
 pub fn lookup(
     name: &str,
     mut details: MovieInfo,
@@ -238,11 +254,13 @@ pub fn lookup(
     at: i64,
     cancel: &AtomicBool,
     tx: std::sync::mpsc::Sender<Update>,
+    extended: bool,
 ) {
     static DIRECTORY: Mutex<i64> = Mutex::new(0);
     static CLIENT: OnceLock<Option<reqwest::blocking::Client>> = OnceLock::new();
     let Some(client) = CLIENT.get_or_init(|| {
         reqwest::blocking::Client::builder()
+            .https_only(true)
             .connect_timeout(Duration::from_secs(3))
             .timeout(Duration::from_secs(5))
             .redirect(reqwest::redirect::Policy::none())
@@ -261,7 +279,27 @@ pub fn lookup(
         }
         serde_json::from_reader(response.take(1024 * 1024)).ok()
     };
-    if details.trailer.as_deref().and_then(stream).is_none() {
+    if extended {
+        // Only on explicit request. No catalogue address or performer names.
+        let query = dock_core::online::Query {
+            film: film(name, &details),
+            actors: vec![],
+            lang: if english { "en" } else { "fr" },
+            metadata: true,
+            clips: true,
+            tmdb: false,
+        };
+        let start = std::time::Instant::now();
+        if let Ok(result) = dock_core::online::query(query, "", |url| {
+            if start.elapsed() < Duration::from_secs(18) {
+                get(url.to_owned()).unwrap_or_default()
+            } else {
+                Value::Null
+            }
+        }) {
+            fill_sheet(&mut details, result)
+        }
+    } else if details.trailer.as_deref().and_then(stream).is_none() {
         let f = film(name, &details);
         let terms = f.store_terms();
         'stores: for country in if english {
@@ -354,6 +392,33 @@ pub fn lookup(
 mod tests {
     use super::*;
     use serde_json::json;
+    #[test]
+    fn extended_results_preserve_provider_and_accept_only_direct_clips() {
+        let mut info = MovieInfo {
+            director: "Provider".into(),
+            ..Default::default()
+        };
+        let mut results = dock_core::online::ResultSet::default();
+        results.info.director = "Other".into();
+        results.info.description = "Synopsis".into();
+        for address in [
+            "https://example.invalid/video.mp4",
+            "https://example.invalid/clip.mov",
+        ] {
+            results.extra.clips.push(discovery::Clip {
+                route: Route::Stream(address.into()),
+                source: "Apple",
+                speech: Default::default(),
+            });
+        }
+        fill_sheet(&mut info, results);
+        assert_eq!(info.director, "Provider");
+        assert_eq!(info.description, "Synopsis");
+        assert_eq!(
+            info.trailer.as_deref(),
+            Some("https://example.invalid/video.mp4")
+        );
+    }
     #[test]
     fn original_banner_keeps_only_the_year_first_genres_and_unique_names() {
         let info = MovieInfo {

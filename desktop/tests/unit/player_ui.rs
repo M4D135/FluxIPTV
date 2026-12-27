@@ -73,3 +73,23 @@ fn compact_mode_is_reversible_and_keeps_previous_size() {
         .any(|c| matches!(c,Cmd::InnerSize(s) if *s==vec2(1250.,720.))));
     assert!(matches!(commands.last(), Some(Cmd::Fullscreen(true))));
 }
+
+#[test]
+fn channel_number_wins_over_position_and_never_escapes_the_profile() {
+    let mut cat = channels_fixture();
+    cat.items[0].channel_number = Some(2);
+    cat.items[4].channel_number = Some(94);
+    let group = [2, 3, 0];
+    let mut dial = Dial::default();
+    for (number, expected) in [
+        ("002", Some(0)),
+        ("94", None),
+        ("3", None),
+        ("1", Some(2)),
+        ("0", None),
+    ] {
+        dial.digits = number.into();
+        assert_eq!(dial.resolve(&group, &cat), expected);
+        assert!(dial.digits.is_empty());
+    }
+}
