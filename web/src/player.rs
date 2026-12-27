@@ -1,5 +1,6 @@
 //! Browser media clock, decoder ownership and recovery. No provider URLs in the UI or history.
 mod recovery;
+mod reserve;
 use super::*;
 use dock_playback::{Action, Sample, Watch};
 use js_sys::{Array, Function, Object, Reflect};
@@ -115,6 +116,7 @@ fn bind(
             if call(&api, "isSupported", &[])?.as_bool() != Some(true) {
                 return Err(JsValue::NULL);
             }
+            let (seconds, sync) = reserve::reserve(url, live, seconds);
             put(&config, "maxBufferLength", seconds);
             if !live || history > 0 {
                 put(&config, "backBufferLength", if live { history } else { 90 });
@@ -123,11 +125,8 @@ fn bind(
             put(&config, "lowLatencyMode", false);
             if live {
                 put(&config, "nudgeMaxRetry", 5);
-                put(
-                    &config,
-                    "liveSyncDurationCount",
-                    if seconds >= 5 { 4 } else { 3 },
-                );
+                put(&config, "liveSyncDurationCount", sync);
+                put(&config, "liveMaxLatencyDurationCount", 12);
                 put(&config, "maxBufferHole", 0.5);
             }
             let obj =
@@ -346,6 +345,7 @@ pub struct Playback {
     watch: Watch,
     started: i64,
     last_advance: i64,
+    stalled: bool,
     last_save: i64,
     position: f64,
     requested: f64,
@@ -481,6 +481,7 @@ impl Playback {
             watch: Watch::default(),
             started: 0,
             last_advance: 0,
+            stalled: false,
             last_save: now(),
             position: seeking,
             requested: seeking,
@@ -539,6 +540,7 @@ impl Playback {
         self.started = now();
         self.last_advance = self.started;
         self.stable = 0;
+        self.stalled = false;
         self.at = 0;
         self.stopped = false;
         self.ready = false;
@@ -608,6 +610,12 @@ impl Playback {
             })
         }
     }
+    fn note_cut(&mut self) {
+        if self.ready && self.engine() == Engine::Hls && !self.stalled {
+            reserve::note(&self.media.urls[self.plan[self.step].0]);
+            self.stalled = true;
+        }
+    }
     fn retry(&mut self, cycle: bool) {
         if self.at > 0 || self.stopped {
             return;
@@ -638,6 +646,9 @@ impl Playback {
             error.is_none_or(|code| code == 2)
         };
         let playing = !self.held_by_viewer && !self.blocked.get() && !video().ended();
+        if cycle && temporary && playing && !recovery::refused(self.status) {
+            self.note_cut();
+        }
         self.release();
         self.timeline = Default::default();
         let mut delay = 0;
@@ -1002,7 +1013,12 @@ impl Playback {
             }
         }
         if !active || pos != self.position {
-            self.last_advance = t
+            self.last_advance = t;
+            if active && v.ready_state() >= 3 {
+                self.stalled = false;
+            }
+        } else if t - self.last_advance > 1500 && v.ready_state() < 3 {
+            self.note_cut();
         }
         self.position = pos;
         if active && live && t - self.last_advance > 1200 && t - self.last_bridge > 3500 {
@@ -1466,6 +1482,7 @@ impl App {
                 if !p.learned {
                     p.retry(true);
                 } else if p.network.retry(true, p.attempt) {
+                    p.note_cut();
                     let delay = reconnect(p.attempt, true).unwrap_or_default();
                     p.retry(false);
                     p.attempt = p.attempt.saturating_add(1);
@@ -2353,11 +2370,7 @@ impl App {
             append(
                 &root,
                 "p",
-                &format!(
-                    "{} · {}",
-                    tr("Version Web de référence"),
-                    release::REFERENCE
-                ),
+                &format!("{} · {}", tr("Version Web"), release::label()),
             );
             button(&root, "licenses", "Licences des décodeurs intégrés");
         }

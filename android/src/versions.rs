@@ -12,6 +12,52 @@ pub fn same_cut(a: u64, b: u64) -> bool {
     a > 0 && b > 0 && a.abs_diff(b) <= 1000
 }
 
+/// A list refresh can reorder a film's encodes while the dialog is open.
+/// Confirm the stable identity again, even for an "automatic" selection.
+#[derive(Clone)]
+pub struct Request {
+    scope: String,
+    anchor: String,
+    id: Option<String>,
+}
+impl Request {
+    pub fn new(browser: &Browser, scope: &str, item: Option<&Item>) -> Self {
+        Self {
+            scope: scope.to_owned(),
+            anchor: browser
+                .current()
+                .map(|it| it.id.clone())
+                .unwrap_or_default(),
+            id: item.map(|it| it.id.clone()),
+        }
+    }
+    pub fn apply(self, browser: &Browser, profile: &mut Member, scope: &str) -> bool {
+        if self.scope != scope
+            || self.anchor.is_empty()
+            || browser.current().is_none_or(|it| it.id != self.anchor)
+        {
+            return false;
+        }
+        let wanted = match self.id {
+            None => None,
+            Some(id) => {
+                let mut matches = browser
+                    .variants(profile, scope)
+                    .into_iter()
+                    .filter(|&n| browser.catalog.items[n].id == id);
+                let Some(n) = matches.next() else {
+                    return false;
+                };
+                if id.is_empty() || matches.next().is_some() {
+                    return false;
+                }
+                Some(n)
+            }
+        };
+        browser.choose_variant(profile, scope, wanted)
+    }
+}
+
 pub struct Choice<'a> {
     pub item: &'a Item,
     pub at: i32,
@@ -82,14 +128,23 @@ impl Recovery {
             return vec![];
         }
         let mut unique = BTreeSet::new();
+        // Some catalogues list a single stream more than once. Do not send
+        // the viewer back to an address that failed under a different title.
+        let mut addresses: BTreeSet<&str> = options
+            .iter()
+            .map(|&i| &b.catalog.items[i])
+            .filter(|item| self.tried.contains(&item.id))
+            .map(|item| item.url.as_str())
+            .collect();
         options
             .into_iter()
             .filter_map(|i| {
                 let item = &b.catalog.items[i];
                 if item.id.is_empty()
                     || self.tried.contains(&item.id)
-                    || !unique.insert(&item.id)
                     || !(local(&item.url) || network::http(&item.url).is_some())
+                    || !unique.insert(&item.id)
+                    || !addresses.insert(&item.url)
                 {
                     return None;
                 }
@@ -119,6 +174,16 @@ mod tests;
 /// The native fallback uses the activity's regular list navigation.
 pub fn touch(count: usize, selected: usize, x: f32, y: f32, viewport: (f32, f32)) -> Option<usize> {
     let (width, height) = viewport;
+    if selected >= count
+        || !width.is_finite()
+        || !height.is_finite()
+        || width <= 0.
+        || height <= 0.
+        || !(0.0..=1.0).contains(&x)
+        || !(0.0..=1.0).contains(&y)
+    {
+        return None;
+    }
     let first = selected / crate::browse::PAGE * crate::browse::PAGE;
     let visible = (count.checked_sub(first)?).min(crate::browse::PAGE);
     // Historical .personal-dialog uses 42rem, 1.4em padding and

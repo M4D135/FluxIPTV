@@ -41,6 +41,9 @@ pub extern "C" fn tap(_: Obj, _: Obj, g: Obj) {
 }
 impl Tv {
     pub fn controls_open(&mut self) {
+        // The channel banner and controls share a logo cache. Its old
+        // expiry must not clear an in-flight guide or its live keyboard.
+        self.cinema.visible_until = 0;
         if self.cinema.list {
             self.cinema.list = false;
             self.cinema.channels.locate(self.selection);
@@ -178,10 +181,15 @@ impl Tv {
         }
         let title = literal_lines(
             c,
-            rect(if live { 243. } else { 143. }, 78., 1340., 48.),
+            rect(
+                if live { 243. } else { 145. },
+                if live { 78. } else { 76. },
+                1340.,
+                48.,
+            ),
             &item.title,
-            29.,
-            0.42,
+            29.5,
+            0.40,
             INK,
             1,
         );
@@ -221,7 +229,7 @@ impl Tv {
                     .as_ref()
                     .map(|m| m.genre.replace(", ", " · "))
                     .filter(|v| !v.is_empty())
-                    .unwrap_or_else(|| item.group.clone()),
+                    .unwrap_or_else(|| cinema_info::genre_or_group(&item).into()),
             );
             labels.join("  ·  ")
         };
@@ -236,7 +244,7 @@ impl Tv {
         }
         shadow(lines(
             c,
-            rect(if live { 264. } else { 142. }, 116., 1450., 32.),
+            rect(if live { 269. } else { 145. }, 117., 1450., 32.),
             &sub,
             18.,
             0.1,
@@ -252,7 +260,7 @@ impl Tv {
             true,
         );
         if live {
-            let b = chrome(c, rect(1788., 87., 58., 54.), 0x151114, 0.32, 27., !is_hd());
+            let b = chrome(c, rect(1790., 87., 58., 54.), 0x151114, 0.32, 27., !is_hd());
             stroke(
                 b,
                 if hud.at == 7 { col } else { INK },
@@ -394,9 +402,9 @@ impl Tv {
             let (top, h) = if timeline { (847., 171.) } else { (884., 134.) };
             let row = chrome(
                 c,
-                rect((1920. - w) / 2., top, w, h),
+                rect((1920. - w) / 2. - 1., top, w, h),
                 0x151114,
-                if is_hd() { 0.83 } else { 0.17 },
+                if is_hd() { 0.83 } else { 0.23 },
                 39.,
                 !is_hd(),
             );
@@ -464,7 +472,7 @@ impl Tv {
                     row,
                     rect(x - side / 2., y - side / 2., side, side),
                     INK,
-                    if active { 0.20 } else { 0.10 },
+                    if active { 0.21 } else { 0.105 },
                     side / 2.,
                 );
                 stroke(
@@ -486,9 +494,9 @@ impl Tv {
                 image(
                     b,
                     if active {
-                        rect(27., 27., 32., 32.)
+                        rect(26., 26., 34., 34.)
                     } else {
-                        rect(18., 18., 28., 28.)
+                        rect(16., 16., 32., 32.)
                     },
                     symbol(icon, INK),
                     true,

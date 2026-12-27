@@ -245,7 +245,9 @@ impl App {
                     self.version(n)
                 }
             }
-            "versions-check" if self.admin() => release::check(self),
+            "versions-check" if self.admin() && self.decoder.is_none() => release::check(self),
+            "versions-reload" if self.admin() && self.decoder.is_none() => release::reload(),
+            "versions-later" => close(),
             "licenses" => popup("notices"),
             "legal-close" => shut("notices"),
             "reset-bindings" => {

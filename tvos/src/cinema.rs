@@ -443,7 +443,13 @@ impl Tv {
             self.schedule_resume();
             return;
         }
-        if (self.cinema.list || self.cinema.controls.mode != 0) && matches!(state, Status::Active) {
+        #[cfg(target_abi = "sim")]
+        if arg("--test-resync") && matches!(state, Status::Active) {
+            p.probe_resync(&mut self.cinema.test_step);
+        }
+        if (self.cinema.visible_until > 0 || self.cinema.controls.mode != 0)
+            && matches!(state, Status::Active)
+        {
             self.cinema.logos.tick();
         }
         #[cfg(target_abi = "sim")]
@@ -804,6 +810,32 @@ impl Tv {
                 p.position
             );
             self.video_key(5);
+            return;
+        }
+        #[cfg(target_abi = "sim")]
+        if p.ready && p.position >= 1. && arg("--test-banner") && self.cinema.test_step == 0 {
+            self.cinema.test_step = 1;
+            let tray = p.tray;
+            let pane = p.live_panel;
+            self.video_key(2);
+            assert!(self.cinema.list);
+            self.video_key(5);
+            assert!(!self.cinema.list);
+            let card = o!(o!(pane, "subviews"), "lastObject");
+            assert_eq!(
+                rust_string(o!(card, "accessibilityIdentifier")),
+                "player-banner"
+            );
+            let title = rust_string(o!(card, "accessibilityLabel"));
+            let spoken = rust_string(o!(card, "accessibilityValue"));
+            let schedule = epg::on_air(self.schedule(), now());
+            assert!(title.contains(&self.item().title));
+            assert!(spoken.contains(&schedule.current.unwrap().title));
+            assert!(spoken.contains(&schedule.next.unwrap().title));
+            assert!(spoken.contains('%'));
+            assert_eq!(self.player.as_ref().unwrap().tray, tray);
+            assert!(!send!(pane,"isHidden";bool));
+            eprintln!("PASS bandeau en direct, chaîne, programme en cours, progression et suivant sur le même lecteur");
             return;
         }
         if p.ready && p.position >= 1. && arg("--test-zapping-list") && self.cinema.test_step == 0 {

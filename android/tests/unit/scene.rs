@@ -818,3 +818,138 @@ fn reduced_motion_key_names_do_not_restart_when_a_picture_arrives() {
     assert_eq!(hint.show(None, due), "");
     assert!(hint.next.is_none());
 }
+
+#[test]
+fn editable_tv_panels_keep_the_active_profile_and_control_visible() {
+    fn extra(name: &str, html: &str) {
+        if let Some(dir) = std::env::var_os("DOCK_ANDROID_EXTRA") {
+            let path = std::path::Path::new(&dir).join(format!("{name}.html"));
+            let root = std::path::Path::new("../web").canonicalize().unwrap();
+            std::fs::write(
+                path,
+                html.replacen(
+                    "<head>",
+                    &format!("<head><base href='file://{}/'>", root.display()),
+                    1,
+                ),
+            )
+            .unwrap();
+        }
+    }
+    let b = Browser::new(showroom(), false);
+    let mut p = Member::new("Maison", false);
+    p.settings.language = 2;
+    p.settings.audio = "fr".into();
+    p.settings.sub = "en".into();
+    p.settings.sub_mode = "forced".into();
+    p.settings.remote.profile = 2;
+    p.settings.cache = 4000;
+    p.settings.dock_visible = true;
+    let art = Map::new();
+    let draw = |p: &Member, screen| {
+        UI {
+            guide: None,
+            bar: &Bar::build(&b, p, "demo"),
+            member: p,
+            browser: &b,
+            scope: "demo",
+            note: "",
+            art: &art,
+            group: "",
+            folder: None,
+        }
+        .render(screen)
+    };
+    for (name, page, start, last, snapshot) in [
+        ("Pistes", "Audio et sous-titres", 0, 4, 3),
+        ("Telecommande", "Télécommande", 0, 4, 0),
+        ("Options-Dock", "Dock", 4, 8, 6),
+        ("Cache-reseau", "Réseau", 1, 4, 1),
+    ] {
+        for selected in start..=last {
+            let html = draw(&p, Screen::Focused(page, selected));
+            let body = html.split_once("<body").unwrap().1;
+            assert_eq!(body.matches("tv-focus").count(), 1, "{page}: {selected}");
+            assert!(body.contains("settings-panel glass"));
+            if selected == snapshot {
+                match name {
+                    "Pistes" => assert!(body.contains("aria-pressed='true'>Forcés")),
+                    "Telecommande" => assert!(body.contains("<option selected>Clavier")),
+                    "Options-Dock" => assert!(body.contains("aria-pressed='true'>3</button>")),
+                    _ => assert!(body.contains("aria-pressed='true'>4 000 ms")),
+                }
+                extra(name, &html);
+            }
+        }
+    }
+    // Historical fixture stops at the initial slideshow. Keep this separate
+    // from the existing capture that also adds and focuses the second image.
+    p.settings.preset(2);
+    p.settings.dock_visible = false;
+    let mut state = studio::Studio::new(&p.settings, false);
+    for key in [22, 22, 23] {
+        state.key(key, &mut p.settings);
+    }
+    let html = draw(&p, Screen::Studio(state));
+    assert!(html.contains("data-choice='slides' class='tv-focus' aria-pressed='true'"));
+    assert!(html.contains("data-choice='tv-2' class='' aria-pressed='false'"));
+    extra("Studio-premiere-image", &html);
+}
+
+#[test]
+fn dock_surfaces_follow_the_room_and_respect_reduced_effects() {
+    let b = Browser::new(showroom(), false);
+    let mut p = Member::new("Maison", false);
+    let art = Map::new();
+    for (name, theme, level, high, glass) in [
+        ("Verre", 0, 0, false, true),
+        ("Couleurs", 1, 0, false, true),
+        ("Sans-fond", 4, 0, false, true),
+        ("Verre-equilibre", 0, 1, false, true),
+        ("Couleurs-equilibre", 1, 1, false, true),
+        ("Sans-fond-equilibre", 4, 1, false, true),
+        ("Verre-fluide", 0, 2, false, false),
+        ("Couleurs-contraste", 1, 0, true, true),
+        ("Verre-desactive", 0, 0, false, false),
+    ] {
+        p.settings.preset(level);
+        p.settings.glass = glass;
+        p.settings.contrast = high;
+        p.settings.theme = theme;
+        let html = UI {
+            guide: None,
+            bar: &Bar::build(&b, &p, "demo"),
+            member: &p,
+            browser: &b,
+            scope: "demo",
+            note: "",
+            art: &art,
+            group: "",
+            folder: None,
+        }
+        .render(Screen::Home(
+            0,
+            "Catalogue local de démonstration",
+            "samedi 26 décembre  20:26",
+            None,
+        ));
+        let body = html.split_once("<body").unwrap().1;
+        assert!(body.contains(&format!("data-theme='{}'", THEMES[theme as usize].0)));
+        assert_eq!(body.contains("data-glass='on'"), glass);
+        assert_eq!(body.contains("tv-high"), high);
+        assert!(body.contains("<nav id='dock'"));
+        if let Some(dir) = std::env::var_os("DOCK_ANDROID_GLASS") {
+            let path = std::path::Path::new(&dir).join(format!("{name}.html"));
+            let root = std::path::Path::new("../web").canonicalize().unwrap();
+            std::fs::write(
+                path,
+                html.replacen(
+                    "<head>",
+                    &format!("<head><base href='file://{}/'>", root.display()),
+                    1,
+                ),
+            )
+            .unwrap();
+        }
+    }
+}

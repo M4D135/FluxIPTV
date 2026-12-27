@@ -13,6 +13,7 @@ mod external;
 mod grouping;
 mod history;
 mod home;
+mod liquid;
 mod live;
 mod login;
 mod magnifier;
@@ -35,6 +36,7 @@ mod storage;
 mod studio;
 mod trailer;
 mod transfer;
+mod type_line;
 mod vlc;
 use dock_core::{Catalog, Guide, Item, Kind, MovieInfo, Programme, Source};
 use dock_iptv_sdk::Profiles;
@@ -133,6 +135,7 @@ fn finished<T>(pending: &mut Option<Receiver<Result<T, String>>>) -> Option<Resu
 type Pending<T> = Option<Receiver<Result<T, String>>>;
 #[derive(Default)]
 struct Dock {
+    liquid: Option<liquid::Glass>,
     desk: desk::Desk,
     source: Option<Source>,
     catalog: Catalog,
@@ -1280,11 +1283,11 @@ impl Dock {
                     );
                 }
                 ui.label(
-                    RichText::new(match item.kind {
+                    RichText::new(self.desk.t(match item.kind {
                         Kind::Movie => "CINÉMA",
                         Kind::Live => "TÉLÉVISION",
                         _ => "SÉRIES",
-                    })
+                    }))
                     .font(chrome::bold(19. * u))
                     .extra_letter_spacing(1.3)
                     .color(Color::WHITE.gamma_multiply(0.88)),
@@ -2569,7 +2572,10 @@ impl eframe::App for Dock {
             });
         }
     }
-    fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
+    fn on_exit(&mut self, gl: Option<&eframe::glow::Context>) {
+        if let (Some(surface), Some(gl)) = (self.liquid.take(), gl) {
+            surface.destroy(gl);
+        }
         self.save_library();
     }
 }
@@ -2641,7 +2647,8 @@ fn main() -> eframe::Result {
         "Dock IPTV Rust",
         opts,
         Box::new(move |cc| {
-            let dock = Dock::new(&cc.egui_ctx);
+            let mut dock = Dock::new(&cc.egui_ctx);
+            dock.liquid = cc.gl.as_deref().and_then(liquid::Glass::new);
             #[cfg(target_os = "macos")]
             if let Some((catalog, guide)) = check {
                 let mut live = dock;

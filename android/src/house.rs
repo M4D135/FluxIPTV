@@ -1,5 +1,6 @@
 //! Profile state lives in private app storage, separate from the encrypted
 //! provider snapshots. A child only sees material granted by an adult.
+pub mod choices;
 use super::browse::Browser;
 use dock_core::{Item, Kind};
 use dock_playback::Library;
@@ -125,15 +126,7 @@ impl Settings {
         self.preview_delay = if enabled { self.preview_interval } else { 0 };
     }
     pub fn cycle_interval(&mut self) {
-        self.preview_interval = match self.interval() {
-            1 => 3,
-            3 => 5,
-            5 => 10,
-            _ => 1,
-        };
-        if self.preview_delay != 0 {
-            self.preview_delay = self.preview_interval;
-        }
+        self.move_interval(choices::Direction::Next);
     }
     pub fn preset(&mut self, quality: u8) {
         self.quality = quality;

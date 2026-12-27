@@ -1,4 +1,5 @@
 use super::*;
+use crate::type_line::Line;
 use egui::{Align2, FontId, Rect, Stroke, StrokeKind};
 pub fn unit(size: Vec2) -> f32 {
     (((size.x / 1920.).min(size.y / 1080.) * 100.).round() / 100.).clamp(0.5, 1.8)
@@ -271,7 +272,7 @@ pub fn tile(p: &egui::Painter, r: Rect, round: u8, col: Color, focus: bool, them
         );
     }
 }
-pub fn clock(p: &egui::Painter, r: Rect, u: f32, english: bool) {
+pub fn clock(p: &egui::Painter, r: Rect, u: f32, english: bool) -> f32 {
     use chrono::Datelike;
     let t = chrono::Local::now();
     let date = if english {
@@ -298,21 +299,40 @@ pub fn clock(p: &egui::Painter, r: Rect, u: f32, english: bool) {
             ][t.month0() as usize]
         )
     };
-    let end = r.right_top() + egui::vec2(-42., 24.) * u;
-    p.text(
+    let end = r.right_top() + egui::vec2(-42., 40.) * u;
+    let time = Line {
+        size: 22. * u,
+        weight: 0.4,
+        tracking: 0.,
+    }
+    .paint(
+        p,
         end,
-        Align2::RIGHT_TOP,
-        t.format("%H:%M").to_string(),
-        bold(22. * u),
+        Align2::RIGHT_CENTER,
+        &t.format("%H:%M").to_string(),
         Color::WHITE,
+        85. * u,
     );
-    p.text(
-        end - egui::vec2(77. * u, 0.),
-        Align2::RIGHT_TOP,
-        date,
-        FontId::proportional(22. * u),
-        Color::from_white_alpha(204),
-    );
+    let at = time.left_center() - egui::vec2(13. * u, 0.);
+    let space = at.x - r.left() - 330. * u;
+    if space >= 300. * u {
+        Line {
+            size: 22. * u,
+            weight: 0.23,
+            tracking: 0.,
+        }
+        .paint(
+            p,
+            at,
+            Align2::RIGHT_CENTER,
+            &date,
+            Color::from_white_alpha(199),
+            space.min(390. * u),
+        )
+        .left()
+    } else {
+        time.left()
+    }
 }
 impl Dock {
     pub fn source_label(&self) -> String {
@@ -320,7 +340,7 @@ impl Dock {
             return String::new();
         };
         if matches!(src,Source::Playlist(v) if v=="demo") {
-            return "Catalogue local de démonstration".into();
+            return self.desk.t("Catalogue local de démonstration").into();
         }
         let id = src.id();
         self.desk
@@ -328,7 +348,7 @@ impl Dock {
             .sources
             .iter()
             .find(|s| s.id == id)
-            .map_or_else(|| "Ma bibliothèque".into(), |s| s.name.clone())
+            .map_or_else(|| self.desk.t("Ma bibliothèque").into(), |s| s.name.clone())
     }
     pub fn home_page(&mut self, ui: &mut Ui) {
         let r = ui.ctx().screen_rect();
@@ -344,33 +364,44 @@ impl Dock {
         let x = 70. * u;
         let y = 58. * u;
         let pos = |x: f32, y: f32| r.left_top() + egui::vec2(x, y);
-        clock(
+        let clock_left = clock(
             &p,
             r.shrink2(egui::vec2(30. * u, 20. * u)),
             u,
             self.desk.home.english,
         );
         ui.ctx().request_repaint_after(Duration::from_secs(8));
-        let mut wordmark = egui::text::LayoutJob::simple_singleline(
-            "DOCK IPTV".into(),
-            bold(23. * u),
+        let header = Line {
+            size: 23. * u,
+            weight: 0.56,
+            tracking: 2.4 * u,
+        }
+        .paint(
+            &p,
+            pos(x, y + 2. * u),
+            Align2::LEFT_CENTER,
+            "DOCK IPTV",
             Color::WHITE,
+            235. * u,
         );
-        wordmark.sections[0].format.extra_letter_spacing = 2.4 * u;
-        let title = p.layout_job(wordmark);
-        let header = Rect::from_min_size(pos(x, y + 2. * u - title.size().y * 0.5), title.size());
-        p.galley(header.min, title, Color::WHITE);
         p.rect_filled(
             Rect::from_center_size(pos(header.max.x + 16. * u, y), egui::vec2(1., 16. * u)),
             0,
             Color::from_white_alpha(99),
         );
-        let label = p.text(
-            pos(header.max.x + 33. * u, y + 2. * u),
+        let source_x = header.max.x + 33. * u;
+        let label = Line {
+            size: 22. * u,
+            weight: 0.23,
+            tracking: 0.,
+        }
+        .paint(
+            &p,
+            pos(source_x, y + 2. * u),
             Align2::LEFT_CENTER,
-            self.source_label(),
-            FontId::proportional(22. * u),
-            Color::from_white_alpha(223),
+            &self.source_label(),
+            Color::from_white_alpha(212),
+            clock_left - source_x - 14. * u,
         );
         if ui
             .interact(
@@ -378,7 +409,7 @@ impl Dock {
                 egui::Id::new("source-name"),
                 egui::Sense::click(),
             )
-            .on_hover_text("Sources et profils")
+            .on_hover_text(self.desk.t("Sources et profils"))
             .clicked()
         {
             self.desk.settings = 4;
@@ -391,20 +422,36 @@ impl Dock {
             return;
         }
         let count = self.desk.counts.get(dest).copied().unwrap_or_default();
-        let sub = match dest {
-            1 => format!(
-                "{count} chaîne{} en direct",
-                if count > 1 { "s" } else { "" }
-            ),
-            2 => format!("{count} film{}", if count > 1 { "s" } else { "" }),
-            3 => format!("{count} série{}", if count > 1 { "s" } else { "" }),
-            4 => "Trouver un titre".into(),
-            5 => format!(
-                "{} listes · {} titres",
-                self.desk.person.shelves.len() + 3,
-                self.lib.favorites.len()
-            ),
-            _ => "Sources, interface, dock et lecture".into(),
+        let sub = if self.desk.home.english {
+            let suffix = if count == 1 { "" } else { "s" };
+            match dest {
+                1 => format!("{count} live channel{suffix}"),
+                2 => format!("{count} movie{suffix}"),
+                3 => format!("{count} series"),
+                4 => "Find a title".into(),
+                5 => format!(
+                    "{} lists · {} titles",
+                    self.desk.person.shelves.len() + 3,
+                    self.lib.favorites.len()
+                ),
+                _ => "Sources, interface, dock and playback".into(),
+            }
+        } else {
+            match dest {
+                1 => format!(
+                    "{count} chaîne{} en direct",
+                    if count > 1 { "s" } else { "" }
+                ),
+                2 => format!("{count} film{}", if count > 1 { "s" } else { "" }),
+                3 => format!("{count} série{}", if count > 1 { "s" } else { "" }),
+                4 => "Trouver un titre".into(),
+                5 => format!(
+                    "{} listes · {} titres",
+                    self.desk.person.shelves.len() + 3,
+                    self.lib.favorites.len()
+                ),
+                _ => "Sources, interface, dock et lecture".into(),
+            }
         };
         let row = self.desk.featured.get(dest).cloned().unwrap_or_default();
         let title = self.desk.t(desk::NAMES[dest]);
@@ -437,21 +484,32 @@ impl Dock {
             226.
         }) * u
             + ((r.height() - 1195. * u) * 0.4).max(0.);
-        let mut heading = egui::text::LayoutJob::simple_singleline(
-            current
-                .map_or(title, |it| self.desk.person.caption(it))
-                .into(),
-            bold(if current.is_some() { 46. * u } else { 56. * u }),
+        let available = r.width() - 2. * x;
+        Line {
+            size: if current.is_some() { 46. * u } else { 58. * u },
+            weight: 0.4,
+            tracking: -1.1 * u,
+        }
+        .paint(
+            &p,
+            pos(x, top - 6. * u),
+            Align2::LEFT_TOP,
+            current.map_or(title, |it| self.desk.person.caption(it)),
             Color::WHITE,
+            available,
         );
-        heading.sections[0].format.extra_letter_spacing = -1.05 * u;
-        p.galley(pos(x, top - 4. * u), p.layout_job(heading), Color::WHITE);
-        p.text(
-            pos(x, top + 72. * u),
+        Line {
+            size: 23. * u,
+            weight: 0.23,
+            tracking: 0.,
+        }
+        .paint(
+            &p,
+            pos(x, top + 71. * u),
             Align2::LEFT_TOP,
             current.map_or(sub.as_str(), |it| &it.group),
-            FontId::proportional(23. * u),
-            Color::from_white_alpha(223),
+            Color::from_white_alpha(224),
+            available,
         );
         let headings = self.desk.featured_groups[dest].clone();
         let two = dest == 1 && (cover - 26. * u) * 0.5 - 50. * u >= 250. * u * 9. / 16.;
@@ -499,12 +557,18 @@ impl Dock {
                                     ui.set_width(cols as f32 * (w + 26. * u) - 26. * u);
                                     ui.spacing_mut().item_spacing = Vec2::ZERO;
                                     let r = ui.allocate_space(egui::vec2(w, 52. * u)).1;
-                                    ui.painter().text(
+                                    Line {
+                                        size: 21. * u,
+                                        weight: 0.3,
+                                        tracking: 0.,
+                                    }
+                                    .paint(
+                                        ui.painter(),
                                         r.left_top() + egui::vec2(0., 2. * u),
                                         Align2::LEFT_TOP,
                                         self.desk.t(heading),
-                                        bold(21. * u),
                                         Color::from_white_alpha(235),
+                                        ui.max_rect().width(),
                                     );
                                     ui.spacing_mut().item_spacing = Vec2::splat(26. * u);
                                     for y in 0..rows {
@@ -771,12 +835,24 @@ impl Dock {
             let start =
                 image.left_bottom() + egui::vec2(if num.is_some() { 17. } else { 4. }, 5.) * u;
             let p = p.with_clip_rect(p.clip_rect().intersect(r));
-            p.text(
-                start,
+            let width = r.right() - start.x - 4. * u;
+            let name = if catalog {
+                start
+            } else {
+                start + egui::vec2(0., 2. * u)
+            };
+            Line {
+                size: if catalog { 17. * u } else { 18. * u },
+                weight: if active { 0.3 } else { 0.23 },
+                tracking: 0.,
+            }
+            .paint(
+                &p,
+                name,
                 Align2::LEFT_TOP,
                 title,
-                bold(18. * u),
-                Color::WHITE.gamma_multiply(0.9),
+                Color::from_white_alpha(if active { 255 } else { 235 }),
+                width,
             );
             if ui.is_rect_visible(r) {
                 self.epg.request(
@@ -793,12 +869,18 @@ impl Dock {
                 .epg
                 .current(self.guide.as_ref(), item, now() as i64)
                 .map_or(&item.group, |g| &g.title);
-            p.text(
-                start + egui::vec2(0., 23. * u),
+            Line {
+                size: if catalog { 14. * u } else { 15. * u },
+                weight: 0.,
+                tracking: 0.,
+            }
+            .paint(
+                &p,
+                name + egui::vec2(0., 23.5 * u),
                 Align2::LEFT_TOP,
                 line,
-                FontId::proportional(15. * u),
-                Color::WHITE.gamma_multiply(0.74),
+                Color::from_white_alpha(194),
+                width,
             );
         }
     }

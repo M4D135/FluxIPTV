@@ -628,3 +628,92 @@ fn all_dock_themes_keep_the_six_labels_and_real_cells_on_every_edge() {
         }
     }
 }
+
+#[test]
+fn glass_and_vivid_follow_the_dock_but_floating_stays_clear() {
+    // No GL context in unit tests. Look for the full translucent mesh
+    // of the fallback, as opposed to a row of individual icon meshes.
+    let ctx = Context::default();
+    let mut dock = sample_home();
+    dock.desk.home.hide_bar = false;
+    dock.desk.home.themes.clear();
+    dock.desk.home.theme_target = 0;
+    for (space, edge) in [(0, 0), (2, 0), (2, 1), (2, 2), (2, 3)] {
+        dock.go(space);
+        dock.desk.home.edge = edge;
+        for theme in [0, 1, 4] {
+            dock.desk.home.theme = theme;
+            let out = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        Vec2::new(1440., 900.),
+                    )),
+                    ..Default::default()
+                },
+                |ctx| dock.draw_dock(ctx),
+            );
+            let plates = out
+                .shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Mesh(mesh) if mesh.vertices.iter().all(|v| v.color.a() < 255) => {
+                        let r = mesh.calc_bounds();
+                        ((if edge < 2 { r.width() } else { r.height() }) > 300.).then_some(r)
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(
+                plates.len(),
+                usize::from(theme != 4),
+                "{space}/{edge}/{theme}"
+            );
+            if let Some(plate) = plates.first() {
+                assert!(
+                    plate.left() > 0.
+                        && plate.top() > 0.
+                        && plate.right() < 1440.
+                        && plate.bottom() < 900.
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn home_titles_and_source_use_the_profile_language() {
+    let mut dock = sample_home();
+    dock.desk.home.english = true;
+    dock.source = Some(Source::Playlist("demo".into()));
+    assert_eq!(dock.source_label(), "Local demo catalogue");
+    dock.desk.home.english = false;
+    assert_eq!(dock.source_label(), "Catalogue local de démonstration");
+}
+
+#[test]
+fn dock_magnifier_tracks_a_pointer_beyond_the_resting_plate_only_after_entry() {
+    let ctx = Context::default();
+    let mut dock = sample_home();
+    dock.go(0);
+    dock.desk.home.zoom = 2;
+    let mut moved = |y| {
+        let _ = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(1440., 900.),
+                )),
+                events: vec![egui::Event::PointerMoved(egui::pos2(520., y))],
+                ..Default::default()
+            },
+            |ctx| dock.draw_dock(ctx),
+        );
+        dock.desk.hovered_dock
+    };
+    assert_eq!(moved(684.), None);
+    assert_eq!(moved(777.), Some((0, 0)));
+    assert_eq!(moved(684.), Some((0, 0)));
+    assert_eq!(moved(600.), None);
+    assert_eq!(moved(684.), None);
+}

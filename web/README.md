@@ -1,6 +1,6 @@
-# Dock IPTV pour navigateur 0.2.12 (15)
+# Dock IPTV pour navigateur 0.2.13 (16)
 
-Depuis le dossier de travail, ouvrir `outputs/finitions/Dock-IPTV-Web.html` dans un navigateur moderne. Aucun serveur local n’est nécessaire. Dans **Réglages → Sources**, lancer **Catalogue local de démonstration** pour tester sans abonnement. La vidéo de démonstration est une mire muette.
+Depuis le dossier de travail, ouvrir `outputs/rust13/Dock-IPTV-Web.html` dans un navigateur moderne. Aucun serveur local n’est nécessaire. Dans **Réglages → Sources**, lancer **Catalogue local de démonstration** pour tester sans abonnement. La vidéo de démonstration est une mire muette.
 
 ## Ce que contient le fichier
 
@@ -41,7 +41,8 @@ Les flèches et Entrée naviguent. Début, Fin et Page précédente ou suivante 
 - **Bibliothèque** propose la recherche facultative des logos manquants de chaînes visibles, par nom et pays, dans tv-logo/tv-logos sur GitHub. Les 300 dernières images en échec sont retenues en mémoire sous forme d’empreintes. Seules les images lisibles par le navigateur permettent de calculer le contraste du titre caractère par caractère. Le dégradé standard protège le texte en cas d’échec.
 - **Catalogue** mémorise le tri, la sélection multiple de pays ou langues et le titre ouvert par profil, source et rubrique. Les favoris restent accessibles indépendamment du filtre géographique. Le genre fourni dans M3U ou Xtream est disponible dès le premier chargement, avant la consultation de la fiche. Une fiche qui ne précise aucun genre conserve celui du catalogue. Les profils de touches sont indépendants et une réaffectation conflictuelle demande confirmation. Le lecteur mémorise localement les pistes choisies par titre ou série sous forme d’empreintes. Une piste absente laisse les préférences générales s’appliquer.
 - **Import** offre une association explicite au catalogue courant et à chacun des quatre emplacements mémorisés. Les doublons sont refusés avant mutation. Les références à des sources non rattachées restent séparées, y compris si plusieurs identifiants locaux sont identiques aux alias d’origine.
-- **Diagnostic** permet de comparer manuellement la version Web de référence 0.9.92, build 136, au manifeste du site d’origine. Ce numéro décrit la référence historique. Le fichier Rust n’est ni installé ni remplacé par ce contrôle. Il ne consulte pas le manifeste au lancement.
+- **Diagnostic** compare manuellement la version du client à [la version publiée](https://flux.estrasse.fr/version.json). Le [manifeste embarqué](version.json) identifie le canal Rust, la version et le numéro de compilation. Les anciens manifestes sans ce canal sont ignorés. Sur le site officiel, une fenêtre propose « Actualiser » ou « Plus tard ». Le fichier local propose le téléchargement manuel depuis la page officielle. L’application ne consulte pas le manifeste au lancement.
+- **Réserve HLS** tient compte des coupures du flux sur les dix dernières minutes à l’ouverture du décodeur. Chaque paire d’interruptions augmente la réserve choisie. Le supplément en direct atteint 4, puis 12 et 24 secondes. Pour un film, il est de 4, puis 10 et 18 secondes. Le plafond de 120 secondes s’applique aussi lors des reconnexions. Ces valeurs sont des consignes données à hls.js. Le fournisseur et les capacités du navigateur déterminent la quantité de vidéo effectivement reçue. Le suivi en mémoire est limité à 256 interruptions et contient uniquement une empreinte et un horaire par événement.
 
 ## Données locales et limites
 
@@ -56,8 +57,8 @@ Depuis `parite/web`, utiliser Rust avec la cible `wasm32-unknown-unknown`, wasm-
 ```sh
 export base="$(cd ../.. && pwd)"
 export old="$base/nanolize-runs/dock/state/input/9def6735/dock"
-export out="$base/outputs/finitions"
-export logs="$base/work/finitions/web"
+export out="$base/outputs/rust13"
+export logs="$base/work/rust13/web"
 export CARGO_TARGET_DIR="$base/parite/build/cargo"
 mkdir -p "$base/parite/build/web" "$logs" "$out"
 test -e "$logs/build" || ln -s "$base/parite/build/web" "$logs/build"
@@ -84,12 +85,12 @@ Depuis le même terminal, avec un profil de navigateur temporaire réservé aux 
 cargo test --locked --offline --profile webdist --config 'profile.webdist.inherits="release"' --lib -j 2
 cargo clippy --locked --offline --target wasm32-unknown-unknown --profile webdist --config 'profile.webdist.inherits="release"' \
   --all-features -j 2 --no-deps -- -D warnings
-rustfmt --check --edition 2021 src/*.rs pack.rs
+rustfmt --check --edition 2021 src/*.rs src/player/*.rs pack.rs
 construire_dock_web "$logs/build/smoke.html" --features smoke
 construire_dock_web "$out/Dock-IPTV-Web.html"
 ```
 
-Le dossier de travail de cette évaluation conserve les scripts de pilotage Chrome hors du code applicatif, dans `work/finitions/web/tools`. Ils nécessitent Chrome sur macOS, Node.js, Playwright Core et pngjs. Pour répéter ces essais dans ce dossier avec les variables précédentes, conserver aussi la sauvegarde fictive `work/parite/synthetic.json`, la mire locale de `parite/desktop/assets`, les mires `tvos-scenes.mov` et `tvos-scenes-hd.mov` et la référence originale. La migration lit le fichier Web 0.2.3 dans `outputs/finalisation/` lorsqu’il est présent. La commande ci-dessous le reconstruit à partir de la révision 3ff3f5a s’il manque. La réinstallation des dépendances de test peut nécessiter un accès au registre npm.
+Le dossier de travail de cette évaluation conserve les scripts de pilotage Chrome hors du code applicatif, dans `work/rust13/web/tools`. Ils nécessitent Chrome sur macOS, Node.js, Playwright Core et pngjs. Pour répéter ces essais dans ce dossier avec les variables précédentes, conserver aussi la sauvegarde fictive `work/parite/synthetic.json`, la mire locale de `parite/desktop/assets`, les mires `tvos-scenes.mov` et `tvos-scenes-hd.mov` et la référence originale. La migration lit le fichier Web 0.2.3 dans `outputs/finalisation/` lorsqu’il est présent. La commande ci-dessous le reconstruit à partir de la révision 3ff3f5a s’il manque. La réinstallation des dépendances de test peut nécessiter un accès au registre npm.
 
 ```sh
 cp "$logs/tools"/package*.json "$logs/build/"
@@ -100,11 +101,12 @@ if ! test -s "$base/outputs/finalisation/Dock-IPTV-Web.html"; then
   bash "$d/rebuild-migration.sh"
 fi
 mkdir -p "$d/essais"
-export prior="$base/outputs/ecarts"
+export prior="$base/outputs/finitions"
+cp "$base/work/finitions/web/geometry-check.json" "$d/essais/old-geometry.json"
 python3 "$d/refs.py"
 node "$logs/tools/series-runner.cjs" smoke reference reference-studio reference-home ref-settings series \
   after studio after-series after-home settings metrics boxes flows cancel viewport \
-  catalogue recovery transport guide-scale epg epg-timeout epg-local variants degraded xtream-errors profiles follow dock commands cadence cadence-hd direct route refusal \
+  catalogue recovery reserve transport guide-scale epg epg-timeout epg-local variants degraded xtream-errors profiles follow dock dock-glass commands cadence cadence-hd direct route refusal \
   graphics playback migration tv remote regions language resources discovery tracks preview interop \
   geometry ink performance preferences player-match
 cp "$logs/pixel-metrics.json" "$out/Web-comparaison.json"
@@ -113,18 +115,21 @@ cp "$logs/geometry-390-player.png" "$out/Web-Lecteur-390.png"
 
 Les scénarios bloquent les requêtes externes. Le lanceur séquentiel réutilise un navigateur à la fois avec un contexte vierge pour chaque scénario. Les journaux détaillés sont placés dans `$logs`. Pour répéter un seul scénario, transmettre son nom au lanceur. Le test de lecture répond en mémoire aux URL de `test.invalid` avec un catalogue fictif et les vidéos de test locales. Le test de navigation vérifie une liste synthétique de 30 000 titres, son stockage, les profils et la navigation clavier. La comparaison d’images porte sur 28 écrans de démonstration à 1 440 × 900 pixels. Le navigateur fixe la même heure pour les deux versions pendant les captures de comparaison. Aucune zone de l’image n’est exclue. Le pied de page conserve la version réelle du moteur Rust. Le scénario de migration utilise une instance 0.2.3 isolée et un profil de démonstration créé pendant le test. L’ancienne application nécessite l’autorisation des imports de modules locaux dans le navigateur isolé. Le paquet Rust est ouvert directement, sans cette option. Les captures de lecture et du panneau de liste en fichier local sont hors mesure, car la vidéo de démonstration de la référence ne démarre pas dans cette configuration. Le scénario supplémentaire `player-match` intercepte localement les ressources de cette référence dans Chrome et lui fournit la mire du client Rust. Il vérifie une pause des deux lecteurs à 20 secondes puis mesure les écrans de lecture et de liste séparément.
 
+Le scénario `resources` intercepte le manifeste et la page du site dans le navigateur. Il vérifie le canal Rust, la compatibilité des versions, les liens locaux et les deux actions de la fenêtre de mise à jour. Le scénario `reserve` fournit deux chaînes HLS locales, termine deux fois le premier flux, change de chaîne puis revient au premier flux pour mesurer les paramètres des décodeurs.
+
 Le scénario `recovery` injecte une erreur réseau puis une erreur de décodage pendant la lecture de la mire locale. Il vérifie la position après reconnexion, le choix d’une autre version, l’exclusion des versions déjà essayées et la conservation de la préférence du catalogue. Le scénario `catalogue` contrôle la recherche par genre dans un M3U importé et la saisie directe du numéro de chaîne. Le scénario `tracks` vérifie les commandes audio et sous-titres ainsi que leur persistance par titre. Le scénario `transport` vérifie les clics, les appuis prolongés, les favoris, l’annulation du déplacement du curseur, la vignette sur saut, le volume, les raccourcis et le réveil sur téléviseur simulé. Le scénario `guide-scale` suit une météo de deux minutes dans une grille de 1 440 puis 390 pixels de large et vérifie le placement de la sélection, la lisibilité et l’absence de requête supplémentaire.
 
 Le test `degraded` simule une coupure puis un rétablissement des rubriques. Le scénario `epg-local` vérifie le changement de langue, la reprise après une erreur XMLTV et l’horloge de Katmandou. Les scénarios `epg` et `epg-timeout` vérifient la grille XMLTV compressée et Xtream sur onze chaînes, le changement d’heure à Paris, la lecture différée et le retour au direct, le délai de réponse, les replis et le cache. Le scénario `variants` simule une chaîne SD dont seule une version UHD fournit le guide et vérifie que les requêtes de direct et de replay continuent de viser la SD. Il vérifie également l’arrêt sur HTTP 429 et les jours d’archives. Les scénarios `profiles` et `follow` vérifient les collections, la validation des critères, les filtres multilingues et les alertes sur les épisodes apparus depuis la précédente actualisation.
 
-Les [30 comparaisons illustrées](../../outputs/finitions/Web-Controles.md) comprennent les 28 vues générales et les deux états de lecture sur mire. L’[analyse des écarts](../../outputs/finitions/Web-Ecarts.md) mesure les deux versions Rust successives face aux 30 références immuables de `outputs/ecarts/Comparaison.json`. Les fichiers nouvellement produits par le client historique sont enregistrés séparément dans `work/finitions/web/essais` pour contrôler la reproductibilité. Le second contrôle impose un rendu logiciel sRGB aux deux clients avec les mêmes animations et sans exclure de pixels.
+Les [30 comparaisons illustrées](../../outputs/rust13/Web-Controles.md) comprennent les 28 vues générales et les deux états de lecture sur mire. L’[analyse des écarts](../../outputs/rust13/Web-Ecarts.md) mesure les deux versions Rust successives face aux 30 références immuables de `outputs/finitions/Comparaison.json`. Les fichiers nouvellement produits par le client historique sont enregistrés séparément dans `work/rust13/web/essais` pour contrôler la reproductibilité. Le second contrôle impose un rendu logiciel sRGB aux deux clients avec les mêmes animations et sans exclure de pixels.
 
-Pour rejouer ce second contrôle dans le dossier du banc, une fois le lanceur précédent terminé, conserver les résultats des lots 0.2.10 et 0.2.11 dans `outputs/sept` et `outputs/ecarts`.
+Pour rejouer ce second contrôle dans le dossier du banc, une fois le lanceur précédent terminé, conserver les résultats des lots 0.2.11 et 0.2.12 dans `outputs/ecarts` et `outputs/finitions`.
 
 ```sh
-export d="$logs" b="$base/parite/build/web" prior="$base/outputs/ecarts"
+export d="$logs" b="$base/parite/build/web" prior="$base/outputs/finitions"
 python3 "$d/geometry.py"
 node "$d/repeats.cjs" > "$d/repeatability.log"
+node "$d/welcome-repeat.cjs" > "$d/welcome-repeat.log"
 bash "$d/software.sh"
 python3 "$d/visual.py"
 ```
@@ -135,7 +140,7 @@ Les tests Rust dans `src/discovery_tests.rs` couvrent des comportements issus de
 
 Les scripts Chrome externes au client adaptent des parcours de `Tests/Web`. Le scénario `geometry` reprend la mesure des rangées et simule quinze commandes simultanées. Le scénario `ink` vérifie les plages de caractères dans le registre CSS sur deux fonds inversés. Le scénario `performance` utilise une liste de 30 000 fiches Xtream et vérifie aussi la réponse tardive et la permutation de la liste à l’actualisation. Le scénario `interop` passe les sauvegardes par le validateur JavaScript d’origine. Ces essais ne représentent pas une exécution intégrale des anciens tests sur le nouveau moteur. Ils n’utilisent ni abonnement, ni appareil de salon, ni service externe réel.
 
-Le scénario `dock` teste entre autres la navigation parent-enfant, le refus des cycles, l’ordre des raccourcis après restauration, l’isolation des profils et le débordement de l’éventail. Le scénario `commands` vérifie les huit commandes Media Session, les raccourcis du lecteur et la reprise d’épisode après export et import. Le scénario `cadence` relève les compteurs de Chrome sur des intervalles de dix secondes avec un lecteur vidéo seul, le lecteur Dock au repos, ses commandes en mouvement et le filtre Cinéma. Les journaux précisent aussi la charge machine. Les deux mires sont muettes.
+Le scénario `dock-glass` choisit Verre, Couleurs, puis Sans fond dans le Studio. Il mesure le fond et le flou calculés par le navigateur en mode Qualité et enregistre chaque écran. Le scénario `dock` teste entre autres la navigation parent-enfant, le refus des cycles, l’ordre des raccourcis après restauration, l’isolation des profils et le débordement de l’éventail. Le scénario `commands` vérifie les huit commandes Media Session, les raccourcis du lecteur et la reprise d’épisode après export et import. Le scénario `cadence` relève les compteurs de Chrome sur des intervalles de dix secondes avec un lecteur vidéo seul, le lecteur Dock au repos, ses commandes en mouvement et le filtre Cinéma. Les journaux précisent aussi la charge machine. Les deux mires sont muettes.
 
 Les 44 fichiers historiques de tests unitaires peuvent être rejoués tels quels sur la référence dans des processus Node séparés. Leurs simulations de navigateur, notamment de langue, modifient des objets globaux. Les résultats servent de comparaison avec les tests Rust et les parcours du navigateur.
 

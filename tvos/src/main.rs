@@ -578,6 +578,10 @@ impl Tv {
                 return self.exercise_guide();
             }
             #[cfg(target_abi = "sim")]
+            if arg("--test-dock-material") {
+                return self.probe_dock_material();
+            }
+            #[cfg(target_abi = "sim")]
             if arg("--test-classic") || arg("--test-glass") {
                 let mut legacy = serde_json::to_value(&self.library).unwrap();
                 legacy["settings"]["liquid_glass"] = true.into();

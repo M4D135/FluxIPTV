@@ -28,6 +28,30 @@ pub struct Xml<'a> {
     pub url: Option<&'a str>,
     pub english: bool,
 }
+/// Build the station index on the catalogue worker, not on the input
+/// thread each time a user zaps. Include all national stations, including
+/// those that may reveal an ambiguous EPG identifier. Permissions are
+/// evaluated later for the current profile. No playback addresses are copied.
+pub fn station_index(items: &[Item]) -> Vec<Item> {
+    items
+        .iter()
+        .filter(|it| {
+            it.kind == Kind::Live
+                && it.id.contains(":live:")
+                && dock_core::national_station(it).is_some()
+        })
+        .map(|it| Item {
+            id: it.id.clone(),
+            kind: it.kind,
+            title: it.title.clone(),
+            group: it.group.clone(),
+            guide_id: it.guide_id.clone(),
+            guide_timezone: it.schedule_zone().to_owned(),
+            ..Default::default()
+        })
+        .collect()
+}
+
 pub fn alternatives(
     source: &Source,
     channel: &Item,
@@ -192,19 +216,40 @@ impl Cache {
         if channel.kind != Kind::Live {
             return None;
         }
-        if let Some((_, _, rows)) = self
+        let station = self
             .channels
             .iter()
             .rev()
-            .find(|(id, until, _)| id == &channel.id && (!fresh || *until > now))
-        {
-            return Some(rows);
+            .find(|(id, _, _)| id == &channel.id);
+        let xml = || {
+            self.xml.as_ref().and_then(|(until, g)| {
+                let rows = g.schedule(channel);
+                (!rows.is_empty()).then_some((*until, rows))
+            })
+        };
+        if let Some((_, until, rows)) = station {
+            if *until > now && !rows.is_empty() {
+                return Some(rows);
+            }
         }
-        self.xml
-            .as_ref()
-            .filter(|(until, _)| !fresh || *until > now)
-            .map(|(_, g)| g.schedule(channel))
-            .filter(|rows| !rows.is_empty())
+        // A newly downloaded full XMLTV can fill an empty cached Xtream
+        // reply, or replace a stale schedule while viewing another channel.
+        let shared = xml();
+        if let Some((until, rows)) = shared {
+            if until > now {
+                return Some(rows);
+            }
+        }
+        if fresh {
+            return station
+                .filter(|(_, until, _)| *until > now)
+                .map(|(_, _, rows)| rows.as_slice());
+        }
+        station
+            .filter(|(_, _, rows)| !rows.is_empty())
+            .map(|(_, _, rows)| rows.as_slice())
+            .or_else(|| shared.map(|(_, rows)| rows))
+            .or_else(|| station.map(|(_, _, rows)| rows.as_slice()))
     }
     pub fn current(&self, channel: &Item, now: i64) -> Option<&Programme> {
         now_next(self.rows(channel, now, false)?, now).0

@@ -1023,3 +1023,104 @@ fn guide_keeps_only_the_visible_channels_in_a_mixed_backdrop_and_avoids_disabled
     list.matches.swap(0, 1);
     assert!(grid.item(&list, 0).is_none());
 }
+
+#[test]
+fn station_index_preserves_collisions_zone_and_profile_checks_without_stream_urls() {
+    let source =
+        Source::parse("https://media.invalid/get.php?username=test&password=test").unwrap();
+    let mut items = Vec::new();
+    for (i, (title, guide)) in [
+        ("TF1 UHD", "ambiguous"),
+        ("TF1 SD", "ambiguous"),
+        ("France 4", "ambiguous"),
+        ("TF1 FHD", "national"),
+        ("TF1 +1", "national"),
+        ("Autre chaîne", ""),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        items.push(Item {
+            id: format!("one:live:{i}"),
+            kind: Kind::Live,
+            title: title.into(),
+            group: "FR | France".into(),
+            guide_id: guide.into(),
+            guide_timezone: "Europe/Paris".into(),
+            url: "https://media.invalid/stream".into(),
+            ..Default::default()
+        });
+    }
+    let b = Browser::new(
+        dock_core::Catalog {
+            items,
+            guide_url: None,
+        },
+        false,
+    );
+    assert_eq!(b.guide_stations.len(), 4);
+    assert!(b
+        .guide_stations
+        .iter()
+        .all(|it| it.url.is_empty() && it.schedule_zone() == "Europe/Paris"));
+    let channel = &b.catalog.items[0];
+    let mut member = Member::new("Maison", false);
+    let select = |src: &[Item], m: &Member| {
+        alternatives(&source, channel, src, m, "one")
+            .into_iter()
+            .map(|it| it.id)
+            .collect::<Vec<_>>()
+    };
+    let choices = select(&b.guide_stations, &member);
+    assert_eq!(choices, ["one:live:3"]);
+    assert_eq!(choices, select(&b.catalog.items, &member));
+    member.hidden.insert("one:live:3".into());
+    assert!(select(&b.guide_stations, &member).is_empty());
+    assert_eq!(
+        select(&b.guide_stations, &member),
+        select(&b.catalog.items, &member)
+    );
+    member.hidden.clear();
+    member.child = true;
+    member.allowed.insert(channel.id.clone());
+    assert!(select(&b.guide_stations, &member).is_empty());
+}
+
+#[test]
+fn fresh_xml_updates_a_cached_empty_or_expired_channel_but_keeps_current_station_data() {
+    let now = ts("2026-01-01T09:30:00Z");
+    let channel = Item {
+        id: "one".into(),
+        guide_id: "FR".into(),
+        kind: Kind::Live,
+        ..Default::default()
+    };
+    let raw=br#"<tv><programme channel="FR" start="20260101090000 +0000" stop="20260101100000 +0000"><title>Actualite</title></programme></tv>"#;
+    let mut c = Cache::default();
+    let store = |rows| Download {
+        id: "one".to_owned(),
+        data: Data::Channel(rows),
+    };
+    c.remember(store(Vec::new()), now);
+    assert_eq!(c.rows(&channel, now, true).unwrap().len(), 0);
+    c.remember(
+        Download {
+            id: "two".into(),
+            data: Data::Xml(dock_core::parse_xmltv_language(raw, false).unwrap()),
+        },
+        now,
+    );
+    assert_eq!(c.current(&channel, now).unwrap().title, "Actualite");
+    c.remember(
+        store(vec![Programme {
+            start: now - 10,
+            end: now + 40,
+            title: "Actualité locale".into(),
+            ..Default::default()
+        }]),
+        now,
+    );
+    assert_eq!(c.current(&channel, now).unwrap().title, "Actualité locale");
+    assert_eq!(c.current(&channel, now + 44).unwrap().title, "Actualite");
+    assert!(c.rows(&channel, now + 3601, true).is_none());
+}

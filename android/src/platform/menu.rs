@@ -133,7 +133,7 @@ pub(super) enum Command {
     StartIndex(usize),
     Guide,
     Trailer,
-    Version(Option<usize>),
+    Version(crate::versions::Request),
     TryVersion(String),
     SearchFilm,
     Favorite,
@@ -628,7 +628,11 @@ impl App {
                     } else {
                         t("Automatique").to_owned()
                     },
-                    Version(None),
+                    Version(crate::versions::Request::new(
+                        &self.browser,
+                        &self.scope,
+                        None,
+                    )),
                 );
                 for j in self.browser.variants(p, &self.scope) {
                     let it = &self.browser.catalog.items[j];
@@ -640,7 +644,11 @@ impl App {
                     };
                     m.row(
                         format!("{label}{}", crate::versions::label(it)),
-                        Version(Some(j)),
+                        Version(crate::versions::Request::new(
+                            &self.browser,
+                            &self.scope,
+                            Some(it),
+                        )),
                     );
                 }
             }
@@ -1033,7 +1041,7 @@ impl App {
             }
             Page::About => {
                 m.head(
-                    "Dock IPTV Rust 0.2.12",
+                    "Dock IPTV Rust 0.2.13",
                     "Décodeur VLC pour ARM sous LGPL. Notices dans assets/licences.",
                 );
                 for s in [
@@ -1551,11 +1559,8 @@ impl App {
                     self.back(env)?;
                 }
             }
-            Version(n) => {
-                if self
-                    .browser
-                    .choose_variant(&mut self.house.current, &self.scope, n)
-                {
+            Version(request) => {
+                if request.apply(&self.browser, &mut self.house.current, &self.scope) {
                     self.save();
                     self.menu.pop();
                     while self
@@ -1568,6 +1573,9 @@ impl App {
                     if let Some(item) = self.browser.current().cloned() {
                         self.details(&item);
                     }
+                } else {
+                    self.note = "Version indisponible.".into();
+                    self.back(env)?;
                 }
             }
             Trailer => self.trailer(env)?,
@@ -2098,6 +2106,34 @@ impl App {
         } else if self.order_key(key) {
             return self.draw(env);
         } else if let Some(m) = self.menu.last_mut() {
+            if let Some(direction) = crate::house::choices::Direction::from_key(key) {
+                if let Some((_, Command::Pref(choice))) = m.rows.get(m.selected) {
+                    let choice = *choice;
+                    if choice.horizontal() {
+                        self.adjust_preference(env, choice, direction)?;
+                        return self.draw(env);
+                    }
+                }
+                if matches!(
+                    m.page,
+                    Page::Appearance
+                        | Page::Graphics
+                        | Page::DockPreferences
+                        | Page::Remote
+                        | Page::Image
+                        | Page::Network
+                        | Page::Sound
+                        | Page::Privacy
+                        | Page::Diagnostic
+                ) {
+                    if key == 21 {
+                        self.back(env)?;
+                        return self.draw(env);
+                    }
+                    // Right on a toggle must not jump over six controls.
+                    return Ok(());
+                }
+            }
             if matches!(m.page, Page::Add) && matches!(key, 21 | 22) {
                 self.format = (self.format + if key == 21 { 2 } else { 1 }) % 3;
                 m.selected = 0;
@@ -2120,6 +2156,9 @@ impl App {
                 .selected
                 .saturating_add_signed(jump)
                 .min(m.rows.len().saturating_sub(1));
+            if matches!(m.page, Page::DockPreferences) {
+                m.selected = self.house.current.settings.dock_row(m.selected, jump);
+            }
             match key {
                 4 => self.back(env)?,
                 82 | 186 if !matches!(m.page, Page::Home) && self.play.is_none() => {

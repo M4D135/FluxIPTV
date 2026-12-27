@@ -4,7 +4,7 @@ La branche `port/dock-iptv-parite` reprend le port initial `7c922f0` et les test
 
 ## Télécharger la version Rust
 
-[Dock IPTV Rust 0.2.12 (15)](https://flux.estrasse.fr/rust/) regroupe les sept paquets pour macOS, tvOS, Android TV, Windows, Linux et le navigateur. Les applications Apple et Android ont des identifiants distincts de la version historique. Le client Web se lance depuis le fichier HTML extrait. Les [empreintes de contrôle](deploy/rust/SHA256SUMS) permettent de vérifier les téléchargements. Le port reste en cours de validation.
+[Dock IPTV Rust 0.2.13 (16)](https://flux.estrasse.fr/rust/) regroupe les sept paquets pour macOS, tvOS, Android TV, Windows, Linux et le navigateur. Les applications Apple et Android ont des identifiants distincts de la version historique. Le client Web se lance depuis le fichier HTML extrait. Les [empreintes de contrôle](deploy/rust/SHA256SUMS) permettent de vérifier les téléchargements. Le port reste en cours de validation.
 
 ## Essayer sur ordinateur
 
@@ -25,6 +25,13 @@ L’accueil affiche les six destinations avec leurs noms et les raccourcis du pr
 En direct, l’aperçu apparaît dans la vignette après une seconde sur un profil neuf. Réglages → Vidéo permet de l’arrêter ou de choisir un autre délai. L’ouverture du même flux reprend la session VLC de la vignette. Le test `--verify-playback` vérifie le changement de position et le passage de la vignette au lecteur sur une mire locale.
 
 Sur la fiche d’un film, cliquer sur le boîtier ou appuyer sur R le retourne. Le glisser horizontalement le fait pivoter et le glisser verticalement l’incline. Les titres antérieurs à 2000 utilisent un boîtier VHS quand une année est connue. Le verso reprend le titre et le résumé. Le bouton « Aperçu au verso » lit une bande-annonce directe sur le boîtier. La retourner suspend la vidéo. « Voir la bande-annonce » agrandit la même session, sans enregistrer le clip dans la progression du film. Pour les profils adultes, la recherche facultative transmet le titre nettoyé à l’iTunes Store et vérifie les résultats avec l’année disponible. Les étuis de collection restent à compléter.
+
+## Dock IPTV 0.2.13
+
+- **Fond du Dock**. Dans le Studio, choisissez **Verre** ou **Couleurs** pour voir le décor à travers la barre. **Sans fond** laisse les icônes flotter. Sur ordinateur, le rendu utilise le processeur graphique pour flouter le décor et réfracter les contours de la plaque. Un fond translucide prend le relais si le pilote ne gère pas cet effet. Sur Apple TV HD, le fond utilise le flou système. Sur Android TV, activez les effets et le profil Qualité ou Équilibré.
+- **Accueil sur Mac**. Les textes de l’accueil utilisent la police système et les graisses de l’original. Les noms de source longs sont tronqués avant l’horloge.
+- **Guide et lecture**. Sur Apple TV, le bandeau du direct affiche le programme en cours et le suivant. Le recalage consulte la position du décodeur. Sur Android TV, la recherche de chaînes pour le guide se fait en arrière-plan. Sur le Web, après une interruption HLS, la réserve de lecture est adaptée à la chaîne concernée.
+- **Distribution**. Le bureau et le client Web reconnaissent le canal Rust. L’installation des nouvelles versions reste manuelle.
 
 ## Dock IPTV 0.2.12
 
@@ -100,7 +107,7 @@ Sur la fiche d’un film, cliquer sur le boîtier ou appuyer sur R le retourne. 
 - **Raccourcis**. O ouvre les listes du titre sélectionné ou les options du lecteur. « Autres » contient les raccourcis en excès. Dans Réglages → Bibliothèque, un dossier peut être renommé, associé à un pictogramme ou rangé dans un autre dossier jusqu’à quatre niveaux. Les 26 symboles sont fournis par macOS. Les autres systèmes utilisent les initiales correspondantes.
 - **Studio**. Ouvrir Réglages → Apparence → Essayer en plein écran. Le pointeur ou les flèches permettent d’essayer un fond ou un thème. Espace ouvre l’aperçu plein écran, Entrée ou un clic garde le choix pour l’écran indiqué. L’option de mouvement réduit arrête leur défilement.
 - **Fond du catalogue**. Réglages → Graphismes → Assombrissement. Les quatre niveaux d’origine tiennent compte de la luminosité du haut et de la gauche du fond. Les jaquettes verticales sont réduites à leurs couleurs. Le traitement se fait sur une copie de l’image, sans seconde requête.
-- **Versions**. Réglages → Diagnostic permet de consulter à la demande le manifeste public de la version d’origine. Ce contrôle compare les versions à la référence 0.9.92, build 136. Le port Rust conserve son canal de test séparé et doit être mis à jour manuellement.
+- **Versions**. Réglages → Diagnostic compare la version et le numéro de compilation installés avec le dernier manifeste Rust du site. Le lien de téléchargement apparaît si une version plus récente est disponible.
 - **Télécommande à l’écran**. Activer le panneau flottant dans Apparence. Ses boutons utilisent le même parcours que le clavier physique. Le panneau se déplace avec son en-tête.
 - **Lecture**. Après un incident, le lecteur peut réessayer les autres adresses déclarées pour le même identifiant de film. Les autres encodages d’un titre daté sont présentés au choix. Le rapprochement heuristique ne constitue pas une confirmation de l’identité d’un film.
 - **Historique**. Une chaîne rejoint l’historique après affichage d’une image et enregistrement de la session. La rubrique de reprise regroupe les épisodes par série et garde une position distincte pour chaque épisode.

@@ -13,6 +13,7 @@ pub struct Layout {
     pub list: Vec<usize>,
     pub dock: Vec<(isize, Obj, Obj, Obj)>,
     pub plate: Option<Rect>,
+    vivid: bool,
     pub clock: Option<Obj>,
     pub clock_min: i64,
     pub headline: Vec<Obj>,
@@ -38,6 +39,63 @@ pub fn palette(tag: isize) -> u32 {
         _ => 0x5987c7,
     }
 }
+// FluxDockCell applies saturation and brightness to the colour tile, not
+// to the glass plate. Resolve the system tint once when creating the tile
+// so moving focus never allocates a filter or rasterises the whole dock.
+fn vivid_tint(tag: isize, active: bool) -> u32 {
+    let source = match tag {
+        11 => o!(class("UIColor"), "systemCyanColor"),
+        12 => o!(class("UIColor"), "systemOrangeColor"),
+        13 => o!(class("UIColor"), "systemPurpleColor"),
+        14 => o!(class("UIColor"), "systemYellowColor"),
+        10 => color(0x4ddbb8),
+        16 => color(0x9eadcc),
+        _ => return palette(tag),
+    };
+    let (mut r, mut g, mut b, mut a) = (0., 0., 0., 0.);
+    if !send!(source,"getRed:green:blue:alpha:",*mut f64=>&mut r,*mut f64=>&mut g,*mut f64=>&mut b,*mut f64=>&mut a;bool)
+    {
+        return palette(tag);
+    }
+    let gray = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    let (saturation, brightness) = if active { (1., 0.04) } else { (0.82, -0.05) };
+    let channel = |v: f64| {
+        ((gray + (v - gray) * saturation + brightness).clamp(0., 1.) * 255.).round() as u32
+    };
+    (channel(r) << 16) | (channel(g) << 8) | channel(b)
+}
+
+fn vivid_destination(surface: Obj, side: f64, home: bool, tag: isize, active: bool, name: &str) {
+    let area = rect(0., 0., side, side);
+    let radius = side * if home { 27. / 96. } else { 15. / 50. };
+    let tint = vivid_tint(tag, active);
+    paint(surface, 0, 0.55, radius);
+    v!(surface,"setClipsToBounds:",bool=>true);
+    gradient(surface, area, &[(tint, 0.98), (tint, 0.62)], false);
+
+    // One-point gradient stroke. The transparent interior of the mask
+    // leaves the tinted gradient and SF Symbol unobscured.
+    let rim = panel(surface, area, 0, 0., radius);
+    gradient(rim, area, &[(0xffffff, 0.55), (0xffffff, 0.05)], false);
+    let mask = o!(class("CALayer"), "layer");
+    v!(mask,"setFrame:",Rect=>area);
+    v!(mask,"setCornerRadius:",f64=>radius);
+    v!(mask,"setBorderWidth:",f64=>1.);
+    v!(mask,"setBorderColor:",Obj=>o!(color(0xffffff),"CGColor"));
+    v!(o!(rim,"layer"),"setMask:",Obj=>mask);
+
+    let config = class("UIImageSymbolConfiguration");
+    let size = side * if home { 44. / 96. } else { 25. / 50. };
+    let font = o!(config,"configurationWithPointSize:weight:",f64=>size,isize=>5);
+    let white = o!(config,"configurationWithHierarchicalColor:",Obj=>color(0xffffff));
+    let style = o!(font,"configurationByApplyingConfiguration:",Obj=>white);
+    let icon =
+        o!(class("UIImage"),"systemImageNamed:withConfiguration:",Obj=>string(name),Obj=>style);
+    let label = image(surface, area, icon, true);
+    v!(label,"setContentMode:",isize=>4);
+    v!(label,"setTintColor:",Obj=>color(0xffffff));
+}
+
 pub fn tile(host: Obj, item: &Item, area: Rect, art: &mut artwork::Artwork) {
     render_tile(host, item, area, art, false)
 }
@@ -108,7 +166,7 @@ impl Tv {
             b,
             rect(0., 0., r.w, r.h),
             0xffffff,
-            if detail { 0.04 } else { 0.10 },
+            if detail { 0.06 } else { 0.10 },
             if detail {
                 14.
             } else if matches!(tag, 34 | 60) {
@@ -117,7 +175,7 @@ impl Tv {
                 r.h * 0.46
             },
         );
-        stroke(plate, 0xffffff, 0.16, 1.3);
+        stroke(plate, 0xffffff, if detail { 0.22 } else { 0.16 }, 1.3);
         let side = if detail {
             if tag == 8 {
                 21.
@@ -366,7 +424,7 @@ impl Tv {
                     rect(3., h + 4., w - 6., 32.),
                     &item.title,
                     22.,
-                    0.32,
+                    0.17,
                     INK,
                     1,
                 );
@@ -382,6 +440,74 @@ impl Tv {
             }
         }
     }
+    #[cfg(target_abi = "sim")]
+    pub fn probe_dock_material(&mut self) {
+        let theme = if arg("--vivid") {
+            "Couleurs"
+        } else if arg("--floating") {
+            "Sans fond"
+        } else {
+            "Verre"
+        };
+        self.library.settings.theme = THEMES.iter().position(|v| v.0 == theme).unwrap();
+        if arg("--compact") {
+            self.switch(12);
+        } else {
+            self.home();
+        }
+        assert_eq!(self.theme().0, theme);
+        assert_eq!(self.layout.dock.len(), 6);
+        if theme == "Couleurs" {
+            assert!(self.layout.vivid);
+            for (tag, _, surface, _) in &self.layout.dock {
+                let icon = o!(o!(*surface, "subviews"), "lastObject");
+                assert!(send!(icon,"isKindOfClass:",Obj=>class("UIImageView");bool));
+                assert!(!o!(icon, "image").is_null());
+                assert!(send!(o!(icon,"tintColor"),"isEqual:",Obj=>color(0xffffff);bool));
+                assert_ne!(vivid_tint(*tag, true), vivid_tint(*tag, false));
+            }
+            if arg("--compact") {
+                assert_eq!(self.desk.current, 12);
+                let indicator = o!(self.control(12),"viewWithTag:",isize=>-54);
+                assert!(!indicator.is_null());
+                assert!(
+                    send!(o!(indicator,"backgroundColor"),"isEqual:",Obj=>color(0xffffff);bool)
+                );
+                eprintln!(
+                    "PASS Couleurs compact, six symboles blancs et indicateur blanc des films"
+                );
+            }
+        }
+        let area = self.layout.plate.unwrap();
+        let children = o!(self.canvas, "subviews");
+        let plate = (0..send!(children,"count";usize))
+            .map(|i| o!(children,"objectAtIndex:",usize=>i))
+            .find(|&v| {
+                let r = send!(v,"frame";Rect);
+                r.x == area.x && r.y == area.y && r.w == area.w && r.h == area.h
+            });
+        if theme == "Sans fond" {
+            assert!(plate.is_none());
+            eprintln!("PASS dock Sans fond sans plaque, six destinations");
+            return;
+        }
+        let pane = plate.expect("Plaque du dock");
+        let effect_view = o!(o!(pane, "subviews"), "firstObject");
+        assert!(send!(effect_view,"isKindOfClass:",Obj=>class("UIVisualEffectView");bool));
+        assert!(!send!(effect_view,"isHidden";bool) && send!(effect_view,"alpha";f64) > 0.);
+        let material = if is_hd() {
+            "UIBlurEffect"
+        } else {
+            "UIGlassEffect"
+        };
+        let effect = o!(effect_view, "effect");
+        assert!(send!(effect,"isKindOfClass:",Obj=>class(material);bool));
+        eprintln!(
+            "PASS dock {theme} avec plaque {material} de {} × {} et six destinations",
+            area.w, area.h
+        );
+    }
+
     pub fn dock(&mut self, home: bool) {
         let s = &self.library.settings;
         let c = self.canvas;
@@ -457,14 +583,18 @@ impl Tv {
             )
         };
         self.layout.plate = Some(plate);
+        self.layout.vivid = skin.0 == "Couleurs";
         if skin.0 != "Sans fond" {
             let bar = chrome(
                 c,
                 plate,
-                if home { 0x160e11 } else { 0x19151b },
+                if home { 0x140b0b } else { 0x171217 },
                 if home { 0.42 } else { 0.39 },
                 if home { 59. } else { 33. },
-                !is_hd(),
+                // Keep the small system material on Apple TV HD for
+                // FluxDock's glass and vivid plates. chrome() falls back to
+                // UIBlurEffect and honours Reduce Transparency.
+                !is_hd() || matches!(skin.0, "Verre" | "Couleurs"),
             );
             if home {
                 stroke(bar, INK, 0.075, 1.);
@@ -518,8 +648,17 @@ impl Tv {
             } else {
                 NIL
             };
+            let active = self.desk.current == tag;
+            let name = match tag {
+                11 => "tv.fill",
+                12 => "film.fill",
+                13 => "square.stack.3d.up.fill",
+                _ => sys,
+            };
             if !icon.is_null() {
                 image(surface, rect(0., 0., side, side), icon, true);
+            } else if self.layout.vivid && matches!(tag, 10..=14 | 16) {
+                vivid_destination(surface, side, home, tag, active, name);
             } else {
                 gradient(
                     surface,
@@ -529,12 +668,6 @@ impl Tv {
                 );
                 v!(surface,"setClipsToBounds:",bool=>true);
                 stroke(surface, 0xffffff, 0.31, 1.5);
-                let name = match tag {
-                    11 => "tv.fill",
-                    12 => "film.fill",
-                    13 => "square.stack.3d.up.fill",
-                    _ => sys,
-                };
                 let im = image(
                     surface,
                     rect(side * 0.17, side * 0.17, side * 0.66, side * 0.66),
@@ -547,18 +680,35 @@ impl Tv {
                     }
                 }
             }
-            let active = self.desk.current == tag;
             let l = lines(
                 b,
                 rect(-3., h - 37., w + 6., 32.),
                 title,
                 if home { 19.5 } else { 18. },
                 0.32,
-                if active { palette(tag) } else { INK },
+                if self.layout.vivid {
+                    0xffffff
+                } else if active {
+                    palette(tag)
+                } else {
+                    INK
+                },
                 1,
             );
             center(l);
-            if active {
+            if self.layout.vivid {
+                v!(l,"setTextColor:",Obj=>opacity(0xffffff,0.88));
+            }
+            if active && self.layout.vivid {
+                let mark = match edge {
+                    1 => rect(w / 2. - 8., -6.5, 16., 3.5),
+                    2 => rect(-6.5, h / 2. - 8., 3.5, 16.),
+                    3 => rect(w + 3., h / 2. - 8., 3.5, 16.),
+                    _ => rect(w / 2. - 8., h + 3., 16., 3.5),
+                };
+                let indicator = panel(b, mark, 0xffffff, 1., 1.75);
+                v!(indicator,"setTag:",isize=>-54);
+            } else if active {
                 panel(b, rect(w / 2. - 8., h - 1., 16., 3.), palette(tag), 1., 1.5);
             }
             self.layout.dock.push((tag, b, surface, l))
@@ -622,9 +772,17 @@ impl Tv {
                     3 => surface_center.x -= rise,
                     _ => surface_center.y -= rise,
                 }
-                v!(layer,"setShadowColor:",Obj=>o!(color(if lifted{0}else{palette(t)}),"CGColor"));
-                v!(layer,"setShadowRadius:",f64=>if home{16.}else{6.});
-                v!(layer,"setShadowOpacity:",f32=>if lifted{0.6}else if home{0.30}else if self.desk.current==t{0.38}else{0.16});
+                let vivid = self.layout.vivid && matches!(t, 10..=14 | 16);
+                if vivid {
+                    v!(layer,"setShadowColor:",Obj=>o!(color(0),"CGColor"));
+                    v!(layer,"setShadowRadius:",f64=>5.);
+                    v!(layer,"setShadowOffset:",Point=>Point{x:0.,y:3.});
+                    v!(layer,"setShadowOpacity:",f32=>0.35);
+                } else {
+                    v!(layer,"setShadowColor:",Obj=>o!(color(if lifted{0}else{palette(t)}),"CGColor"));
+                    v!(layer,"setShadowRadius:",f64=>if home{16.}else{6.});
+                    v!(layer,"setShadowOpacity:",f32=>if lifted{0.6}else if home{0.22}else if self.desk.current==t{0.30}else{0.12});
+                }
                 let halo = o!(b,"viewWithTag:",isize=>-44);
                 v!(halo,"setHidden:",bool=>!(selected && s.focus%3==1));
                 for view in [surface, halo] {
@@ -633,12 +791,17 @@ impl Tv {
                 }
                 if selected && s.focus.is_multiple_of(3) {
                     stroke(surface, settings::COLORS[s.color % 8].1, 1., 4.);
+                } else if vivid {
+                    stroke(surface, 0, 0., 0.);
                 } else {
                     stroke(surface, INK, 0.31, 1.);
                 }
                 v!(l,"setCenter:",Point=>Point{x:surface_center.x,y:if home{157.-24.*(z-1.)}else{89.}});
                 let font_size = if home { 19.5 + (z - 1.) * 10. } else { 18. };
-                v!(l,"setFont:",Obj=>font(font_size,if selected{0.54}else{0.25}));
+                v!(l,"setFont:",Obj=>font(font_size,if selected{0.40}else{0.2}));
+                if vivid {
+                    continue;
+                }
                 let focused_alpha = if selected && s.focus % 3 == 1 {
                     0.42
                 } else if self.desk.current == t {
@@ -657,7 +820,7 @@ impl Tv {
             if self.desk.screen == Panel::Connect && (291..=295).contains(&t) {
                 // UIKit supplies the light field fill on focus.
                 v!(o!(b,"layer"),"setCornerRadius:",f64=>36.5);
-                v!(b,"setTransform:",Scale=>Scale{a:if focused{1.008}else{1.},b:0.,c:0.,d:if focused{1.09}else{1.},tx:0.,ty:if focused{-1.}else{0.}});
+                v!(b,"setTransform:",Scale=>Scale{a:if focused{1.006}else{1.},b:0.,c:0.,d:if focused{1.09}else{1.},tx:0.,ty:if focused{-1.}else{0.}});
                 continue;
             }
             let is_card = (100..140).contains(&t) || (700..710).contains(&t);

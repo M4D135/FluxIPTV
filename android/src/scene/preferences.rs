@@ -25,6 +25,26 @@ pub(super) fn cards(
         row
     };
     match section {
+        "Dock" if selected.is_some_and(|n| n >= 4) => {
+            out.push_str("<section class='prefs-card'><h2>Icônes et raccourcis</h2><hr>");
+            let _ = write!(
+                out,
+                "<button class='source-row {}'>{}Icônes et raccourcis</button>",
+                focus(4),
+                icon("layout")
+            );
+            out.push_str(&checkbox("Afficher la vidéo en cours", s.dock_resume, 5));
+            out.push_str(&choice(
+                "Derniers titres regardés",
+                &["Aucun", "3", "5", "8", "12"],
+                [0, 3, 5, 8, 12]
+                    .iter()
+                    .position(|v| *v == s.dock_recent)
+                    .unwrap_or_default(),
+                6,
+            ));
+            let _=write!(out,"<button class='source-row {}'>{}Dossiers du Dock</button><button class='source-row {}'>{}Dock par défaut</button></section>",focus(7),icon("folder"),focus(8),icon("refresh"));
+        }
         "Dock" => {
             out.push_str("<section class='prefs-card'><h2>Emplacement</h2><p>Sous la colonne de navigation, le dock est compact. En bas ou en haut, il garde une bande pour lui. À gauche et à droite, il devient une colonne. Sur l’accueil, il se tient en bas, en grand.</p><hr>");
             out.push_str(&checkbox(
@@ -33,12 +53,7 @@ pub(super) fn cards(
                 0,
             ));
             let _=write!(out,"<p>L’accueil garde son dock pour aller partout. Quand le dock est masqué, Retour et Accueil sont en haut de la colonne.</p><fieldset class='dock-positions {}' aria-label='Emplacement du dock' {}>",focus(1),if s.dock_visible{""}else{"disabled"});
-            let position = match s.dock_side {
-                1 => "leading",
-                2 => "trailing",
-                _ if s.dock_top => "top",
-                _ => "bottom",
-            };
+            let position = s.position();
             for (key, label) in [
                 ("bottom", "En bas"),
                 ("top", "En haut"),
@@ -101,7 +116,10 @@ pub(super) fn cards(
             .iter()
             .enumerate()
             {
-                let _=write!(out,"<button aria-pressed='{}'><span class='selection-swatch' style='--selection:{c}'></span><span>{label} {}</span></button>",n==s.selection as usize,icon("check").replace("class='symbol'","class='symbol check'"));
+                let name =
+                    super::escape(crate::locale::label(s.language, "Couleur de la sélection"));
+                let localized = super::escape(crate::locale::label(s.language, label));
+                let _=write!(out,"<button aria-label='{name} · {localized}' aria-pressed='{}'><span class='selection-swatch' style='--selection:{c}'></span><span>{label} {}</span></button>",n==s.selection as usize,icon("check").replace("class='symbol'","class='symbol check'"));
             }
             out.push_str("</fieldset></section>");
             if selected.is_some_and(|n| n >= 4) {
@@ -200,6 +218,103 @@ pub(super) fn cards(
             ));
             out.push_str("</section>");
         }
+        "Télécommande" => {
+            out.push_str("<section class='prefs-card'><h2>Profil</h2><hr>");
+            let _ = write!(
+                out,
+                "<label class='setting-row {}'>Télécommande<select aria-label='Profil'>",
+                focus(0)
+            );
+            for (i, key) in crate::remote::PROFILES.iter().enumerate() {
+                let _ = write!(
+                    out,
+                    "<option {}>{key}</option>",
+                    if s.remote.profile as usize == i {
+                        "selected"
+                    } else {
+                        ""
+                    }
+                );
+            }
+            out.push_str("</select></label>");
+            out.push_str(&choice(
+                "Touche rouge",
+                &["Favoris", "Recherche", "Guide TV", "Accueil"],
+                s.red.min(3) as usize,
+                1,
+            ));
+            out.push_str(&choice(
+                "Défilement du catalogue",
+                &["Vertical", "Horizontal"],
+                s.horizontal as usize,
+                2,
+            ));
+            out.push_str(&choice(
+                "Saut de lecture",
+                &["5 s", "10 s", "15 s", "30 s", "60 s", "120 s"],
+                [5, 10, 15, 30, 60, 120]
+                    .iter()
+                    .position(|v| *v == s.skip)
+                    .unwrap_or(2),
+                3,
+            ));
+            let _ = write!(
+                out,
+                "<button class='source-row {}'>{}Toutes les touches</button></section>",
+                focus(4),
+                icon("keyboard")
+            );
+        }
+        "Audio et sous-titres" if selected.is_some() => {
+            out.push_str(
+                "<section class='prefs-card'><h2>Préférences de pistes du profil</h2><hr>",
+            );
+            out.push_str(&choice(
+                "Son à l’ouverture (VLC)",
+                &["Activé", "Muet"],
+                s.muted as usize,
+                0,
+            ));
+            for (label, code, n) in [
+                ("Langue audio", &s.audio, 1),
+                ("Langue des sous-titres", &s.sub, 2),
+            ] {
+                let _ = write!(
+                    out,
+                    "<label class='setting-row {}'>{label}<select aria-label='{label}'>",
+                    focus(n)
+                );
+                for key in crate::house::choices::LANGUAGES {
+                    let name = if key == "auto" {
+                        "Automatique"
+                    } else {
+                        dock_core::language_name(key)
+                    };
+                    let _ = write!(
+                        out,
+                        "<option {}>{}</option>",
+                        if key == code { "selected" } else { "" },
+                        super::escape(name)
+                    );
+                }
+                out.push_str("</select></label>");
+            }
+            out.push_str(&choice(
+                "Sous-titres",
+                &["Automatiques", "Masqués", "Forcés", "Toujours"],
+                ["auto", "off", "forced", "always"]
+                    .iter()
+                    .position(|v| *v == s.sub_mode)
+                    .unwrap_or_default(),
+                3,
+            ));
+            out.push_str(&checkbox(
+                "Son numérique vers l’ampli (passthrough)",
+                s.spdif,
+                4,
+            ));
+            out.push_str("</section>");
+        }
         "Audio et sous-titres" => {
             let _=write!(out,"<span class='captioned-key'><button class='sign-key'>{}</button><span class='key-caption'>Préférences de pistes du profil</span></span>",icon("audio"));
             out.push_str(&choice(
@@ -220,6 +335,33 @@ pub(super) fn cards(
                 4,
             ));
             out.push_str("<p class='secondary-text'>Pour un ampli ou une barre de son en HDMI qui décode le Dolby et le DTS. S’applique au prochain démarrage de Dock IPTV. À couper si le son disparaît.</p>");
+        }
+        "Réseau" if selected.is_some_and(|n| n > 0) => {
+            out.push_str("<section class='prefs-card'><h2>Profils réseau</h2><hr>");
+            out.push_str(&choice(
+                "Mémoire tampon VLC",
+                &[
+                    "500 ms",
+                    "1 000 ms",
+                    "1 500 ms",
+                    "2 500 ms",
+                    "4 000 ms",
+                    "8 000 ms",
+                ],
+                crate::house::choices::CACHE
+                    .iter()
+                    .position(|v| *v == s.cache)
+                    .unwrap_or(2),
+                1,
+            ));
+            out.push_str(&checkbox("Relais VOD par plages • VLC ARM", s.relay, 2));
+            out.push_str(&checkbox("Affiches et logos du fournisseur", s.visuals, 3));
+            let _ = write!(
+                out,
+                "<button class='source-row {}'>{}Actualiser la source</button></section>",
+                focus(4),
+                icon("refresh")
+            );
         }
         "Réseau" => {
             out.push_str("<section class='prefs-card'><h2>Profils réseau</h2><p>Durée accordée à chaque tentative de lecture.</p><hr>");

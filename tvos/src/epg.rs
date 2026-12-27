@@ -121,6 +121,65 @@ pub fn cursor(rows: &[Programme], at: i64) -> usize {
         .unwrap_or_else(|| next.min(rows.len().saturating_sub(1)))
 }
 
+/// What is playing at the instant the live banner opens. The next slot
+/// never fills a gap and a programme ending now is already over.
+pub struct OnAir<'a> {
+    pub current: Option<&'a Programme>,
+    pub next: Option<&'a Programme>,
+    pub progress: Option<f64>,
+}
+pub fn on_air(rows: &[Programme], at: i64) -> OnAir<'_> {
+    let split = rows.partition_point(|p| p.start <= at);
+    let current = rows[..split].iter().rev().find(|p| p.end > at);
+    let next = rows[split..].iter().find(|p| p.end > p.start);
+    let progress = current.map(|p| {
+        let elapsed = at.abs_diff(p.start);
+        let duration = p.end.abs_diff(p.start);
+        elapsed as f64 / duration as f64
+    });
+    OnAir {
+        current,
+        next,
+        progress,
+    }
+}
+
+#[cfg(test)]
+mod broadcast_tests {
+    use super::*;
+    fn slot(start: i64, end: i64) -> Programme {
+        Programme {
+            start,
+            end,
+            ..Default::default()
+        }
+    }
+    #[test]
+    fn upcoming_and_expired_slots_are_not_on_air() {
+        let rows = [slot(0, 10), slot(15, 15), slot(20, 40)];
+        let gap = on_air(&rows, 10);
+        assert!(gap.current.is_none() && gap.progress.is_none());
+        assert_eq!(gap.next, Some(&rows[2]));
+        assert_eq!(on_air(&rows, 0).progress, Some(0.));
+        let end = on_air(&rows, 40);
+        assert!(end.current.is_none() && end.next.is_none());
+        assert!(on_air(&[], 4).progress.is_none());
+    }
+    #[test]
+    fn latest_overlapping_show_wins_and_the_next_is_strictly_in_the_future() {
+        let rows = [slot(0, 100), slot(10, 30), slot(50, 90)];
+        let banner = on_air(&rows, 20);
+        assert_eq!(banner.current, Some(&rows[1]));
+        assert_eq!(banner.next, Some(&rows[2]));
+        assert_eq!(banner.progress, Some(0.5));
+        assert_eq!(on_air(&rows, 30).current, Some(&rows[0]));
+    }
+    #[test]
+    fn progress_at_epoch_extremes_is_bounded() {
+        assert_eq!(on_air(&[slot(i64::MIN, i64::MAX)], 0).progress, Some(0.5));
+    }
+}
+
 /// Last-starting entry takes priority on overlapping provider schedules.
 /// All spans are clipped to the time axis, with half-open end dates.
 pub fn spans(rows: &[Programme], start: i64) -> Vec<(usize, i64, i64)> {

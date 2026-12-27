@@ -50,7 +50,7 @@ impl Tv {
                 rect(3., 0., w - 22., r.h - 16.),
                 title,
                 28.,
-                0.38,
+                0.26,
                 INK,
                 1,
             ));
@@ -60,20 +60,20 @@ impl Tv {
         self.layout.custom = true;
         let c = self.canvas;
         let playlist = self.desk.playlist;
-        let wall = panel(c, rect(0., 0., 1920., 1080.), 0x050208, 1., 0.);
+        let wall = panel(c, rect(0., 0., 1920., 1080.), 0x050308, 1., 0.);
         gradient(
             wall,
             rect(0., 0., 1920., 950.),
-            &[(0x0b3441, 0.96), (0, 0.), (0x511536, 0.90)],
+            &[(0x0b3743, 0.97), (0x06030b, 1.), (0x501334, 0.74)],
             true,
         );
         gradient(
             wall,
-            rect(0., 0., 1920., 634.),
-            &[(0x050208, 0.), (0x050208, 1.)],
+            rect(0., 0., 1920., 686.),
+            &[(0x050308, 0.), (0x050308, 1.)],
             false,
         );
-        panel(wall, rect(0., 634., 1920., 446.), 0x050208, 1., 0.);
+        panel(wall, rect(0., 686., 1920., 394.), 0x050308, 1., 0.);
         image(
             c,
             rect(97., 91., 81., 62.),
@@ -183,11 +183,11 @@ impl Tv {
             symbol("lock.shield", 0x96939e),
             true,
         );
-        let pane = panel(c, rect(713., 67., 1110., 946.), 0x16131e, 0.56, 35.);
+        let pane = panel(c, rect(713., 67., 1110., 946.), 0x17141a, 0.56, 35.);
         gradient(
             pane,
             rect(0., 0., 1110., 446.),
-            &[(0x741447, 0.18), (0, 0.)],
+            &[(0x271327, 0.06), (0, 0.)],
             false,
         );
         v!(pane,"setClipsToBounds:",bool=>true);

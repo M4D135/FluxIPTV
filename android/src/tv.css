@@ -112,13 +112,15 @@ body[data-quality=fluid] .tv-focus{box-shadow:none!important}
 /* A one-shot NativeActivity timer replaces the opacity animation in
    reduced-motion mode. Keep the system label size on oversized signs. */
 body.key-visible .sign-key.tv-focus[aria-label]::before{
- animation:none;font-size:.85rem;top:calc(100% + 7px)
+ animation:none;font-size:.85rem;top:calc(100% + 7px);
+ /* Avoid transformed text on fractional key centres in WebView. */
+ left:-50vw;right:-50vw;transform:none;width:max-content;margin-inline:auto;max-width:min(22em,90vw);pointer-events:none
 }
 body.key-visible .welcome-load.tv-focus[aria-label]::before{top:calc(100% + 8px)}
 /* The film toolbar moves as its badges wrap. Keep the temporary
    label in its lower half so that the synopsis stays visible. */
 #details .sign-key.tv-focus[aria-label]{overflow:visible}
-#details .film-actions .sign-key.tv-focus[aria-label]::before{top:calc(50% + 6px)}
+#details .film-actions .sign-key.tv-focus[aria-label]::before{top:calc(50% + .35em)}
 body.key-expired .sign-key.tv-focus[aria-label]::before{content:none}
 /* Local TV dialog. The remote moves the viewport with the focus. */
 body.android-tv dialog.studio[open]{position:fixed;top:3vh;bottom:auto;left:2vw;right:2vw;margin:0;height:94vh;max-height:94vh;overflow:hidden;z-index:60}
@@ -162,4 +164,29 @@ body[data-quality="fluid"] .guide-dimmer,html.tv-studio body[data-quality="fluid
   width:calc(round(nearest,100%,1px)*var(--cell-w))!important;
   height:calc(round(nearest,100%,1px)*var(--cell-h))!important
  }
+}
+
+/* In settings, navigation acts on the selected value, not the whole fieldset. */
+.tv-remote .settings :is(.prefs-choice,.dock-positions,.quality-presets).tv-focus:has(>[aria-pressed=true]){
+ outline:none!important
+}
+.tv-remote .settings :is(.prefs-choice,.dock-positions,.quality-presets).tv-focus>[aria-pressed=true]{
+ outline:var(--selection-line) solid var(--selection);outline-offset:1px
+}
+
+/* Only the Dock takes a blur on balanced TV hardware. Keep the lightweight
+   preset flat and let artwork packs and the floating theme own their plate. */
+body.android-tv[data-glass=on][data-theme=glass]:not([data-quality=fluid]):not(.tv-high) #dock,
+body.android-tv[data-glass=on][data-theme=vivid]:not([data-quality=fluid]):not(.tv-high) #dock{
+ background-color:var(--tv-dock-tint,rgba(24,26,34,.46));
+ background-image:linear-gradient(165deg,rgba(255,255,255,.20),rgba(255,255,255,.05) 30%,transparent 56%,rgba(255,255,255,.07));
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.40),inset 0 0 0 1px rgba(255,255,255,.10),inset 0 -1px 0 rgba(255,255,255,.07),0 14px 36px rgba(0,0,0,.32);
+ -webkit-backdrop-filter:var(--tv-dock-glass,saturate(1.7) blur(26px))!important;
+ backdrop-filter:var(--tv-dock-glass,saturate(1.7) blur(26px))!important
+}
+body.android-tv[data-quality=balanced]{--tv-dock-glass:saturate(1.35) blur(12px)}
+body.android-tv[data-theme=vivid]{--tv-dock-tint:rgba(36,55,101,.52)}
+body.android-tv.tv-high[data-theme=glass] #dock,
+body.android-tv.tv-high[data-theme=vivid] #dock{
+ background:#000;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none
 }

@@ -1,8 +1,18 @@
 # Dock IPTV Rust pour tvOS
 
-Version de travail 0.2.12, build 15, pour tvOS 17 ou supérieur.
+Version de travail 0.2.13, build 16, pour tvOS 17 ou supérieur.
 
 Le code applicatif et l’outil d’assemblage sont en Rust. UIKit, SceneKit, AVKit, AVFoundation, Security et le décodeur tiers VLCKit sont appelés avec leur ABI native arm64. La version d’essai utilise son propre identifiant `com.m4d135.FluxIPTV.RustTV`. Elle ne lit pas le trousseau de la version historique.
+
+## Changements de la 0.2.13
+
+**Direct.** Le bandeau du lecteur indique la chaîne, l’émission, son horaire, son avancement et la suite du programme selon les informations du guide. Son contenu est accessible à VoiceOver. Ouvrir puis refermer le zapping permet de retrouver la lecture en cours.
+
+**Recalage.** Pour resynchroniser la vidéo, le lecteur retient le temps réellement lu par AVPlayer ou VLC. Une commande d’avance rapide encore en attente ne peut plus servir de point de recalage.
+
+**Dock.** Verre et Couleurs gardent leur plaque translucide. Le dock utilise la matière du système quand elle est disponible et le flou UIKit sur les anciens modèles, y compris l’Apple TV HD. Réduire la transparence conserve son effet. Sans fond masque la plaque.
+
+**Présentation.** Les badges des fiches s’adaptent à leur texte. Les bandeaux reprennent la teinte de l’affiche entière. Le catalogue, le dock, les réglages, l’ajout de source et les commandes de lecture ont été ajustés par comparaison avec la version Swift.
 
 ## Changements de la 0.2.12
 

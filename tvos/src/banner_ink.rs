@@ -22,6 +22,8 @@ extern "C" {
         space: Obj,
         format: u32,
     ) -> Obj;
+    fn CGContextDrawImage(context: Obj, rect: Rect, image: Obj);
+    fn CGContextSetInterpolationQuality(context: Obj, quality: i32);
     fn CGContextTranslateCTM(context: Obj, x: f64, y: f64);
     fn CGContextScaleCTM(context: Obj, x: f64, y: f64);
     fn CGContextRelease(context: Obj);
@@ -53,14 +55,13 @@ impl BannerInk {
             if let Some(wall) = self.wall.take() {
                 v!(wall, "removeFromSuperview");
             }
-            self.draw(host);
-            let tint = self.tint();
+            let tint = self.tint(image, view, host);
             let backdrop = panel(host, rect(0., 0., 1920., 1080.), 0, 0., 0.);
             self.wall = Some(backdrop);
             // The original wide wall fades into its tint from 30% to 66%
             // of the width and over the bottom 36% of the picture.
 
-            let ink = 0x121720;
+            let ink = 0x121620;
             let wall = rect(0., 0., 1920., 1080.);
             positioned_gradient(
                 backdrop,
@@ -133,25 +134,39 @@ impl BannerInk {
             }
         }
     }
-    // SelectionShade.automatic keeps seventy percent of the picture's
-    // average sRGB colour. Read only the visible area of the wide picture.
-    fn tint(&self) -> u32 {
-        if self.pixels.is_empty() {
-            return 0x11131b;
-        }
-        let mut totals = [0_u32; 3];
-        let width = (WIDTH * 70) / 100;
-        let height = (HEIGHT * 84) / 100;
-        for row in self.pixels.chunks_exact(WIDTH * 4).take(height) {
-            for pixel in row[(WIDTH - width) * 4..].chunks_exact(4) {
-                for i in 0..3 {
-                    totals[i] += u32::from(pixel[i]);
-                }
+    // SelectionBanner.meanColour samples the complete image in sRGB. A
+    // crop of its visible part would change the tint with the window size.
+    fn tint(&self, image: Obj, view: Obj, host: Obj) -> u32 {
+        const SIDE: usize = 8;
+        let mut pixels = [0u8; SIDE * SIDE * 4];
+        unsafe {
+            let space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+            if space.is_null() {
+                return 0x11131b;
             }
+            let ctx = CGBitmapContextCreate(pixels.as_mut_ptr(), SIDE, SIDE, 8, SIDE * 4, space, 5);
+            CGColorSpaceRelease(space);
+            if ctx.is_null() {
+                return 0x11131b;
+            }
+            CGContextSetInterpolationQuality(ctx, 3);
+            let image = o!(image, "CGImage");
+            let edge = SIDE as f64;
+            if !image.is_null() {
+                CGContextDrawImage(ctx, rect(0., 0., edge, edge), image);
+            } else {
+                // Vector artwork and the solid placeholder share the image
+                // view's frame. Sample them before overlaying the fade.
+                let area = send!(view,"frame";Rect);
+                CGContextScaleCTM(ctx, edge / area.w.max(1.), edge / area.h.max(1.));
+                CGContextTranslateCTM(ctx, -area.x, -area.y);
+                v!(o!(host,"layer"),"renderInContext:",Obj=>ctx);
+            }
+            CGContextRelease(ctx);
         }
         let channel = |i: usize, bias: f64| -> u32 {
-            (f64::from(totals[i]) * self.shade.tint() / (width * height) as f64 + bias * 255.)
-                .round() as u32
+            let sum = pixels.chunks_exact(4).map(|p| f64::from(p[i])).sum::<f64>();
+            (sum * self.shade.tint() / (SIDE * SIDE) as f64 + bias * 255.).round() as u32
         };
         (channel(0, 0.012) << 16) | (channel(1, 0.012) << 8) | channel(2, 0.016)
     }

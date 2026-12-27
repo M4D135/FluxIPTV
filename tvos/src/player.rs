@@ -478,6 +478,10 @@ impl Player {
             let zero = Time::at(0.);
             v!(self.decoder,"seekToTime:toleranceBefore:toleranceAfter:",Time=>Time::at(at),Time=>zero,Time=>zero);
         }
+        self.did_seek(at);
+    }
+
+    fn did_seek(&mut self, at: f64) {
         let now = self.elapsed();
         self.interrupted(now);
         self.requested_seek.requested(at, now);
@@ -1520,14 +1524,65 @@ impl Player {
         {
             return;
         }
-        if self.filter_guard.is_some() || self.filter_pending {
-            self.set_vivid(false);
-            self.filter_suspended = true;
+        // Resync flushes at the decoder clock. current_position() includes a
+        // pending remote jump, which may belong to another scene. Preserve
+        // VLCTime and CMTime directly, including the native scale and epoch.
+        let suspend = |player: &mut Self| {
+            if player.filter_guard.is_some() || player.filter_pending {
+                player.set_vivid(false);
+                player.filter_suspended = true;
+            }
+        };
+        let at = if self.vlc {
+            let time = o!(self.decoder, "time");
+            let value = o!(time, "value");
+            if value.is_null() {
+                return;
+            }
+            let milliseconds = send!(value,"longLongValue";i64);
+            if milliseconds < 0 {
+                return;
+            }
+            suspend(self);
+            v!(self.decoder,"setTime:",Obj=>time);
+            milliseconds as f64 / 1000.
+        } else {
+            let time = send!(self.decoder,"currentTime";Time);
+            if time.scale <= 0 || time.flags & 0x1d != 1 || time.value < 0 {
+                return;
+            }
+            suspend(self);
+            let zero = Time::at(0.);
+            v!(self.decoder,"seekToTime:toleranceBefore:toleranceAfter:",Time=>time,Time=>zero,Time=>zero);
+            time.seconds()
+        };
+        self.did_seek(at);
+        self.corrections += 1;
+    }
+    #[cfg(target_abi = "sim")]
+    pub fn probe_resync(&mut self, stage: &mut u8) {
+        if !self.presenting() || self.position < 1. || self.length < 10. {
+            return;
         }
-        let at = self.current_position();
-        if at.is_finite() && at >= 0. {
-            self.seek(at);
-            self.corrections += 1;
+        if *stage == 0 {
+            let clock = self.position;
+            self.requested_seek.requested(clock + 7., self.elapsed());
+            assert!((self.current_position() - clock - 7.).abs() < 0.1);
+            self.sync();
+            assert_eq!(self.corrections, 1);
+            let target = self.current_position();
+            assert!((target - clock).abs() < 0.5);
+            eprintln!("RECALAGE horloge {clock:.3} s, destination demandée {:.3} s, recalage {target:.3} s",clock+7.);
+            *stage = 1;
+        } else if *stage == 1 && self.position >= 3. {
+            assert!(self.position < 7.);
+            assert_eq!(self.corrections, 1);
+            eprintln!(
+                "PASS recalage sur horloge du décodeur {} à {:.3} s",
+                if self.vlc { "VLC" } else { "AVPlayer" },
+                self.position
+            );
+            *stage = 2;
         }
     }
     fn restart_live(&mut self, url: Obj, s: &Options, target: Option<f64>) {

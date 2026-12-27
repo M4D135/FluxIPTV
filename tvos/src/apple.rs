@@ -279,7 +279,10 @@ pub fn defocused_room(name: &str, original: Obj) -> Option<Obj> {
     }
     let scale = (480. / extent.w).max(270. / extent.h);
     let small = o!(input,"imageByApplyingTransform:",[f64;6]=>[scale,0.,0.,scale,0.,0.]);
-    let blurred = o!(small,"imageByApplyingGaussianBlurWithSigma:",f64=>6.5);
+    // Do not let the fallback theme bleed through transparent edges of
+    // the blur. Clamp before filtering and crop to the original extent.
+    let extended = o!(small, "imageByClampingToExtent");
+    let blurred = o!(extended,"imageByApplyingGaussianBlurWithSigma:",f64=>6.5);
     let context = o!(class("CIContext"),"contextWithOptions:",Obj=>NIL);
     if blurred.is_null() || context.is_null() {
         return None;

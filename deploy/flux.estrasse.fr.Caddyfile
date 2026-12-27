@@ -5,7 +5,7 @@ flux.estrasse.fr {
         root * /home/ddd/apps/fluxiptv-web/current
 
         @androidTV path /tv /tv/
-        redir @androidTV /telechargements/rust-0.2.12-r2/Dock-IPTV-Rust-Android-TV.apk 302
+        redir @androidTV /telechargements/rust-0.2.13/Dock-IPTV-Rust-Android-TV.apk 302
         @androidNear path_regexp (?i)^/(tv[\s.,;:!_-]+|tv\.apk|apk|android|androidtv|android-tv|box)/?$
         redir @androidNear /tv 302
         @home path /applications.html /lg /lg/ /lg.html /iphone /iphone/
@@ -16,7 +16,7 @@ flux.estrasse.fr {
         respond @retired 410
         @oldPackages {
             path /telechargements/*
-            not path /telechargements/rust-0.2.12-r2/* /telechargements/decodeur-android-0c32e70-84177b2/*
+            not path /telechargements/rust-0.2.13/* /telechargements/decodeur-android-0c32e70-84177b2/*
         }
         respond @oldPackages 410
         @manifest path /version.json /android-version.json
@@ -28,7 +28,7 @@ flux.estrasse.fr {
         header @downloads Content-Disposition attachment
         header @downloads >Cache-Control "private, no-store"
     }
-    @apk path /telechargements/rust-0.2.12-r2/Dock-IPTV-Rust-Android-TV.apk
+    @apk path /telechargements/rust-0.2.13/Dock-IPTV-Rust-Android-TV.apk
     header @apk {
         >Content-Type application/vnd.android.package-archive
         >Content-Disposition "attachment; filename=\"Dock-IPTV-Rust-Android-TV.apk\""

@@ -5,7 +5,11 @@ pub fn badge(c: Obj, x: f64, y: f64, right: f64, title: &str, icon: &str) -> Opt
     let outlined = icon == "format";
     let glyph = !outlined && !icon.is_empty();
     let spacing = if glyph { 27. } else { 0. };
-    let w = (title.chars().count() as f64 * 10.1 + 34. + spacing).clamp(54., 288.);
+    // DeskFlow sizes a chip by the shaped text. A fixed per-character
+    // width shifts every following chip, especially for narrow digits.
+    let attrs = o!(class("NSDictionary"),"dictionaryWithObject:forKey:",Obj=>font(19.5,0.3),Obj=>string("NSFont"));
+    let measured = send!(string(title),"sizeWithAttributes:",Obj=>attrs;Point).x;
+    let w = (measured.ceil() + 33. + spacing).clamp(54., 288.);
     if x + w > right {
         return None;
     }
@@ -13,11 +17,11 @@ pub fn badge(c: Obj, x: f64, y: f64, right: f64, title: &str, icon: &str) -> Opt
         c,
         rect(x, y, w, 41.),
         0xffffff,
-        if outlined { 0.0 } else { 0.12 },
+        if outlined { 0.0 } else { 0.09 },
         20.5,
     );
     if outlined {
-        stroke(pill, 0xffffff, 0.27, 1.35);
+        stroke(pill, 0xffffff, 0.36, 1.);
     }
     if glyph {
         image(
@@ -38,9 +42,9 @@ pub fn badge(c: Obj, x: f64, y: f64, right: f64, title: &str, icon: &str) -> Opt
         pill,
         rect(9. + spacing, 0., w - 18. - spacing, 41.),
         title,
-        20.,
-        0.19,
-        0xffffff,
+        19.5,
+        0.30,
+        if outlined { 0xe1e1e1 } else { 0xebebeb },
         1,
     ));
     Some(x + w + 12.)
@@ -214,7 +218,7 @@ impl Tv {
         );
         literal_lines(
             c,
-            rect(43., 132., 927., 54.),
+            rect(41., 132., 929., 54.),
             &item.title,
             30.5,
             0.41,
@@ -285,7 +289,7 @@ impl Tv {
         if y < 243. {
             y = 243.
         }
-        let mut x = 42.;
+        let mut x = 44.;
         let fav = self.library.data.favorites.contains(&self.catalog_key());
         for (tag, icon, title) in [
             (
@@ -362,8 +366,8 @@ impl Tv {
         if !info.director.is_empty() {
             lines(
                 c,
-                rect(42., y + 410., 680., 35.),
-                &format!("Réalisation    {}", info.director),
+                rect(43., y + 410., 680., 35.),
+                &format!("Réalisation  {}", info.director),
                 18.,
                 0.10,
                 INK,

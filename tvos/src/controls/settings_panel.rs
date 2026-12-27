@@ -208,7 +208,7 @@ impl Tv {
             c,
             rect(0., 0., 1920., 1080.),
             0,
-            if is_hd() { 0.44 } else { 0.36 },
+            if is_hd() { 0.44 } else { 0.34 },
             0.,
         );
         let menu = chrome(
@@ -265,7 +265,7 @@ impl Tv {
                 rect(47., 0., 209., 46.),
                 name,
                 19.,
-                if selected { 0.55 } else { 0.10 },
+                if selected { 0.38 } else { 0.08 },
                 INK,
                 1,
             );
@@ -273,7 +273,7 @@ impl Tv {
         label(
             menu,
             rect(26., 839., 282., 32.),
-            &format!("Dock IPTV {} · build 15", env!("CARGO_PKG_VERSION")),
+            &format!("Dock IPTV {} · build 16", env!("CARGO_PKG_VERSION")),
             17.,
             0.07,
             MUTE,
@@ -281,7 +281,7 @@ impl Tv {
         let main = chrome(
             c,
             rect(552., 108., 1173., 884.),
-            0x19141b,
+            0x1b141d,
             if is_hd() { 0.86 } else { 0.15 },
             33.,
             !is_hd(),
@@ -349,7 +349,7 @@ impl Tv {
     fn video_choices(&self, main: Obj, color: u32) {
         let hud = &self.cinema.controls;
         let section = |y, h, heading: &str, subtitle: &str| {
-            let card = panel(main, rect(33., y, 1105., h), 0, 0.36, 25.);
+            let card = panel(main, rect(32., y, 1107., h), 0, 0.36, 25.);
             stroke(card, INK, 0.14, 1.);
             label(card, rect(25., 18., 1053., 45.), heading, 30., 0.40, INK);
             lines(
@@ -376,8 +376,8 @@ impl Tv {
                 b,
                 rect(5., 0., area.w - 10., area.h),
                 text,
-                21.,
-                if on { 0.38 } else { 0.10 },
+                22.,
+                if on { 0.30 } else { 0.06 },
                 INK,
                 1,
             ));
@@ -429,7 +429,7 @@ impl Tv {
             1,
         );
         let bottom = section(
-            528.,
+            527.,
             363.,
             "Lecture et décodage",
             "Choisissez le moteur, le décodage et les déplacements dans la vidéo.",
@@ -455,7 +455,7 @@ impl Tv {
             );
             x += w + 10.;
         }
-        lines(bottom,rect(25.,222.,1053.,39.),"Le moteur choisi ouvre chaque chaîne, film ou épisode en premier. S’il échoue ou n’en tire que le son, l’autre prend le relais.",18.,0.04,MUTE,1);
+        lines(bottom,rect(25.,222.,1053.,39.),"Le moteur choisi ouvre chaque chaîne, film ou épisode en premier. S’il échoue ou n’en tire que le son, l’autre prend le relais.",18.,0.04,0xaaa6a9,1);
         let hw = panel(bottom, rect(25., 271., 1053., 66.), INK, 0.06, 16.);
         if active(2) {
             stroke(hw, color, 1., 4.);

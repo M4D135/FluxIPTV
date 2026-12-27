@@ -86,7 +86,7 @@ impl Tv {
                 b,
                 rect(0., 0., area.w, area.h),
                 tint,
-                if selected { 0.29 } else { 0.09 },
+                if selected { 0.25 } else { 0.09 },
                 12.,
             );
         }
@@ -103,7 +103,7 @@ impl Tv {
             rect(44., 0., area.w - 75., area.h),
             title,
             20.,
-            if selected { 0.42 } else { 0.1 },
+            if selected { 0.31 } else { 0.07 },
             tint,
             1,
         );
@@ -131,7 +131,7 @@ impl Tv {
                 if small { 73. } else { 329. },
                 g.bottom - g.top,
             ),
-            0x11151e,
+            0x101217,
             if is_hd() { 0.86 } else { 0.22 },
             32.,
             !is_hd(),
@@ -172,7 +172,7 @@ impl Tv {
             1,
         );
         typography(heading, 1.3, 0.);
-        let mut y = top + 49.;
+        let mut y = top + if tab == 0 { 47. } else { 49. };
         if tab == 0 {
             let scope = label(
                 self.canvas,
@@ -274,7 +274,7 @@ impl Tv {
                 0.44,
                 0x211606,
             );
-            y += 64.;
+            y += 66.;
         }
         if tab >= 4 {
             for (tag, title, icon) in [
@@ -473,8 +473,8 @@ impl Tv {
         let lane = panel(
             self.canvas,
             rect(start, y + 10., field_w, 52.),
-            0x0b121d,
-            0.54,
+            0x141722,
+            0.41,
             24.,
         );
         stroke(lane, 0x93d4ff, 0.25, 1.5);
@@ -483,9 +483,9 @@ impl Tv {
         self.input(
             0,
             rect(
-                start + 58.,
+                start + 71.,
                 y + 11.,
-                field_w - if facets { 119. } else { 78. },
+                field_w - if facets { 132. } else { 91. },
                 50.,
             ),
             match tab {
@@ -499,6 +499,7 @@ impl Tv {
             29,
         );
         let field = self.fields[0];
+        v!(field,"setBorderStyle:",isize=>0);
         v!(field,"setFont:",Obj=>font(20.,0.06));
         v!(field,"setTextColor:",Obj=>color(INK));
         let lens = self.hit(rect(start + 3., y + 14., 44., 44.), 30, "Rechercher");
@@ -757,7 +758,7 @@ impl Tv {
             chrome(
                 c,
                 rect(x - 9., g.top + 76., width + 8., g.bottom - g.top - 76.),
-                0x17131f,
+                0x161118,
                 if is_hd() { 0.78 } else { 0.16 },
                 31.,
                 !is_hd(),
@@ -777,9 +778,9 @@ impl Tv {
             } else if search {
                 383.
             } else if self.library.settings.edge % 5 == 4 {
-                363.
+                364.
             } else {
-                335.
+                336.
             };
         let height = g.bottom - top + if g.live { 2. } else { -7. };
         let has_next = (self.desk.page + 1) * slots < self.matches.len();
@@ -824,7 +825,13 @@ impl Tv {
             let item = self.catalog.items[id].clone();
             let b = self.hit(
                 rect(
-                    x + if g.live { 15. } else { 8. } + col as f64 * (w + gap),
+                    x + if g.live {
+                        15.
+                    } else if search {
+                        8.
+                    } else {
+                        7.
+                    } + col as f64 * (w + gap),
                     top + row as f64 * pitch,
                     w,
                     h + caption,

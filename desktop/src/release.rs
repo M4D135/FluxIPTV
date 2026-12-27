@@ -1,13 +1,16 @@
-//! Manual check only. The public release track belongs to the original app.
-//! Its binaries must never be installed over the Rust preview.
+//! Manual checks are confined to the Rust release channel.
 use super::*;
 use std::io::Read;
 
 const MANIFEST: &str = "https://flux.estrasse.fr/version.json";
-const BASE: [u64; 4] = [0, 9, 92, 136];
+const BUILD: u64 = 16;
+fn current() -> [u64; 4] {
+    number(env!("CARGO_PKG_VERSION"), BUILD).expect("numeric release version")
+}
 const LIMIT: u64 = 16 * 1024;
 #[derive(serde::Deserialize)]
 struct Release {
+    channel: String,
     version: String,
     build: u64,
 }
@@ -18,17 +21,23 @@ fn read(input: impl Read) -> Option<[u64; 4]> {
         return None;
     }
     let release = serde_json::from_slice::<Release>(&buffer).ok()?;
+    if release.channel != "rust" {
+        return None;
+    }
+    number(&release.version, release.build)
+}
+fn number(version: &str, build: u64) -> Option<[u64; 4]> {
     let mut id = [0; 4];
-    for (i, s) in release.version.split('.').enumerate() {
+    for (i, s) in version.split('.').enumerate() {
         if i > 2 || s.len() > 9 || s.is_empty() || !s.bytes().all(|c| c.is_ascii_digit()) {
             return None;
         }
         id[i] = s.parse().ok()?;
     }
-    if release.build > 9_007_199_254_740_991 {
+    if build > 9_007_199_254_740_991 {
         return None;
     }
-    id[3] = release.build;
+    id[3] = build;
     Some(id)
 }
 fn check() -> Result<[u64; 4], String> {
@@ -62,17 +71,14 @@ impl Versions {
         }
         ui.separator();
         ui.heading(t("Versions", "Versions"));
-        ui.label(concat!(
-            "Dock IPTV Rust · ",
-            env!("CARGO_PKG_VERSION"),
-            " · build 10"
+        ui.label(format!(
+            "Dock IPTV Rust · {} · build {BUILD}",
+            env!("CARGO_PKG_VERSION")
         ));
         ui.label(t(
-            "Version d’origine de référence · 0.9.92 (136)",
-            "Original release used for comparison · 0.9.92 (136)",
+            "Vérifier la dernière version Rust sur flux.estrasse.fr. Installation manuelle.",
+            "Check the latest Rust release on flux.estrasse.fr. Manual installation.",
         ));
-        ui.label(t("La vérification consulte flux.estrasse.fr pour l’application d’origine. Ce port Rust se met à jour manuellement.",
-                   "This checks flux.estrasse.fr for releases of the original app. Update the Rust preview manually."));
         if self.pending.is_some() {
             ui.horizontal(|ui| {
                 ui.spinner();
@@ -93,22 +99,19 @@ impl Versions {
         match &self.result {
             Some(Ok(id)) => {
                 let [a, b, c, build] = id;
-                let label = if *id > BASE {
+                let label = if *id > current() {
                     t(
-                        "Nouvelle version de l’application d’origine",
-                        "New release of the original app",
+                        "Nouvelle version de Dock IPTV Rust",
+                        "New Dock IPTV Rust release",
                     )
                 } else {
-                    t(
-                        "Aucune version plus récente que la référence",
-                        "No release newer than the reference",
-                    )
+                    t("Dock IPTV Rust est à jour", "Dock IPTV Rust is up to date")
                 };
                 ui.label(format!("{label} · {a}.{b}.{c} ({build})"));
-                if *id > BASE {
+                if *id > current() {
                     ui.hyperlink_to(
                         t("Voir les applications publiées", "View published apps"),
-                        "https://flux.estrasse.fr/applications.html",
+                        "https://flux.estrasse.fr/",
                     );
                 }
             }

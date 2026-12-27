@@ -168,7 +168,7 @@ impl App {
         let alternatives = crate::epg::alternatives(
             &source,
             &channel,
-            &self.root().catalog.items,
+            &self.root().guide_stations,
             &self.house.current,
             &self.scope,
         );

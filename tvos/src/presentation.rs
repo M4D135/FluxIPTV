@@ -200,17 +200,17 @@ impl Tv {
             positioned_gradient(
                 c,
                 bounds,
-                &[(0, 0.54), (0, 0.), (0, 0.), (0, 0.12)],
+                &[(0, 0.59), (0, 0.), (0, 0.), (0, 0.125)],
                 &[0., 0.19, 0.5, 1.],
                 false,
             );
         } else if self.desk.screen == Panel::Settings {
             let dim = is_hd() || unsafe { UIAccessibilityIsReduceTransparencyEnabled() };
             // Slow Apple TVs dim the room instead of running the blur.
-            panel(c, bounds, 0, if dim { 0.66 } else { 0.188 }, 0.);
+            panel(c, bounds, 0, if dim { 0.66 } else { 0.163 }, 0.);
             gradient(c, bounds, &[(0, 0.), (0, 0.), (0, 0.08)], false);
         } else if self.desk.screen == Panel::Browse {
-            gradient(c, bounds, &[(0, 0.02), (0, 0.02), (0, 0.16)], false);
+            gradient(c, bounds, &[(0, 0.), (0, 0.02), (0, 0.17)], false);
         } else if !matches!(self.desk.screen, Panel::Detail | Panel::Episodes) {
             panel(
                 c,

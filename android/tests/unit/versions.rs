@@ -136,3 +136,49 @@ fn version_dialog_taps_detect_the_correct_page_and_reject_margins() {
         }
     }
 }
+
+#[test]
+fn confirmation_survives_reordering_but_rejects_stale_profiles_sources_and_movies() {
+    let b = movies();
+    let mut m = Member::new("Maison", false);
+    let req = Request::new(&b, "source", Some(&b.catalog.items[1]));
+    let reset = Request::new(&b, "source", None);
+    let mut catalog = b.catalog;
+    catalog.items.swap(1, 2);
+    let mut b = Browser::new(catalog, false);
+    assert!(!req.clone().apply(&b, &mut m, "other"));
+    m.hidden.insert("movie:1".into());
+    assert!(!req.clone().apply(&b, &mut m, "source"));
+    m.hidden.clear();
+    assert!(req.apply(&b, &mut m, "source"));
+    assert_eq!(b.effective(&m, "source").unwrap().id, "movie:1");
+    b.selected = 4;
+    assert!(!reset.clone().apply(&b, &mut m, "source"));
+    assert!(m.versions.contains("movie:1"));
+    b.selected = 0;
+    assert!(reset.apply(&b, &mut m, "source"));
+    assert!(m.versions.is_empty());
+}
+
+#[test]
+fn recovery_skips_the_failed_address_and_duplicates_without_leaking_links() {
+    let mut b = movies();
+    b.catalog.items[1].url = b.catalog.items[0].url.clone();
+    b.catalog.items[3].url = b.catalog.items[2].url.clone();
+    let m = Member::new("Maison", false);
+    let mut r = Recovery::default();
+    let play = Play::new(b.catalog.items[0].clone(), 0, Instant::now());
+    r.fail(&play, "source");
+    let offers = r.choices(&b, &m, "source");
+    assert_eq!(offers.len(), 1);
+    assert_eq!(offers[0].item.id, "movie:2");
+    assert!(!offers[0].label(2).contains("hidden"));
+    for (x, y, w, h) in [
+        (f32::NAN, 0.6, 1280., 720.),
+        (0.5, f32::NAN, 1280., 720.),
+        (0.5, 0.6, 0., 720.),
+        (0.5, 0.6, 1280., f32::INFINITY),
+    ] {
+        assert_eq!(touch(3, 0, x, y, (w, h)), None);
+    }
+}

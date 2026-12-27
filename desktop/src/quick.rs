@@ -721,16 +721,19 @@ impl desk::Desk {
             tile
         };
         e.paint(&mut self.art, p, tile, false, theme);
-        let mut job = egui::text::LayoutJob::simple_singleline(
-            e.title.clone(),
-            chrome::bold(text_size),
-            Color::WHITE.gamma_multiply(0.88),
+        type_line::Line {
+            size: text_size,
+            weight: 0.3,
+            tracking: 0.,
+        }
+        .paint(
+            p,
+            label,
+            egui::Align2::CENTER_CENTER,
+            &e.title,
+            Color::from_white_alpha(224),
+            label_width,
         );
-        job.wrap.max_width = label_width;
-        job.wrap.max_rows = 1;
-        job.wrap.break_anywhere = true;
-        let g = p.layout_job(job);
-        p.galley(label - g.size() * 0.5, g, Color::WHITE);
     }
 }
 #[cfg(test)]

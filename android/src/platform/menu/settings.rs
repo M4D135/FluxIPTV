@@ -1,4 +1,5 @@
 use super::*;
+use crate::house::choices::Direction;
 #[derive(Clone, Copy)]
 pub(in crate::platform) enum Preference {
     Decoder,
@@ -63,13 +64,39 @@ fn on(b: bool) -> &'static str {
         "Désactivé"
     }
 }
-fn next<T: Copy + PartialEq>(s: T, choices: &[T]) -> T {
-    choices
-        .iter()
-        .position(|v| *v == s)
-        .and_then(|i| choices.get(i + 1))
-        .copied()
-        .unwrap_or(choices[0])
+impl Preference {
+    pub(super) fn horizontal(self) -> bool {
+        use Preference::*;
+        matches!(
+            self,
+            Decoder
+                | Cache
+                | StartPlaying
+                | LiveBuffer
+                | Muted
+                | Horizontal
+                | PreviewInterval
+                | Skip
+                | Sleep
+                | Speed
+                | Language
+                | Timeout
+                | Quality
+                | RemoteProfile
+                | Red
+                | DockTop
+                | DockLook
+                | DockRecent
+                | Color
+                | Magnify
+                | Size
+                | Time
+                | Audio
+                | Subtitle
+                | SubtitleMode
+                | Zoom
+        )
+    }
 }
 fn language(s: &str) -> &str {
     match s {
@@ -536,12 +563,34 @@ impl App {
         env: &mut JNIEnv,
         k: Preference,
     ) -> Result<()> {
+        self.adjust_preference(env, k, Direction::Next)
+    }
+    pub(super) fn adjust_preference(
+        &mut self,
+        env: &mut JNIEnv,
+        k: Preference,
+        direction: Direction,
+    ) -> Result<()> {
         use Preference::*;
         let p = &mut self.house.current;
         let s = &mut p.settings;
-        let languages = ["auto", "fr", "en", "de", "es", "it", "pt", "ar", "nl", "tr"];
+        use crate::house::choices::{CACHE, LANGUAGES};
         match k {
-            Decoder => s.engine = s.engine.next(),
+            Decoder => {
+                s.engine = if direction == Direction::Next {
+                    s.engine.next()
+                } else {
+                    direction.pick(
+                        s.engine,
+                        &[
+                            Engine::Auto,
+                            Engine::Hardware,
+                            Engine::Software,
+                            Engine::Android,
+                        ],
+                    )
+                }
+            }
             Relay => {
                 s.relay = !s.relay;
                 self.note = if s.relay {
@@ -550,7 +599,7 @@ impl App {
                     "Lecture directe.".into()
                 };
             }
-            Cache => s.cache = next(s.cache, &[500, 1000, 1500, 2500, 4000, 8000]),
+            Cache => s.cache = direction.pick(s.cache, &CACHE),
             Autoplay => s.autoplay = !s.autoplay,
             OfferResume => s.offer_resume = !s.offer_resume,
             StartPlaying => s.start_playing = !s.start_playing,
@@ -558,17 +607,17 @@ impl App {
             Muted => s.muted = !s.muted,
             Sync => s.auto_sync = !s.auto_sync,
             Boost => p.library.enhance = !p.library.enhance,
-            Skip => s.skip = next(s.skip, &[5, 10, 15, 30, 60, 120]),
+            Skip => s.skip = direction.pick(s.skip, &[5, 10, 15, 30, 60, 120]),
             Diagnose => s.diagnose = !s.diagnose,
             Sleep => {
-                s.sleep = next(s.sleep, &[0, 15, 30, 45, 60, 90, 120]);
+                s.sleep = direction.pick(s.sleep, &[0, 15, 30, 45, 60, 90, 120]);
                 self.update_sleep();
             }
             Volume(d) => {
                 s.muted = false;
                 p.library.volume = p.library.volume.saturating_add_signed(d * 5).min(200);
             }
-            Speed => s.speed = next(s.speed, &[50, 75, 90, 100, 110, 125, 150, 175, 200]),
+            Speed => s.speed = direction.pick(s.speed, &[50, 75, 90, 100, 110, 125, 150, 175, 200]),
             AudioDelay(d) => {
                 p.library.delay_ms = (p.library.delay_ms + d * 50).clamp(-10000, 10000)
             }
@@ -576,14 +625,20 @@ impl App {
                 s.subtitle_delay = (s.subtitle_delay + d * 100).clamp(-60000, 60000)
             }
             Language => {
-                s.language = next(s.language, &[0, 1, 2]);
+                s.language = direction.pick(s.language, &[0, 1, 2]);
                 self.clear_guide();
             }
-            Timeout => s.timeout = next(s.timeout, &crate::quality::TIMEOUTS),
-            Quality => s.preset(next(s.quality, &[3, 2, 1, 0])),
+            Timeout => s.timeout = direction.pick(s.timeout, &crate::quality::TIMEOUTS),
+            Quality => s.preset(direction.pick(s.quality, &[3, 2, 1, 0])),
             Glass => s.toggle_glass(),
             Horizontal => s.horizontal = !s.horizontal,
-            RemoteProfile => s.remote.cycle(),
+            RemoteProfile => {
+                if direction == Direction::Next {
+                    s.remote.cycle();
+                } else {
+                    s.remote.profile = direction.pick(s.remote.profile, &[0, 1, 2, 3, 4]);
+                }
+            }
             Bind(i) => {
                 self.bind_key = Some(i);
                 self.note = format!(
@@ -593,21 +648,13 @@ impl App {
                 return Ok(());
             }
             ResetKeys => s.remote.reset(),
-            Red => s.red = (s.red + 1) % 4,
+            Red => s.red = direction.pick(s.red, &[0, 1, 2, 3]),
             Visuals => s.visuals = !s.visuals,
             DockVisible => s.dock_visible = !s.dock_visible,
-            DockTop => match s.dock_side {
-                1 => s.dock_side = 2,
-                2 => s.dock_side = 0,
-                _ if s.dock_top => {
-                    s.dock_top = false;
-                    s.dock_side = 1
-                }
-                _ => s.dock_top = true,
-            },
-            DockLook => s.dock_look = next(s.dock_look, &[1, 0, 2]),
+            DockTop => s.move_position(direction),
+            DockLook => s.dock_look = direction.pick(s.dock_look, &[1, 0, 2]),
             DockResume => s.dock_resume = !s.dock_resume,
-            DockRecent => s.dock_recent = next(s.dock_recent, &[0, 3, 5, 8, 12]),
+            DockRecent => s.dock_recent = direction.pick(s.dock_recent, &[0, 3, 5, 8, 12]),
             DockReset => {
                 s.dock_visible = false;
                 s.dock_top = false;
@@ -624,22 +671,24 @@ impl App {
             }
             Trailers => s.trailers = !s.trailers,
             FilmFacts => s.film_facts = !s.film_facts,
-            Color => s.selection = (s.selection + 1) % 8,
+            Color => s.selection = direction.pick(s.selection, &[0, 1, 2, 3, 4, 5, 6, 7]),
 
-            Magnify => s.magnify = (s.magnify + 1) % 5,
-            Size => s.size = next(s.size, &[100, 110, 120, 130, 140, 150, 160]),
+            Magnify => s.magnify = direction.pick(s.magnify, &[0, 1, 2, 3, 4]),
+            Size => s.size = direction.pick(s.size, &[100, 110, 120, 130, 140, 150, 160]),
             Contrast => s.contrast = !s.contrast,
             Motion => s.toggle_motion(),
             Private => s.private = !s.private,
             Spoilers => s.spoilers = !s.spoilers,
-            Time => s.minutes = next(s.minutes, &[0, 15, 30, 45, 60, 90, 120, 180]),
-            Audio => s.audio = next(s.audio.as_str(), &languages).into(),
-            Subtitle => s.sub = next(s.sub.as_str(), &languages).into(),
+            Time => s.minutes = direction.pick(s.minutes, &[0, 15, 30, 45, 60, 90, 120, 180]),
+            Audio => s.audio = direction.pick(s.audio.as_str(), &LANGUAGES).into(),
+            Subtitle => s.sub = direction.pick(s.sub.as_str(), &LANGUAGES).into(),
             SubtitleMode => {
-                s.sub_mode = next(s.sub_mode.as_str(), &["auto", "off", "forced", "always"]).into()
+                s.sub_mode = direction
+                    .pick(s.sub_mode.as_str(), &["auto", "off", "forced", "always"])
+                    .into()
             }
             PreviewToggle => s.enable_preview(s.preview_delay == 0),
-            PreviewInterval => s.cycle_interval(),
+            PreviewInterval => s.move_interval(direction),
             PreviewDelay => match s.preview_delay {
                 0 => {
                     s.preview_interval = 1;
@@ -649,7 +698,7 @@ impl App {
                 _ => s.cycle_interval(),
             },
             Spdif => s.spdif = !s.spdif,
-            Zoom => s.zoom = (s.zoom + 1) % 4,
+            Zoom => s.zoom = direction.pick(s.zoom, &[0, 1, 2, 3]),
             Reset => {
                 vlc::safe(&self.dir);
                 s.engine = Engine::Auto;

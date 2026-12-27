@@ -6,6 +6,24 @@ use personal::{Home, Person, Shelf};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::LazyLock;
 
+// Start the magnifier on the resting plate. Only an already active
+// pointer may travel into the room occupied by the enlarged icons.
+fn pointer_zone(mut plate: Rect, edge: usize, growth: f32) -> Rect {
+    if edge != 2 {
+        plate.min.x -= growth;
+    }
+    if edge != 3 {
+        plate.max.x += growth;
+    }
+    if edge != 1 {
+        plate.min.y -= growth;
+    }
+    if edge != 0 {
+        plate.max.y += growth;
+    }
+    plate
+}
+
 fn magnification(hero: bool, zoom: usize) -> f32 {
     1. + if hero { 0.36 } else { 0.42 } * [0., 1., 1.55, 2.1, 2.7][zoom.min(4)]
 }
@@ -171,6 +189,7 @@ pub struct Desk {
     pub zone: usize,
     pub category: usize,
     pub last_pointer: Option<egui::Pos2>,
+    pub hovered_dock: Option<(usize, usize)>,
     pub lens_preview: Option<f32>,
     pub person: Person,
     pub art: Art,
@@ -960,6 +979,7 @@ impl Dock {
         let active = self.desk.space;
         let edge = if active == 0 { 0 } else { self.desk.home.edge };
         if active != 0 && self.desk.home.hide_bar {
+            self.desk.hovered_dock = None;
             return;
         }
         let vertical = edge >= 2;
@@ -1039,6 +1059,10 @@ impl Dock {
         };
         let frame = egui::Frame::NONE;
         let mut go = None;
+        let b = baseline + if vertical { 0. } else { drop };
+        let plate =
+            Rect::from_two_pos(at(-pad, b - size / 2.), at(m.length() + pad, b + size / 2.));
+        let extended = pointer_zone(plate, edge, if hero { 62. * k } else { 40. * k });
         let mut show = |ui: &mut Ui| {
             let previous = self.desk.last_pointer;
             self.desk.last_pointer = ui.input(|i| i.pointer.hover_pos());
@@ -1047,12 +1071,24 @@ impl Dock {
                 .desk
                 .last_pointer
                 .filter(|_| self.desk.preview_path.is_none() && (!self.desk.keys || moved))
-                .and_then(|pt| {
+                .filter(|pt| {
+                    let inside = self.desk.hovered_dock == Some((active, edge));
+                    if inside {
+                        extended.contains(*pt)
+                    } else {
+                        plate.contains(*pt)
+                    }
+                })
+                .map(|pt| {
                     let d = pt - at(0., baseline);
-                    let (along, across) = if vertical { (d.y, d.x) } else { (d.x, d.y) };
-                    (across.abs() <= size * 0.55 && (0.0..=m.length()).contains(&along))
-                        .then_some(along)
+                    if vertical {
+                        d.y
+                    } else {
+                        d.x
+                    }
                 });
+            self.desk.hovered_dock = pointer.map(|_| (active, edge));
+            ui.set_clip_rect(ui.clip_rect().union(extended).intersect(screen));
             let hovered = pointer.and_then(|v| m.index(v));
             let anchor = self
                 .desk
@@ -1070,18 +1106,17 @@ impl Dock {
             );
             let mut painter = ui.painter().clone();
             painter.set_clip_rect(screen);
-            if theme != 0 {
-                let b = baseline + if vertical { 0. } else { drop };
+            if theme != 4 {
                 let region = Rect::from_two_pos(
                     at(layout.leading - pad, b - size / 2.),
                     at(m.length() + layout.trailing + pad, b + size / 2.),
                 );
-                self.desk.art.dock_plate(
-                    &painter,
-                    region,
-                    if hero { 46. * k } else { 28. * k },
-                    theme,
-                );
+                let radius = if hero { 46. * k } else { 28. * k };
+                if matches!(theme, 0 | 1) {
+                    liquid::Glass::plate(self.liquid.as_ref(), &painter, region, radius);
+                } else {
+                    self.desk.art.dock_plate(&painter, region, radius, theme);
+                }
             }
             for &i in &breaks {
                 let middle =
@@ -1144,6 +1179,13 @@ impl Dock {
                         Sense::click_and_drag(),
                     )
                     .on_hover_cursor(egui::CursorIcon::PointingHand);
+                resp.widget_info(|| {
+                    egui::WidgetInfo::labeled(
+                        egui::WidgetType::Button,
+                        true,
+                        self.desk.t(NAMES[dest]),
+                    )
+                });
                 if resp.clicked() {
                     go = Some(dest);
                 }
@@ -1260,16 +1302,32 @@ impl Dock {
                     }
                 }
 
-                painter.text(
+                let name = self.desk.t(if dest == 1 { "TV" } else { NAMES[dest] });
+                let width = if vertical {
+                    74. * k * scale
+                } else {
+                    cell * scale
+                };
+                let natural = painter
+                    .layout_no_wrap(name.into(), chrome::bold(text_size), Color::WHITE)
+                    .size()
+                    .x;
+                type_line::Line {
+                    size: text_size * (width / natural.max(1.)).clamp(0.8, 1.),
+                    weight: 0.3,
+                    tracking: 0.,
+                }
+                .paint(
+                    &painter,
                     label,
                     Align2::CENTER_CENTER,
-                    self.desk.t(if dest == 1 { "TV" } else { NAMES[dest] }),
-                    chrome::bold(text_size),
-                    if active == dest {
+                    name,
+                    if active == dest && theme != 1 {
                         color
                     } else {
-                        Color::WHITE.gamma_multiply(0.88)
+                        Color::from_white_alpha(224)
                     },
+                    width,
                 );
                 if active == dest {
                     let distance = 5. * k * scale;
@@ -1486,6 +1544,7 @@ pub(super) fn translated(english: bool, s: &str) -> &str {
     EN.get(s).map_or_else(
         || match s {
             "Télévision" => "Live TV",
+            "Sources et profils" => "Sources and profiles",
             "À reprendre" => "Continue watching",
             "Historique" => "History",
             "Guide TV" => "TV guide",

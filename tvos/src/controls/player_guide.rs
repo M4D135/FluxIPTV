@@ -79,7 +79,11 @@ impl Tv {
         if matches!(self.cinema.controls.mode, 6 | 8) {
             self.prefetch_player_schedule();
             self.draw_controls();
-        } else if id == self.selection && !self.cinema.list && self.cinema.visible_until > now() {
+        } else if self.cinema.controls.mode == 0
+            && id == self.selection
+            && !self.cinema.list
+            && self.cinema.visible_until > now()
+        {
             self.banner(false);
         }
     }

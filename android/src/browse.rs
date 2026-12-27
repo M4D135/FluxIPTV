@@ -108,6 +108,7 @@ pub struct Browser {
     pub toolbar: Option<crate::multiple::Tool>,
     pub batch: crate::multiple::Batch,
     pub versions: dock_core::versions::Versions,
+    pub guide_stations: Vec<Item>,
     pub matches: Vec<usize>,
     pub selected: usize,
     pub filter: usize,
@@ -137,6 +138,11 @@ impl Browser {
     pub fn new(catalog: Catalog, episodes: bool) -> Self {
         let matches = (0..catalog.items.len()).collect();
         Self {
+            guide_stations: if episodes {
+                Vec::new()
+            } else {
+                crate::epg::station_index(&catalog.items)
+            },
             versions: if episodes {
                 Default::default()
             } else {

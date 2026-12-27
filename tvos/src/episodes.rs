@@ -191,14 +191,14 @@ impl Tv {
             x = next;
         }
         self.glyph(
-            rect(42., 278., 64., 64.),
+            rect(44., 279., 64., 64.),
             50,
             "Regarder l’épisode",
             "play.fill",
         );
         lines(
             c,
-            rect(119., 277., 103., 64.),
+            rect(120., 278., 103., 64.),
             &format!("S{season} · E{number}"),
             19.,
             0.31,
@@ -227,7 +227,7 @@ impl Tv {
         .into_iter()
         .enumerate()
         {
-            self.glyph(rect(215. + i as f64 * 60., 278., 48., 64.), tag, name, sys);
+            self.glyph(rect(214. + i as f64 * 60., 279., 48., 64.), tag, name, sys);
         }
         let resume = self.library.data.resume(&item_key(&self.source_id, &item));
         if resume > 0 {
@@ -261,7 +261,7 @@ impl Tv {
                 rect(42., 360., 1080., 32.),
                 &format!("{}  ·  ÉPISODE {number}", name.to_uppercase()),
                 18.,
-                0.45,
+                0.36,
                 0xd1d2d7,
                 1,
             ),
@@ -368,7 +368,7 @@ impl Tv {
                 rect(leading, 0., w - leading - 20. - badge, 46.),
                 &title,
                 24.,
-                if active { 0.30 } else { 0.23 },
+                if active { 0.3 } else { 0.18 },
                 INK,
                 1,
             );

@@ -166,7 +166,7 @@ impl App {
             &nav,
             "small",
             "version",
-            concat!("Dock IPTV ", env!("CARGO_PKG_VERSION"), " (15)"),
+            &format!("Dock IPTV {}", release::label()),
         );
         let (name, _, subtitle) = tabs[self.settings_tab];
         let header = styled(&root, "header", "settings-heading", "");
@@ -758,11 +758,7 @@ impl App {
                     attr(
                         &state,
                         "title",
-                        &format!(
-                            "{} · {}",
-                            tr("Version Web de référence"),
-                            release::REFERENCE
-                        ),
+                        &format!("{} · {}", tr("Version Web"), release::label()),
                     );
                     if let Some(reason) = self.restore_problem {
                         info(
