@@ -177,6 +177,30 @@ pub enum Screen<'a> {
     Typing(&'a str, &'a str, &'a Entry),
     Loading(&'a str),
 }
+/// Native focus outlives a WebView document. With reduced motion, keep
+/// the label for the same 2.5 seconds even when artwork finishes loading.
+#[derive(Default)]
+pub struct KeyHint {
+    focused: Option<usize>,
+    pub next: Option<std::time::Instant>,
+}
+impl KeyHint {
+    fn show(&mut self, focused: Option<usize>, now: std::time::Instant) -> &'static str {
+        if self.focused != focused {
+            self.focused = focused;
+            self.next = focused.map(|_| now + std::time::Duration::from_millis(2500));
+        }
+        if self.next.is_some_and(|due| now >= due) {
+            self.next = None;
+        }
+        match (focused, self.next) {
+            (Some(_), Some(_)) => "key-visible",
+            (Some(_), None) => "key-expired",
+            _ => "",
+        }
+    }
+}
+
 /// Invalidate on a profile write or list refresh. Moving the focus by one
 /// cell must not revisit hundreds of thousands of programme records.
 pub struct Sidebar {
@@ -536,9 +560,19 @@ impl UI<'_> {
         header
     }
     fn catalog(&self) -> String {
+        self.catalog_page(None)
+    }
+    fn catalog_page(&self, live: Option<&crate::epg::grid::Grid>) -> String {
         let b = self.browser;
         let p = self.member;
-        let idx = if self.folder.is_some() { 4 } else { room(b) };
+        let idx = if live.is_some() {
+            0
+        } else if self.folder.is_some() {
+            4
+        } else {
+            room(b)
+        };
+        let matches = live.map_or(b.matches.len(), |g| g.channels.len());
         let (_, side, title, _, _) = ROOMS[idx];
         let title = self
             .folder
@@ -568,8 +602,8 @@ impl UI<'_> {
             self.group.to_owned(),
             self.folder.map(str::to_owned),
             idx,
-            b.filter,
-            b.matches.len(),
+            if live.is_some() { 1 } else { b.filter },
+            matches,
             p.child,
         );
         let mut slot = b.sidebar.borrow_mut();
@@ -577,7 +611,7 @@ impl UI<'_> {
             out.push_str(&side.html);
         } else {
             let at = out.len();
-            let all = match b.filter {
+            let all = match if live.is_some() { 1 } else { b.filter } {
                 1 => "Toutes les chaînes",
                 2 => "Tous les films",
                 3 => "Toutes les séries",
@@ -664,7 +698,7 @@ impl UI<'_> {
             2 => "séries",
             _ => "titres",
         };
-        let count = self.t(if b.matches.len() == 1 {
+        let count = self.t(if matches == 1 {
             count.strip_suffix('s').unwrap_or(count)
         } else {
             count
@@ -683,7 +717,7 @@ impl UI<'_> {
         let summary = if b.batch.active {
             format!("{} {}", b.batch.selected.len(), self.t("sélectionnés"))
         } else {
-            format!("{} {count}{source}", b.matches.len())
+            format!("{matches} {count}{source}")
         };
         let _=write!(out,"</aside><section class='catalog-content'><div class='catalog-top'><div class='title-block'><h1>{title}</h1><small>{summary}</small></div>");
         for tool in Tool::all(p.child, idx == 0) {
@@ -734,7 +768,10 @@ impl UI<'_> {
                 ""
             }
         );
-        if let Some(it) = b.current() {
+        if let Some(it) = b
+            .current()
+            .filter(|it| live.is_none() || it.kind == Kind::Live && p.visible(it, self.scope))
+        {
             let syn = if p.settings.spoilers && !p.completed(&it.id) {
                 String::new()
             } else {
@@ -754,6 +791,16 @@ impl UI<'_> {
                     let mut tags = vec![];
                     if let Some(y) = it.year {
                         tags.push(y.to_string())
+                    }
+                    if let Some(genre) = it.genre.as_deref() {
+                        tags.extend(
+                            genre
+                                .split([',', '·'])
+                                .map(str::trim)
+                                .filter(|s| !s.is_empty())
+                                .take(3)
+                                .map(escape),
+                        );
                     }
                     if let Some(score) = it.rating_milli {
                         tags.push(format!("★ {:.1}/10", score as f32 / 1000.))
@@ -775,9 +822,17 @@ impl UI<'_> {
         let _=write!(out,"</div><div class='grid-stage glass'><div class='media-grid {} continuous-grid' data-catalog-lanes='{cols}'>",if channels{"channels"}else{"posters"});
         let grid = crate::browse_grid::Grid::new(b, p.settings.horizontal);
         let page = grid.count();
-        let first = b.selected / page * page;
-        for (n, &i) in b.matches.iter().enumerate().skip(first).take(page) {
-            let it = &b.catalog.items[i];
+        let first = live.map_or_else(|| b.selected / page * page, |g| g.first());
+        let end = live.map_or_else(|| (first + page).min(matches), |g| g.last());
+        for pos in first..end {
+            let n = live.map_or(pos, |g| g.channels[pos]);
+            let Some(&i) = b.matches.get(n) else { continue };
+            let Some(it) = b.catalog.items.get(i) else {
+                continue;
+            };
+            if live.is_some() && (it.kind != Kind::Live || !p.visible(it, self.scope)) {
+                continue;
+            }
             let star = if p.library.favorites.contains(&it.id) {
                 "is-favorite"
             } else {
@@ -801,14 +856,19 @@ impl UI<'_> {
             } else {
                 String::new()
             };
-            let cell = grid.cell(n);
+            let cell = grid.cell(pos - first);
             let col = cell % cols;
             let row = cell / cols;
             // The original continuous-grid layout measures clientWidth/Height
             // in whole CSS pixels, then positions each cell without rounding
             // the stride. Older WebViews use the percentage fallback.
             let (width, step, top, height) = if !channels {
-                (13.94084, 14.34321, 3.2155 + 48.39229 * row as f64, 45.17679)
+                (
+                    13.94084,
+                    14.34321,
+                    3.21549 + 48.39229 * row as f64,
+                    45.17679,
+                )
             } else if idx == 0 {
                 (19.62345, 20.09414, 1.2891 + 24.6777 * row as f64, 23.3886)
             } else {
@@ -904,7 +964,7 @@ impl UI<'_> {
             _ => "État du lecteur, sans adresse ni mot de passe.",
         };
         let line = self.t(line);
-        let _=write!(panel,"<small class='version'>Dock IPTV 0.2.11 (14)</small></aside><section class='settings-panel glass'><header class='settings-heading'><h1>{}</h1><p>{line}</p></header>",escape(self.t(section)));
+        let _=write!(panel,"<small class='version'>Dock IPTV 0.2.12 (15)</small></aside><section class='settings-panel glass'><header class='settings-heading'><h1>{}</h1><p>{line}</p></header>",escape(self.t(section)));
         let mut cards = String::new();
         if preferences::cards(&mut cards, section, &self.member.settings, focused) {
             if crate::locale::english(self.member.settings.language) {
@@ -935,14 +995,33 @@ impl UI<'_> {
     }
     #[cfg(test)]
     pub fn render(&self, screen: Screen) -> String {
-        self.document(screen, &mut studio::Slides::default())
+        self.document(
+            screen,
+            &mut studio::Slides::default(),
+            &mut KeyHint::default(),
+        )
     }
-    pub fn document(&self, screen: Screen, slides: &mut studio::Slides) -> String {
+    pub fn document(
+        &self,
+        screen: Screen,
+        slides: &mut studio::Slides,
+        key_hint: &mut KeyHint,
+    ) -> String {
         let studio = match &screen {
             Screen::Studio(value) => Some(*value),
             _ => None,
         };
         let s = &self.member.settings;
+        let key = match &screen {
+            Screen::Welcome(None) if s.no_motion => Some(0),
+            Screen::Details(_, _, rows, selected, _, _)
+                if s.no_motion && *selected < rows.len() =>
+            {
+                Some(*selected + 1)
+            }
+            _ => None,
+        };
+        let hint = key_hint.show(key, std::time::Instant::now());
         let english = crate::locale::english(s.language);
         let locale = if english { "en" } else { "fr" };
         let translatable = matches!(
@@ -1077,7 +1156,7 @@ impl UI<'_> {
         } else {
             ""
         };
-        format!("<!doctype html><html lang='{locale}'{studio_class}><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'><meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; style-src file: 'unsafe-inline'; img-src file: data:; form-action 'none'\"><link rel='stylesheet' href='style.css'><style>{}</style></head><body data-quality='{quality}' data-motion='{motion}' data-glass='{glass}' data-theme='{theme}' data-selection='{selection}' data-dock='{visible}' data-dock-position='{position}' data-magnify='{magnify}' data-focus-look='{look}' data-space='{room}' class='android-tv tv-remote {home} {pack} {high} {overlay}' style='{style}'><div id='wall' aria-hidden='true'>{wall}</div><div id='shade' aria-hidden='true'></div><main id='main'>{content}</main>{dock}{dialog}{note}</body></html>",include_str!("tv.css"))
+        format!("<!doctype html><html lang='{locale}'{studio_class}><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'><meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; style-src file: 'unsafe-inline'; img-src file: data:; form-action 'none'\"><link rel='stylesheet' href='style.css'><style>{}</style></head><body data-quality='{quality}' data-motion='{motion}' data-glass='{glass}' data-theme='{theme}' data-selection='{selection}' data-dock='{visible}' data-dock-position='{position}' data-magnify='{magnify}' data-focus-look='{look}' data-space='{room}' class='android-tv tv-remote {home} {pack} {high} {overlay} {hint}' style='{style}'><div id='wall' aria-hidden='true'>{wall}</div><div id='shade' aria-hidden='true'></div><main id='main'>{content}</main>{dock}{dialog}{note}</body></html>",include_str!("tv.css"))
     }
 }
 fn escape_url(s: &str) -> &str {
@@ -1182,7 +1261,7 @@ fn settings(title: &str, subtitle: &str, rows: &[&str], selected: usize, hint: &
             escape(row)
         );
     }
-    let _=write!(panel,"<small class='version'>Dock IPTV Rust 0.2.11</small></aside><section class='tv-choices glass'><h1>{}</h1><p class='eyebrow'>{}</p>{}<small>{}</small></section></section>",escape(title),escape(subtitle),buttons(rows,selected),escape(hint));
+    let _=write!(panel,"<small class='version'>Dock IPTV Rust 0.2.12</small></aside><section class='tv-choices glass'><h1>{}</h1><p class='eyebrow'>{}</p>{}<small>{}</small></section></section>",escape(title),escape(subtitle),buttons(rows,selected),escape(hint));
     panel
 }
 #[cfg(test)]
@@ -1276,7 +1355,7 @@ impl UI<'_> {
         } else {
             format!("Reprendre à {}", clock(at.min(i32::MAX as u64) as i32))
         };
-        let _=write!(panel,"</div><small>↑ ↓ Épisodes　 ← → Saisons</small></section><aside class='series-preview'><div class='series-still'>{still}<span class='badge'>{badge}</span></div><h2>{}</h2><div class='tags'>{duration}<span class='badge'>{}</span></div><div class='inline'><button class='sign-key accent'>{}</button> OK　{label} <button class='sign-key'>{}</button></div><small>OK maintenu　Options</small><p>{}</p></aside></div>",self.title(it),escape(&series.group),icon("play"),icon("ellipsis"),if hidden{"Synopsis masqué".into()}else{escape(&it.description)});
+        let _=write!(panel,"</div><small>↑ ↓ Épisodes　 ← → Saisons</small></section><aside class='series-preview'><div class='series-still'>{still}<span class='badge'>{badge}</span></div><h2>{}</h2><div class='tags'>{duration}<span class='badge'>{}</span></div><div class='inline'><button class='sign-key accent'>{}</button> OK　{label} <button class='sign-key'>{}</button></div><small>OK maintenu　Options</small><p>{}</p></aside></div>",self.title(it),escape(&crate::film::detail_tags(series, None)),icon("play"),icon("ellipsis"),if hidden{"Synopsis masqué".into()}else{escape(&it.description)});
         panel
     }
 }

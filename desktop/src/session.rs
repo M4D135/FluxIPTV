@@ -1,3 +1,4 @@
+pub(crate) mod tracks;
 use crate::vlc::Player;
 use dock_core::{Item, Kind};
 use dock_playback::{Action, Library, Sample, Watch};
@@ -48,7 +49,7 @@ pub struct Session {
     volume: u32,
     pub recovery: crate::recovery::Recovery,
     pub error: bool,
-    pub tracks_applied: bool,
+    track_restore: tracks::Restore,
     last_frame: Instant,
 }
 impl Session {
@@ -118,7 +119,7 @@ impl Session {
             volume: lib.volume,
             recovery: Default::default(),
             error: false,
-            tracks_applied: false,
+            track_restore: Default::default(),
             last_frame: started,
         })
     }
@@ -148,7 +149,7 @@ impl Session {
                 self.opened = self.last_frame;
                 self.texture = None;
                 self.paused = false;
-                self.tracks_applied = false;
+                self.track_restore = Default::default();
                 self.settings_applied = false;
                 self.stats = (0, 0, 0);
                 self.watch = Watch::default();
@@ -199,7 +200,7 @@ impl Session {
         self.resume = self.retry_position();
         self.opened = Instant::now();
         self.settings_applied = false;
-        self.tracks_applied = false;
+        self.track_restore = Default::default();
         self.last_frame = Instant::now();
         self.stats = (0, 0, 0);
         self.detail = false;
@@ -417,51 +418,14 @@ pub fn verify(url: &str) -> Result<(), String> {
     Err("La mire ne reprend pas au repère de 64 secondes.".into())
 }
 
-pub fn playback_track(
+#[cfg(test)]
+fn playback_track(
     tracks: &[(i32, String, bool)],
     person: &crate::personal::Person,
     item: &str,
     sub: bool,
 ) -> Option<i32> {
-    let ids = person.tracks.get(item).copied().unwrap_or_default();
-    let (saved, lang) = if sub {
-        (ids.1, &person.sub)
-    } else {
-        (ids.0, &person.audio)
-    };
-    if saved.is_none() {
-        let choice = |key: &str| {
-            person
-                .imported_tracks
-                .get(key)?
-                .get(usize::from(sub))?
-                .as_ref()
-        };
-        let fallback = item
-            .split_once(":episode:")
-            .and_then(|(series, _)| choice(series));
-        if let Some(selected) = choice(item).or(fallback) {
-            if selected.off {
-                return preferred_track(tracks, None, "off");
-            }
-            if !selected.label.is_empty() {
-                let mut exact = tracks
-                    .iter()
-                    .filter(|(id, name, _)| *id >= 0 && name.trim() == selected.label);
-                if let Some((id, _, _)) = exact.next() {
-                    if exact.next().is_none() {
-                        return Some(*id);
-                    }
-                }
-            }
-            if !selected.language.is_empty() {
-                if let Some(id) = preferred_track(tracks, None, &selected.language) {
-                    return Some(id);
-                }
-            }
-        }
-    }
-    preferred_track(tracks, saved, lang)
+    tracks::resolve(tracks, person, item, sub, "", false)
 }
 
 pub fn preferred_track(

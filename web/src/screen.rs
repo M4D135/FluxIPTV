@@ -661,6 +661,7 @@ impl App {
         let it = &self.list.items[i];
         let fallback = MovieInfo {
             release_date: it.year.map(|v| v.to_string()).unwrap_or_default(),
+            genre: it.genre.as_deref().unwrap_or_default().into(),
             rating: it.rating_milli.map(|n| n as f32 / 1000.),
             ..Default::default()
         };
@@ -846,7 +847,9 @@ impl App {
         if !rows.contains(&n) || !self.visible(n) {
             return;
         }
-        let key = self.ids[rows[0]].clone();
+        let Some(key) = version_key(self.alias(), &self.list.items[i]) else {
+            return;
+        };
         self.family
             .options()
             .versions

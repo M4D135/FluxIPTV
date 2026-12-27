@@ -152,14 +152,22 @@ impl Tv {
         if hud.mode == 3 {
             return self.draw_playback_settings();
         }
-        gradient(
-            panel(c, rect(0., 0., 1920., 260.), 0, 0., 0.),
-            rect(0., 0., 1920., 260.),
-            &[(0, 0.70), (0, 0.)],
-            false,
-        );
+        // PlayerChrome.swift. Both fades belong to the controls overlay,
+        // never the decoded picture. Leave the middle of the frame untouched.
+        for (start, height, stops) in [
+            (0., 0.26, [(0, 0.66), (0, 0.)]),
+            (0.58, 0.42, [(0, 0.), (0, 0.72)]),
+        ] {
+            let frame = rect(0., 1080. * start, 1920., 1080. * height);
+            gradient(
+                panel(c, frame, 0, 0., 0.),
+                rect(0., 0., frame.w, frame.h),
+                &stops,
+                false,
+            );
+        }
         if live {
-            let area = rect(149., 94., 72., 42.);
+            let area = rect(151., 94., 70., 42.);
             if item.url == "demo" {
                 demo::poster(c, &item, area)
             } else {
@@ -392,7 +400,7 @@ impl Tv {
                 39.,
                 !is_hd(),
             );
-            stroke(row, INK, 0.13, 1.5);
+            stroke(row, INK, 0.08, 1.);
             let order = bar.buttons();
             let skip = self.library.settings.skip;
             let back = format!("gobackward.{skip}");
@@ -405,7 +413,7 @@ impl Tv {
                 "captions.bubble",
                 "gearshape",
                 "list.bullet",
-                "calendar.day.timeline.left",
+                "list.and.film",
                 "backward.end.fill",
                 "forward.end.fill",
                 if skip <= 60 { &back } else { "gobackward" },
@@ -633,7 +641,11 @@ impl Tv {
                 let start = if n == hud.column {
                     hud.at.saturating_sub(6)
                 } else {
-                    0
+                    choices
+                        .iter()
+                        .position(|(_, sel)| *sel)
+                        .unwrap_or(0)
+                        .saturating_sub(6)
                 };
                 if choices.is_empty() {
                     label(
@@ -656,7 +668,7 @@ impl Tv {
                     if i == hud.at && n == hud.column {
                         stroke(b, col, 1., 4.)
                     }
-                    lines(
+                    literal_lines(
                         b,
                         rect(22., 0., 584., 68.),
                         &format!("{}  {name}", if *selected { "✓" } else { "   " }),
@@ -724,7 +736,7 @@ impl Tv {
                     4 => {
                         hud.mode = 2;
                         hud.column = 0;
-                        hud.at = 0
+                        hud.at = p.selected_track(0)
                     }
                     5 => hud.open_settings(),
                     7 if live => return self.open_player_guide(false),
@@ -772,7 +784,7 @@ impl Tv {
                     1 => hud.at = (hud.at + 1) % count,
                     2 | 3 => {
                         hud.column = 1 - hud.column;
-                        hud.at = 0
+                        hud.at = p.selected_track(hud.column)
                     }
                     4 => p.pick_track(hud.column, hud.at),
                     _ => {}

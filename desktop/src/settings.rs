@@ -45,6 +45,10 @@ fn reset_appearance(h: &mut personal::Home) {
     h.grid = true;
     h.display = 0;
     h.spacing = 0;
+    h.grouping = Default::default();
+    h.compact = false;
+    h.title_order = 0;
+    h.source_order = false;
     h.show_titles = false;
     h.horizontal = false;
     h.hide_artwork = false;
@@ -188,7 +192,7 @@ impl Dock {
                 };
                 let (r,_)=ui.allocate_exact_size(egui::vec2(ui.available_width().max(1.),120.*u),egui::Sense::hover());
                 let p=ui.painter();
-                chrome::gradient(p,r,Color::from_rgba_unmultiplied(134,117,166,23),Color::from_rgba_unmultiplied(105,96,132,8),true);
+                chrome::gradient(p,r,Color::from_rgb(134,117,166).gamma_multiply(0.14),Color::from_rgb(105,96,132).gamma_multiply(0.05),true);
                 p.line_segment([r.left_bottom(),r.right_bottom()],egui::Stroke::new(1.,Color::from_white_alpha(110)));
                 let glyph=egui::Rect::from_center_size(r.left_center()+egui::vec2(68.*u,7.*u),Vec2::splat(67.*u));
                 let tint=Color::from_rgb(198,180,255);p.rect(glyph,17.*u,tint.gamma_multiply(0.13),egui::Stroke::new(1.,tint.gamma_multiply(0.36)),egui::StrokeKind::Inside);
@@ -211,9 +215,9 @@ impl Dock {
                     ui.set_width(ui.available_width().max(120.));
                     if n==1&&!child{
                         ui.horizontal_top(|ui|{
-                            ui.add_space(32.*u);
+                            ui.add_space(34.*u);
                             ui.vertical(|ui|{
-                                ui.add_space(2.*u);
+                                ui.add_space(4.*u);
                                 ui.set_width((ui.available_width()-143.*u).max(280.*u));
                                 self.appearance(ui);
                             });
@@ -250,6 +254,7 @@ impl Dock {
                                 });
                                 ui.label(if home.english {"Applies to movie and series backgrounds."}else{"Pour le fond des films et des séries du catalogue."});
                                 persist |= ui.checkbox(&mut home.show_titles,desk::translated(home.english,"Titres sous les jaquettes")).changed();
+                                persist |= grouping::choices(ui,home,true,true);
                             }
                             8=>{
                                 ui.checkbox(&mut self.desk.home.remote,desk::translated(self.desk.home.english,"Télécommande à l’écran"));ui.heading(desk::translated(self.desk.home.english,"Retour"));
@@ -280,6 +285,12 @@ impl Dock {
                                     ui.add(egui::TextEdit::singleline(&mut self.desk.person.audio).hint_text("fr").char_limit(20));
                                     ui.add(egui::TextEdit::singleline(&mut self.desk.person.sub).hint_text("auto").char_limit(20));
                                 });
+                                let en=self.desk.home.english;
+                                let memory=&mut self.desk.person.track_memory;
+                                if !memory.empty() && ui.button(if en {"Forget remembered audio and subtitles"}else{"Oublier les choix audio et sous-titres mémorisés"}).clicked(){
+                                    *memory=Default::default();
+                                    persist=true;
+                                }
                             }
                             _=>{
                                 ui.label(format!("{} titres · {} chargements terminés",self.catalog.items.len(),self.year));

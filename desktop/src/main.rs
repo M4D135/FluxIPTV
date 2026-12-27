@@ -10,6 +10,7 @@ mod desk;
 mod epg;
 #[cfg(target_os = "macos")]
 mod external;
+mod grouping;
 mod history;
 mod home;
 mod live;
@@ -358,6 +359,10 @@ impl Dock {
                     d.desk.home.hide_bar = false;
                 }
                 match std::env::args().nth(4).as_deref() {
+                    Some("group-year") => d.desk.home.grouping = grouping::By::Year,
+                    Some("group-letter") => d.desk.home.grouping = grouping::By::Letter,
+                    Some("group-genre") => d.desk.home.grouping = grouping::By::Genre,
+                    Some("compact") => d.desk.home.compact = true,
                     Some("wide") => d.desk.home.display = 2,
                     Some("list") => d.desk.home.grid = false,
                     Some("large") => d.desk.home.display = 1,
@@ -806,7 +811,8 @@ impl Dock {
             .and_then(|n| self.desk.person.shelves.get(n));
         let history = history::History::from(&self.lib);
         let mut totals = std::collections::BTreeMap::new();
-        let mut groups = std::collections::BTreeMap::new();
+        let mut groups = grouping::Groups::default();
+        let by = self.desk.home.grouping.for_space(self.desk.space);
         self.results = self.catalog.search(&self.query, kind, None);
         self.desk.subset = [0; 3];
         self.results.retain(|&i| {
@@ -840,15 +846,17 @@ impl Dock {
             if !self.desk.locale.is_empty() && self.desk.locale != code {
                 return false;
             }
-            *groups.entry(it.group.as_str()).or_insert(0) += 1;
-            self.group.is_empty() || self.group == it.group
+            groups.include(by, it, &self.group)
         });
         self.desk.totals = totals.into_iter().collect();
-        self.desk.filtered_groups = groups
-            .into_iter()
-            .filter(|(g, _)| !g.is_empty())
-            .map(|(g, n)| (g.into(), n))
-            .collect();
+        self.desk.filtered_groups =
+            groups.finish(by, self.desk.home.source_order, self.desk.home.english);
+        self.desk.category = self
+            .desk
+            .filtered_groups
+            .iter()
+            .position(|r| r.key == self.group)
+            .map_or(0, |i| i + 1);
         if self.tab == 5 || self.desk.space == 9 || sh.is_some_and(|s| s.order == "recent") {
             self.results.sort_by_key(|&i| {
                 std::cmp::Reverse(history.order(&self.catalog.items[i].id, self.tab == 5))
@@ -880,25 +888,6 @@ impl Dock {
                     .copied()
                     .unwrap_or(usize::MAX)
             });
-        }
-        if self.desk.grouping > 0 {
-            self.results.sort_by_cached_key(|&i| {
-                let title = &self.catalog.items[i].title;
-                if self.desk.grouping == 1 {
-                    self.catalog.items[i]
-                        .year
-                        .or_else(|| dock_core::discovery::year(title))
-                        .map(|year| year.to_string())
-                        .unwrap_or_default()
-                } else {
-                    title
-                        .chars()
-                        .next()
-                        .unwrap_or(' ')
-                        .to_uppercase()
-                        .collect::<String>()
-                }
-            })
         }
         self.desk.cursor = 0;
         self.desk.jump = true;
@@ -1364,16 +1353,25 @@ impl Dock {
                         Some(16),
                         u,
                     );
-                    for genre in chrome::names(&info.genre, 5) {
+                    let genres = if info.genre.trim().is_empty() {
+                        item.genre.as_deref().unwrap_or("")
+                    } else {
+                        &info.genre
+                    };
+                    for genre in chrome::names(genres, 5) {
                         chrome::fact_chip(ui, &mut self.desk.art, genre, None, u)
                     }
                 });
-            } else if date.is_some() || !item.group.is_empty() {
+            } else if date.is_some() || !item.group.is_empty() || item.genre.is_some() {
                 ui.horizontal_wrapped(|ui| {
                     if let Some(year) = date {
                         chrome::fact_chip(ui, &mut self.desk.art, year, Some(41), u);
                     }
-                    if !item.group.is_empty() {
+                    if let Some(genres) = item.genre.as_deref() {
+                        for genre in chrome::names(genres, 5) {
+                            chrome::fact_chip(ui, &mut self.desk.art, genre, None, u);
+                        }
+                    } else if !item.group.is_empty() {
                         chrome::fact_chip(ui, &mut self.desk.art, &item.group, None, u);
                     }
                 });
@@ -1652,7 +1650,7 @@ impl Dock {
                             .unwrap_or_default()
                     };
                     let role_font = egui::FontId::proportional(20. * u);
-                    let card_width = 148. * u;
+                    let card_width = 140. * u;
                     let role_lines = p
                         .layout(
                             role.into(),
@@ -1663,10 +1661,8 @@ impl Dock {
                         .rows
                         .len();
                     let origin = area.min
-                        + egui::vec2(
-                            index as f32 * 166.,
-                            if role_lines == 1 { 10. } else { -10. },
-                        ) * u;
+                        + egui::vec2(index as f32 * 166., if role_lines == 1 { 11. } else { -1. })
+                            * u;
                     let r = egui::Rect::from_min_size(origin, Vec2::splat(108. * u));
                     p.circle_filled(r.center(), 54. * u, Color::WHITE.gamma_multiply(0.13));
                     let headshot = if demo && index == 0 {
@@ -1674,18 +1670,17 @@ impl Dock {
                     } else {
                         self.trailer.extra.credits.get(*name).map(String::as_str)
                     };
-                    if let Some((id, _)) = headshot
+                    if let Some((id, dims)) = headshot
                         .filter(|_| !self.desk.home.hide_artwork)
                         .and_then(|key| self.desk.art.get(ctx, key))
                     {
+                        // Scale to fill the round portrait without stretching a landscape photo.
+                        let uv_size = egui::Vec2::splat(dims.min_elem()) / dims;
                         p.add(
                             egui::epaint::RectShape::filled(r, r.width() / 2., Color::WHITE)
                                 .with_texture(
                                     id,
-                                    egui::Rect::from_min_max(
-                                        egui::pos2(0., 0.1667),
-                                        egui::pos2(1., 0.8333),
-                                    ),
+                                    egui::Rect::from_center_size(egui::pos2(0.5, 0.5), uv_size),
                                 ),
                         );
                     } else {
@@ -1854,16 +1849,8 @@ impl Dock {
                 }
             }
         }
-        if !s.tracks_applied && s.stats.0 >= 5 {
-            for sub in [false, true] {
-                let tracks = s.player.tracks(sub);
-                if let Some(id) =
-                    session::playback_track(&tracks, &self.desk.person, &s.item.id, sub)
-                {
-                    s.player.select(sub, id)
-                }
-            }
-            s.tracks_applied = true;
+        if s.stats.0 >= 5 || s.position > 0 {
+            s.restore_tracks(&self.desk.person);
         }
         let (pt, activity) = ctx.input(|i| {
             (

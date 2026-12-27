@@ -378,12 +378,23 @@ impl App {
             };
         let title = if let Some(number) = self.digits.number() {
             format!("{number}…   •   {title}")
-        } else if let Some((i, _)) = self.recent_zap {
-            let channel = &self.browser.catalog.items[self.browser.matches[i]];
+        } else if let Some((zap, channel)) = self
+            .recent_zap
+            .as_ref()
+            .and_then(|zap| zap.target(&self.browser).map(|it| (zap, it)))
+        {
+            let label = if m.settings.spoilers
+                && channel.kind == Kind::Episode
+                && !m.completed(&channel.id)
+            {
+                "Épisode"
+            } else {
+                m.title(channel)
+            };
             format!(
                 "{}   ▶   {}",
-                channel.channel_number.map_or(i + 1, |v| v as usize),
-                m.title(channel)
+                channel.channel_number.map_or(zap.slot + 1, |v| v as usize),
+                label
             )
         } else {
             title.to_string()
@@ -517,6 +528,16 @@ impl App {
                 }
             }
         }
+        if let Some(next) = remote::next_item(key) {
+            if matches!(kind, Kind::Episode | Kind::Live) {
+                PendingZap::step(&mut self.recent_zap, &self.browser, &p.item, next, now);
+                return self.hud(env);
+            }
+        } else if self.recent_zap.take().is_some() {
+            if key == 4 {
+                return self.hud(env);
+            }
+        }
         match key {
             4 | 86 => return self.stop(env),
             23 | 66 | 85 | 126 | 127 => {
@@ -559,15 +580,23 @@ impl App {
                     }
                 }
             }
-            19 | 20 | 87 | 88 | 166 | 167 if matches!(kind, Kind::Episode | Kind::Live) => {
-                let next = matches!(key, 19 | 87 | 166);
-                let from = self
-                    .recent_zap
-                    .map(|(i, _)| &self.browser.catalog.items[self.browser.matches[i]])
-                    .unwrap_or(&p.item);
-                if let Some(i) = adjacent(&self.browser, from, next, kind, kind == Kind::Live) {
-                    self.recent_zap = Some((i, now + Duration::from_millis(220)));
-                }
+            41 | 69 | 70 | 81 if self.player.is_some() => {
+                // App-local VLC volume only. Physical volume keys stay with Android.
+                use super::menu::Preference;
+                self.preference(
+                    env,
+                    match key {
+                        41 => Preference::Muted,
+                        69 => Preference::Volume(-2),
+                        _ => Preference::Volume(2),
+                    },
+                )?;
+                let member = &self.house.current;
+                self.note = if member.settings.muted {
+                    crate::locale::label(member.settings.language, "Muet").into()
+                } else {
+                    format!("Volume  {} %", member.library.volume)
+                };
             }
             90 if kind == Kind::Live && p.dvr => {
                 let delta = p
@@ -588,11 +617,11 @@ impl App {
                 };
                 self.seek(env, if matches!(key, 21 | 89) { -step } else { step })?;
             }
-            82 | 186 | 20 | 19 => self.push(Page::Player),
+            43 | 82 | 186 | 20 | 19 => self.push(Page::Player),
             35 | 165 | 172 if kind == Kind::Live => self.open_grid(env)?,
             165 => self.push(Page::Player),
             183 => self.resync(env)?,
-            184 | 185 => self.tracks(env, key == 185)?,
+            40 | 184 | 185 => self.tracks(env, key == 185)?,
             _ => {}
         }
         self.draw(env)
@@ -648,11 +677,18 @@ impl App {
         if let Some(number) = self.digits.take(now, false) {
             return self.tune(env, number);
         }
-        if let Some((i, until)) = self.recent_zap {
-            if now >= until {
-                return self.switch_item(env, i);
+        if let Some(zap) = self.recent_zap.as_ref() {
+            if now < zap.due {
+                return self.hud(env);
             }
-            return self.hud(env);
+            let target = zap
+                .target(&self.browser)
+                .filter(|it| it.kind != Kind::Live || self.house.current.visible(it, &self.scope))
+                .map(|_| zap.slot);
+            self.recent_zap = None;
+            if let Some(slot) = target {
+                return self.switch_item(env, slot);
+            }
         }
         if self.suspended || self.closing.is_some() {
             return Ok(());

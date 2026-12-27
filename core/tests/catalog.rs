@@ -371,3 +371,29 @@ fn provider_scores_preserve_thousandths_and_fall_back_to_five_stars() {
         [Some(7993), Some(7200), Some(8400)]
     );
 }
+
+#[test]
+fn genres_survive_provider_import_and_legacy_caches() {
+    let list=load_with(&login(),|url| {
+        let data=match action(url).as_str() {
+            ""=>r#"{"user_info":{"auth":1}}"#,
+            "get_vod_streams"=>r#"[{"name":"F","stream_id":1,"genre":" Action / Drame "},{"name":"G","stream_id":2,"genres":"Thriller"}]"#,
+            _=>"[]"
+        };
+        Ok((url.into(),data.as_bytes().into()))
+    }).unwrap();
+    assert_eq!(list.items[0].genre.as_deref(), Some("Action / Drame"));
+    assert_eq!(list.items[1].genre.as_deref(), Some("Thriller"));
+    let m = parse_m3u(
+        "#EXTM3U\n#EXTINF:-1 tvg-genre=\"Drame, Animation\",F\nhttps://example.invalid/film.mp4",
+        "",
+    )
+    .unwrap();
+    assert_eq!(m.items[0].genre.as_deref(), Some("Drame, Animation"));
+    let mut legacy = serde_json::to_value(&list.items[0]).unwrap();
+    legacy.as_object_mut().unwrap().remove("genre");
+    assert!(serde_json::from_value::<Item>(legacy)
+        .unwrap()
+        .genre
+        .is_none());
+}

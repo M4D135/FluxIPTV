@@ -816,9 +816,13 @@ impl App {
             "c" if playing && !element("channel-menu").hidden() => {
                 self.media_action("channel-menu");
             }
-            "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9"
-                if playing && element("channel-menu").hidden() =>
-            {
+            "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" if playing => {
+                if !element("channel-menu").hidden() {
+                    self.media_action("channel-menu");
+                    set("channel-find", key);
+                    self.channel_page(Some(0));
+                    return true;
+                }
                 let v = video();
                 if v.duration().is_finite() {
                     self.seek(

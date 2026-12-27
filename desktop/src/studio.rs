@@ -66,6 +66,15 @@ pub struct Slides {
     instant: bool,
 }
 impl Slides {
+    fn chosen(&self, col: usize) -> bool {
+        match col {
+            0..=4 => col == self.speed,
+            5 | 6 => self.shuffle == (col == 6),
+            7 | 8 => self.instant == (col == 8),
+            _ => false,
+        }
+    }
+
     fn choose(&self, tick: u64) -> usize {
         if self.images.is_empty() {
             return 0;
@@ -443,6 +452,47 @@ impl Studio {
             }
         }
         lines
+    }
+    // A chevron scrolls the picker. Only Enter, a destination click or
+    // directional navigation should change which screen is being edited.
+    fn page_scopes(&mut self, right: bool) {
+        self.scope_tail = right;
+        self.focus(1, if right { 8 } else { 0 });
+    }
+    fn detail(&self, home: &Home, plan: &Slides, line: Line, col: usize, scene: usize) -> String {
+        let en = home.english;
+        let scope = self.scope;
+        let tx = |key: &str| text(en, key).to_owned();
+        let about = |key: &str, index: usize| tx(key).replace("%@", text(en, SCOPES[index]));
+        match line {
+            Line::Header=>tx(["Les images derrière chaque écran, seules ou l’une après l’autre.","Le thème de la barre et de ses icônes, pour chaque écran.","Le fond seul, sans le studio. Une touche pour revenir.","Ce qui est gardé reste en place."][col]),
+            Line::Scope if col==0=>tx("Le choix des écrans qui ne gardent pas le leur."),
+            Line::Scope if col>=8=>{
+                if col==8 && self.own(home).0 {about("%@ reprend le choix de tous les écrans.",scope+1)}
+                else{tx("Chaque écran reprend le choix de tous les écrans.")}
+            }
+            Line::Scope=>{
+                let map=if self.themes{&home.themes}else{&home.scenes};
+                if !map.contains_key(&(col-1)){about("%@ suit le choix de tous les écrans.",col)}
+                else if col==1&&!self.themes {tx("Accueil garde son propre choix ; une destination sélectionnée montre le fond de son écran.")}
+                else{about("%@ garde son propre choix.",col)}
+            }
+            Line::Mode if col==0=>match scope{
+                ALL=>tx("Chaque écran montre les images dessinées pour lui, l’une après l’autre."),
+                0=>tx("L’accueil montre les images de l’écran qu’ouvre son icône sélectionnée."),
+                _=>about("Les images dessinées pour %@, l’une après l’autre.",scope+1)
+            },
+            Line::Mode if col==1=>tx("La couleur de l’écran, sans image. Le plus léger à afficher."),
+            Line::Mode=> match plan.images.len() {
+                0=>tx("Choisissez une ou plusieurs images plus bas : elles passent l’une après l’autre."),
+                n=>tx(if n==1{"%lld image choisie, l’une après l’autre."}else{"%lld images choisies, l’une après l’autre."}).replace("%lld",&n.to_string())
+            },
+            Line::Art=>match ART[scene-2].1{7=>tx("Dessiné pour la boutique ; tout écran peut le montrer."),n=>about("Dessiné pour l’écran %@.",n+1)},
+            Line::Order=>tx("Image %lld sur %lld du diaporama.").replacen("%lld",&(col+1).to_string(),1).replace("%lld",&plan.images.len().to_string()),
+            Line::Themes(_)=>tx(description(true,scene)),
+            Line::Playback if col<=4=>tx("Chaque image reste %@ avant la suivante.").replace("%@",text(en,PLAYBACK[col])),
+            Line::Playback=>tx(["Les images passent dans l’ordre choisi.","Un ordre nouveau à chaque tour, sans reprendre l’image qui a fini le tour d’avant.","Les images se fondent l’une dans l’autre.","Les images se remplacent d’un coup."][col-5]),
+        }
     }
     fn focus(&mut self, row: usize, col: usize) {
         if row != self.row {
@@ -1163,12 +1213,7 @@ impl Dock {
                         .on_hover_cursor(egui::CursorIcon::PointingHand)
                         .clicked()
                     {
-                        studio.scope_tail = right;
-                        studio.row = 1;
-                        studio.columns[1] = if right { 8 } else { 0 };
-                        if !right {
-                            studio.switch_scope(home, ALL);
-                        }
+                        studio.page_scopes(right);
                         ctx.request_repaint();
                     }
                     p.text(
@@ -1218,27 +1263,20 @@ impl Dock {
                     Line::Themes(_) => THEMES[theme],
                     _ => name(false, scene),
                 };
-                let detail = match line {
-                    Line::Mode => [
-                        "Les images de l’écran",
-                        "La couleur seule",
-                        "Les images que vous choisissez.",
-                    ][col],
-                    Line::Art | Line::Order => description(false, scene),
-                    Line::Themes(_) => description(true, theme),
-                    _ => "",
-                };
+                let detail =
+                    studio.detail(home, &plan, line, col, if themes { theme } else { scene });
                 label(70., 210., header, 31., Color::WHITE);
                 p.text(
                     point(70., 246.),
                     Align2::LEFT_CENTER,
-                    text(en, detail),
+                    &detail,
                     FontId::proportional(20. * k),
                     Color::WHITE.gamma_multiply(0.84),
                 );
                 let family_label = match line {
                     Line::Themes(_) => format!("Docks · {}", text(en, family(theme))),
-                    Line::Art | Line::Order => "Fonds dessinés".to_owned(),
+                    Line::Art => text(en, "Fonds dessinés · %@")
+                        .replace("%@", text(en, description(false, scene))),
                     _ => String::new(),
                 };
                 let mut left = 70.;
@@ -1276,16 +1314,19 @@ impl Dock {
                     Line::Art => scoped("OK la garde pour %@"),
                     Line::Order if studio.moving => "← → la déplacent, OK la pose".into(),
                     Line::Order => "OK puis ← → pour la déplacer".into(),
+                    Line::Mode if col == base.min(2) => scoped("Choisi pour %@"),
+                    Line::Playback if plan.chosen(col) => scoped("Choisi pour %@"),
+                    Line::Scope if col >= 8 => "OK".into(),
                     Line::Mode | Line::Playback => scoped("OK le choisit pour %@"),
                     _ => String::new(),
                 };
                 label(left, 279., &action, 16., accent);
                 if themes {
-                    sample(art, 304.5, 1.);
+                    sample(art, 305., 1.);
                 }
                 let start = studio.first_row;
                 for (row, &(kind, count)) in lines.iter().enumerate().skip(start).take(2) {
-                    let y = 445. + 215.5 * (row - start) as f32;
+                    let y = 446. + 214.5 * (row - start) as f32;
                     let title = match kind {
                         Line::Themes(f) => FAMILIES[f].0.into(),
                         Line::Mode => scoped("Fond de %@"),
@@ -1302,11 +1343,7 @@ impl Dock {
                             .enumerate()
                         {
                             let r = rect(x, y, w, 46.);
-                            let active = match j {
-                                0..=4 => j == plan.speed,
-                                5 | 6 => plan.shuffle == (j == 6),
-                                _ => plan.instant == (j == 8),
-                            };
+                            let active = plan.chosen(j);
                             chip(
                                 art,
                                 r,
@@ -1517,7 +1554,7 @@ impl Dock {
                         } else {
                             name(themes, idx)
                         };
-                        label(x, y + 114., title, 17., Color::WHITE);
+                        label(x, y + 112.5, title, 17., Color::WHITE);
                         let sub = match kind {
                             Line::Mode => match j {
                                 0 => "Les images de l’écran".into(),
@@ -1539,8 +1576,8 @@ impl Dock {
                             Color::WHITE.gamma_multiply(0.66),
                             243. * k,
                         );
-                        p.with_clip_rect(rect(x, y + 129., 244., 47.)).galley(
-                            point(x, y + 129.),
+                        p.with_clip_rect(rect(x, y + 127.5, 244., 47.)).galley(
+                            point(x, y + 127.5),
                             g,
                             Color::LIGHT_GRAY,
                         );
@@ -1686,6 +1723,47 @@ mod tests {
         h.inherit(ALL, true);
         assert!(h.themes.is_empty());
         assert_eq!(h.scene_id(1), 13);
+    }
+    #[test]
+    fn scope_paging_and_hover_keep_edits_on_the_selected_screen() {
+        let mut h = Home::default();
+        h.themes.insert(2, 10);
+        let mut s = Studio::default();
+        s.begin(&h, true);
+        s.select(&h, 1, 3);
+        s.page_scopes(true);
+        s.page_scopes(false);
+        assert_eq!(s.scope, 2);
+        s.focus(1, 4);
+        assert!(s
+            .detail(&h, &h.plan(2), Line::Scope, 4, 0)
+            .contains("suit le choix"));
+        assert_eq!(s.scope, 2);
+        s.activate(&mut h);
+        assert_eq!(s.scope, 3);
+        assert_eq!(h.themes.get(&2), Some(&10));
+    }
+    #[test]
+    fn slideshow_help_matches_live_settings_in_both_languages() {
+        let mut h = Home::default();
+        let s = Studio::default();
+        let plan = Slides {
+            images: vec![4, 5],
+            shuffle: true,
+            instant: false,
+            speed: 2,
+        };
+        assert!(plan.chosen(2) && plan.chosen(6) && plan.chosen(7));
+        assert!(!plan.chosen(0) && !plan.chosen(5) && !plan.chosen(8));
+        assert_eq!(
+            s.detail(&h, &plan, Line::Order, 1, 5),
+            "Image 2 sur 2 du diaporama."
+        );
+        h.english = true;
+        assert_eq!(
+            s.detail(&h, &plan, Line::Order, 0, 4),
+            "Image 1 of 2 in the slideshow."
+        );
     }
     #[test]
     fn family_boundaries_keep_the_column_and_done_returns_to_last_line() {

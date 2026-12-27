@@ -82,7 +82,7 @@ impl Tv {
         );
         lines(
             c,
-            rect(96., 166., 580., 73.),
+            rect(97., 166., 580., 73.),
             if existing {
                 "Modifier la source"
             } else {
@@ -95,7 +95,7 @@ impl Tv {
         );
         lines(
             c,
-            rect(96., 244., 525., 83.),
+            rect(97., 244., 525., 83.),
             "Connectez votre propre abonnement ou playlist IPTV.",
             26.,
             0.,
@@ -105,7 +105,7 @@ impl Tv {
         typography(
             label(
                 c,
-                rect(96., 348., 532., 42.),
+                rect(97., 348., 532., 42.),
                 "TYPE DE SOURCE",
                 21.,
                 0.39,
@@ -170,7 +170,7 @@ impl Tv {
         paint(memory, INK, 0.06, 19.);
         lines(
             c,
-            rect(140., 945., 464., 79.),
+            rect(142., 945., 464., 79.),
             "En HTTP, les identifiants ne sont pas chiffrés sur le réseau.",
             20.,
             0.08,
@@ -183,7 +183,7 @@ impl Tv {
             symbol("lock.shield", 0x96939e),
             true,
         );
-        let pane = panel(c, rect(713., 67., 1110., 946.), 0x19141c, 0.56, 35.);
+        let pane = panel(c, rect(713., 67., 1110., 946.), 0x16131e, 0.56, 35.);
         gradient(
             pane,
             rect(0., 0., 1110., 446.),

@@ -432,6 +432,13 @@ pub(super) fn catalog(
                         ],
                     )),
                     rating_milli: rating_milli(&row),
+                    genre: if kind == Kind::Live {
+                        None
+                    } else {
+                        let genre = field(&row, &["genre", "genres"]);
+                        (!genre.is_empty())
+                            .then(|| genre.chars().take(512).collect::<String>().into())
+                    },
                     description: details(&row),
                 });
             })

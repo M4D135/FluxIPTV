@@ -237,7 +237,7 @@ impl Tv {
         image(back, rect(10., 10., 18., 18.), symbol("xmark", INK), true);
         for (i, &section) in TABS.iter().enumerate() {
             let (name, icon, _) = settings::SECTIONS[section];
-            let y = 75. + i as f64 * 56. + if i >= 5 { 7. } else { 0. };
+            let y = 74. + i as f64 * 56. + if i >= 5 { 7. } else { 0. };
             let selected = hud.section == i;
             let tint = if i < 2 { 0xccbafa } else { CYAN };
             let b = panel(
@@ -273,15 +273,15 @@ impl Tv {
         label(
             menu,
             rect(26., 839., 282., 32.),
-            &format!("Dock IPTV {} · build 14", env!("CARGO_PKG_VERSION")),
+            &format!("Dock IPTV {} · build 15", env!("CARGO_PKG_VERSION")),
             17.,
             0.07,
             MUTE,
         );
         let main = chrome(
             c,
-            rect(551., 108., 1173., 884.),
-            0x151117,
+            rect(552., 108., 1173., 884.),
+            0x19141b,
             if is_hd() { 0.86 } else { 0.15 },
             33.,
             !is_hd(),
@@ -429,8 +429,8 @@ impl Tv {
             1,
         );
         let bottom = section(
-            526.,
-            365.,
+            528.,
+            363.,
             "Lecture et décodage",
             "Choisissez le moteur, le décodage et les déplacements dans la vidéo.",
         );
@@ -504,7 +504,7 @@ impl Tv {
                         1 => {
                             hud.mode = 2;
                             hud.column = 0;
-                            hud.at = 0;
+                            hud.at = p.selected_track(0);
                         }
                         6 if live => {
                             hud.mode = 4;

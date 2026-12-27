@@ -8,7 +8,9 @@ use dock_tv::{
         compatible_duration, resume_decision, Decoder, FilterGuard, OpeningPicture, Picture,
         PictureWatch, Profile, ResumeDecision, SeekIntent,
     },
-    track_language, Options, Stall,
+    track_language,
+    track_memory::{Choice, Memory, Plan, Track},
+    Options, Stall,
 };
 use std::time::Instant;
 
@@ -100,7 +102,7 @@ pub struct Player {
     pub length: f64,
     pub paused: bool,
     pub tracks: [String; 2],
-    requested: [String; 2],
+    requested: Plan,
     initialised: [bool; 2],
     pub(super) skip: u32,
     timeout: u32,
@@ -161,7 +163,7 @@ pub struct Start<'a> {
     pub id: String,
     pub vlc: bool,
     pub settings: &'a Options,
-    pub requested: [String; 2],
+    pub requested: Plan,
     pub resume: f64,
     pub reference_length: Option<f64>,
     pub resume_paused: bool,
@@ -191,7 +193,9 @@ impl Player {
             o!(class("NSURL"),"URLWithString:",Obj=>string(&item.url))
         };
         #[cfg(target_abi = "sim")]
-        let url = if crate::arg("--test-theatre") {
+        let url = if crate::arg("--test-sound") {
+            resource("test-dual", "mov")
+        } else if crate::arg("--test-theatre") {
             resource("test-theatre", "mov")
         } else if crate::arg("--test-sync") {
             resource("test-sync", "mov")
@@ -375,9 +379,13 @@ impl Player {
                 v!(decoder,"seekToTime:toleranceBefore:toleranceAfter:",Time=>Time::at(resume),Time=>zero,Time=>zero);
             }
             #[cfg(target_abi = "sim")]
-            if crate::arg("--test-sync") && !vlc {
-                v!(decoder,"setVolume:",f32=>0.);
-                v!(decoder,"setMuted:",bool=>true);
+            if crate::arg("--test-sound") || crate::arg("--test-sync") && !vlc {
+                if vlc {
+                    v!(o!(decoder,"audio"),"setMuted:",bool=>true);
+                } else {
+                    v!(decoder,"setVolume:",f32=>0.);
+                    v!(decoder,"setMuted:",bool=>true);
+                }
             }
             v!(decoder, "play");
         }
@@ -493,10 +501,7 @@ impl Player {
             }
             2 => self.seek(self.current_position() - self.skip as f64),
             3 => self.seek(self.current_position() + self.skip as f64),
-            0 | 1 => {
-                self.cycle_track(press as usize);
-                self.refresh_tracks();
-            }
+            0 | 1 => self.cycle_track(press as usize),
             _ => {}
         }
         self.overlay_until = self.elapsed() + 3500;
@@ -987,6 +992,16 @@ impl Group {
     fn at(&self, i: usize) -> Obj {
         o!(self.options,"objectAtIndex:",usize=>i)
     }
+    fn label(&self, option: Obj) -> String {
+        rust_string(if self.native.is_null() {
+            o!(option, "trackName")
+        } else {
+            o!(option, "displayName")
+        })
+    }
+    fn signature(&self, option: Obj) -> Track {
+        Track::from_label(&self.label(option), &self.code(option))
+    }
     fn code(&self, option: Obj) -> String {
         let text = if self.native.is_null() {
             rust_string(o!(option, "language"))
@@ -1063,38 +1078,66 @@ impl Player {
         let next = (0..g.count())
             .position(|i| g.at(i) == g.selected)
             .map_or(0, |i| i + 1);
-        g.select(if n == 1 && next == g.count() {
-            NIL
+        let idx = if n == 0 { next % g.count() } else { next };
+        self.pick_track(n, idx)
+    }
+    pub fn track_change(&mut self) -> Option<Memory> {
+        self.requested.changed()
+    }
+
+    fn set_choice(&mut self, n: usize, g: &Group, option: Obj) {
+        g.select(option);
+        self.tracks[n] = if option.is_null() {
+            "off".into()
         } else {
-            g.at(next % g.count())
-        });
+            let code = g.code(option);
+            if code.is_empty() {
+                g.signature(option).language
+            } else {
+                code
+            }
+        };
         self.initialised[n] = true;
     }
-    pub fn refresh_tracks(&mut self) {
-        for n in 0..2 {
-            let g = self.group(n);
-            if g.count() == 0 {
-                continue;
-            }
-            if !self.initialised[n] {
-                let code = self.requested[n].as_str();
-                if code == "off" && n == 1 {
-                    g.select(NIL)
-                } else if !code.is_empty() {
-                    if let Some(track) =
-                        (0..g.count()).map(|i| g.at(i)).find(|&v| g.code(v) == code)
-                    {
-                        g.select(track)
-                    }
-                }
-                self.initialised[n] = true;
-            }
-            self.tracks[n] = if n == 1 && g.selected.is_null() {
-                "off".into()
-            } else {
-                g.code(g.selected)
-            };
+
+    fn refresh_track(&mut self, n: usize) {
+        let g = self.group(n);
+        if g.count() == 0 {
+            return;
         }
+        if !self.initialised[n] {
+            if let Some(choice) = self.requested.wanted(n, &self.tracks[0]) {
+                let option = match choice {
+                    Choice::Off => Some(NIL),
+                    Choice::Track(wanted) => {
+                        let names = (0..g.count())
+                            .map(|i| g.signature(g.at(i)))
+                            .collect::<Vec<_>>();
+                        wanted.best(&names).map(|i| g.at(i))
+                    }
+                };
+                if let Some(option) = option {
+                    self.set_choice(n, &g, option);
+                    return;
+                }
+            }
+            self.initialised[n] = true;
+        }
+        self.tracks[n] = if n == 1 && g.selected.is_null() {
+            "off".into()
+        } else {
+            let code = g.code(g.selected);
+            if code.is_empty() && !g.selected.is_null() {
+                g.signature(g.selected).language
+            } else {
+                code
+            }
+        };
+    }
+
+    pub fn refresh_tracks(&mut self) {
+        self.refresh_track(0);
+        self.refresh_track(1);
     }
 }
 
@@ -1126,6 +1169,10 @@ fn configure(
     live: bool,
     resume: f64,
 ) -> Obj {
+    #[cfg(target_abi = "sim")]
+    if crate::arg("--test-sound") {
+        v!(media,"addOption:",Obj=>string(":aout=dummy"));
+    }
     #[cfg(target_abi = "sim")]
     if crate::arg("--test-sync")
         || crate::arg("--test-transport")
@@ -1338,16 +1385,59 @@ impl Player {
         }
         v!(self.tray,"setHidden:",bool=>!show);
     }
+    #[cfg(target_abi = "sim")]
+    pub fn probe_tracks(&mut self, stage: &mut u8) {
+        let group = self.group(0);
+        if group.count() < 2 || group.selected.is_null() {
+            return;
+        }
+        let actual = group.signature(group.selected).language;
+        let index = |lang: &str| {
+            (0..group.count())
+                .find(|i| group.signature(group.at(*i)).language == lang)
+                .expect("langue de la mire")
+        };
+        match *stage {
+            0 => {
+                self.pick_track(0, index("ja"));
+                *stage = 1;
+            }
+            1 if actual == "ja" => {
+                let prefs = self.requested.wanted(0, "");
+                assert!(matches!(prefs,Some(Choice::Track(t)) if t.language=="ja"));
+                group.select(group.at(index("fr")));
+                *stage = 2;
+            }
+            2 if actual == "fr" => {
+                // Force the same path that a new decoder takes after a switch.
+                self.initialised = [false; 2];
+                self.refresh_tracks();
+                *stage = 3;
+            }
+            3 if actual == "ja" => {
+                assert_eq!(self.selected_track(0), index("ja"));
+                eprintln!(
+                    "PASS piste japonaise rétablie après piste française sur {}",
+                    if self.vlc { "VLC" } else { "AVPlayer" }
+                );
+                *stage = 4;
+            }
+            _ => {}
+        }
+    }
+
+    pub fn selected_track(&self, n: usize) -> usize {
+        let g = self.group(n);
+        (0..g.count())
+            .position(|i| g.at(i) == g.selected)
+            .unwrap_or_else(|| if n == 1 { g.count() } else { 0 })
+    }
     pub fn track_names(&self, n: usize) -> Vec<(String, bool)> {
         let group = self.group(n);
         let mut out = vec![];
         for i in 0..group.count() {
             let row = group.at(i);
-            let name = if self.vlc {
-                rust_string(o!(row, "trackName"))
-            } else {
-                rust_string(o!(row, "displayName"))
-            };
+            let name = group.label(row);
             out.push((
                 if name.is_empty() {
                     format!("Piste {}", i + 1)
@@ -1358,21 +1448,30 @@ impl Player {
             ));
         }
         if n == 1 {
-            out.push(("Désactivés".into(), group.selected.is_null()))
+            out.push((
+                dock_tv::language::text("Désactivés").into(),
+                group.selected.is_null(),
+            ))
         }
         out
     }
     pub fn pick_track(&mut self, n: usize, idx: usize) {
         let g = self.group(n);
-        if idx > g.count() {
+        if idx > g.count() || idx == g.count() && (n == 0 || g.native.is_null() && !self.vlc) {
             return;
         }
-        if idx == g.count() && g.native.is_null() && !self.vlc {
-            return;
+        let (option, choice) = if idx == g.count() {
+            (NIL, Choice::Off)
+        } else {
+            let row = g.at(idx);
+            (row, Choice::Track(g.signature(row)))
+        };
+        self.requested.choose(n, choice, &self.tracks[0]);
+        self.set_choice(n, &g, option);
+        if n == 0 {
+            self.initialised[1] = false;
+            self.refresh_track(1);
         }
-        g.select(if idx == g.count() { NIL } else { g.at(idx) });
-        self.initialised[n] = true;
-        self.refresh_tracks()
     }
     #[cfg(target_abi = "sim")]
     pub fn probe_tick(&mut self) {

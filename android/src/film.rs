@@ -300,6 +300,41 @@ pub fn minutes(detail: &str) -> Option<u64> {
     };
     (1..=1440).contains(&minutes).then_some(minutes)
 }
+/// A short movie reply may contain a duration but omit the genre or date.
+/// Keep those fields from the selected version, never from a sibling.
+pub fn detail_tags(item: &dock_core::Item, info: Option<&MovieInfo>) -> String {
+    let mut fields = MovieInfo::default();
+    if let Some(details) = info {
+        fields.genre.clone_from(&details.genre);
+        fields.release_date.clone_from(&details.release_date);
+        fields.duration.clone_from(&details.duration);
+        fields.country.clone_from(&details.country);
+        fields.rating = details.rating;
+    }
+    if fields.release_date.trim().is_empty() {
+        fields.release_date = item.year.map(|year| year.to_string()).unwrap_or_default();
+    }
+    if fields.genre.trim().is_empty() {
+        fields.genre = item.genre.as_deref().unwrap_or_default().into();
+    }
+    fields.genre = fields
+        .genre
+        .split([',', '·'])
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ");
+    fields.rating = fields
+        .rating
+        .or_else(|| item.rating_milli.map(|n| n as f32 / 1000.));
+    let text = tags(&fields);
+    if text.is_empty() {
+        item.group.clone()
+    } else {
+        text
+    }
+}
+
 pub fn tags(info: &MovieInfo) -> String {
     let duration = minutes(&info.duration)
         .map(|m| {
@@ -332,6 +367,26 @@ pub fn tags(info: &MovieInfo) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+    #[test]
+    fn short_movie_details_keep_genres_and_year_from_this_catalogue_entry() {
+        let mut item = dock_core::Item {
+            group: "Films".into(),
+            ..Default::default()
+        };
+        assert_eq!(detail_tags(&item, None), "Films");
+        item.year = Some(1994);
+        item.genre = Some("  Action, Drame · , Aventure".into());
+        let mut info = MovieInfo {
+            duration: "01:12:00".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            detail_tags(&item, Some(&info)),
+            "1994 · 1 h 12 · Action · Drame · Aventure"
+        );
+        info.genre = "Comédie".into();
+        assert_eq!(detail_tags(&item, Some(&info)), "1994 · 1 h 12 · Comédie");
+    }
     #[test]
     fn public_sources_fill_only_missing_fields_and_consent_is_respected() {
         let mut info = MovieInfo {

@@ -959,3 +959,67 @@ fn two_minute_and_single_letter_programmes_remain_visible_and_selectable() {
     assert!(html.contains("21:16 – 21:17 · Météo express"));
     assert!(html.contains("&lt;mini&gt;"));
 }
+
+#[test]
+fn guide_keeps_only_the_visible_channels_in_a_mixed_backdrop_and_avoids_disabled_keys() {
+    use super::grid::{Action, Focus, Grid};
+    let now = ts("2026-12-27T21:15:00+01:00");
+    let start = now - 900;
+    let days = std::array::from_fn(|i| start - 21 * 3600 + i as i64 * 86400);
+    let mut list = Browser::new(crate::browse::showroom(), false);
+    let channel = list
+        .catalog
+        .items
+        .iter()
+        .position(|it| it.kind == Kind::Live)
+        .unwrap();
+    let film = list
+        .catalog
+        .items
+        .iter()
+        .position(|it| it.kind == Kind::Movie)
+        .unwrap();
+    list.matches = vec![film, channel];
+    list.selected = 1;
+    let it = &list.catalog.items[channel];
+    let mut guide = Cache::default();
+    guide.remember(
+        Download {
+            id: it.id.clone(),
+            data: Data::Channel(vec![Programme {
+                start,
+                end: start + 1200,
+                title: "Matin".to_owned(),
+                ..Default::default()
+            }]),
+        },
+        now,
+    );
+    let mut grid = Grid::new(&list, now, days).unwrap();
+    let member = Member::new("Maison", false);
+    let ui = UI {
+        member: &member,
+        bar: &Bar::default(),
+        browser: &list,
+        scope: "fixture",
+        note: "",
+        art: &BTreeMap::new(),
+        group: "",
+        folder: None,
+        guide: Some((&guide, now)),
+    };
+    let html = ui.render(Screen::Timeline(&grid, paris));
+    let underlay = html.split("class='guide-dimmer'").next().unwrap();
+    assert!(underlay.contains("class='guide-underlay'") && underlay.contains(&it.title));
+    assert!(!underlay.contains(&list.catalog.items[film].title));
+    assert_eq!(underlay.matches("class='media-item ").count(), 1);
+    assert_eq!(grid.key(&list, &guide, now, 20), Action::Draw);
+    assert_eq!(grid.focus, Focus::Row(0));
+    grid.key(&list, &guide, now, 22);
+    assert_eq!(grid.focus, Focus::Row(1));
+    grid.key(&list, &guide, now, 22);
+    assert_eq!(grid.focus, Focus::Row(0));
+    assert_eq!(list.selected, 1);
+    list.matches.swap(0, 1);
+    assert!(grid.item(&list, 0).is_none());
+}

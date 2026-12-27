@@ -433,6 +433,43 @@ pub fn programmes(
 #[cfg(test)]
 #[path = "../tests/unit/browse.rs"]
 mod tests;
+/// The deferred selection owns the item ID as well as the slot. A refresh
+/// can reorder or shorten the visible list during the 220 ms before tuning.
+pub struct PendingZap {
+    pub slot: usize,
+    id: String,
+    pub due: Instant,
+}
+impl PendingZap {
+    pub fn target<'a>(&self, browser: &'a Browser) -> Option<&'a Item> {
+        browser
+            .catalog
+            .items
+            .get(*browser.matches.get(self.slot)?)
+            .filter(|it| it.id == self.id)
+    }
+    pub fn step(pending: &mut Option<Self>, b: &Browser, playing: &Item, next: bool, now: Instant) {
+        let kind = playing.kind;
+        if !matches!(kind, Kind::Live | Kind::Episode) {
+            return;
+        }
+        let from = pending
+            .as_ref()
+            .and_then(|zap| zap.target(b))
+            .filter(|it| it.kind == kind)
+            .unwrap_or(playing);
+        if let Some(slot) = adjacent(b, from, next, kind, kind == Kind::Live) {
+            let item = &b.catalog.items[b.matches[slot]];
+            // Going out and back before the deadline keeps the existing decoder.
+            *pending = (item.id != playing.id).then(|| Self {
+                slot,
+                id: item.id.clone(),
+                due: now + Duration::from_millis(220),
+            });
+        }
+    }
+}
+
 pub fn adjacent(
     browser: &Browser,
     item: &Item,

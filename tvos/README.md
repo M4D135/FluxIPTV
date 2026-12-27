@@ -1,8 +1,14 @@
 # Dock IPTV Rust pour tvOS
 
-Version de travail 0.2.11, build 14, pour tvOS 17 ou supérieur.
+Version de travail 0.2.12, build 15, pour tvOS 17 ou supérieur.
 
 Le code applicatif et l’outil d’assemblage sont en Rust. UIKit, SceneKit, AVKit, AVFoundation, Security et le décodeur tiers VLCKit sont appelés avec leur ABI native arm64. La version d’essai utilise son propre identifiant `com.m4d135.FluxIPTV.RustTV`. Elle ne lit pas le trousseau de la version historique.
+
+## Changements de la 0.2.12
+
+**Audio et sous-titres.** Le sélecteur s’ouvre sur la piste en cours. Un choix manuel est mémorisé par titre, par série ou par chaîne, ainsi que dans les préférences générales du profil. Les sous-titres suivent la langue audio et le choix Désactivés est conservé. En cas de changement de lecteur ou d’ordre des pistes, l’application recherche leur nom, leur langue et les indications comme « audio description ». Effacer la mémoire des pistes supprime aussi les anciennes préférences.
+
+**Catalogue et commandes.** Les genres fournis par les listes complètent les fiches et les bandeaux des films et des séries quand la fiche détaillée est incomplète. Les commandes de lecture, l’accueil, les fiches, le zapping et les panneaux de réglages reprennent les positions et les dégradés mesurés dans les vues d’origine.
 
 ## Changements de la 0.2.11
 

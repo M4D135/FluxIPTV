@@ -799,3 +799,22 @@ fn studio_previews_the_original_for_every_wall_without_changing_the_tv_asset() {
         .render(&s)
         .contains("background-image:none"));
 }
+
+#[test]
+fn reduced_motion_key_names_do_not_restart_when_a_picture_arrives() {
+    use std::time::{Duration, Instant};
+    let now = Instant::now();
+    let mut hint = KeyHint::default();
+    assert_eq!(hint.show(Some(0), now), "key-visible");
+    let due = now + Duration::from_millis(2500);
+    assert_eq!(
+        hint.show(Some(0), due - Duration::from_millis(1)),
+        "key-visible"
+    );
+    assert_eq!(hint.next, Some(due));
+    assert_eq!(hint.show(Some(0), due), "key-expired");
+    assert!(hint.next.is_none());
+    assert_eq!(hint.show(Some(1), due), "key-visible");
+    assert_eq!(hint.show(None, due), "");
+    assert!(hint.next.is_none());
+}

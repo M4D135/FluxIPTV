@@ -149,7 +149,7 @@ impl Tv {
         );
         literal_lines(
             c,
-            rect(42., 142., 1104., 83.),
+            rect(41., 142., 1104., 83.),
             &series.title,
             51.5,
             0.42,
@@ -173,7 +173,7 @@ impl Tv {
             .collect()
         } else {
             vec![
-                series.group.clone(),
+                cinema_info::genre_or_group(&series).into(),
                 format!("{} saisons", self.desk.seasons.len()),
                 format!("{} épisodes", self.episodes.len()),
             ]
@@ -258,7 +258,7 @@ impl Tv {
         typography(
             lines(
                 c,
-                rect(42., 359., 1080., 32.),
+                rect(42., 360., 1080., 32.),
                 &format!("{}  ·  ÉPISODE {number}", name.to_uppercase()),
                 18.,
                 0.45,
@@ -269,7 +269,7 @@ impl Tv {
             0.,
         );
         let own = episode_name(&item.title, number);
-        literal_lines(c, rect(42., 394., 900., 44.), &own, 29., 0.33, 0xffffff, 1);
+        literal_lines(c, rect(44., 393., 900., 44.), &own, 29., 0.33, 0xffffff, 1);
         let synopsis = literal_lines(
             c,
             rect(42., 444., 1080., 133.),
@@ -279,7 +279,7 @@ impl Tv {
             INK,
             5,
         );
-        let limit = rect(42., 445., 1080., 133.);
+        let limit = rect(43., 444., 1080., 133.);
         v!(synopsis, "sizeToFit");
         let text_bounds = send!(synopsis,"bounds";Rect);
         v!(synopsis,"setFrame:",Rect=>rect(limit.x,limit.y,limit.w,limit.h.min(text_bounds.h)));
@@ -301,7 +301,7 @@ impl Tv {
         // Keep nine tabs reachable. A cover and a two-digit season each
         // get their own space, without shrinking names on short tabs.
         let tab_width =
-            |n: usize| 172. + if has_cover(n) { 35. } else { 0. } + if n >= 9 { 12. } else { 0. };
+            |n: usize| 174. + if has_cover(n) { 35. } else { 0. } + if n >= 9 { 12. } else { 0. };
         let run: f64 = (first_season..first_season + tabs.len())
             .map(|n| tab_width(n) + 10.)
             .sum();
@@ -328,7 +328,7 @@ impl Tv {
                 .count();
             let n = first_season + j;
             let w = tab_width(n);
-            let b = self.hit(rect(x, 702., w, 46.), 900 + j as isize, &title);
+            let b = self.hit(rect(x, 703., w, 46.), 900 + j as isize, &title);
             let back = panel(
                 b,
                 rect(0., 0., w, 46.),
@@ -416,14 +416,14 @@ impl Tv {
                 .filter(|b| b.length > 0)
                 .map(|b| (b.at as f64 / b.length as f64).clamp(0., 1.));
             let watched = self.library.watched.contains(&id);
-            let x = origin + (n as f64 - first as f64) * 354.;
+            let x = 1. + origin + (n as f64 - first as f64) * 354.;
             let r = rect(x, 773., 336., 257.);
             let b = if (first..first + 5).contains(&n) {
                 self.hit(r, 940 + (n - first) as isize, &title)
             } else {
                 panel(c, r, 0, 0., 0.)
             };
-            let base = panel(b, rect(0., 0., 336., 257.), 0x0b0c10, 0.92, 16.);
+            let base = panel(b, rect(0., 0., 336., 257.), 0x0e131a, 0.82, 16.);
             stroke(base, INK, 0.15, 1.);
             let clip = panel(base, rect(0., 0., 336., 189.), 0x232531, 1., 16.);
             v!(clip,"setClipsToBounds:",bool=>true);

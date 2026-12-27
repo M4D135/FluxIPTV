@@ -22,6 +22,13 @@ En direct, l’aperçu apparaît dans la vignette après une seconde sur un prof
 
 Sur la fiche d’un film, cliquer sur le boîtier ou appuyer sur R le retourne. Le glisser horizontalement le fait pivoter et le glisser verticalement l’incline. Les titres antérieurs à 2000 utilisent un boîtier VHS quand une année est connue. Le verso reprend le titre et le résumé. Le bouton « Aperçu au verso » lit une bande-annonce directe sur le boîtier. La retourner suspend la vidéo. « Voir la bande-annonce » agrandit la même session, sans enregistrer le clip dans la progression du film. Pour les profils adultes, la recherche facultative transmet le titre nettoyé à l’iTunes Store et vérifie les résultats avec l’année disponible. Les étuis de collection restent à compléter.
 
+## Dock IPTV 0.2.12
+
+- Dans **Films** et **Séries**, ouvrir le menu d’affichage pour regrouper les titres par catégorie, première lettre, année de sortie, genre, note ou mois d’ajout. Le tri des titres reste indépendant. Le mode compact et l’ordre des catégories sont aussi accessibles dans **Réglages → Graphismes**. Les données inconnues sont regroupées en fin de liste. Actualiser une ancienne liste pour récupérer les genres fournis par M3U ou Xtream.
+- Le lecteur de bureau retient la langue du son et les préférences de sous-titres du profil, y compris les sous-titres désactivés. Il recherche la bonne piste au changement d’épisode même si son numéro a changé. **Réglages → Audio et sous-titres** permet d’oublier ces préférences. La commande locale `--verify-tracks` teste aussi la réouverture d’un programme.
+- Dans le Studio, les chevrons font défiler les destinations. La sélection d’un autre écran change celui dont on règle le thème ou le fond. Le texte d’aide indique ce qui est déjà choisi.
+- Sur Android TV, les déplacements rapides au sein du guide gardent la chaîne visée jusqu’à validation. Le lecteur Web accepte le numéro d’une chaîne et propose une autre copie après une interruption si elle existe. Sur Apple TV, le rappel de la langue est testé avec AVPlayer et VLC.
+
 ## Dock IPTV 0.2.11
 
 - Dans Films et Séries sur ordinateur, ouvrir **Affichage** pour choisir Jaquettes, Grandes jaquettes, Cartes larges ou Liste. Les espacements Serré, Normal et Large et l’affichage des titres sont conservés. Les flèches suivent le sens du défilement. Les films et séries sans date détaillée reprennent l’année du catalogue quand elle est connue.

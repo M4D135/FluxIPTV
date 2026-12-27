@@ -401,14 +401,14 @@ impl Player {
             result
         }
     }
-    pub fn select(&self, sub: bool, id: i32) {
+    pub fn select(&self, sub: bool, id: i32) -> bool {
         unsafe {
             let set = if sub {
                 self.api.video_set_spu
             } else {
                 self.api.audio_set_track
             };
-            set(self.player, id);
+            set(self.player, id) == 0
         }
     }
 }

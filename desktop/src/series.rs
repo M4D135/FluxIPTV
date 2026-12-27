@@ -271,7 +271,9 @@ impl Dock {
             .map(|m| m.release_date.trim())
             .filter(|s| !s.is_empty())
             .or(year.as_deref());
-        let body = Rect::from_min_size(pos2(w * 0.741 - 205. * k, 31. * k), vec2(410., 573.) * k);
+        // A series sleeve stands above the season strip. Its face measures
+        // 406 by 567 points in the original 1440 × 900 layout.
+        let body = Rect::from_center_size(pos2(w * 0.741, 317. * k), vec2(406., 567.) * k);
         if available {
             self.desk
                 .sleeve
@@ -393,11 +395,14 @@ impl Dock {
                             0.75 * k,
                         );
                     }
-                    if let Some(info) = &self.metadata {
-                        chrome::fact_chip(ui, &mut self.desk.art, &info.genre, None, 0.75 * k);
-                    } else {
-                        chrome::fact_chip(ui, &mut self.desk.art, &item.group, None, 0.75 * k);
-                    }
+                    let genre = self
+                        .metadata
+                        .as_ref()
+                        .map(|m| m.genre.as_str())
+                        .filter(|s| !s.trim().is_empty())
+                        .or(item.genre.as_deref())
+                        .unwrap_or(&item.group);
+                    chrome::fact_chip(ui, &mut self.desk.art, genre, None, 0.75 * k);
                 }
             },
         );
@@ -651,7 +656,7 @@ impl Dock {
         let shown = (((w / k - 26.) / 265.).floor() as usize).max(1);
         let start = group.start.max((current + 1).saturating_sub(shown));
         for (col, j) in (start..group.end).enumerate() {
-            let x = 26. + 265.5 * col as f32;
+            let x = 26. + 265. * col as f32;
             if x * k >= w {
                 break;
             }

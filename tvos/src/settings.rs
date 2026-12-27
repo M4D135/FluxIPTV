@@ -346,7 +346,10 @@ impl Tv {
                 }
             }
             216 => s.remember = !s.remember,
-            217 => self.library.tracks.clear(),
+            217 => {
+                self.library.tracks.clear();
+                self.library.track_memory = Default::default();
+            }
             220 => s.preset((s.profile + 1) % 3),
             221 => rotate(
                 &mut s.cache,
@@ -685,7 +688,7 @@ impl Tv {
         chrome(
             c,
             rect(left, top, 327., height),
-            0x100b0e,
+            0x141112,
             0.41,
             31.,
             !is_hd(),
@@ -704,7 +707,7 @@ impl Tv {
         );
         let heading = label(
             c,
-            rect(left + 105., top + 12., 220., 40.),
+            rect(left + 106., top + 12., 220., 40.),
             "RÉGLAGES",
             20.,
             0.36,
@@ -716,7 +719,7 @@ impl Tv {
             0xc6deff, 0xcde3ff,
         ];
         for (i, (name, icon, _)) in SECTIONS.iter().enumerate() {
-            let y = top + 72. + i as f64 * 56.5 + f64::from(i > 4);
+            let y = top + 73. + i as f64 * 56.5 + f64::from(i > 1) + f64::from(i > 4);
             let b = self.hit(rect(left + 19., y, 290., 49.), 800 + i as isize, name);
             let col = tint[i];
             if i == section {
@@ -743,7 +746,7 @@ impl Tv {
         for dy in [352., 522.] {
             panel(c, rect(left + 31., top + dy, 265., 1.), INK, 0.16, 0.);
         }
-        let info = format!("Dock IPTV {} · build 14", env!("CARGO_PKG_VERSION"));
+        let info = format!("Dock IPTV {} · build 15", env!("CARGO_PKG_VERSION"));
         label(
             c,
             rect(left + 26., top + height - 44., 282., 32.),
@@ -752,7 +755,7 @@ impl Tv {
             0.07,
             0xb0abb0,
         );
-        let panel_title = chrome(c, rect(x, top, w, height), 0x1d1011, 0.27, 32., !is_hd());
+        let panel_title = chrome(c, rect(x, top, w, height), 0x291716, 0.29, 32., !is_hd());
         gradient(
             panel_title,
             rect(0., 0., w, 120.),
@@ -775,7 +778,7 @@ impl Tv {
         );
         lines(
             c,
-            rect(x + 122., top + 19., w - 324., 65.),
+            rect(x + 120., top + 19., w - 324., 65.),
             SECTIONS[section].0,
             42.,
             0.44,
@@ -784,7 +787,7 @@ impl Tv {
         );
         lines(
             c,
-            rect(x + 122., top + 77., w - 200., 35.),
+            rect(x + 120., top + 77., w - 200., 35.),
             SECTIONS[section].2,
             22.,
             0.04,
@@ -836,7 +839,7 @@ impl Tv {
             );
             let title = literal_lines(
                 b,
-                rect(121., 16., width - 425., 39.),
+                rect(119., 16., width - 425., 39.),
                 name,
                 26.,
                 0.35,
@@ -864,7 +867,7 @@ impl Tv {
             }
             lines(
                 b,
-                rect(120., 56., width - 325., 31.),
+                rect(119., 56., width - 325., 31.),
                 &info,
                 21.,
                 0.07,
@@ -873,7 +876,7 @@ impl Tv {
             );
             lines(
                 b,
-                rect(120., 90., width - 325., 31.),
+                rect(119., 90., width - 325., 31.),
                 "Gérer les abonnements",
                 20.,
                 0.07,

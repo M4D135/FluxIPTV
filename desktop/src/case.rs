@@ -154,8 +154,8 @@ impl Inspector {
         };
         // The cover continues over the rounded lip of the shell. Its
         // physical dimensions must not depend on the current viewing angle.
-        let width = x - body.bevel * 0.25;
-        let height = y - body.bevel * 0.25;
+        let width = x;
+        let height = y;
         let front = quad(-width, width, z, z, height);
         let back = quad(width, -width, -z, -z, height);
         let side = z - body.bevel;
@@ -177,11 +177,12 @@ impl Inspector {
                 continue;
             }
             let face = Surface { q, p };
-            let dark = Color::from_gray(17);
+            let radius = (0.018_f32).max(3. / (2. * width * scale).max(1.)).min(0.04);
+            let shape = face.rounded(radius, width / height);
             p.add(Shape::convex_polygon(
-                q.to_vec(),
-                dark,
-                Stroke::new(1.2, Color::WHITE.gamma_multiply(0.40)),
+                shape.clone(),
+                Color::from_gray(20),
+                Stroke::NONE,
             ));
             if is_back {
                 face.rect(0.03, 0.02, 0.97, 0.98, Color::from_rgb(28, 38, 53));
@@ -212,13 +213,7 @@ impl Inspector {
                 let pad = if tape { 4. } else { 6. };
                 // The spine has its own continuous light, independent of the
                 // cover image. All texture positions follow the projected face.
-                face.band(0., spine / 2., Color::BLACK, Color::from_gray(51));
-                face.band(
-                    spine / 2.,
-                    spine,
-                    Color::from_gray(51),
-                    Color::from_gray(19),
-                );
+                face.spine_light(spine, radius, width / height);
                 face.rect(
                     spine - 0.002,
                     0.,
@@ -246,8 +241,12 @@ impl Inspector {
                     );
                 }
                 face.spine(print.title, Some(spine));
-                face.gloss();
+                face.gloss(radius, width / height);
             }
+            p.add(Shape::closed_line(
+                shape,
+                Stroke::new(1.2, Color::WHITE.gamma_multiply(0.40)),
+            ));
         }
     }
 }
@@ -401,24 +400,68 @@ impl Surface<'_> {
             Stroke::NONE,
         ));
     }
-    fn band(&self, a: f32, b: f32, start: Color, end: Color) {
-        let mut mesh = Mesh::default();
-        for (u, color) in [(a, start), (b, end)] {
-            mesh.colored_vertex(self.at(u, 0.), color);
-            mesh.colored_vertex(self.at(u, 1.), color);
+    // Project the curves with the case. A screen-space rounded rectangle
+    // would lose the perspective when turning the cover over.
+    fn rounded(&self, r: f32, aspect: f32) -> Vec<Pos2> {
+        let mut path = Vec::with_capacity(28);
+        for (i, (x, y)) in [
+            (1. - r, 1. - r * aspect),
+            (r, 1. - r * aspect),
+            (r, r * aspect),
+            (1. - r, r * aspect),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            for step in 0..=6 {
+                let angle = std::f32::consts::FRAC_PI_2 * (i as f32 + step as f32 / 6.);
+                path.push(self.at(x + r * angle.cos(), y + r * aspect * angle.sin()));
+            }
         }
-        mesh.add_triangle(0, 1, 2);
-        mesh.add_triangle(2, 1, 3);
+        path
+    }
+    fn spine_light(&self, spine: f32, r: f32, aspect: f32) {
+        let mut mesh = Mesh::default();
+        for i in 0..=16 {
+            let u = spine * i as f32 / 16.;
+            let cutoff = if u < r {
+                (r - (r * r - (r - u).powi(2)).max(0.).sqrt()) * aspect
+            } else {
+                0.
+            };
+            let t = i as f32 / 8.;
+            let color = Color::from_gray(if t <= 1. {
+                (51. * t) as u8
+            } else {
+                (51. - 32. * (t - 1.)) as u8
+            });
+            mesh.colored_vertex(self.at(u, cutoff), color);
+            mesh.colored_vertex(self.at(u, 1. - cutoff), color);
+            if i > 0 {
+                let j = 2 * i;
+                mesh.add_triangle(j - 2, j - 1, j);
+                mesh.add_triangle(j, j - 1, j + 1);
+            }
+        }
         self.p.add(mesh);
     }
-    fn gloss(&self) {
+    fn gloss(&self, r: f32, aspect: f32) {
         let mut mesh = Mesh::default();
-        for (at, length, alpha) in [(0., 0.32, 0.16), (1., -0.36, 0.045)] {
+        for (at, direction, length, alpha) in [(0., 1., 0.32, 0.16), (1., -1., 0.36, 0.045)] {
             let i = mesh.vertices.len() as u32;
-            mesh.colored_vertex(self.at(at, at), Color::WHITE.gamma_multiply(alpha));
-            mesh.colored_vertex(self.at(at + length, at), Color::TRANSPARENT);
-            mesh.colored_vertex(self.at(at, at + length), Color::TRANSPARENT);
-            mesh.add_triangle(i, i + 1, i + 2);
+            mesh.colored_vertex(self.at(at + direction * length, at), Color::TRANSPARENT);
+            for j in 0..=6 {
+                let t = std::f32::consts::FRAC_PI_2 * j as f32 / 6.;
+                let (x, y) = (r * (1. - t.sin()), r * aspect * (1. - t.cos()));
+                mesh.colored_vertex(
+                    self.at(at + direction * x, at + direction * y),
+                    Color::WHITE.gamma_multiply(alpha * (1. - (x + y) / length)),
+                );
+            }
+            mesh.colored_vertex(self.at(at, at + direction * length), Color::TRANSPARENT);
+            for j in 1..=7 {
+                mesh.add_triangle(i, i + j, i + j + 1);
+            }
         }
         self.p.add(mesh);
     }

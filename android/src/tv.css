@@ -109,6 +109,17 @@ body[data-quality=fluid] .tv-focus{box-shadow:none!important}
  padding:.3em .65em;border-radius:.5em;background:#101317f2;color:#fff;box-shadow:0 .2em .8em #0009;
  font-size:.85em;font-weight:600;line-height:1.25;text-align:center;animation:key-name 2.5s ease-out both;
 }
+/* A one-shot NativeActivity timer replaces the opacity animation in
+   reduced-motion mode. Keep the system label size on oversized signs. */
+body.key-visible .sign-key.tv-focus[aria-label]::before{
+ animation:none;font-size:.85rem;top:calc(100% + 7px)
+}
+body.key-visible .welcome-load.tv-focus[aria-label]::before{top:calc(100% + 8px)}
+/* The film toolbar moves as its badges wrap. Keep the temporary
+   label in its lower half so that the synopsis stays visible. */
+#details .sign-key.tv-focus[aria-label]{overflow:visible}
+#details .film-actions .sign-key.tv-focus[aria-label]::before{top:calc(50% + 6px)}
+body.key-expired .sign-key.tv-focus[aria-label]::before{content:none}
 /* Local TV dialog. The remote moves the viewport with the focus. */
 body.android-tv dialog.studio[open]{position:fixed;top:3vh;bottom:auto;left:2vw;right:2vw;margin:0;height:94vh;max-height:94vh;overflow:hidden;z-index:60}
 body.android-tv .studio .tv-focus{outline:3px solid var(--selection)!important;outline-offset:2px!important;box-shadow:0 0 0 6px #162735!important}

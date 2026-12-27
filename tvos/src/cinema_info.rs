@@ -3,7 +3,7 @@
 use crate::digest;
 use dock_core::{
     discovery::{self, Film, Route},
-    MovieInfo,
+    Item, MovieInfo,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -23,6 +23,27 @@ fn field(value: &str) -> &str {
     match value.trim() {
         "0" => "",
         text => text,
+    }
+}
+pub fn genre_or_group(item: &Item) -> &str {
+    item.genre
+        .as_deref()
+        .map(field)
+        .filter(|v| !v.is_empty())
+        .unwrap_or(&item.group)
+}
+/// Provider metadata wins. Do not copy the provider's category into a genre.
+pub fn complete_from_catalogue(info: &mut MovieInfo, item: &Item) {
+    if field(&info.genre).is_empty() {
+        info.genre = item.genre.as_deref().map(field).unwrap_or_default().into();
+    }
+    if matches!(info.release_date.trim(), "" | "0") {
+        if let Some(year) = item.year {
+            info.release_date = year.to_string();
+        }
+    }
+    if !info.rating.is_some_and(|v| v.is_finite() && v > 0.) {
+        info.rating = item.rating_milli.map(|value| value as f32 / 1000.);
     }
 }
 pub fn names(cast: &str) -> impl Iterator<Item = &str> {
@@ -449,6 +470,35 @@ mod tests {
             info.trailer.as_deref(),
             Some("https://example.invalid/video.mp4")
         );
+    }
+    #[test]
+    fn banner_and_detail_fallback_to_imported_genre_without_losing_provider_fields() {
+        let mut item = Item {
+            genre: Some(" Drame, Historique ".into()),
+            group: "FR".into(),
+            year: Some(2011),
+            rating_milli: Some(8500),
+            ..Default::default()
+        };
+        let mut info = MovieInfo {
+            genre: "0".into(),
+            ..Default::default()
+        };
+        complete_from_catalogue(&mut info, &item);
+        assert_eq!(facts(&info), "2011  ·  Drame, Historique");
+        assert_eq!(rating(&info).as_deref(), Some("8,5"));
+        assert_eq!(genre_or_group(&item), "Drame, Historique");
+        info.genre = "Aventure".into();
+        info.release_date = "8 mai 2012".into();
+        info.rating = Some(7.);
+        complete_from_catalogue(&mut info, &item);
+        assert_eq!(facts(&info), "2012  ·  Aventure");
+        assert_eq!(rating(&info).as_deref(), Some("7,0"));
+        item.genre = None;
+        assert_eq!(genre_or_group(&item), "FR");
+        let mut old = MovieInfo::default();
+        complete_from_catalogue(&mut old, &item);
+        assert!(old.genre.is_empty());
     }
     #[test]
     fn original_banner_keeps_only_the_year_first_genres_and_unique_names() {

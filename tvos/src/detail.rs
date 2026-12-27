@@ -43,7 +43,7 @@ pub fn badge(c: Obj, x: f64, y: f64, right: f64, title: &str, icon: &str) -> Opt
         0xffffff,
         1,
     ));
-    Some(x + w + 11.)
+    Some(x + w + 12.)
 }
 
 impl Tv {
@@ -214,11 +214,11 @@ impl Tv {
         );
         literal_lines(
             c,
-            rect(42., 133., 927., 54.),
+            rect(43., 132., 927., 54.),
             &item.title,
-            32.,
-            0.43,
-            INK,
+            30.5,
+            0.41,
+            0xffffff,
             1,
         );
         let mut badges = vec![];
@@ -331,7 +331,7 @@ impl Tv {
         typography(
             label(
                 c,
-                rect(42., y + 76., 354., 37.),
+                rect(44., y + 75., 354., 37.),
                 "SYNOPSIS",
                 18.,
                 0.42,
@@ -347,7 +347,7 @@ impl Tv {
         };
         let l = literal_lines(
             c,
-            rect(42., y + 110., 676., 277.),
+            rect(42., y + 112., 676., 277.),
             &synopsis,
             23.8,
             0.,
@@ -356,7 +356,7 @@ impl Tv {
         );
         v!(l,"setAdjustsFontSizeToFitWidth:",bool=>false);
         if !synopsis.is_empty() {
-            typography(l, 0., 5.1);
+            typography(l, 0., 5.35);
         }
         v!(l, "sizeToFit");
         if !info.director.is_empty() {
@@ -427,8 +427,8 @@ impl Tv {
                     rect(x, y + 483., 78., 78.),
                     &initials,
                     28.,
-                    0.43,
-                    INK,
+                    0.22,
+                    0xe6e6e6,
                 ));
                 if let Some(link) = self.sleeve.faces.get(name) {
                     let photo = image(c, rect(x, y + 483., 78., 78.), NIL, false);
@@ -460,7 +460,7 @@ impl Tv {
         if !self.inline_video() {
             self.sheet_cover(&item, &info.release_date, 1302., 63., 716.);
         }
-        let note = lines(c, rect(150., 1000., 1620., 50.), "", 20., 0.04, 0xb7b7b7, 1);
+        let note = lines(c, rect(147., 1001., 1620., 50.), "", 20., 0.04, 0xb7b7b7, 1);
         center(note);
         self.layout.summary = Some(note);
         v!(self.status,"setTextColor:",Obj=>color(TEAL));

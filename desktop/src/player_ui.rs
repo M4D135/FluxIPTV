@@ -95,7 +95,7 @@ pub fn channels(
     let u = chrome::unit(ctx.screen_rect().size());
     let screen = ctx.screen_rect();
     let width = (588. * u).min(screen.width() - 34. * u);
-    let margin = (79. * u).min((screen.width() - width) * 0.5);
+    let margin = (78. * u).min((screen.width() - width) * 0.5);
     let top = 80. * u;
     let drawer = Rect::from_min_size(
         screen.min + vec2(margin, top),
@@ -435,7 +435,7 @@ fn track_title(name: &str) -> &str {
         .map_or(name, |(title, _)| title)
 }
 
-pub fn tracks(ctx: &Context, s: &Session, desk: &mut desk::Desk) {
+pub fn tracks(ctx: &Context, s: &mut Session, desk: &mut desk::Desk) {
     let screen = ctx.screen_rect();
     let u = chrome::unit(screen.size());
     let en = desk.home.english;
@@ -643,14 +643,8 @@ pub fn tracks(ctx: &Context, s: &Session, desk: &mut desk::Desk) {
                             Color::WHITE,
                         );
                         if response.on_hover_text(title).clicked() || (focused && enter) {
-                            s.player.select(sub, *id);
-                            let pair = desk.person.tracks.entry(s.item.id.clone()).or_default();
-                            if sub {
-                                pair.1 = Some(*id)
-                            } else {
-                                pair.0 = Some(*id)
-                            }
-                            desk.changed = true;
+                            let sound = lists[0].iter().find(|t| t.2).map_or("", |t| t.1.as_str());
+                            desk.changed |= s.choose_track(&mut desk.person, sub, *id, name, sound);
                         }
                     }
                 });

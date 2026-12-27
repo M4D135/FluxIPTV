@@ -7,11 +7,20 @@ pub(super) struct Surface {
     pub view: GlobalRef,
     legacy: bool,
     pub slides: std::cell::RefCell<crate::scene::studio::Slides>,
+    pub hint: std::cell::RefCell<crate::scene::KeyHint>,
     loading: crate::import::LoadingPage,
     document: crate::import::Document,
     pub(super) broken: Cell<bool>,
 }
 impl Surface {
+    pub fn next_update(&self) -> Option<Instant> {
+        self.slides
+            .borrow()
+            .next
+            .into_iter()
+            .chain(self.hint.borrow().next)
+            .min()
+    }
     pub fn create(env: &mut JNIEnv, ctx: &JObject, root: &JObject) -> Result<Self> {
         let view = component(env, ctx, "android/webkit/WebView")?;
         let client = vlc::load_class(env, ctx, "fr.estrasse.flux.rust.DockWebViewClient")?;
@@ -73,6 +82,7 @@ impl Surface {
             view,
             legacy,
             slides: Default::default(),
+            hint: Default::default(),
             loading: Default::default(),
             document: Default::default(),
             broken: Cell::new(false),
@@ -240,6 +250,7 @@ impl App {
             return Ok(true);
         }
         if !visible {
+            web.hint.replace(Default::default());
             int(env, &web.view, "setVisibility", 8)?;
             return Ok(false);
         }
@@ -439,9 +450,13 @@ impl App {
         } else {
             Screen::Catalog
         };
-        let before = web.slides.borrow().next;
-        let html = ui.document(screen, &mut web.slides.borrow_mut());
-        if before.is_some() || web.slides.borrow().next.is_some() {
+        let before = web.next_update();
+        let html = ui.document(
+            screen,
+            &mut web.slides.borrow_mut(),
+            &mut web.hint.borrow_mut(),
+        );
+        if before.is_some() || web.next_update().is_some() {
             self.timer_mode();
         }
         self.show_document(env, web, html)

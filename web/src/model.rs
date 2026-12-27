@@ -1240,21 +1240,77 @@ impl Query {
         true
     }
 }
-/// Restrict automatic alternatives to names with an explicit common year,
-/// or a live guide identifier and group. Never merge episodes or unknown remakes.
+/// A guide identifier is mandatory for live channels. For movies, the year
+/// must come from the provider or an explicit tag, never from "2160p" or a
+/// title like "1984". Retain words inside names and distinct cuts.
 pub fn work_key(it: &Item) -> Option<String> {
-    let title = fold(&it.title);
-    let words = title
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|s| {
-            !s.is_empty()
-                && !matches!(
-                    *s,
+    let live = it.kind == Kind::Live;
+    if live && it.guide_id.trim().is_empty()
+        || !live && (it.kind != Kind::Movie || it.id.starts_with("episode-"))
+        || it.title.len() > 800
+    {
+        return None;
+    }
+    let mut date = it.year.filter(|v| (1800..=2199).contains(v));
+    if !live && date.is_none() && !it.title.contains(['(', '[']) {
+        return None;
+    }
+    let mut parts = Vec::new();
+    let mut explicit = false;
+    let mut split = false;
+    let mut tagged = false;
+    let mut full_caps = None;
+    for raw in it.title.split_inclusive(|c: char| !c.is_alphanumeric()) {
+        let term = raw.trim_end_matches(|c: char| !c.is_alphanumeric());
+        if !term.is_empty() {
+            let word = fold(term);
+            if !live && tagged && term.len() == 4 {
+                if let Ok(y @ 1800..=2199) = term.parse::<u16>() {
+                    if explicit || date.is_some_and(|known| known != y) {
+                        return None;
+                    }
+                    date = Some(y);
+                    explicit = true;
+                    tagged = false;
+                    continue;
+                }
+            }
+            if matches!(word.as_str(), "episode" | "saison" | "season")
+                || word
+                    .strip_prefix('s')
+                    .and_then(|v| v.split_once('e'))
+                    .is_some_and(|(s, e)| s.parse::<u16>().is_ok() && e.parse::<u16>().is_ok())
+            {
+                return None;
+            }
+            let technical = match word.as_str() {
+                "english" | "french" => {
+                    split
+                        || term.bytes().all(|c| c.is_ascii_uppercase())
+                            && !*full_caps
+                                .get_or_insert_with(|| it.title == it.title.to_uppercase())
+                }
+                "fr" | "en" | "es" | "it" | "de" | "pt" | "nl" | "pl" | "tr" | "ar" | "uk"
+                | "ru" | "ja" | "ko" | "zh" => {
+                    tagged
+                        || parts.is_empty()
+                            && it
+                                .title
+                                .trim_start_matches(['[', '|'])
+                                .get(term.len()..)
+                                .is_some_and(|s| {
+                                    s.trim_start().starts_with([']', '|', '-', ':', '–', '—'])
+                                })
+                }
+                _ => matches!(
+                    word.as_str(),
                     "4k" | "uhd"
                         | "fhd"
                         | "hd"
                         | "sd"
                         | "hdr"
+                        | "hdr10"
+                        | "dv"
                         | "2160p"
                         | "1080p"
                         | "720p"
@@ -1262,33 +1318,64 @@ pub fn work_key(it: &Item) -> Option<String> {
                         | "hevc"
                         | "h264"
                         | "h265"
-                        | "fr"
-                        | "en"
+                        | "x264"
+                        | "x265"
+                        | "avc"
+                        | "bluray"
+                        | "bdrip"
+                        | "webrip"
+                        | "webdl"
                         | "vf"
                         | "vff"
                         | "vfq"
                         | "vo"
+                        | "vost"
                         | "vostfr"
                         | "multi"
+                        | "truefrench"
                         | "aac"
                         | "ac3"
                         | "dts"
                         | "atmos"
-                )
-        })
+                ),
+            };
+            parts.push((word, technical));
+            split = false;
+        }
+        match raw.chars().last() {
+            Some('(' | '[') => tagged = true,
+            Some(')' | ']') => tagged = false,
+            Some('|' | '–' | '—' | '-') => split = true,
+            _ => (),
+        }
+    }
+    let from = parts.iter().position(|v| !v.1)?;
+    let to = parts.iter().rposition(|v| !v.1)?;
+    let words = parts[from..=to]
+        .iter()
+        .map(|(w, _)| w.as_str())
         .collect::<Vec<_>>()
         .join(" ");
-    if words.is_empty() {
-        return None;
-    }
-    match it.kind {
-        Kind::Live if !it.guide_id.is_empty() => {
-            Some(format!("live:{}:{}:{words}", it.guide_id, fold(&it.group)))
-        }
-        Kind::Movie if year(&title).is_some() => Some(format!("movie:{words}")),
-        _ => None,
+    if live {
+        Some(format!(
+            "live:{}:{}:{words}",
+            it.guide_id.trim(),
+            fold(&it.group)
+        ))
+    } else {
+        Some(format!("movie:{}:{words}", date?))
     }
 }
+/// Keep the profile choice independent of the provider's row order. No
+/// programme title or guide ID is persisted in clear text.
+pub fn version_key(scope: &str, it: &Item) -> Option<String> {
+    let identity = work_key(it)?;
+    Some(format!(
+        "{scope}:version-{:x}",
+        Sha256::digest(identity.as_bytes())
+    ))
+}
+
 pub fn level(label: &str) -> u32 {
     let s = label.to_ascii_lowercase();
     if s.contains("2160") || s.contains("4k") || s.contains("uhd") {

@@ -185,7 +185,7 @@ impl Tv {
             settings.hardware = false;
         }
         settings.cache = settings.effective_cache(&self.cinema.cuts, now(), live);
-        let mut tracks = [
+        let preferred = [
             CODES[settings.audio % CODES.len()].to_owned(),
             if settings.captions {
                 CODES[settings.subtitles % CODES.len()].to_owned()
@@ -193,15 +193,16 @@ impl Tv {
                 "off".into()
             },
         ];
-        if settings.remember {
-            if let Some(saved) = self.library.tracks.get(&prefs) {
-                for n in 0..2 {
-                    if tracks[n].is_empty() {
-                        tracks[n] = saved[n].clone()
-                    }
-                }
-            }
-        }
+        let parent = &self.catalog.items[self.selection];
+        let tracks = track_memory::Plan::new(
+            preferred,
+            matches!(parent.kind, Kind::Series | Kind::Live).then(|| prefs.clone()),
+            settings.remember.then_some(&self.library.track_memory),
+            self.library
+                .tracks
+                .get(&prefs)
+                .filter(|_| settings.remember),
+        );
         let profile = quality::Profile::new(
             is_hd(),
             !self.cinema.routes.software()
@@ -343,6 +344,11 @@ impl Tv {
         p.refresh_tracks();
         p.last_save = Instant::now();
         let parent = &self.catalog.items[self.selection];
+        if self.library.settings.remember {
+            if let Some(memory) = p.track_change() {
+                self.library.track_memory = memory;
+            }
+        }
         if self.library.settings.remember && p.tracks.iter().any(|v| !v.is_empty()) {
             let key = self.library.tracks_key(&self.source_id, parent);
             self.library.tracks.insert(key, p.tracks.clone());
@@ -387,6 +393,15 @@ impl Tv {
         let Some(p) = self.player.as_mut() else {
             return;
         };
+        // Keep a deliberate pick even when the viewer immediately dismisses the
+        // player, before the next 15-second history checkpoint.
+        if self.desk.trailer.is_none() && self.library.settings.remember {
+            if let Some(memory) = p.track_change() {
+                self.library.track_memory = memory;
+                self.persist();
+            }
+        }
+        let p = self.player.as_mut().unwrap();
         let mut state = p.tick(self.root);
         #[cfg(target_abi = "sim")]
         if arg("--test-epg")
@@ -430,6 +445,10 @@ impl Tv {
         }
         if (self.cinema.list || self.cinema.controls.mode != 0) && matches!(state, Status::Active) {
             self.cinema.logos.tick();
+        }
+        #[cfg(target_abi = "sim")]
+        if arg("--test-sound") && p.ready && p.position > 0.5 {
+            p.probe_tracks(&mut self.cinema.test_step);
         }
         #[cfg(target_abi = "sim")]
         if arg("--test-scenes") && matches!(state, Status::Active) {
@@ -660,6 +679,10 @@ impl Tv {
         {
             self.cinema.test_step = 1;
             self.controls_open();
+            if arg("--test-hud") {
+                assert_eq!(self.cinema.controls.mode, 1);
+                eprintln!("PASS commandes de lecture ouvertes");
+            }
             if arg("--test-options") {
                 self.control_key(0);
                 assert_eq!(self.cinema.controls.mode, 3);

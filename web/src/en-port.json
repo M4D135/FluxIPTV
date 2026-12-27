@@ -1,4 +1,7 @@
 {
+  "La durée a changé. Lecture depuis le début.": "The duration has changed. Playing from the beginning.",
+  "Le serveur refuse cette lecture.": "The server refused playback.",
+  "Le serveur limite les demandes. Réessayez plus tard.": "The server is limiting requests. Please try again later.",
   "active pour cette session": "active for this session",
   "Clé retirée.": "Key removed.",
   "Clé activée pour cette session.": "Key enabled for this session.",

@@ -104,7 +104,10 @@ pub async fn read_channel(
 pub fn now_next(events: &[Programme], at: i64) -> (Option<&Programme>, Option<&Programme>) {
     let current = events.iter().find(|p| p.start <= at && at < p.end);
     let next_start = current.map_or(at, |p| p.end);
-    let next = events.get(events.partition_point(|p| p.start < next_start));
+    // Channels sometimes start the next slot before the previous ends.
+    // Keep the first slot on air, then show the unexpired part of the next
+    // one, exactly as window_cells does. Ignore fully covered repeats.
+    let next = events.iter().find(|p| p.end > next_start);
     (current, next)
 }
 
@@ -802,7 +805,8 @@ impl App {
             if held.as_deref() == Some(&p.start.to_string()) {
                 restore = cell.id();
             }
-            toggle_class(&cell, "on-air", p.start <= t && t < p.end);
+            let on_air = (self.grid.start + left..self.grid.start + left + width).contains(&t);
+            toggle_class(&cell, "on-air", on_air);
             let elapsed = (t - self.grid.start - left).clamp(0, width);
             cell.style().set_css_text(&format!(
                 "--done:{}%;left:{}%;width:max(1px,calc({}% - 2px))",
@@ -812,7 +816,7 @@ impl App {
             ));
             let clock = local_time(p.start, false);
             let mut facts = format!("{} · {clock} – {}", self.title(i), local_time(p.end, false));
-            if p.start <= t && t < p.end {
+            if on_air {
                 attr(&cell, "aria-current", "time");
                 facts.push_str(" · ");
                 facts.push_str(&tr("En direct"));
@@ -1467,4 +1471,23 @@ fn short_shows_keep_their_time_slot_across_guide_scales() {
     grid.zoom_to(2, 7 * 86400 - 1);
     grid.shift(1);
     assert_eq!(grid.start, 7 * 86400 - 600);
+}
+
+#[test]
+fn overlapping_slots_keep_one_live_show_and_the_unexpired_next_show() {
+    let events = [(0, 120), (60, 80), (100, 180), (180, 240)].map(|(start, end)| Programme {
+        start,
+        end,
+        ..Default::default()
+    });
+    for (at, expected, next) in [(110, 0, 100), (119, 0, 100), (120, 100, 180)] {
+        let (current, following) = now_next(&events, at);
+        assert_eq!(current.unwrap().start, expected);
+        assert_eq!(following.unwrap().start, next);
+        let airing: Vec<_> = window_cells(&events, 0, 240)
+            .filter(|&(_, left, width)| (left..left + width).contains(&at))
+            .map(|(i, _, _)| events[i].start)
+            .collect();
+        assert_eq!(airing, [expected]);
+    }
 }

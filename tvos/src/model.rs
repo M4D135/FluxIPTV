@@ -14,6 +14,7 @@ pub mod quality;
 pub mod selection_ink;
 pub mod sleep;
 pub mod slides;
+pub mod track_memory;
 pub mod transport;
 pub mod transport_bar;
 use dock_core::{Catalog, Item, Kind};
@@ -372,6 +373,7 @@ pub struct Personal {
     pub hidden: BTreeSet<String>,
     pub settings: Options,
     pub tracks: BTreeMap<String, [String; 2]>,
+    pub track_memory: track_memory::Memory,
     pub last_episode: BTreeMap<String, String>,
     pub episode_pins: BTreeMap<String, String>,
     pub episode_refs: BTreeMap<String, String>,
@@ -953,6 +955,7 @@ impl Library {
                     .chain(&p.film_choices)
                     .chain(&p.watched)
                     .chain(p.tracks.keys())
+                    .chain(p.track_memory.keys())
                     .chain(p.episode_pins.keys())
                     .chain(p.episode_pins.values())
                     .chain(p.last_episode.keys())
@@ -1008,6 +1011,7 @@ impl Library {
                     p.data.history.insert(id, bookmark);
                 }
             }
+            p.track_memory.migrate(map);
             for (id, tracks) in std::mem::take(&mut p.tracks) {
                 p.tracks.insert(change(id), tracks);
             }

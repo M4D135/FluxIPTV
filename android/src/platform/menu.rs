@@ -2,7 +2,7 @@ use super::provider::remote;
 use super::*;
 mod settings;
 use crate::multiple::{Action as Bulk, Tool};
-use settings::Preference;
+pub(super) use settings::Preference;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Field {
     Address,
@@ -670,13 +670,7 @@ impl App {
                             description
                         },
                     );
-                    m.subtitle = chosen.group.clone();
-                    if let Some(x) = info {
-                        let tags = crate::film::tags(x);
-                        if !tags.is_empty() {
-                            m.subtitle = tags
-                        }
-                    }
+                    m.subtitle = crate::film::detail_tags(chosen, info);
                     if matches!(page, Page::Text) {
                         let mut content = if spoiler {
                             "Résumé masqué".to_string()
@@ -1039,7 +1033,7 @@ impl App {
             }
             Page::About => {
                 m.head(
-                    "Dock IPTV Rust 0.2.11",
+                    "Dock IPTV Rust 0.2.12",
                     "Décodeur VLC pour ARM sous LGPL. Notices dans assets/licences.",
                 );
                 for s in [
@@ -1922,6 +1916,9 @@ impl App {
                 return self.draw(env);
             }
             return Ok(());
+        }
+        if key == 86 && self.entry.is_none() && self.play.is_some() {
+            return self.stop(env);
         }
         if self.grid.is_some() {
             return self.grid_key(env, key);

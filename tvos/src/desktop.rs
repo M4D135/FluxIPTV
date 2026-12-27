@@ -140,11 +140,11 @@ impl Tv {
     pub fn dashboard(&mut self) {
         self.layout.custom = true;
         let c = self.canvas;
-        let title = label(c, rect(79., 62., 173., 42.), "DOCK IPTV", 24., 0.62, INK);
+        let title = label(c, rect(78., 63., 173., 42.), "DOCK IPTV", 24., 0.62, INK);
         typography(title, 1.7, 0.);
         shadow(title);
-        panel(c, rect(240., 73., 1., 20.), 0xffffff, 0.4, 0.);
-        let source = self.hit(rect(253., 58., 694., 50.), 17, "Sources");
+        panel(c, rect(239., 74., 1., 20.), 0xffffff, 0.4, 0.);
+        let source = self.hit(rect(252., 59., 694., 50.), 17, "Sources");
         lines(
             source,
             rect(6., 0., 680., 50.),
@@ -159,8 +159,8 @@ impl Tv {
         v!(clock,"setTextAlignment:",isize=>2);
         self.layout.clock = Some(clock);
         self.tick_clock();
-        self.banner = lines(c, rect(78., 178., 1760., 88.), "", 56., 0.43, INK, 1);
-        self.subhead = lines(c, rect(79., 258., 1670., 42.), "", 23., 0.12, 0xe8e8ec, 1);
+        self.banner = lines(c, rect(78., 177., 1760., 88.), "", 56., 0.43, INK, 1);
+        self.subhead = lines(c, rect(79., 257., 1670., 42.), "", 23., 0.12, 0xe8e8ec, 1);
         shadow(self.banner);
         shadow(self.subhead);
         self.dock(true);
@@ -351,8 +351,8 @@ impl Tv {
             };
             let b = self.hit(
                 rect(
-                    78. + n as f64 * (w + gap),
-                    405.,
+                    79. + n as f64 * (w + gap),
+                    404.,
                     w,
                     h + if live { 64. } else { 0. },
                 ),
@@ -439,7 +439,7 @@ impl Tv {
         let n = order.len() as f64;
         let plate = if home {
             let width = (1248. + (n - 6.) * 154.).min(1760.);
-            rect(988. - width / 2., 815., width, 226.)
+            rect(987. - width / 2., 814., width, 226.)
         } else if vertical {
             rect(
                 if edge == 2 { 44. } else { 1750. },
@@ -451,7 +451,7 @@ impl Tv {
             let width = n * 105. + 18.;
             rect(
                 960. - width / 2.,
-                if edge == 1 { 39. } else { 914. },
+                if edge == 1 { 39. } else { 915. },
                 width,
                 126.,
             )
@@ -461,7 +461,7 @@ impl Tv {
             let bar = chrome(
                 c,
                 plate,
-                if home { 0x150f12 } else { 0x142130 },
+                if home { 0x160e11 } else { 0x19151b },
                 if home { 0.42 } else { 0.39 },
                 if home { 59. } else { 33. },
                 !is_hd(),

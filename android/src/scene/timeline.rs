@@ -5,14 +5,14 @@ impl UI<'_> {
         let Some((guide, now)) = self.guide else {
             return self.catalog();
         };
-        let mut html = if self.browser.filter == 1 {
-            format!(
-                "<div class='guide-underlay' aria-hidden='true'>{}</div>",
-                self.catalog()
-            )
-        } else {
-            String::new()
-        };
+        // Preserve the actual live page beneath the guide. When launched
+        // from a mixed list, only the visible page of eligible channels may
+        // appear here. No alternate selection or second Browser is needed.
+        let page = (self.browser.filter != 1).then_some(grid);
+        let mut html = format!(
+            "<div class='guide-underlay' aria-hidden='true'>{}</div>",
+            self.catalog_page(page)
+        );
         html.push_str(
             "<div class='guide-dimmer'></div><dialog open class='sheet desktop-guide' aria-label='",
         );

@@ -1,4 +1,5 @@
 //! Browser media clock, decoder ownership and recovery. No provider URLs in the UI or history.
+mod recovery;
 use super::*;
 use dock_playback::{Action, Sample, Watch};
 use js_sys::{Array, Function, Object, Reflect};
@@ -75,8 +76,9 @@ pub fn reconnect(attempt: usize, live: bool) -> Option<i64> {
 }
 struct EngineHandle {
     status: Rc<Cell<u16>>,
+    temporary: Rc<Cell<bool>>,
     obj: JsValue,
-    _on_error: Closure<dyn Fn(JsValue, JsValue)>,
+    _on_error: Closure<dyn Fn(JsValue, JsValue, JsValue)>,
 }
 impl Drop for EngineHandle {
     fn drop(&mut self) {
@@ -148,17 +150,35 @@ fn bind(
     };
     let status = Rc::new(Cell::new(0));
     let err = status.clone();
-    let handler = Closure::<dyn Fn(JsValue, JsValue)>::new(move |_, data: JsValue| {
-        let code = num(&get(&data, "response"), "code") as u16;
-        if (400..600).contains(&code) {
-            err.set(code)
-        }
-        if engine == Engine::Ts || get(&data, "fatal").as_bool() == Some(true) {
+    let temporary = Rc::new(Cell::new(false));
+    let network = temporary.clone();
+    let handler = Closure::<dyn Fn(JsValue, JsValue, JsValue)>::new(
+        move |event: JsValue, data: JsValue, info: JsValue| {
+            // hls.js sends an event and a payload; mpegts.js sends a type,
+            // details and an info object. Only terminal errors end this attempt.
+            let (response, kind) = match engine {
+                Engine::Hls if get(&data, "fatal").as_bool() == Some(true) => {
+                    (get(&data, "response"), string(&data, "type"))
+                }
+                Engine::Ts => (info, event.as_string().unwrap_or_default()),
+                _ => return,
+            };
+            if !response.is_null() && !response.is_undefined() {
+                if let Some(code) = ["code", "status"]
+                    .iter()
+                    .map(|key| num(&response, key) as u16)
+                    .find(|v| (400..600).contains(v))
+                {
+                    err.set(code);
+                }
+            }
+            network.set(kind.eq_ignore_ascii_case("networkerror") || err.get() >= 400);
             fail.set(true)
-        }
-    });
+        },
+    );
     let handle = EngineHandle {
         status,
+        temporary,
         obj,
         _on_error: handler,
     };
@@ -329,6 +349,9 @@ pub struct Playback {
     last_save: i64,
     position: f64,
     requested: f64,
+    measured: f64,
+    tried: Vec<usize>,
+    transfer: Option<recovery::Cut>,
     stable: i64,
     track_counts: (usize, usize, usize),
     manual_audio: bool,
@@ -461,6 +484,9 @@ impl Playback {
             last_save: now(),
             position: seeking,
             requested: seeking,
+            measured: 0.,
+            tried: Vec::new(),
+            transfer: None,
             stable: 0,
             track_counts: (usize::MAX, 0, 0),
             manual_audio: false,
@@ -501,6 +527,7 @@ impl Playback {
     fn release(&mut self) {
         let v = video();
         let _ = v.pause();
+        self.ready = false;
         self.handle = None;
         let _ = v.remove_attribute("src");
         v.load();
@@ -515,6 +542,11 @@ impl Playback {
         self.at = 0;
         self.stopped = false;
         self.ready = false;
+        // Native decoders may not expose an HTTP status. Keep the explicit
+        // live failure across fallback methods until playback or a new pass.
+        if self.step == 0 || !self.media.live() || self.seen_image {
+            self.status = 0;
+        }
         self.failed = Rc::default();
         self.blocked = Rc::default();
         self.track_counts = (usize::MAX, 0, 0);
@@ -596,10 +628,59 @@ impl Playback {
         {
             self.status = code
         }
+        let vod = !self.media.live();
+        let working = self.ready || self.measured > 0.;
+        let error = video().error().map(|e| e.code());
+        let temporary = if self.failed.get() {
+            self.handle.as_ref().is_some_and(|h| h.temporary.get()) || error == Some(2)
+        } else {
+            // With no decoder error the watchdog has timed out.
+            error.is_none_or(|code| code == 2)
+        };
+        let playing = !self.held_by_viewer && !self.blocked.get() && !video().ended();
         self.release();
         self.timeline = Default::default();
         let mut delay = 0;
-        if cycle {
+        if cycle && (matches!(self.status, 429 | 521) || vod && recovery::refused(self.status)) {
+            self.stopped = true;
+            text(
+                "play-state",
+                match self.status {
+                    429 => "Le serveur limite les demandes. Réessayez plus tard.",
+                    521 if !vod => broadcast::failure(self.status, false, false),
+                    _ => "Le serveur refuse cette lecture.",
+                },
+            );
+            return;
+        }
+        if cycle && vod && (working || self.step + 1 == self.plan.len()) {
+            let remaining = if self.measured > 0. {
+                self.measured - self.requested
+            } else {
+                f64::NAN
+            };
+            let Some(wait) = recovery::vod_delay(
+                &self.network,
+                self.attempt,
+                self.status,
+                temporary,
+                playing,
+                remaining,
+            ) else {
+                self.stopped = true;
+                text(
+                    "play-state",
+                    "Flux indisponible ou format incompatible. Relancez manuellement.",
+                );
+                return;
+            };
+            // Keep the address and decoder that had already started the film.
+            if !working {
+                self.step = 0
+            }
+            delay = wait;
+            self.attempt += 1;
+        } else if cycle {
             self.step += 1;
             if self.step >= self.plan.len() {
                 if let Some(n) = self
@@ -835,7 +916,17 @@ impl Playback {
             }
             self.blocked.set(false)
         }
+        if !self.media.live() && v.duration().is_finite() && v.duration() > 0. {
+            self.measured = v.duration();
+        }
         if !self.ready && v.ready_state() >= 1 {
+            if let Some(cut) = self.transfer.take() {
+                if cut.compatible(v.duration()) {
+                    self.requested = cut.position;
+                } else {
+                    text("play-state", "La durée a changé. Lecture depuis le début.");
+                }
+            }
             self.ready = true;
             v.set_playback_rate(self.rate);
             if self.requested > 0. && !self.media.live() {
@@ -984,6 +1075,7 @@ impl Playback {
             self.drift = 0
         }
         if matches!(action, Action::Stop) {
+            self.requested = pos;
             self.release();
             self.stopped = true;
             text(
@@ -994,6 +1086,7 @@ impl Playback {
         }
         if action == Action::Reopen || self.drift >= 3 && self.resynced >= 2 {
             if self.resynced >= 3 {
+                self.requested = pos;
                 self.release();
                 self.stopped = true;
                 text(
@@ -1544,15 +1637,14 @@ impl App {
         const SIZE: usize = 48;
         let root = element("channel-rows");
         root.set_text_content(None);
-        let query = fold(&val("channel-find"));
-        let channels: Vec<_> = self
+        let query = fold(val("channel-find").trim());
+        let target = query.parse::<u32>().ok();
+        let mut channels: Vec<_> = self
             .zap_rows(true)
             .into_iter()
             .filter(|&i| {
                 query.is_empty()
-                    || self.list.items[i]
-                        .channel_number
-                        .is_some_and(|n| n.to_string() == query)
+                    || target.is_some() && self.list.items[i].channel_number == target
                     || fold(&format!(
                         "{} {}",
                         self.title(i),
@@ -1561,6 +1653,10 @@ impl App {
                     .contains(&query)
             })
             .collect();
+        // An exact provider number wins over digits in another channel's title.
+        if target.is_some() {
+            channels.sort_by_key(|&i| self.list.items[i].channel_number != target);
+        }
         let current = page
             .unwrap_or_else(|| {
                 channels
@@ -1661,6 +1757,7 @@ impl App {
                 if let Some(p) = &mut self.decoder {
                     p.attempt = 0;
                     p.stopped = false;
+                    p.at = 0;
                     p.retry(false)
                 } else {
                     self.play_selected(false)
@@ -2082,7 +2179,7 @@ impl App {
         show("episode-menu", episode.is_some());
         show(
             "other-version",
-            p.stopped && self.versions.contains_key(&p.media.index),
+            p.stopped && self.remaining_versions(p).next().is_some(),
         );
         show("player-epg", live || p.media.replay);
         self.line_up(live.then_some(p.media.index));
@@ -2510,10 +2607,8 @@ impl App {
                 show("next-episode", false)
             }
             "next-now" => self.skip(true),
-            "other-version" => {
-                self.stop();
-                self.more_title()
-            }
+            "other-version" => self.offer_version(),
+            id if id.starts_with("fallback-") => self.play_version(&id[9..]),
             "play" => {
                 if self.pref().resume
                     && self.selected.is_some_and(|i| {

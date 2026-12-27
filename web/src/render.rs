@@ -410,7 +410,18 @@ impl App {
                 if !seen.insert(row) {
                     return None;
                 }
-                let selected = pref.versions.get(&self.ids[row]);
+                let selected = if pref.versions.is_empty() {
+                    None
+                } else {
+                    version_key(self.alias(), &self.list.items[row])
+                        .and_then(|key| pref.versions.get(&key))
+                        // Before 0.2.12 the first row identified the group.
+                        .or_else(|| {
+                            choices
+                                .iter()
+                                .find_map(|&j| pref.versions.get(&self.ids[j]))
+                        })
+                };
                 let cap = pref.quality.parse::<u32>().unwrap_or(u32::MAX);
                 choices
                     .iter()
@@ -593,14 +604,18 @@ impl App {
                 .map(|y| y.to_string())
                 .unwrap_or_default();
         }
+        if info.genre.trim().is_empty() {
+            info.genre = it.genre.as_deref().unwrap_or_default().into();
+        }
         if info.rating.is_none() {
             info.rating = it.rating_milli.map(|n| n as f32 / 1000.);
         }
         self.terms[i] = fold(&format!(
-            "{} {} {} {} {} {} {} {} {}",
+            "{} {} {} {} {} {} {} {} {} {}",
             it.title,
             it.group,
             it.description,
+            it.genre.as_deref().unwrap_or_default(),
             info.original_title,
             info.genre,
             info.cast,

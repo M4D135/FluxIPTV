@@ -112,6 +112,10 @@ impl Shelf {
             return false;
         }
         if !self.genre.is_empty()
+            && !it
+                .genre
+                .as_deref()
+                .is_some_and(|s| s.to_lowercase().contains(&self.genre.to_lowercase()))
             && !it.group.to_lowercase().contains(&self.genre.to_lowercase())
             && !it
                 .description
@@ -207,6 +211,8 @@ pub struct Person {
     pub tracks: BTreeMap<String, (Option<i32>, Option<i32>)>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub imported_tracks: ImportedTracks,
+    #[serde(skip_serializing_if = "crate::session::tracks::Memory::empty")]
+    pub track_memory: crate::session::tracks::Memory,
 }
 impl Person {
     pub fn permits(&self, it: &Item) -> bool {
@@ -258,6 +264,10 @@ pub struct Home {
     pub grid: bool,
     pub display: usize,
     pub spacing: usize,
+    pub grouping: crate::grouping::By,
+    pub source_order: bool,
+    pub compact: bool,
+    pub title_order: usize,
     pub show_titles: bool,
     pub case_format: usize,
     pub collector: bool,

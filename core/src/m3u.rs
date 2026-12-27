@@ -249,6 +249,12 @@ pub fn parse_m3u(text: &str, base_url: &str) -> Result<Catalog, String> {
             added_on: None,
             year: None,
             rating_milli: None,
+            genre: info
+                .get("tvg-genre")
+                .or_else(|| info.get("genre"))
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|s| s.chars().take(512).collect::<String>().into()),
             guide_timezone: String::new(),
             channel_number: info
                 .get("tvg-chno")

@@ -848,6 +848,10 @@ impl App {
             .iter()
             .map(|it| {
                 let mut terms = fold(&format!("{} {} {}", it.title, it.group, it.description));
+                if let Some(genre) = it.genre.as_deref() {
+                    terms.push(' ');
+                    terms.push_str(&fold(genre));
+                }
                 if let Some(y) = it.year {
                     terms.insert_str(0, &format!("{y} "));
                 }

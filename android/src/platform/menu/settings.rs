@@ -531,7 +531,11 @@ impl App {
             _ => {}
         }
     }
-    pub(super) fn preference(&mut self, env: &mut JNIEnv, k: Preference) -> Result<()> {
+    pub(in crate::platform) fn preference(
+        &mut self,
+        env: &mut JNIEnv,
+        k: Preference,
+    ) -> Result<()> {
         use Preference::*;
         let p = &mut self.house.current;
         let s = &mut p.settings;

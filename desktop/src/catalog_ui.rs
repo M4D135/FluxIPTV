@@ -293,7 +293,7 @@ impl Dock {
                         .desk
                         .filtered_groups
                         .iter()
-                        .filter(|(k, _)| query.is_empty() || k.to_lowercase().contains(&query))
+                        .filter(|r| r.matches(&query))
                         .collect();
                     egui::ScrollArea::vertical().id_salt("groups").show_rows(
                         ui,
@@ -301,17 +301,18 @@ impl Dock {
                         groups.len(),
                         |ui, range| {
                             for n in range {
-                                let (g, total) = groups[n];
+                                let group = groups[n];
+                                let (g, total) = (&group.label, group.count);
                                 let r = ui
                                     .add_sized(
                                         [194., 29.],
                                         egui::Button::new(format!("{g} · {total}"))
                                             .truncate()
-                                            .selected(g == &self.group),
+                                            .selected(group.key == self.group),
                                     )
                                     .on_hover_text(g);
                                 if r.clicked() {
-                                    self.group.clone_from(g);
+                                    self.group.clone_from(&group.key);
                                     changed = true
                                 }
                             }
@@ -635,14 +636,30 @@ impl Grid {
         let gap = (x + 2.) * u;
         let row_gap = (y + 4.) * u;
         let ratio = if wide { 9. / 16. } else { 1.5 };
-        let aim = if list {
-            620.
-        } else if wide {
-            440.
-        } else if large {
-            340.
-        } else {
-            240.
+        let aim = match (list, wide, large, home.compact) {
+            (true, _, _, compact) => {
+                if compact {
+                    450.
+                } else {
+                    620.
+                }
+            }
+            (_, true, _, compact) => {
+                if compact {
+                    345.
+                } else {
+                    440.
+                }
+            }
+            (_, _, true, compact) => {
+                if compact {
+                    300.
+                } else {
+                    340.
+                }
+            }
+            (_, _, _, true) => 210.,
+            _ => 240.,
         } * u;
         let estimate = ((size.x + gap) / (aim + gap) + 0.02).floor();
         let rows = if large { 1. } else { 2. };
@@ -655,7 +672,11 @@ impl Grid {
         };
         let columns = columns.min(10.) as usize;
         let width = ((size.x + gap) / columns as f32 - gap).max(1.);
-        let height = if list { 108. * u } else { width * ratio };
+        let height = if list {
+            (if home.compact { 88. } else { 108. }) * u
+        } else {
+            width * ratio
+        };
         Self {
             columns,
             gap,

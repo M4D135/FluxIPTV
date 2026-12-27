@@ -296,3 +296,28 @@ fn manual_motion_or_glass_leaves_auto_but_tv_preview_does_not() {
     assert!(!profile.custom_graphics());
     assert_eq!(profile.preview_delay, 0);
 }
+
+#[test]
+fn rapid_zaps_cancel_when_returning_to_the_current_stream_and_revalidate_the_slot() {
+    use crate::browse::{showroom, PendingZap};
+    let mut list = Browser::new(showroom(), false);
+    list.filter = 1;
+    list.refresh(&Library::default());
+    let first = list.current().unwrap().clone();
+    let now = Instant::now();
+    let mut pending = None;
+    PendingZap::step(&mut pending, &list, &first, true, now);
+    let next = pending.as_ref().unwrap();
+    assert_eq!(next.slot, 1);
+    assert_eq!(next.due, now + Duration::from_millis(220));
+    assert_ne!(next.target(&list).unwrap().id, first.id);
+    PendingZap::step(&mut pending, &list, &first, false, now);
+    assert!(pending.is_none());
+    PendingZap::step(&mut pending, &list, &first, false, now);
+    let last = pending.unwrap();
+    assert_eq!(last.slot, list.matches.len() - 1);
+    list.matches.swap(last.slot, 0);
+    assert!(last.target(&list).is_none());
+    list.matches.truncate(1);
+    assert!(last.target(&list).is_none());
+}

@@ -141,6 +141,7 @@ static EN: LazyLock<HashMap<String, String>> =
 pub struct Place {
     space: usize,
     group: String,
+    grouping: grouping::By,
     query: String,
     locale: String,
     cursor: usize,
@@ -165,7 +166,6 @@ pub struct Desk {
     pub home_rows: [Vec<usize>; 4],
     pub columns: usize,
     pub scope: usize,
-    pub grouping: usize,
     pub search_focus: bool,
     pub folded: bool,
     pub zone: usize,
@@ -227,7 +227,7 @@ pub struct Desk {
     pub blocked: Option<Instant>,
     pub changed: bool,
     pub rescue: bool,
-    pub filtered_groups: Vec<(String, usize)>,
+    pub filtered_groups: Vec<grouping::Row>,
     pub totals: Vec<(&'static str, usize)>,
     pub drag: Option<usize>,
     pub playing_group: Vec<usize>,
@@ -341,6 +341,7 @@ impl Dock {
         Place {
             space: self.desk.space,
             group: self.group.clone(),
+            grouping: self.desk.home.grouping.for_space(self.desk.space),
             query: self.query.clone(),
             locale: self.desk.locale.clone(),
             cursor: self.desk.cursor,
@@ -370,7 +371,19 @@ impl Dock {
         self.desk.locale = loc.locale;
         self.tab = loc.tab;
         self.desk.shelf = loc.shelf;
-        self.group = loc.group;
+        self.group = if loc.grouping == self.desk.home.grouping.for_space(loc.space) {
+            loc.group
+        } else {
+            String::new()
+        };
+        if matches!(loc.space, 1..=3 | 7) {
+            self.sort = self.desk.home.title_order == 4;
+            self.priority = if self.sort {
+                0
+            } else {
+                self.desk.home.title_order.min(3)
+            };
+        }
         self.query = loc.query;
         self.desk.search_group.clear();
         self.desk.bar = loc.space == 0;
@@ -647,7 +660,7 @@ impl Dock {
                     Color::from_black_alpha(if space == 1 {
                         32
                     } else if space == 5 {
-                        39
+                        6
                     } else if space == 6 {
                         22
                     } else {
@@ -815,16 +828,23 @@ impl Dock {
                 self.set_zone(ctx, if x < 0 { 1 } else { 0 });
                 return;
             }
-            let len = self.desk.filtered_groups.len() + 1;
-            self.desk.category =
-                (self.desk.category as isize + y).rem_euclid(len as isize) as usize;
+            let query = self.desk.search_group.to_lowercase();
+            let visible: Vec<_> = self
+                .desk
+                .filtered_groups
+                .iter()
+                .enumerate()
+                .filter(|(_, r)| r.matches(&query))
+                .collect();
+            let from = visible
+                .iter()
+                .position(|(i, _)| i + 1 == self.desk.category)
+                .map_or(0, |i| i + 1);
+            let dest = (from as isize + y).rem_euclid(visible.len() as isize + 1) as usize;
+            let selected = visible.get(dest.wrapping_sub(1));
+            self.desk.category = selected.map_or(0, |(i, _)| i + 1);
             if activate {
-                self.group = self
-                    .desk
-                    .filtered_groups
-                    .get(self.desk.category.wrapping_sub(1))
-                    .map(|r| r.0.clone())
-                    .unwrap_or_default();
+                self.group = selected.map(|(_, r)| r.key.clone()).unwrap_or_default();
                 self.filter();
                 self.set_zone(ctx, 0);
             }
@@ -1007,7 +1027,7 @@ impl Dock {
                 1 => screen.top() + 88. * u,
                 2 => screen.left() + size / 2. + 8. * u,
                 3 => screen.right() - size / 2. - 8. * u,
-                _ => screen.bottom() - 109. * u,
+                _ => screen.bottom() - 108.4 * u,
             }
         };
         let at = |along, cross| {
@@ -1396,7 +1416,7 @@ impl Dock {
             "Le grand départ",
         ];
         for (n, title) in movies.iter().enumerate() {
-            items.push(Item{id:format!("demo-movie-{n}"),title:title.to_string(),group:if n%2==0{"Cinéma · Aventure"}else{"Cinéma · Classiques"}.into(),kind:Kind::Movie,url:if n==0 {theatre.clone()}else{url.clone()},logo:format!("demo-film-{n}"),year:Some(if n%4==1 {1994}else{2011}),description:"Une équipe rejoint un observatoire isolé pour une dernière nuit sous les étoiles. Les souvenirs des voyageurs se croisent et font naître une nouvelle aventure. Le synopsis reste lisible à distance dans cette fiche plein écran.".into(),..Default::default()});
+            items.push(Item{id:format!("demo-movie-{n}"),title:title.to_string(),group:if n%2==0{"Cinéma · Aventure"}else{"Cinéma · Classiques"}.into(),kind:Kind::Movie,genre:Some("Aventure, Drame".into()),url:if n==0 {theatre.clone()}else{url.clone()},logo:format!("demo-film-{n}"),year:Some(if n%4==1 {1994}else{2011}),description:"Une équipe rejoint un observatoire isolé pour une dernière nuit sous les étoiles. Les souvenirs des voyageurs se croisent et font naître une nouvelle aventure. Le synopsis reste lisible à distance dans cette fiche plein écran.".into(),..Default::default()});
         }
         items.push(Item {
             id: "demo-series".into(),

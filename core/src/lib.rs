@@ -35,6 +35,9 @@ pub struct Item {
     pub year: Option<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rating_milli: Option<u16>,
+    /// Genres as supplied by the catalogue. Legacy caches leave this absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub genre: Option<Box<str>>,
     pub description: String,
     #[serde(default)]
     pub catchup: Option<Catchup>,

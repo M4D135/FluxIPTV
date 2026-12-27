@@ -578,3 +578,86 @@ fn series_alerts_do_not_reannounce_known_or_missing_episodes() {
     assert!(s.observe(episodes(&["s:1", "s:2", "s:4"]), 4));
     assert_eq!(s.new, episodes(&["s:4"]));
 }
+
+#[test]
+fn alternative_versions_accept_provider_year_and_respect_ambiguous_names() {
+    let movie = |title: &str, year| {
+        work_key(&Item {
+            title: title.into(),
+            kind: Kind::Movie,
+            year,
+            ..Default::default()
+        })
+    };
+    let target = movie("Dune (2021)", None);
+    assert!(target.is_some());
+    for name in [
+        "Dune FRENCH (2021)",
+        "Dune | English (2021)",
+        "Dune TRUEFRENCH HD (2021)",
+        "Dune (2021 VF) HD",
+        "Dune (VF)(2021)",
+        "FR - Dune (2021) HD",
+        "EN - Dune (2021) 4K",
+    ] {
+        assert_eq!(movie(name, None), target, "{name}");
+    }
+    assert_eq!(movie("Dune WEBRip 2160p", Some(2021)), target);
+    assert_ne!(movie("Dune (1984)", None), target);
+    assert!(movie("Dune (1984)", Some(2021)).is_none());
+    assert!(movie("Dune 2160p", None).is_none());
+    assert!(movie("1984 HD", None).is_none());
+    assert_ne!(
+        movie("Johnny English (2003)", None),
+        movie("Johnny (2003)", None)
+    );
+    assert_ne!(
+        movie("Voyage en France (2020)", None),
+        movie("Voyage France (2020)", None)
+    );
+    assert_ne!(
+        movie("La Longue Marche", Some(2021)),
+        movie("La Marche", Some(2021))
+    );
+    assert!(movie("Dune S01E02 (2021)", None).is_none());
+    assert_ne!(
+        movie("Archives (1914-1918) (2021)", None),
+        movie("Archives (2021)", None)
+    );
+}
+
+#[test]
+fn channel_alternatives_preserve_regions_and_time_shifts() {
+    let channel = |title: &str, group: &str, guide: &str| {
+        work_key(&Item {
+            title: title.into(),
+            group: group.into(),
+            guide_id: guide.into(),
+            kind: Kind::Live,
+            ..Default::default()
+        })
+    };
+    let base = channel("France 2 FHD", "FR", "same");
+    assert_eq!(base, channel("France 2 HD", "FR", "same"));
+    assert_ne!(base, channel("France 2 +1 HD", "FR", "same"));
+    assert_ne!(base, channel("France 2 Nord", "FR", "same"));
+    assert_ne!(base, channel("France 2 FHD", "BE", "same"));
+    assert_ne!(base, channel("France 2 FHD", "FR", "other"));
+    assert!(channel("France 2 FHD", "FR", "").is_none());
+}
+
+#[test]
+fn explicit_version_choice_key_survives_reordering_without_clear_text() {
+    let movie = |title: &str| Item {
+        title: title.into(),
+        kind: Kind::Movie,
+        year: Some(2022),
+        ..Default::default()
+    };
+    let hd = movie("Archive HD");
+    let sd = movie("Archive SD");
+    let key = version_key("scope", &hd).unwrap();
+    assert_eq!(version_key("scope", &sd).as_ref(), Some(&key));
+    assert_ne!(version_key("other", &sd).as_ref(), Some(&key));
+    assert!(!key.contains("archive"));
+}

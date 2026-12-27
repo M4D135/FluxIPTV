@@ -36,7 +36,7 @@ pub const SERIES: i32 = 1005;
 pub const FAVORITES: i32 = 1006;
 pub const SETTINGS: i32 = 1007;
 pub fn bindable(k: i32) -> bool {
-    matches!(k,7..=16|29..=54|62|76|82|84..=90|92..=93|96..=110|126|127|165..=167|172|183..=186)
+    matches!(k,7..=16|29..=54|62|69|70|76|81|82|84..=90|92..=93|96..=110|126|127|165..=167|172|183..=186)
 }
 pub fn handles(k: i32) -> bool {
     bindable(k) || matches!(k, 4 | 19..=23 | 66 | 67 | 111)
@@ -45,6 +45,15 @@ pub fn handles(k: i32) -> bool {
 /// D-pad, media keys and Back keep their ordinary meanings.
 pub fn printable(k: i32) -> bool {
     matches!(k, 7..=18 | 29..=56 | 62 | 68..=77 | 81 | 144..=159 | 161..=163)
+}
+/// Page and media keys follow the order of the filtered list. Channel
+/// rockers retain their own Android channel-up / channel-down meaning.
+pub fn next_item(key: i32) -> Option<bool> {
+    match key {
+        20 | 87 | 93 | 166 => Some(true),
+        19 | 88 | 92 | 167 => Some(false),
+        _ => None,
+    }
 }
 pub fn wheel(dx: f32, dy: f32) -> Option<i32> {
     if !dx.is_finite() || !dy.is_finite() || dx.abs().max(dy.abs()) < 0.01 {
@@ -340,5 +349,25 @@ mod tests {
         assert_eq!(live_cell(0.22, 0.2, 21, 35), Some(20));
         assert_eq!(live_cell(0.94, 0.8, 21, 35), None);
         assert_eq!(live_cell(0.1, 0.2, 0, 20), None);
+    }
+}
+
+#[cfg(test)]
+mod playback_keys {
+    use super::*;
+    #[test]
+    fn native_page_and_media_keys_follow_the_list_and_keep_android_volume_keys() {
+        let mut remote = Remote::default();
+        for (prev, next) in [(19, 20), (88, 87), (92, 93), (167, 166)] {
+            assert_eq!(next_item(remote.map(prev)), Some(false));
+            assert_eq!(next_item(remote.map(next)), Some(true));
+        }
+        for key in [40, 41, 43, 69, 70, 81] {
+            assert!(handles(key) && printable(key));
+            assert!(remote.bind(key, 7));
+            assert_eq!(remote.map(key), 85);
+        }
+        assert!(!handles(24) && !handles(25));
+        assert_eq!(next_item(85), None);
     }
 }

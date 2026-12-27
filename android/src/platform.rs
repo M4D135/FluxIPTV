@@ -505,7 +505,7 @@ struct App {
     engine: Engine,
     alternatives: Vec<String>,
     recovery: crate::versions::Recovery,
-    recent_zap: Option<(usize, Instant)>,
+    recent_zap: Option<PendingZap>,
     digits: Digits,
     blocked: bool,
     landing: Landing,
@@ -600,7 +600,7 @@ impl App {
         app.home();
         app
     }
-    fn slide_time(&self) -> Option<Instant> {
+    fn scene_update(&self) -> Option<Instant> {
         self.view
             .web
             .as_ref()
@@ -610,7 +610,7 @@ impl App {
                     && self.waiting.is_none()
                     && self.entry.is_none()
             })
-            .and_then(|w| w.slides.borrow().next)
+            .and_then(|w| w.next_update())
     }
     fn timer_mode(&self) {
         if self.inactive {
@@ -628,7 +628,7 @@ impl App {
         // An idle slideshow needs one wake-up at its actual deadline, not
         // repeated video polling during a 15-minute interval.
         if !active {
-            if let Some(deadline) = self.slide_time() {
+            if let Some(deadline) = self.scene_update() {
                 let delay = deadline
                     .saturating_duration_since(Instant::now())
                     .max(Duration::from_millis(1));
@@ -1013,7 +1013,7 @@ impl App {
             }
         }
         if self.images_ready() && self.play.is_none()
-            || self.slide_time().is_some_and(|due| Instant::now() >= due)
+            || self.scene_update().is_some_and(|due| Instant::now() >= due)
         {
             self.draw(env)?;
         }

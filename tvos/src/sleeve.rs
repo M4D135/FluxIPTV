@@ -33,15 +33,7 @@ impl Drop for Sleeve {
 impl Tv {
     pub fn details_with_catalogue(&self) -> MovieInfo {
         let mut info = self.metadata.clone().unwrap_or_default();
-        let item = self.item();
-        if matches!(info.release_date.trim(), "" | "0") {
-            if let Some(year) = item.year {
-                info.release_date = year.to_string();
-            }
-        }
-        if !info.rating.is_some_and(|v| v.is_finite() && v > 0.) {
-            info.rating = item.rating_milli.map(|value| value as f32 / 1000.);
-        }
+        cinema_info::complete_from_catalogue(&mut info, self.item());
         info
     }
     fn can_complete(&self) -> bool {

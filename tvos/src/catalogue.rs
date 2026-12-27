@@ -446,7 +446,7 @@ impl Tv {
         let x = g.x;
         lines(
             self.canvas,
-            rect(x, y + 2., 338., 40.),
+            rect(x - 1., y + 2., 338., 40.),
             title,
             27.,
             0.44,
@@ -614,8 +614,9 @@ impl Tv {
         if let Some(year) = item.year {
             facts.push(year.to_string());
         }
-        if !item.group.is_empty() {
-            facts.push(item.group.clone());
+        let genre = cinema_info::genre_or_group(item);
+        if !genre.is_empty() {
+            facts.push(genre.into());
         }
         if let Some(score) = item.rating_milli {
             facts.push(format!("★ {:.1}", f64::from(score) / 1000.));
@@ -648,8 +649,8 @@ impl Tv {
         let c = self.canvas;
         let g = self.grid();
         let slots = self.slots();
-        let x = g.x;
-        let width = g.right - x;
+        let x = g.x + if g.live { -1. } else { 1. };
+        let width = g.right - g.x;
         let spread = self.library.settings.spacing % 3;
         let look = self.library.settings.look;
         let expanded = self.library.settings.expanded;
@@ -780,7 +781,7 @@ impl Tv {
             } else {
                 335.
             };
-        let height = g.bottom - top + if g.live { 3. } else { -7. };
+        let height = g.bottom - top + if g.live { 2. } else { -7. };
         let has_next = (self.desk.page + 1) * slots < self.matches.len();
         let paging = self.desk.page > 0 || has_next;
         let free = height - if paging && !g.live { 57. } else { 0. };
@@ -989,7 +990,15 @@ impl Tv {
             rating = Some("8,4".into());
             lines[4]="Avec Camille Morel, Gabriel Martin, Louise Perrin   ·   Réalisation : Alexandre Laurent".into();
         }
-        if let Some(m) = m {
+        let mut fallback;
+        let display = if demo {
+            m
+        } else {
+            fallback = m.cloned().unwrap_or_default();
+            cinema_info::complete_from_catalogue(&mut fallback, item);
+            Some(&fallback)
+        };
+        if let Some(m) = display {
             lines[2] = cinema_info::facts(m);
             if !m.description.is_empty() {
                 lines[3] = m.description.clone();

@@ -71,7 +71,13 @@ impl Grid {
             .matches
             .iter()
             .enumerate()
-            .filter(|(_, i)| browser.catalog.items[**i].kind == Kind::Live)
+            .filter(|(_, i)| {
+                browser
+                    .catalog
+                    .items
+                    .get(**i)
+                    .is_some_and(|it| it.kind == Kind::Live)
+            })
             .map(|(i, _)| i)
             .collect();
         let slot = channels.iter().position(|&i| i == browser.selected)?;
@@ -105,6 +111,7 @@ impl Grid {
         b.catalog
             .items
             .get(*b.matches.get(*self.channels.get(slot)?)?)
+            .filter(|it| it.kind == Kind::Live)
     }
     pub fn pending(&self, b: &Browser, g: &Cache, now: i64) -> Option<usize> {
         if let Some(detail) = &self.archive {
@@ -307,7 +314,13 @@ impl Grid {
                     Day(_) if up => Header(2),
                     Day(_) => Row(0),
                     Row(_) if up && self.slot == 0 => Day(self.day()),
-                    Row(_) if !up && self.slot + 1 == self.channels.len() => Footer(false),
+                    Row(_) if !up && self.slot + 1 == self.channels.len() => {
+                        if self.first() == 0 {
+                            focus
+                        } else {
+                            Footer(false)
+                        }
+                    }
                     Row(n) => {
                         self.slot = if up { self.slot - 1 } else { self.slot + 1 };
                         let next = self
@@ -348,7 +361,9 @@ impl Grid {
                         Row(usize::from(count > 0))
                     }
                     Row(n) => Row(offset(n, count)),
-                    Footer(_) => Footer(!left),
+                    Footer(_) if left && self.first() > 0 => Footer(false),
+                    Footer(_) if !left && self.last() < self.channels.len() => Footer(true),
+                    Footer(_) => focus,
                 }
             }
             23 | 66 | 85 | 126 => match focus {
@@ -380,6 +395,17 @@ impl Grid {
         }
         if matches!(focus,Header(n) if !self.enabled(n)) {
             focus = Header(2);
+        }
+        // An hour change can leave a track empty. Never leave the TV
+        // remote focused on a programme button that no longer exists.
+        if let Row(n) = focus {
+            if n > 0 {
+                let rows = self
+                    .item(b, self.slot)
+                    .and_then(|it| g.rows(it, now, false))
+                    .unwrap_or_default();
+                focus = Row(n.min(cells(rows, self.start).count()));
+            }
         }
         self.focus = focus;
         Action::Draw

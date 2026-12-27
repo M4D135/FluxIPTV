@@ -57,14 +57,17 @@ impl Tv {
                 let item = &self.catalog.items[id];
                 let selected = index == channels.row;
                 let active = self.selection == id;
-                let w = if selected { 578. } else { 540. };
+                let w = 540.;
                 let row = panel(
                     pane,
-                    rect((620. - w) / 2., 90. + (index - start) as f64 * 91.7, w, 83.),
+                    rect((620. - w) / 2., 89. + (index - start) as f64 * 91.7, w, 83.),
                     if selected { 0x155963 } else { 0 },
-                    if selected { 0.95 } else { 0.39 },
+                    if selected { 0.95 } else { 0.29 },
                     19.,
                 );
+                if selected {
+                    scale(row, 1.075);
+                }
                 stroke(
                     row,
                     if selected {
@@ -89,16 +92,16 @@ impl Tv {
                 let width = w - if active || days > 0 { 199. } else { 145. };
                 literal_lines(
                     row,
-                    rect(88., 10., width, 33.),
+                    rect(91., 9., width, 33.),
                     &item.title,
-                    if selected { 24. } else { 20. },
+                    if selected { 22. } else { 20. },
                     0.30,
                     INK,
                     1,
                 );
                 literal_lines(
                     row,
-                    rect(88., 42., width, 29.),
+                    rect(91., 41., width, 29.),
                     &item.group,
                     if selected { 20. } else { 17. },
                     0.08,

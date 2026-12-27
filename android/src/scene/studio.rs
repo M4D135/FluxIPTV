@@ -364,13 +364,9 @@ impl Studio {
                             Done
                         }
                     }
-                    Done if up => {
-                        if self.controls(s) {
-                            Controls(0)
-                        } else {
-                            Grid
-                        }
-                    }
+                    // The original Studio returns to the last cell reached
+                    // vertically, even when slide controls are visible.
+                    Done if up => Grid,
                     Done => Done,
                 }
             }
@@ -562,7 +558,7 @@ impl Studio {
             {
                 let _ = write!(
                     out,
-                    "<label class='setting-row {}'>{}<select>",
+                    "<label class='setting-row {0}'>{1}<select aria-label='{1}'>",
                     focus(Controls(i)),
                     translate(label)
                 );
@@ -662,6 +658,28 @@ mod tests {
         assert_eq!(slides.next, None);
         state.key(20, &mut s);
         assert_eq!(state.key(23, &mut s), Event::Close);
+    }
+    #[test]
+    fn finishing_a_slideshow_returns_to_the_last_picture_on_up() {
+        let mut s = Settings::default();
+        let mut state = Studio::new(&s, false);
+        for key in [22, 22, 23, 20, 20, 20] {
+            state.key(key, &mut s);
+        }
+        let picture = state.index;
+        assert_eq!(state.focus, Focus::Grid);
+        state.key(20, &mut s);
+        assert!(state
+            .render(&s)
+            .contains("<select aria-label='Intervalle'>"));
+        for key in [22, 22, 20] {
+            state.key(key, &mut s);
+        }
+        assert_eq!(state.focus, Focus::Done);
+        state.key(19, &mut s);
+        assert_eq!(state.focus, Focus::Grid);
+        assert_eq!(state.index, picture);
+        assert_eq!(s.looks[0].pictures, [1]);
     }
     #[test]
     fn last_short_row_returns_to_the_same_column_and_bad_legacy_indices_are_safe() {
