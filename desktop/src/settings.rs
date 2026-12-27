@@ -2,6 +2,50 @@ use super::*;
 use desk::{NAMES, THEMES};
 use personal::ParentLock;
 
+// VideoClubTheme.palette, in the order of the original environment selector.
+pub(super) const PALETTES: [(&str, [u8; 3], [u8; 3]); 6] = [
+    ("Néo 80–90", [31, 14, 51], [20, 219, 245]),
+    ("Cinéma de minuit", [14, 18, 27], [92, 168, 255]),
+    ("Années 70", [69, 38, 19], [255, 163, 59]),
+    ("Palace Art déco", [11, 43, 36], [242, 186, 82]),
+    ("Scandinave", [87, 94, 99], [230, 204, 166]),
+    ("Futur néon", [19, 26, 54], [97, 212, 255]),
+];
+pub(super) fn device_english() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        // Foundation orders the requested locales independently of the shell.
+        let locales = unsafe { objc2_foundation::NSLocale::preferredLanguages() };
+        for lang in locales.iter() {
+            let code = lang.to_string();
+            if code.starts_with("fr") {
+                return false;
+            }
+            if code.starts_with("en") {
+                return true;
+            }
+        }
+    }
+    std::env::var("LANG").is_ok_and(|s| s.starts_with("en"))
+}
+fn reset_appearance(h: &mut personal::Home) {
+    h.theme = 0;
+    h.theme_target = 0;
+    h.themes.clear();
+    h.scene = 0;
+    h.scenes.clear();
+    h.shows.clear();
+    h.accents.clear();
+    h.environments.clear();
+    h.shade = Default::default();
+    h.selection = 0;
+    h.case_format = 0;
+    h.collector = false;
+    h.grid = true;
+    h.horizontal = false;
+    h.hide_artwork = false;
+    h.no_trailer_search = false;
+}
 impl Dock {
     pub fn lock_modal(&mut self, ctx: &Context) {
         let Some(name) = self.desk.unlock.clone() else {
@@ -59,7 +103,7 @@ impl Dock {
             (1, "Apparence", 22),
             (7, "Graphismes", 23),
             (2, "Dock", 24),
-            (8, "Clavier", 25),
+            (8, "Télécommande", 25),
             (0, "Vidéo", 26),
             (9, "Réseau", 27),
             (10, "Audio et sous-titres", 28),
@@ -88,25 +132,25 @@ impl Dock {
         ui.horizontal_top(|ui|{
             ui.add_space(43.*u);
             ui.allocate_ui_with_layout(egui::vec2(306.*u,h),egui::Layout::top_down(egui::Align::Min),|ui|{
-                ui.set_width(306.*u);ui.spacing_mut().item_spacing=Vec2::splat(7.*u);
+                ui.set_width(306.*u);ui.add_space(13.*u);ui.spacing_mut().item_spacing=Vec2::splat(7.*u);
                 ui.horizontal(|ui|{
                     if self.nav_icon(ui,7,"Retour",37.*u){self.back()}
                     if self.nav_icon(ui,0,"Accueil",37.*u){self.go(0)}
                     ui.label(RichText::new("RÉGLAGES").font(chrome::bold(21.*u)).color(Color::from_rgb(255,195,99)).extra_letter_spacing(1.));
                 });
-                ui.add_space(7.*u);
+                ui.add_space(17.*u);
                 egui::ScrollArea::vertical().id_salt("setting_sidebar").max_height((h-144.*u).max(100.)).show(ui,|ui|{
                     for (n,title,icon) in panels{
                         if child&&n!=0{continue}
-                        if matches!(n,1|0|3){ui.separator();}
-                        let (r,resp)=ui.allocate_exact_size(egui::vec2(298.*u,49.*u),egui::Sense::click());
+                        if matches!(n,1|0|3){let y=ui.next_widget_position().y-3.*u;let x=ui.next_widget_position().x;ui.painter().line_segment([egui::pos2(x+18.*u,y),egui::pos2(x+286.*u,y)],egui::Stroke::new(1.,Color::WHITE.gamma_multiply(0.39)));}
+                        let (r,resp)=ui.allocate_exact_size(egui::vec2(291.*u,51.*u),egui::Sense::click());
                         let p=ui.painter();
-                        if resp.hovered()||self.desk.settings==n{p.rect_filled(r,10,Color::from_rgba_unmultiplied(145,130,202,67));}
+                        if resp.hovered()||self.desk.settings==n{p.rect_filled(r,13.*u,Color::from_rgb(198,180,255).gamma_multiply(0.15));}
                         let glyph=egui::Rect::from_center_size(r.left_center()+egui::vec2(27.*u,0.),Vec2::splat(31.*u));
                         let color=match n{0|9|10=>Color::from_rgb(103,201,240),4=>MINT,_=>Color::from_rgb(198,180,255)};
                         p.rect_filled(glyph,6,color.gamma_multiply(0.25));
                         if let Some(t)=self.desk.art.symbol(ui.ctx(),icon){art::paint(p,glyph.shrink(5.*u),t,false)}
-                        p.text(r.left_center()+egui::vec2(53.*u,0.),egui::Align2::LEFT_CENTER,self.desk.t(title),chrome::bold(20.*u),Color::WHITE);
+                        p.text(r.left_center()+egui::vec2(53.*u,0.),egui::Align2::LEFT_CENTER,self.desk.t(title),if self.desk.settings==n{chrome::bold(20.*u)}else{egui::FontId::proportional(20.*u)},Color::WHITE);
                         if self.desk.settings==n {
                             if let Some(t)=self.desk.art.symbol(ui.ctx(),10){
                                 art::paint(p,egui::Rect::from_center_size(r.right_center()-egui::vec2(17.*u,0.),Vec2::splat(14.*u)),t,false)
@@ -115,7 +159,7 @@ impl Dock {
                         if resp.clicked(){self.desk.settings=n;}
                     }
                 });
-                ui.add_space((ui.available_height()-44.*u).max(0.));
+                ui.add_space((ui.available_height()-31.*u).max(0.));
                 ui.label(RichText::new(concat!("Dock IPTV ",env!("CARGO_PKG_VERSION"))).size(18.*u).color(Color::LIGHT_GRAY));
             });
             if self.desk.space!=6{return}
@@ -124,30 +168,40 @@ impl Dock {
                 let n=self.desk.settings;
                 let (_,title,icon)=panels.iter().find(|t|t.0==n).copied().unwrap_or((3,if n==5{"Famille"}else{"Sauvegarde"},29));
                 let sub=match n{
-                    1=>"Langue, sélection, thème, fonds et fiches.",4=>"Listes M3U, comptes Xtream et guide TV.",
-                    0=>"Vidéo, fluidité et options de lecture.",2=>"Ordre, position et agrandissement des icônes.",
-                    7=>"Lisibilité, mouvement et grille.",8=>"Navigation entre les zones.",
-                    9=>"Mémoire tampon et reconnexion.",10=>"Langues et décalage audio.",11=>"Catalogue et lecture.",
+                    1=>"Langue, sélection, thème, fonds, couleurs et fiches.",4=>"Vos abonnements et vos playlists.",
+                    0=>"Moteur de lecture et déplacements dans la vidéo.",2=>"Emplacement, loupe, icônes, raccourcis et dossiers.",
+                    7=>"Qualité selon l’appareil, comme dans un jeu, et chacun de ses réglages.",8=>"Profils, touches du clavier et raccourcis.",
+                    9=>"Compromis entre zapping et stabilité.",10=>"Pistes du média en cours et volume.",11=>"État du lecteur, sans adresse ni mot de passe.",3=>"Historique de lecture et confidentialité.",
                     _=>"Profils, listes, progression et sauvegardes."
                 };
-                let (r,_)=ui.allocate_exact_size(egui::vec2(ui.available_width(),120.*u),egui::Sense::hover());
+                let (r,_)=ui.allocate_exact_size(egui::vec2(ui.available_width().max(1.),120.*u),egui::Sense::hover());
                 let p=ui.painter();
                 chrome::gradient(p,r,Color::from_rgba_unmultiplied(134,117,166,23),Color::from_rgba_unmultiplied(105,96,132,8),true);
                 p.line_segment([r.left_bottom(),r.right_bottom()],egui::Stroke::new(1.,Color::from_white_alpha(110)));
-                let glyph=egui::Rect::from_center_size(r.left_center()+egui::vec2(68.*u,0.),Vec2::splat(67.*u));
-                p.rect_filled(glyph,13,Color::from_white_alpha(7));
+                let glyph=egui::Rect::from_center_size(r.left_center()+egui::vec2(68.*u,7.*u),Vec2::splat(67.*u));
+                let tint=Color::from_rgb(198,180,255);p.rect(glyph,17.*u,tint.gamma_multiply(0.13),egui::Stroke::new(1.,tint.gamma_multiply(0.36)),egui::StrokeKind::Inside);
                 if let Some(t)=self.desk.art.symbol(ui.ctx(),icon){art::paint(p,glyph.shrink(15.*u),t,false)}
-                p.text(r.left_top()+egui::vec2(121.,22.)*u,egui::Align2::LEFT_TOP,self.desk.t(title),chrome::bold(39.*u),Color::WHITE);
-                p.text(r.left_top()+egui::vec2(121.,78.)*u,egui::Align2::LEFT_TOP,sub,egui::FontId::proportional(22.*u),Color::LIGHT_GRAY);
+                p.text(r.left_top()+egui::vec2(121.,27.)*u,egui::Align2::LEFT_TOP,self.desk.t(title),chrome::bold(39.*u),Color::WHITE);
+                p.text(r.left_top()+egui::vec2(121.,78.)*u,egui::Align2::LEFT_TOP,self.desk.t(sub),egui::FontId::proportional(22.*u),Color::LIGHT_GRAY);
+                let hints=egui::Rect::from_center_size(r.right_center()+egui::vec2(-122.,7.)*u,egui::vec2(142.,43.)*u);
+                let mut hint_ui=ui.new_child(egui::UiBuilder::new().max_rect(hints));
+                Self::layout_menu(&mut hint_ui,u,|ui|{
+                        ui.label("Tab · Passer au dock");
+                        ui.label("↑ ↓ · Changer de rubrique");
+                        ui.label("Échap · Retour");
+                        if !child && ui.button("Télécommande").clicked(){
+                            self.desk.settings=8;
+                            ui.close_menu();
+                        }
+                });
                 if !self.notice.is_empty(){ui.horizontal_wrapped(|ui|{ui.colored_label(MINT,&self.notice);if ui.small_button("×").clicked(){self.notice.clear()}});}
                 egui::ScrollArea::vertical().id_salt(("settings",n)).show(ui,|ui|{
                     ui.set_width(ui.available_width().max(120.));
                     if n==1&&!child{
-                        ui.add_space(9.*u);
                         ui.horizontal_top(|ui|{
                             ui.add_space(34.*u);
                             ui.vertical(|ui|{
-                                ui.set_width((ui.available_width()-85.*u).max(280.*u));
+                                ui.set_width((ui.available_width()-143.*u).max(280.*u));
                                 self.appearance(ui);
                             });
                         });
@@ -339,173 +393,278 @@ impl Dock {
                 h.order = (1..=6).collect();
             }
         } else {
+            let en = h.english;
+            let tx = |s: &'static str| desk::translated(en, s);
             let panel = egui::Frame::NONE
                 .inner_margin((23. * u) as i8)
-                .corner_radius(25. * u)
-                .fill(Color::from_black_alpha(81))
-                .stroke(egui::Stroke::new(1., Color::from_white_alpha(5)));
-            let caption = |ui: &mut Ui, title: &str, help: &str| {
+                .corner_radius(26. * u)
+                .fill(Color::from_black_alpha(84))
+                .stroke(egui::Stroke::new(1., Color::WHITE.gamma_multiply(0.13)));
+            let caption = |ui: &mut Ui, title: &'static str, help: &'static str| {
                 ui.set_width(ui.available_width());
                 ui.spacing_mut().item_spacing = egui::vec2(12., 9.) * u;
                 ui.label(
-                    RichText::new(title)
+                    RichText::new(tx(title))
                         .font(chrome::bold(28. * u))
                         .color(Color::WHITE),
                 );
-                ui.label(RichText::new(help).size(22. * u).color(Color::LIGHT_GRAY));
+                ui.label(
+                    RichText::new(tx(help))
+                        .size(22. * u)
+                        .color(Color::WHITE.gamma_multiply(0.8)),
+                );
+                ui.add_space(3. * u);
                 ui.separator();
+                ui.add_space(3. * u);
             };
-            let choice = |ui: &mut Ui, title: &str, active: bool| {
-                let color = if active {
-                    Color::from_rgb(50, 102, 120)
-                } else {
-                    Color::from_gray(34)
-                };
-                let name = if active {
-                    format!("{title} ✓")
+            let choice = |ui: &mut Ui, title: &'static str, active: bool, check: bool| {
+                let title = tx(title);
+                let name = if check && active {
+                    format!("{title}  ✓")
                 } else {
                     title.into()
                 };
+                let cyan = Color::from_rgb(83, 211, 242);
                 ui.add(
-                    egui::Button::new(RichText::new(name).font(chrome::bold(20. * u)))
-                        .corner_radius(24. * u)
-                        .min_size(egui::vec2(85., 42.) * u)
-                        .fill(color)
-                        .stroke(egui::Stroke::new(
-                            1.,
-                            if active {
-                                MINT
-                            } else {
-                                Color::from_white_alpha(63)
-                            },
-                        )),
+                    egui::Button::new(RichText::new(name).font(if check {
+                        chrome::bold(19. * u)
+                    } else if active {
+                        chrome::bold(21. * u)
+                    } else {
+                        egui::FontId::proportional(21. * u)
+                    }))
+                    .corner_radius(23. * u)
+                    .min_size(egui::vec2(80., if check { 41. } else { 47. }) * u)
+                    .fill(if active {
+                        cyan.gamma_multiply(0.34)
+                    } else {
+                        Color::WHITE.gamma_multiply(0.08)
+                    })
+                    .stroke(egui::Stroke::new(
+                        1.,
+                        if active {
+                            cyan
+                        } else {
+                            Color::WHITE.gamma_multiply(0.18)
+                        },
+                    )),
                 )
                 .clicked()
             };
+            let try_studio = |ui: &mut Ui, art: &mut art::Art| {
+                let title = tx("Essayer en plein écran");
+                ui.horizontal(|ui| {
+                    let (r, response) =
+                        ui.allocate_exact_size(egui::vec2(66., 52.) * u, egui::Sense::click());
+                    let p = ui.painter();
+                    let color = Color::from_rgb(83, 211, 242);
+                    p.rect(
+                        r,
+                        18. * u,
+                        color.gamma_multiply(if response.hovered() { 0.6 } else { 0.33 }),
+                        egui::Stroke::new(1., Color::WHITE.gamma_multiply(0.25)),
+                        egui::StrokeKind::Inside,
+                    );
+                    if let Some(t) = art.symbol(ui.ctx(), 34) {
+                        art::paint(p, r.shrink(14. * u), t, false);
+                    } else {
+                        p.text(
+                            r.center(),
+                            egui::Align2::CENTER_CENTER,
+                            "↗",
+                            chrome::bold(24. * u),
+                            Color::WHITE,
+                        );
+                    }
+                    response
+                        .union(
+                            ui.add(
+                                egui::Label::new(RichText::new(title).size(22. * u))
+                                    .sense(egui::Sense::click()),
+                            ),
+                        )
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .clicked()
+                })
+                .inner
+            };
+            let gap = |ui: &mut Ui| ui.add_space(12. * u);
             panel.show(ui, |ui| {
                 caption(ui, "Langue", "La langue des menus et des messages.");
                 ui.horizontal_wrapped(|ui| {
-                    if choice(ui, "Langue de l’appareil", false) {
-                        h.english = std::env::var("LANG").is_ok_and(|s| s.starts_with("en"))
-                    }
-                    if choice(ui, "English", h.english) {
-                        h.english = true
-                    }
-                    if choice(ui, "Français", !h.english) {
-                        h.english = false
+                    ui.spacing_mut().item_spacing.x = 9. * u;
+                    for (n, title) in ["Langue de l’appareil", "English", "Français"]
+                        .iter()
+                        .enumerate()
+                    {
+                        let selected = if h.device_language {
+                            0
+                        } else if h.english {
+                            1
+                        } else {
+                            2
+                        };
+                        if choice(ui, title, n == selected, true) {
+                            h.device_language = n == 0;
+                            h.english = n == 1 || (n == 0 && device_english());
+                        }
                     }
                 });
             });
-            ui.add_space(14. * u);
+            gap(ui);
             panel.show(ui,|ui|{
-                caption(ui,"Couleur de la sélection","Le cadre de la chaîne, de la jaquette ou du bouton sélectionné, sur tous les écrans.");
+                caption(ui,"Couleur de la sélection","Le cadre de la chaîne, de la jaquette ou du bouton sélectionnés, sur tous les écrans.");
                 ui.horizontal_wrapped(|ui|{
-                    for (n,(name,c)) in [
-                        ("Rouge",Color::from_rgb(255,45,58)),("Orange",Color::from_rgb(255,152,22)),
-                        ("Jaune",Color::YELLOW),("Vert",Color::GREEN),("Bleu",Color::LIGHT_BLUE),
-                        ("Violet",Color::from_rgb(194,124,249)),("Rose",Color::from_rgb(255,93,168)),("Blanc",Color::WHITE)
-                    ].into_iter().enumerate(){
+                    for (n,name) in ["Rouge","Orange","Jaune","Vert","Bleu","Violet","Rose","Blanc"].iter().enumerate(){
                         let (r,resp)=ui.allocate_exact_size(egui::vec2(124.,105.)*u,egui::Sense::click());
                         let p=ui.painter();
                         let selected=h.selection==n;
-                        p.rect_filled(r,17.*u,Color::from_white_alpha(if resp.hovered()||selected{9}else{3}));
+                        p.rect_filled(r,18.*u,Color::WHITE.gamma_multiply(if resp.hovered()||selected{0.14}else{0.05}));
                         let sample=egui::Rect::from_center_size(r.center_top()+egui::vec2(0.,36.)*u,egui::vec2(83.,48.)*u);
-                        p.rect_stroke(sample,9.*u,egui::Stroke::new(5.*u,c),egui::StrokeKind::Inside);
-                        p.text(r.center_bottom()-egui::vec2(0.,24.*u),egui::Align2::CENTER_CENTER,if selected{format!("{name} ✓")}else{name.into()},chrome::bold(19.*u),Color::WHITE);
-                        if resp.clicked(){h.selection=n}
+                        p.rect(sample,9.*u,Color::from_black_alpha(141),egui::Stroke::new(5.3*u,chrome::selection(n)),egui::StrokeKind::Inside);
+                        let title=tx(name);
+                        p.text(r.center_bottom()-egui::vec2(0.,24.*u),egui::Align2::CENTER_CENTER,if selected{format!("{title}  ✓")}else{title.into()},if selected{chrome::bold(19.*u)}else{egui::FontId::proportional(19.*u)},Color::WHITE);
+                        if resp.clicked(){h.selection=n;}
                     }
                 });
             });
-            ui.add_space(14. * u);
+            gap(ui);
+            panel.show(ui,|ui|{
+                caption(ui,"Thème","L’apparence du dock et des fenêtres, sur tous les écrans ou écran par écran.");
+                if try_studio(ui,&mut self.desk.art){self.studio.begin(h,true);}
+                if !h.themes.is_empty(){
+                    let overrides=h.themes.iter().filter_map(|(i,n)|Some(format!("{} ({})",tx(NAMES.get(*i)?),tx(THEMES.get(*n)?)))).collect::<Vec<_>>().join(", ");
+                    if choice(ui,"Le même thème sur tous les écrans",false,false){h.themes.clear();}
+                    ui.label(format!("{} {overrides}",tx("Gardent leur propre thème :")));
+                }
+                ui.add_space(5.*u);
+                ui.label(RichText::new(tx("Le thème habille")).size(22.*u));
+                ui.horizontal_wrapped(|ui|{
+                    for (idx,name) in ["Le dock et les fenêtres","Le dock seulement","Les fenêtres seulement"].iter().enumerate(){
+                        if choice(ui,name,h.theme_target==idx,false){h.theme_target=idx;}
+                    }
+                });
+                let scope=match h.theme_target{
+                    1=>"Les fenêtres gardent le verre de l’application.",
+                    2=>"Le dock garde le verre de l’application. Verre et Sans fond y laissent aussi les fenêtres.",
+                    _=>"Verre et Sans fond laissent aux fenêtres le verre de l’application."
+                };
+                ui.label(RichText::new(tx(scope)).size(18.*u).color(Color::LIGHT_GRAY));
+                for (title,start,count) in studio::FAMILIES{
+                    ui.add_space(8.*u);
+                    ui.label(RichText::new(tx(title)).font(chrome::bold(22.*u)).color(Color::LIGHT_GRAY));
+                    let width=((ui.available_width()-4.*12.*u)/5.).max(216.*u);
+                    ui.horizontal_wrapped(|ui|{
+                        for (n,name) in THEMES.iter().enumerate().skip(start).take(count){
+                            let (r,resp)=ui.allocate_exact_size(egui::vec2(width,136.*u),egui::Sense::click());
+                            let p=ui.painter();
+                            let selected=h.theme==n;
+                            let cyan=Color::from_rgb(83,211,242);
+                            p.rect(r,17.*u,Color::WHITE.gamma_multiply(if selected||resp.hovered(){0.15}else{0.06}),egui::Stroke::new(1.,if selected{cyan}else{Color::WHITE.gamma_multiply(0.11)}),egui::StrokeKind::Inside);
+                            let sample=egui::Rect::from_min_size(r.min+egui::vec2(13.,12.)*u,egui::vec2(164.,68.)*u);
+                            studio::dock_sample(&mut self.desk.art,p,sample,n,3,1);
+                            if selected{
+                                p.text(r.right_top()+egui::vec2(-21.,25.)*u,egui::Align2::CENTER_CENTER,"✓",chrome::bold(23.*u),cyan);
+                            }
+                            p.text(r.left_bottom()+egui::vec2(13.,-29.)*u,egui::Align2::LEFT_CENTER,tx(name),chrome::bold(20.*u),Color::WHITE);
+                            if resp.on_hover_text(tx(studio::description(true,n))).clicked(){h.theme=n;}
+                        }
+                    });
+                }
+            });
+            gap(ui);
             panel.show(ui, |ui| {
                 caption(
                     ui,
-                    "Thème",
-                    "L’apparence du dock et des fenêtres, sur tous les écrans ou écran par écran.",
+                    "Fonds d’écran",
+                    "Les images derrière chaque écran, seules ou en diaporama.",
                 );
-                if choice(ui, "⤢   Essayer en plein écran", false) {
-                    self.studio.begin(h, true);
-                }
-
-                ui.label(RichText::new("Le thème habille").size(23. * u));
+                let current = studio::name(false, h.scene.min(art::SCENES.len() + 1));
                 ui.horizontal_wrapped(|ui| {
-                    for (idx, name) in [
-                        "Le dock et les fenêtres",
-                        "Le dock seulement",
-                        "Les fenêtres seulement",
-                    ]
-                    .iter()
-                    .enumerate()
-                    {
-                        if choice(ui, name, h.theme_target == idx) {
-                            h.theme_target = idx
-                        }
+                    ui.label(RichText::new(tx(current)).size(20. * u));
+                    if try_studio(ui, &mut self.desk.art) {
+                        self.studio.begin(h, false);
+                    }
+                    if !h.scenes.is_empty() && choice(ui, "Le même partout", false, false) {
+                        h.inherit(studio::ALL, false);
                     }
                 });
             });
-            ui.add_space(17. * u);
-            ui.checkbox(&mut h.grid, "Affichage en grille");
-            let scope = &mut self.desk.goto;
-            ui.horizontal_wrapped(|ui| {
-                ui.selectable_value(scope, None, "Toutes les sections");
-                for (n, name) in NAMES.iter().enumerate() {
-                    ui.selectable_value(scope, Some(n), *name);
-                }
-            });
-            let mut theme = scope
-                .and_then(|n| h.themes.get(&n).copied())
-                .unwrap_or(h.theme);
-            let mut scene = scope
-                .and_then(|n| h.scenes.get(&n).copied())
-                .unwrap_or(h.scene);
-            ui.horizontal_wrapped(|ui| {
-                for (n, name) in THEMES.iter().enumerate() {
-                    if ui.selectable_value(&mut theme, n, *name).changed() {
-                        if let Some(k) = scope {
-                            h.themes.insert(*k, theme);
-                        } else {
-                            h.theme = theme;
-                            h.themes.clear();
-                        }
-                    }
-                }
-            });
-            let label = |n: usize| match n {
-                0 => "Automatique",
-                1 => "Uni",
-                _ => art::SCENES[(n - 2) % art::SCENES.len()].0,
-            };
-            egui::ComboBox::from_id_salt("scene")
-                .selected_text(label(scene))
-                .show_ui(ui, |ui| {
-                    for n in 0..art::SCENES.len() + 2 {
-                        if ui.selectable_value(&mut scene, n, label(n)).changed() {
-                            if let Some(k) = scope {
-                                h.scenes.insert(*k, scene);
-                                h.shows.remove(k);
-                            } else {
-                                h.scene = scene;
-                                h.scenes.clear();
-                                h.shows.clear();
+            gap(ui);
+            panel.show(ui,|ui|{
+                caption(ui,"Couleurs des écrans","La couleur des repères de chaque écran (titres, barres, touches) et celle de son fond quand il n’a pas d’image.");
+                for i in [2,3,1]{
+                    ui.label(RichText::new(tx(NAMES[i])).font(chrome::bold(21.*u)));
+                    ui.horizontal_wrapped(|ui|{
+                        for (n,(title,_,accent)) in PALETTES.iter().enumerate(){
+                            if choice(ui,title,h.environments.get(&i).copied().unwrap_or_default()==n,false){
+                                h.environments.insert(i,n);
+                                h.accents.insert(i,*accent);
                             }
                         }
-                    }
+                        let mut rgb=h.accents.get(&i).copied().unwrap_or(PALETTES[0].2);
+                        if ui.color_edit_button_srgb(&mut rgb).changed(){h.accents.insert(i,rgb);}
+                    });
+                }
+            });
+            gap(ui);
+            panel.show(ui,|ui|{
+                caption(ui,"Image du titre","Derrière le film ou la série sélectionnés, leur image remplit l’écran. Elle est assombrie là où se lisent la fiche, le haut de l’écran et les titres, davantage sur une image claire.");
+                ui.add_enabled_ui(!h.hide_artwork,|ui|{
+                    ui.label(tx("Assombrissement"));
+                    ui.horizontal_wrapped(|ui|{
+                        for (level,fr,eng) in backdrop::Shade::LEVELS{
+                            if choice(ui,if en{eng}else{fr},h.shade==level,false){h.shade=level;}
+                        }
+                    });
                 });
-            if let Some(k) = scope {
+            });
+            gap(ui);
+            panel.show(ui,|ui|{
+                caption(ui,"Fiches et jaquettes","La fiche des films et séries présente la description, la boîte du titre, la lecture et les favoris.");
+                let mut covers = !h.hide_artwork;
+                if ui.checkbox(&mut covers,tx("Afficher les jaquettes")).changed(){h.hide_artwork = !covers;}
+                let mut lookup = !h.no_trailer_search;
+                if ui.checkbox(&mut lookup,tx("Chercher les bandes-annonces en ligne")).changed(){h.no_trailer_search = !lookup;}
+                ui.checkbox(&mut h.grid,tx("Affichage en grille"));
+                ui.checkbox(&mut self.desk.show_titles,tx("Titres sous les jaquettes"));
+                ui.horizontal_wrapped(|ui|{
+                    for (n,t) in ["Automatique","DVD","VHS"].iter().enumerate(){
+                        if choice(ui,t,n==h.case_format,false){h.case_format=n;}
+                    }
+                    ui.checkbox(&mut h.collector,tx("Collector"));
+                });
+            });
+            gap(ui);
+            panel.show(ui, |ui| {
+                caption(
+                    ui,
+                    "Télécommande à l’écran",
+                    "La télécommande dessinée sur le catalogue, et son allure.",
+                );
+                ui.checkbox(&mut h.remote, tx("Afficher la télécommande virtuelle"));
                 ui.horizontal(|ui| {
-                    ui.label("Couleur");
-                    let mut rgb = h.accents.get(k).copied().unwrap_or([88, 230, 191]);
-                    if ui.color_edit_button_srgb(&mut rgb).changed() {
-                        h.accents.insert(*k, rgb);
+                    if choice(ui, "Noire tactile", !h.silver_remote, false) {
+                        h.silver_remote = false;
                     }
-                    if ui.button("Hériter du thème").clicked() {
-                        h.accents.remove(k);
-                        h.themes.remove(k);
-                        h.scenes.remove(k);
-                        h.shows.remove(k);
+                    if choice(ui, "Aluminium", h.silver_remote, false) {
+                        h.silver_remote = true;
                     }
                 });
-            }
+            });
+            gap(ui);
+            panel.show(ui, |ui| {
+                caption(
+                    ui,
+                    "Apparence par défaut",
+                    "Réinitialiser l’apparence de tous les écrans.",
+                );
+                if choice(ui, "Apparence par défaut", false, false) {
+                    reset_appearance(h);
+                    self.desk.show_titles = false;
+                    self.cycle = Default::default();
+                }
+            });
         }
         if ui.button("Enregistrer").clicked() {
             self.save_library()
@@ -1064,5 +1223,33 @@ impl Dock {
             self.filter();
             self.save_library();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn reset_keeps_profiles_dock_order_and_language() {
+        let mut h = personal::Home {
+            order: vec![4, 1, 2, 3, 5, 6],
+            english: true,
+            selection: 5,
+            scene: 7,
+            theme: 11,
+            collector: true,
+            hide_artwork: true,
+            ..Default::default()
+        };
+        h.themes.insert(4, 17);
+        h.environments.insert(3, 5);
+        h.people.insert("parent".into(), Default::default());
+        reset_appearance(&mut h);
+        assert!(h.english && h.people.contains_key("parent"));
+        assert_eq!(h.order[0], 4);
+        assert_eq!((h.selection, h.theme, h.scene), (0, 0, 0));
+        assert!(
+            h.themes.is_empty() && h.environments.is_empty() && !h.collector && !h.hide_artwork
+        );
     }
 }

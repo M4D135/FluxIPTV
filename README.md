@@ -22,6 +22,13 @@ En direct, l’aperçu apparaît dans la vignette après une seconde sur un prof
 
 Sur la fiche d’un film, cliquer sur le boîtier ou appuyer sur R le retourne. Le glisser horizontalement le fait pivoter et le glisser verticalement l’incline. Les titres antérieurs à 2000 utilisent un boîtier VHS quand une année est connue. Le verso reprend le titre et le résumé. Le bouton « Aperçu au verso » lit une bande-annonce directe sur le boîtier. La retourner suspend la vidéo. « Voir la bande-annonce » agrandit la même session, sans enregistrer le clip dans la progression du film. Pour les profils adultes, la recherche facultative transmet le titre nettoyé à l’iTunes Store et vérifie les résultats avec l’année disponible. Les étuis de collection restent à compléter.
 
+## Bureau 0.2.5
+
+- Dans **Réglages → Apparence**, choisir la couleur de sélection et les écrans concernés. « Essayer en plein écran » ouvre le Studio. Survoler une carte donne un aperçu, cliquer ou appuyer sur Entrée enregistre le choix. Les flèches changent d’onglet immédiatement. À la souris, cliquer sur l’onglet.
+- Dans **Fonds**, sélectionner plusieurs illustrations pour faire apparaître la rangée « Ordre du diaporama ». Entrée prend une image, les flèches la déplacent et Entrée la pose. La rangée « Diaporama » règle la durée, le mélange et la transition. Le mouvement réduit arrête le défilement.
+- Les cinq thèmes illustrés utilisent les plaques du dock d’origine, y compris à gauche et à droite. Les fonds utilisent la résolution physique de la fenêtre au chargement, dans la limite de 3 840 pixels. Le cache des textures de visuels est limité à 128 Mio.
+- Dans **Réglages → Apparence → Télécommande à l’écran**, activer la télécommande et choisir entre « Noire tactile » et « Aluminium ».
+
 ## Bureau 0.2.4
 
 - **Accueil par profil**. Dans les préférences de lecture, déplier Écran d’accueil. Cocher les rubriques souhaitées et les déplacer avec les flèches. La sélection du jour parcourt les films et séries de la source, privilégie les jaquettes et évite les doublons. Une durée disponible supérieure à zéro retient les films de durée connue et les reprises qui tiennent dans ce temps. La durée repose sur les lectures enregistrées ou la démo.
@@ -42,10 +49,10 @@ Sur la fiche d’un film, cliquer sur le boîtier ou appuyer sur R le retourne. 
 
 - **Séries**. Les flèches verticales passent des saisons aux épisodes. Les flèches horizontales déplacent la sélection. S cherche dans toutes les saisons, V change le statut vu, F modifie les favoris et Entrée lance l’épisode. Les options permettent de suivre la série, masquer les révélations, enchaîner les épisodes et placer une saison ou un épisode dans le dock.
 - **Raccourcis**. O ouvre les listes du titre sélectionné ou les options du lecteur. « Autres » contient les raccourcis en excès. Dans Réglages → Bibliothèque, un dossier peut être renommé, associé à un pictogramme ou rangé dans un autre dossier jusqu’à quatre niveaux. Les 26 symboles sont fournis par macOS. Les autres systèmes utilisent les initiales correspondantes.
-- **Studio**. Ouvrir Réglages → Apparence → Essayer en plein écran. Le pointeur ou les flèches permettent d’essayer un fond ou un thème. Espace ouvre l’aperçu plein écran, Entrée ou un clic garde le choix pour l’écran indiqué. Dans Fonds, « Composer un diaporama » donne accès à l’ordre des images, au mélange, au fondu et à la durée. L’option de mouvement réduit arrête leur défilement.
+- **Studio**. Ouvrir Réglages → Apparence → Essayer en plein écran. Le pointeur ou les flèches permettent d’essayer un fond ou un thème. Espace ouvre l’aperçu plein écran, Entrée ou un clic garde le choix pour l’écran indiqué. L’option de mouvement réduit arrête leur défilement.
 - **Fond du catalogue**. Réglages → Graphismes → Assombrissement. Les quatre niveaux d’origine tiennent compte de la luminosité du haut et de la gauche du fond. Les jaquettes verticales sont réduites à leurs couleurs. Le traitement se fait sur une copie de l’image, sans seconde requête.
 - **Versions**. Réglages → Diagnostic permet de consulter à la demande le manifeste public de la version d’origine. Ce contrôle compare les versions à la référence 0.9.92, build 136. Le port Rust conserve son canal de test séparé et doit être mis à jour manuellement.
-- **Télécommande à l’écran**. Activer le panneau flottant dans Clavier. Ses boutons utilisent le même parcours que le clavier physique. Le panneau se déplace avec son en-tête.
+- **Télécommande à l’écran**. Activer le panneau flottant dans Apparence. Ses boutons utilisent le même parcours que le clavier physique. Le panneau se déplace avec son en-tête.
 - **Lecture**. Après un incident, le lecteur peut réessayer les autres adresses déclarées pour le même identifiant de film. Les autres encodages d’un titre daté sont présentés au choix. Le rapprochement heuristique ne constitue pas une confirmation de l’identité d’un film.
 - **Historique**. Une chaîne rejoint l’historique après affichage d’une image et enregistrement de la session. La rubrique de reprise regroupe les épisodes par série et garde une position distincte pour chaque épisode.
 

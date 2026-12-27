@@ -10,6 +10,20 @@ pub fn bold(size: f32) -> FontId {
         FontId::proportional(size)
     }
 }
+/// Order and sRGB components from FluxIPTVCore.SelectionColor.frame.
+pub fn selection(n: usize) -> Color {
+    let rgb = Color::from_rgb;
+    match n {
+        1 => rgb(255, 143, 31),
+        2 => rgb(255, 214, 51),
+        3 => rgb(64, 224, 107),
+        4 => rgb(92, 168, 255),
+        5 => rgb(184, 133, 255),
+        6 => rgb(255, 117, 184),
+        7 => Color::WHITE,
+        _ => rgb(255, 51, 56),
+    }
+}
 pub fn color(dest: usize) -> Color {
     match dest {
         1 => Color::from_rgb(74, 203, 244),
@@ -446,28 +460,79 @@ impl Dock {
             r
         };
         let radius = if live { 10. * u } else { 4. * u };
-        p.rect_filled(image, radius as u8, Color::from_rgb(15, 18, 24));
-        if live {
-            let inner = image.shrink(1.);
-            gradient(
+        let catalog = self.desk.space != 0;
+        if live && !catalog {
+            tile_gradient(
                 &p,
-                inner,
-                Color::from_rgb(31, 35, 46),
-                Color::from_rgb(11, 14, 20),
-                false,
+                image,
+                radius as u8,
+                Some((Color::from_rgb(31, 37, 51), Color::from_rgb(10, 13, 19))),
+                (Color::from_white_alpha(36), Color::from_white_alpha(19)),
             );
+        } else if live {
+            tile_gradient(
+                &p,
+                image,
+                radius as u8,
+                Some((Color::from_rgb(25, 29, 39), Color::from_rgb(11, 14, 20))),
+                (Color::TRANSPARENT, Color::TRANSPARENT),
+            );
+        } else {
+            if catalog {
+                let shadow = egui::epaint::Shadow {
+                    offset: [2, 2],
+                    blur: 4,
+                    spread: 0,
+                    color: Color::from_black_alpha(117),
+                };
+                p.add(shadow.as_shape(image, radius as u8));
+            }
+            p.rect_filled(image, radius as u8, Color::from_rgb(19, 20, 22));
         }
         let title = self.desk.person.caption(item);
-        if let Some(t) = self.desk.art.get(ui.ctx(), &item.logo) {
-            let logo = if live {
-                Rect::from_center_size(
-                    image.center(),
-                    image.size() * if self.desk.space == 0 { 0.56 } else { 0.50 },
-                )
+        let paper = if live {
+            Rect::from_center_size(
+                image.center(),
+                image.size() * if catalog { 0.50 } else { 0.56 },
+            )
+        } else if catalog {
+            let spine = (image.width() * 0.008).max(1.);
+            let edge = Rect::from_min_size(image.min, egui::vec2(spine, image.height()));
+            gradient(
+                &p,
+                edge,
+                Color::BLACK,
+                Color::WHITE.gamma_multiply(0.20),
+                true,
+            );
+            let pad = if catalog_ui::printed_name(title)
+                .1
+                .is_some_and(|s| s < "2000")
+            {
+                3.
             } else {
-                image.shrink(1.)
+                2.
             };
-            art::paint(&p, logo, t, !live);
+            Rect::from_min_max(
+                image.min + egui::vec2(spine, pad),
+                image.max - egui::vec2(2., pad),
+            )
+        } else {
+            image.shrink(1.)
+        };
+        if let Some(t) = (live || !self.desk.home.hide_artwork)
+            .then(|| self.desk.art.get(ui.ctx(), &item.logo))
+            .flatten()
+        {
+            art::paint(&p, paper, t, !catalog && !live);
+        } else if !live {
+            catalog_ui::sleeve_print(
+                &mut self.desk.art,
+                &p,
+                paper,
+                title,
+                item.kind == Kind::Series,
+            );
         } else {
             let text = p.layout(
                 title.to_string(),
@@ -515,41 +580,35 @@ impl Dock {
             p.rect_stroke(
                 image,
                 radius as u8,
-                Stroke::new(
-                    3. * u,
-                    [
-                        Color::RED,
-                        Color::from_rgb(255, 152, 22),
-                        Color::YELLOW,
-                        Color::GREEN,
-                        Color::LIGHT_BLUE,
-                        Color::from_rgb(194, 124, 249),
-                        Color::from_rgb(255, 93, 168),
-                        Color::WHITE,
-                    ][self.desk.home.selection.min(7)],
-                ),
+                Stroke::new(3. * u, selection(self.desk.home.selection)),
                 StrokeKind::Inside,
             );
         } else {
             p.rect_stroke(
                 image,
                 radius as u8,
-                Stroke::new(1., Color::from_white_alpha(if live { 5 } else { 24 })),
+                Stroke::new(
+                    1.,
+                    Color::WHITE.gamma_multiply(if live { 0.09 } else { 0.26 }),
+                ),
                 StrokeKind::Inside,
             );
         }
+        let favorite = self.lib.favorites.contains(&item.id);
         if let Some(n) = num {
-            let center = image.left_top() + egui::vec2(20., 20.) * u;
-            p.circle_filled(center, 12. * u, Color::from_black_alpha(173));
-            p.text(
-                center,
-                Align2::CENTER_CENTER,
-                n.to_string(),
-                bold(12. * u),
-                Color::WHITE,
+            let number = if favorite {
+                format!("{n} ★")
+            } else {
+                n.to_string()
+            };
+            let label = p.layout_no_wrap(number, bold(13. * u), Color::WHITE);
+            let pill = Rect::from_min_size(
+                image.min + Vec2::splat(7. * u),
+                egui::vec2(label.size().x + 14. * u, 22. * u),
             );
-        }
-        if self.lib.favorites.contains(&item.id) {
+            p.rect_filled(pill, 11. * u, Color::from_black_alpha(173));
+            p.galley(pill.center() - label.size() * 0.5, label, Color::WHITE);
+        } else if favorite {
             let at = image.right_top() + egui::vec2(-27., 27.) * u;
             p.circle_filled(at, 17. * u, Color::from_black_alpha(185));
             p.text(
@@ -572,9 +631,15 @@ impl Dock {
         }
         if live {
             let start =
-                image.left_bottom() + egui::vec2(if num.is_some() { 17. } else { 4. }, 6.) * u;
+                image.left_bottom() + egui::vec2(if num.is_some() { 17. } else { 4. }, 4.) * u;
             let p = p.with_clip_rect(p.clip_rect().intersect(r));
-            p.text(start, Align2::LEFT_TOP, title, bold(18.5 * u), Color::WHITE);
+            p.text(
+                start,
+                Align2::LEFT_TOP,
+                title,
+                bold(18. * u),
+                Color::WHITE.gamma_multiply(0.9),
+            );
             let line = self
                 .guide
                 .as_ref()
@@ -585,7 +650,7 @@ impl Dock {
                 Align2::LEFT_TOP,
                 line,
                 FontId::proportional(15. * u),
-                Color::from_white_alpha(209),
+                Color::WHITE.gamma_multiply(0.74),
             );
         }
     }
@@ -598,7 +663,13 @@ impl Dock {
         p.circle_filled(
             r.center(),
             size * 0.49,
-            Color::from_white_alpha(if resp.hovered() { 65 } else { 25 }),
+            Color::WHITE.gamma_multiply(if resp.hovered() {
+                0.24
+            } else if n == 8 {
+                0.04
+            } else {
+                0.10
+            }),
         );
         if let Some(t) = self.desk.art.symbol(ui.ctx(), n) {
             art::paint(p, r.shrink(size * 0.215), t, false)
@@ -619,12 +690,120 @@ impl Dock {
         }
         resp.on_hover_text(label).clicked()
     }
+    pub(super) fn layout_menu(ui: &mut Ui, u: f32, contents: impl FnOnce(&mut Ui)) {
+        let response = egui::menu::menu_custom_button(
+            ui,
+            egui::Button::new("")
+                .min_size(egui::vec2(142. * u, 43. * u))
+                .frame(false),
+            contents,
+        )
+        .response;
+        let r = response.rect;
+        let p = ui.painter_at(r);
+        let color = Color::WHITE.gamma_multiply(if response.hovered() { 0.95 } else { 0.47 });
+        let stroke = Stroke::new(1.6 * u, color);
+        let keyboard = Rect::from_center_size(
+            r.center() - egui::vec2(10. * u, 0.),
+            egui::vec2(48., 27.) * u,
+        );
+        p.rect_stroke(keyboard, 6. * u, stroke, StrokeKind::Inside);
+        for (x, y, w) in [
+            (-14., -5., 10.),
+            (6., -5., 24.),
+            (-8., 5., 22.),
+            (12., 5., 10.),
+        ] {
+            p.rect_filled(
+                Rect::from_center_size(
+                    keyboard.center() + egui::vec2(x, y) * u,
+                    egui::vec2(w, 5.) * u,
+                ),
+                2. * u,
+                color.gamma_multiply(0.7),
+            );
+        }
+        let tab = Rect::from_center_size(
+            r.center() + egui::vec2(38. * u, 0.),
+            egui::vec2(29., 24.) * u,
+        );
+        p.rect_stroke(tab, 7. * u, stroke, StrokeKind::Inside);
+        let c = tab.center();
+        p.line_segment(
+            [c - egui::vec2(9. * u, 0.), c + egui::vec2(3. * u, 0.)],
+            stroke,
+        );
+        for dy in [-4., 4.] {
+            p.line_segment(
+                [c + egui::vec2(-1., dy) * u, c + egui::vec2(3. * u, 0.)],
+                stroke,
+            );
+        }
+        p.line_segment(
+            [c + egui::vec2(6., -5.) * u, c + egui::vec2(6., 5.) * u],
+            stroke,
+        );
+        response.on_hover_text("Affichage et commandes");
+    }
+    fn toggle_layout(&mut self) {
+        self.desk.home.grid = !self.desk.home.grid;
+        self.desk.display = if self.desk.home.grid { 0 } else { 3 };
+        self.desk.jump = true;
+        self.desk.changed = true;
+    }
+    fn axis_button(&mut self, ui: &mut Ui, u: f32) -> egui::Response {
+        let horizontal = self.desk.home.horizontal;
+        let (r, resp) = ui.allocate_exact_size(egui::vec2(54. * u, 44. * u), egui::Sense::click());
+        let p = ui.painter_at(r);
+        p.rect_filled(
+            r,
+            14. * u,
+            if resp.hovered() {
+                Color::WHITE.gamma_multiply(0.13)
+            } else {
+                Color::from_black_alpha(22)
+            },
+        );
+        p.rect_stroke(
+            r,
+            14. * u,
+            Stroke::new(1., Color::WHITE.gamma_multiply(0.10)),
+            StrokeKind::Inside,
+        );
+        let icon = if horizontal { 96 } else { 95 };
+        if let Some((id, _)) = self.desk.art.symbol(ui.ctx(), icon) {
+            p.image(
+                id,
+                Rect::from_center_size(r.center(), Vec2::splat(23. * u)),
+                Rect::from_min_size(egui::Pos2::ZERO, Vec2::splat(1.)),
+                Color::BLACK,
+            );
+        } else {
+            p.text(
+                r.center(),
+                Align2::CENTER_CENTER,
+                if horizontal { "⇆" } else { "⇅" },
+                bold(23. * u),
+                Color::WHITE,
+            );
+        }
+        if resp.clicked() {
+            self.desk.home.horizontal = !horizontal;
+            self.desk.home.grid = true;
+            if self.desk.display == 3 {
+                self.desk.display = 0;
+            }
+            self.desk.jump = true;
+            self.desk.changed = true;
+        }
+        resp.on_hover_text("Défilement du catalogue")
+    }
     pub fn catalog_screen(&mut self, ui: &mut Ui) {
         let size = ui.ctx().screen_rect().size();
         let u = unit(size);
         let live = self.desk.space == 1;
         let space = self.desk.space.min(3);
-        let count = self.desk.counts[space];
+        let count = self.results.len();
         let tint = Color::from_rgb(255, 195, 99);
         let text = Color::from_rgb(105, 231, 236);
         let mut changed = false;
@@ -632,15 +811,15 @@ impl Dock {
         let height = ui.available_height();
         ui.spacing_mut().item_spacing = Vec2::splat(7. * u);
         ui.horizontal_top(|ui| {
-            ui.add_space(10. * u);
+            ui.add_space(18. * u);
             if !self.desk.folded {
                 ui.allocate_ui_with_layout(
-                    egui::vec2(318. * u, height),
+                    egui::vec2(304. * u, height),
                     egui::Layout::top_down(egui::Align::Min),
                     |ui| {
-                        ui.set_width(318. * u);
+                        ui.set_width(304. * u);
                         ui.spacing_mut().item_spacing = Vec2::splat(6. * u);
-                        ui.add_space(17. * u);
+                        ui.add_space(14. * u);
                         ui.horizontal(|ui| {
                             if self.nav_icon(ui, 7, "Retour", 38. * u) {
                                 self.back()
@@ -663,31 +842,52 @@ impl Dock {
                                 },
                             );
                         });
-                        if live
-                            && ui
-                                .add_sized(
-                                    [ui.available_width(), 49. * u],
-                                    egui::Button::new(
-                                        RichText::new("Guide TV").font(bold(21. * u)).color(INK),
-                                    )
-                                    .fill(tint)
-                                    .corner_radius(25. * u),
-                                )
-                                .clicked()
-                        {
-                            self.go(7)
-                        }
-                        ui.horizontal(|ui| {
-                            self.nav_icon(ui, 4, "Filtrer", 30. * u);
-                            ui.add_sized(
-                                [ui.available_width(), 50. * u],
-                                egui::TextEdit::singleline(&mut self.desk.search_group)
-                                    .font(FontId::proportional(20. * u))
-                                    .hint_text(RichText::new("Filtrer les catégories").color(text))
-                                    .frame(false),
+                        if live {
+                            ui.add_space(3. * u);
+                            let (r, button) = ui.allocate_exact_size(
+                                egui::vec2(ui.available_width(), 49. * u),
+                                egui::Sense::click(),
                             );
-                        });
+                            let p = ui.painter_at(r);
+                            p.rect_filled(
+                                r,
+                                25. * u,
+                                if button.hovered() { Color::WHITE } else { tint },
+                            );
+                            if let Some((id, _)) = self.desk.art.symbol(ui.ctx(), 100) {
+                                p.image(
+                                    id,
+                                    Rect::from_center_size(
+                                        r.center() - egui::vec2(48. * u, 0.),
+                                        egui::vec2(24., 20.) * u,
+                                    ),
+                                    Rect::from_min_size(egui::Pos2::ZERO, Vec2::splat(1.)),
+                                    INK,
+                                );
+                            }
+                            p.text(
+                                r.center() + egui::vec2(19. * u, 0.),
+                                Align2::CENTER_CENTER,
+                                "Guide TV",
+                                bold(21. * u),
+                                INK,
+                            );
+                            if button.clicked() {
+                                self.go(7)
+                            }
+                            ui.add_space(12. * u);
+                        }
+                        catalog_ui::search(
+                            ui,
+                            &mut self.desk.art,
+                            &mut self.desk.search_group,
+                            "Filtrer les catégories",
+                            false,
+                            text,
+                            u,
+                        );
                         if self.desk.totals.len() > 1 || live || !self.desk.locale.is_empty() {
+                            ui.add_space(if live { 4. } else { 7. } * u);
                             let label = |code: &str| {
                                 if code.is_empty() {
                                     if live {
@@ -703,36 +903,82 @@ impl Dock {
                                     dock_core::language_name(code).to_owned()
                                 }
                             };
-                            egui::ComboBox::from_id_salt("select-code")
-                                .selected_text(
-                                    RichText::new(label(&self.desk.locale))
-                                        .font(bold(20. * u))
-                                        .color(text),
-                                )
-                                .width(ui.available_width())
-                                .show_ui(ui, |ui| {
+                            let selected = label(&self.desk.locale);
+                            let picker = egui::Button::new("")
+                                .fill(text.gamma_multiply(0.1))
+                                .corner_radius(13. * u)
+                                .min_size(egui::vec2(ui.available_width(), 46. * u));
+                            let selector = egui::menu::menu_custom_button(ui, picker, |ui| {
+                                changed |= ui
+                                    .selectable_value(
+                                        &mut self.desk.locale,
+                                        String::new(),
+                                        label(""),
+                                    )
+                                    .changed();
+                                for &(code, n) in &self.desk.totals {
                                     changed |= ui
                                         .selectable_value(
                                             &mut self.desk.locale,
-                                            String::new(),
-                                            label(""),
+                                            code.to_string(),
+                                            format!("{}  ·  {n}", label(code)),
                                         )
                                         .changed();
-                                    for &(code, n) in &self.desk.totals {
-                                        changed |= ui
-                                            .selectable_value(
-                                                &mut self.desk.locale,
-                                                code.to_string(),
-                                                format!("{}  ·  {n}", label(code)),
-                                            )
-                                            .changed();
-                                    }
-                                });
+                                }
+                            });
+                            let r = selector.response.rect;
+                            let p = ui.painter_at(r);
+                            let icon = Rect::from_center_size(
+                                r.left_center() + egui::vec2(25. * u, 0.),
+                                Vec2::splat(21. * u),
+                            );
+                            if let Some((id, _)) =
+                                self.desk.art.symbol(ui.ctx(), if live { 16 } else { 97 })
+                            {
+                                p.image(
+                                    id,
+                                    icon,
+                                    Rect::from_min_size(egui::Pos2::ZERO, Vec2::splat(1.)),
+                                    text,
+                                );
+                            } else {
+                                p.rect_stroke(
+                                    icon,
+                                    3,
+                                    Stroke::new(1.2 * u, text),
+                                    StrokeKind::Inside,
+                                );
+                                p.text(
+                                    icon.center(),
+                                    Align2::CENTER_CENTER,
+                                    "A",
+                                    bold(15. * u),
+                                    text,
+                                );
+                            }
+                            p.text(
+                                r.left_center() + egui::vec2(51. * u, 0.),
+                                Align2::LEFT_CENTER,
+                                selected,
+                                bold(20. * u),
+                                text,
+                            );
+                            let arrow = r.right_center() - egui::vec2(20. * u, 0.);
+                            if let Some((id, _)) = self.desk.art.symbol(ui.ctx(), 98) {
+                                p.image(
+                                    id,
+                                    Rect::from_center_size(arrow, egui::vec2(12., 17.) * u),
+                                    Rect::from_min_size(egui::Pos2::ZERO, Vec2::splat(1.)),
+                                    text,
+                                );
+                            } else {
+                                p.text(arrow, Align2::CENTER_CENTER, "↕", bold(18. * u), text);
+                            }
                             if changed {
                                 self.group.clear()
                             }
                         }
-                        ui.add_space(4. * u);
+                        ui.add_space(10. * u);
                         for (n, title) in [
                             [
                                 "",
@@ -788,14 +1034,22 @@ impl Dock {
                                 r.left_center() + egui::vec2(43. * u, 0.),
                                 Align2::LEFT_CENTER,
                                 label,
-                                bold(20. * u),
+                                if active {
+                                    bold(20. * u)
+                                } else {
+                                    FontId::proportional(20. * u)
+                                },
                                 text,
                             );
                             let suffix = if active { " ✓" } else { "" };
                             p.text(
                                 r.right_center() - egui::vec2(14. * u, 0.),
                                 Align2::RIGHT_CENTER,
-                                format!("{}{suffix}", self.desk.subset[n]),
+                                if n == 2 && self.desk.subset[n] == 0 {
+                                    suffix.into()
+                                } else {
+                                    format!("{}{suffix}", catalog_ui::count(self.desk.subset[n]))
+                                },
                                 FontId::proportional(17. * u),
                                 text,
                             );
@@ -805,13 +1059,8 @@ impl Dock {
                                 changed = true;
                             }
                         }
-                        ui.add_space(8. * u);
-                        ui.label(
-                            RichText::new("  CATÉGORIES")
-                                .font(bold(15. * u))
-                                .extra_letter_spacing(1.3)
-                                .color(tint),
-                        );
+                        ui.add_space(13. * u);
+                        catalog_ui::section(ui, "Catégories", tint, u);
                         let query = self.desk.search_group.to_lowercase();
                         let groups: Vec<_> = self
                             .desk
@@ -824,13 +1073,13 @@ impl Dock {
                             .collect();
                         egui::ScrollArea::vertical().id_salt("list-cats").show_rows(
                             ui,
-                            47. * u,
+                            49. * u,
                             groups.len(),
                             |ui, range| {
                                 for n in range {
                                     let (pos, (g, count)) = groups[n];
                                     let (r, resp) = ui.allocate_exact_size(
-                                        egui::vec2(ui.available_width(), 47. * u),
+                                        egui::vec2(ui.available_width(), 49. * u),
                                         egui::Sense::click(),
                                     );
                                     let p = ui.painter_at(r);
@@ -855,7 +1104,7 @@ impl Dock {
                                         );
                                     }
                                     p.with_clip_rect(r.shrink2(egui::vec2(38. * u, 0.))).text(
-                                        r.left_center() + egui::vec2(42. * u, 0.),
+                                        r.left_center() + egui::vec2(44. * u, 0.),
                                         Align2::LEFT_CENTER,
                                         g,
                                         FontId::proportional(21. * u),
@@ -864,7 +1113,7 @@ impl Dock {
                                     p.text(
                                         r.right_center() - egui::vec2(10. * u, 0.),
                                         Align2::RIGHT_CENTER,
-                                        count.to_string(),
+                                        catalog_ui::count(*count),
                                         FontId::proportional(16. * u),
                                         Color::LIGHT_GRAY,
                                     );
@@ -883,40 +1132,62 @@ impl Dock {
                         );
                     },
                 );
-                ui.add_space(18. * u);
+                ui.add_space(21. * u);
             }
             if self.desk.space != original {
                 return;
             }
             ui.vertical(|ui| {
                 ui.set_width(ui.available_width());
-                let section = if self.desk.space == 2 {
+                let section = if self.desk.scope == 2 {
+                    "À reprendre"
+                } else if self.desk.scope == 1 {
+                    "Favoris"
+                } else if !self.group.is_empty() {
+                    &self.group
+                } else if self.desk.space == 2 {
                     "Cinéma"
                 } else {
                     desk::NAMES[space]
                 };
-                let noun = ["", "chaînes", "films", "séries"][space];
+                let section = self.desk.t(section).to_owned();
+                let noun = if count == 1 {
+                    ["", "chaîne", "film", "série"][space]
+                } else {
+                    ["", "chaînes", "films", "séries"][space]
+                };
                 let line = format!("{count} {noun} · {}", self.source_label());
                 ui.horizontal(|ui| {
                     if self.desk.folded && self.nav_icon(ui, 15, "Ouvrir la colonne", 38. * u) {
                         self.desk.folded = false;
                     }
-                    let (r, _) =
-                        ui.allocate_exact_size(egui::vec2(376. * u, 62. * u), egui::Sense::hover());
+                    let (r, _) = ui.allocate_exact_size(
+                        egui::vec2(
+                            (if live {
+                                383.
+                            } else if count >= 10000 {
+                                393.
+                            } else {
+                                356.
+                            }) * u,
+                            59. * u,
+                        ),
+                        egui::Sense::hover(),
+                    );
                     let p = ui.painter_at(r);
                     p.text(
                         r.left_top(),
                         Align2::LEFT_TOP,
-                        self.desk.t(section),
+                        section,
                         bold(28. * u),
                         Color::WHITE,
                     );
                     p.text(
-                        r.left_bottom(),
+                        r.left_bottom() - egui::vec2(0., 2. * u),
                         Align2::LEFT_BOTTOM,
                         line,
                         FontId::proportional(17.5 * u),
-                        Color::from_white_alpha(196),
+                        Color::WHITE.gamma_multiply(0.66),
                     );
                     let placeholder = [
                         "",
@@ -924,25 +1195,25 @@ impl Dock {
                         "Rechercher un film",
                         "Rechercher une série",
                     ][space];
-                    let w = (ui.available_width() - 315. * u).max(87. * u);
-                    if self.nav_icon(ui, 4, "Recherche", 29. * u) {
-                        self.desk.search_focus = true;
-                    }
-                    let search = ui.add_sized(
-                        [w, 43. * u],
-                        egui::TextEdit::singleline(&mut self.query)
-                            .id(egui::Id::new("title_search"))
-                            .frame(false)
-                            .font(FontId::proportional(20. * u))
-                            .hint_text(placeholder),
+                    let request = std::mem::take(&mut self.desk.search_focus);
+                    let w = (ui.available_width() - 278. * u).clamp(85. * u, 600. * u);
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(w, 46. * u),
+                        egui::Layout::top_down(egui::Align::Min),
+                        |ui| {
+                            changed |= catalog_ui::search(
+                                ui,
+                                &mut self.desk.art,
+                                &mut self.query,
+                                placeholder,
+                                request,
+                                Color::LIGHT_GRAY,
+                                u,
+                            );
+                        },
                     );
-                    if self.desk.search_focus {
-                        search.request_focus();
-                        self.desk.search_focus = false
-                    }
-                    changed |= search.changed();
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.menu_button("•••", |ui| {
+                        Self::layout_menu(ui, u, |ui| {
                             ui.label("Affichage");
                             for (n, label) in ["Classique", "Grandes jaquettes", "Large", "Liste"]
                                 .iter()
@@ -953,11 +1224,21 @@ impl Dock {
                                     .clicked()
                                 {
                                     self.desk.home.grid = n != 3;
+                                    self.desk.jump = true;
                                     self.desk.changed = true;
                                     ui.close_menu()
                                 }
                             }
                             ui.checkbox(&mut self.desk.show_titles, "Titres sous les jaquettes");
+                            changed |= ui.checkbox(&mut self.sort, "A → Z").changed();
+                            for (n, name) in ["Ordre de la source", "Année", "Initiale"]
+                                .iter()
+                                .enumerate()
+                            {
+                                changed |= ui
+                                    .selectable_value(&mut self.desk.grouping, n, *name)
+                                    .changed();
+                            }
                             ui.separator();
                             for dest in [7, 8, 9, 6] {
                                 if ui.button(desk::NAMES[dest]).clicked() {
@@ -970,7 +1251,7 @@ impl Dock {
                         if self.import.is_some() || self.desk.store.is_some() {
                             ui.spinner();
                         } else if !self.desk.person.child
-                            && self.nav_icon(ui, 8, "Actualiser", 43. * u)
+                            && self.nav_icon(ui, 8, "Actualiser", 44. * u)
                         {
                             if let Some(src) = self.source.clone() {
                                 if matches!(&src,Source::Playlist(p) if p=="demo") {
@@ -982,7 +1263,8 @@ impl Dock {
                                 }
                             }
                         }
-                        ui.menu_button("⇅", |ui| {
+                        let resp = self.axis_button(ui, u);
+                        resp.context_menu(|ui| {
                             changed |= ui.checkbox(&mut self.sort, "A → Z").changed();
                             for (n, name) in ["Ordre de la source", "Année", "Initiale"]
                                 .iter()
@@ -1017,61 +1299,66 @@ impl Dock {
                     let it = &self.catalog.items
                         [self.results[self.desk.cursor.min(self.results.len() - 1)]];
                     let (r, _) = ui.allocate_exact_size(
-                        egui::vec2(ui.available_width(), 267. * u),
+                        egui::vec2(ui.available_width(), 269. * u),
                         egui::Sense::hover(),
                     );
                     let p = ui.painter_at(r);
-                    p.text(
-                        r.left_top(),
-                        Align2::LEFT_TOP,
+                    let mut group = egui::text::LayoutJob::simple_singleline(
                         it.group.to_uppercase(),
-                        bold(19. * u),
+                        bold(18. * u),
                         Color::WHITE,
                     );
-                    p.text(
-                        r.left_top() + egui::vec2(0., 29. * u),
-                        Align2::LEFT_TOP,
-                        self.desk.person.caption(it),
-                        bold(40. * u),
-                        Color::WHITE,
+                    group.sections[0].format.extra_letter_spacing = 1.9 * u;
+                    let wall = &self.desk.art.wall;
+                    wall.banner(&p, r.left_top(), p.layout_job(group));
+                    let (name, year) = catalog_ui::printed_name(self.desk.person.caption(it));
+                    wall.banner(
+                        &p,
+                        r.left_top() + egui::vec2(0., 28. * u),
+                        p.layout_no_wrap(name.into(), bold(39. * u), Color::WHITE),
                     );
-                    let mut y = 81.;
-                    if let Some(n) = it
+                    let mut y = 79.;
+                    let sample = it
                         .id
                         .strip_prefix("demo-movie-")
-                        .and_then(|v| v.parse::<usize>().ok())
-                    {
-                        p.text(
+                        .and_then(|v| v.parse::<usize>().ok());
+                    let release =
+                        year.or_else(|| sample.map(|n| if n % 4 == 1 { "1994" } else { "2011" }));
+                    let time = home::duration(it, &self.lib)
+                        .map(|ms| title_duration(&(ms / 60_000).to_string()));
+                    let facts = [release, time.as_deref(), sample.map(|_| "Aventure, Drame")]
+                        .into_iter()
+                        .flatten()
+                        .filter(|s| !s.is_empty())
+                        .collect::<Vec<_>>()
+                        .join("  ·  ");
+                    if !facts.is_empty() {
+                        wall.banner(
+                            &p,
                             r.left_top() + egui::vec2(0., y * u),
-                            Align2::LEFT_TOP,
-                            format!(
-                                "{}  ·  1 h 48  ·  Aventure, Drame",
-                                if n % 4 == 1 { "1994" } else { "2011" }
-                            ),
-                            FontId::proportional(22. * u),
-                            Color::WHITE,
+                            p.layout_no_wrap(facts, FontId::proportional(22. * u), Color::WHITE),
                         );
                         y += 33.;
                     }
                     if !self.desk.person.spoiler {
                         let info = p.layout(
                             it.description.clone(),
-                            FontId::proportional(22. * u),
+                            FontId::proportional(23. * u),
                             Color::WHITE,
-                            r.width().min(949. * u),
+                            r.width().min(915. * u),
                         );
-                        p.galley(r.left_top() + egui::vec2(0., y * u), info, Color::WHITE);
+                        wall.banner(&p, r.left_top() + egui::vec2(0., y * u), info);
                     }
                 } else {
-                    ui.add_space(14. * u);
+                    ui.add_space(19. * u);
                 }
                 self.wall(ui, live, u)
             });
         });
     }
     fn wall(&mut self, ui: &mut Ui, live: bool, u: f32) {
-        let width = ui.available_width() - (if live { 19. } else { 10. }) * u;
         let list = self.desk.display == 3 || !self.desk.home.grid;
+        let across = !list && self.desk.home.horizontal;
         let cols = if list {
             1
         } else if self.desk.display == 1 {
@@ -1081,103 +1368,149 @@ impl Dock {
         } else {
             7
         };
-        self.desk.columns = cols;
-        let gap = if live { 6. * u } else { 5. * u };
-        let w = (width / cols as f32 - gap - 0.8 * u).max(58.);
-        let h = if list {
-            71.
+        let inset = if list {
+            0.
         } else if live {
-            w * 9. / 16. + 51. * u
+            14.
+        } else {
+            7.5
+        } * u;
+        let gap = if live { 6. } else { 4.5 } * u;
+        let w = ((ui.available_width() - 2. * inset - 9. * u + gap) / cols as f32 - gap).max(58.);
+        let h = if list {
+            90. * u
+        } else if live {
+            w * 9. / 16. + 49. * u
         } else if self.desk.display == 2 {
             w * 0.67
         } else {
             w * 1.5
         };
         let names = !live && !list && self.desk.show_titles;
-        let full_h = h + if names { 30. * u } else { 5. * u };
-        let jump = self.desk.jump;
-        self.desk.jump = false;
-        let mut scroll = egui::ScrollArea::vertical()
-            .id_salt(("wall", self.desk.space, self.year))
+        let full_h = h + if names { 30. * u } else { 0. };
+        let row_pitch = full_h + if live { 14. * u } else { 12. * u };
+        let rows = ((ui.available_height() + row_pitch - full_h) / row_pitch)
+            .floor()
+            .max(1.) as usize;
+        let span = if across { rows } else { cols };
+        self.desk.columns = span;
+        let stacks = self.results.len().div_ceil(span);
+        let pitch = if across { w + gap } else { row_pitch };
+        let mut scroll = if across {
+            egui::ScrollArea::horizontal()
+        } else {
+            egui::ScrollArea::vertical()
+        };
+        scroll = scroll
+            .id_salt(("wall", self.desk.space, self.year, across))
             .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
-        let height = ui.available_height();
-        if jump {
-            scroll = scroll.vertical_scroll_offset(
-                ((self.desk.cursor / cols) as f32 * (full_h + gap) - height * 0.3).max(0.),
-            )
+        if std::mem::take(&mut self.desk.jump) {
+            let offset = if across {
+                let x = (self.desk.cursor / span) as f32 * pitch;
+                egui::vec2((x - ui.available_width() * 0.3).max(0.), 0.)
+            } else {
+                let y = (self.desk.cursor / span) as f32 * pitch;
+                egui::vec2(0., (y - ui.available_height() * 0.3).max(0.))
+            };
+            scroll = scroll.scroll_offset(offset);
         }
         let mut open = None;
         let mut info = None;
-        ui.spacing_mut().item_spacing = Vec2::splat(gap);
-        scroll.show_rows(
-            ui,
-            full_h,
-            self.results.len().div_ceil(cols),
-            |ui, range| {
-                for row in range {
-                    ui.horizontal(|ui| {
-                        if !list {
-                            ui.add_space(if live { 10. * u } else { 3. * u });
-                        }
-                        for n in row * cols..((row + 1) * cols).min(self.results.len()) {
-                            let i = self.results[n];
-                            let active = self.desk.cursor == n
-                                && !self.desk.bar
-                                && self.desk.zone == 0
-                                && self.desk.keys;
-                            if list {
-                                if self.card(ui, i, w, h, active).0 {
-                                    open = Some(i)
-                                }
-                                continue;
-                            }
-                            let (r, resp) =
-                                ui.allocate_exact_size(egui::vec2(w, full_h), egui::Sense::click());
-                            if resp.hovered() && ui.input(|s| s.pointer.delta() != Vec2::ZERO) {
-                                self.desk.cursor = n;
-                                self.desk.zone = 0;
-                                self.desk.bar = false;
-                            }
-                            self.sleeve(
-                                ui,
-                                i,
-                                Rect::from_min_size(r.min, egui::vec2(w, h)),
-                                active,
-                                live.then_some(n + 1),
-                            );
-                            if names {
-                                ui.painter_at(r).text(
-                                    r.center_bottom(),
-                                    Align2::CENTER_BOTTOM,
-                                    self.desk.person.caption(&self.catalog.items[i]),
-                                    bold(18. * u),
-                                    Color::WHITE,
-                                );
-                            }
-                            if resp.clicked() {
-                                self.desk.cursor = n;
-                                open = Some(i);
-                            }
-                            resp.context_menu(|ui| {
-                                if ui.button("Gérer le titre").clicked() {
-                                    self.organise(i);
-                                    ui.close_menu()
-                                }
-                                if ui.button("Fiche et guide").clicked() {
-                                    info = Some(i);
-                                    ui.close_menu()
-                                }
-                                if ui.button("★ Favori").clicked() {
-                                    self.lib.favorite(&self.catalog.items[i].id);
-                                    self.desk.changed = true;
-                                    ui.close_menu()
-                                }
-                            });
-                        }
-                    });
+        let mut favorite = None;
+        // The sequence stays in provider order, with only the visible rows or
+        // columns mounted. Switching axes keeps the same title under the cursor.
+        scroll.show_viewport(ui, |ui, viewport| {
+            let (start, end) = if across {
+                ui.set_width(stacks as f32 * pitch - gap + 2. * inset);
+                (viewport.min.x, viewport.max.x)
+            } else {
+                ui.set_height(stacks as f32 * pitch - (row_pitch - full_h));
+                (viewport.min.y, viewport.max.y)
+            };
+            let first = ((start / pitch).floor() as usize).saturating_sub(1);
+            let stop = ((end / pitch).ceil() as usize + 1).min(stacks);
+            let origin = ui.max_rect().min + egui::vec2(inset, 0.);
+            for n in first * span..(stop * span).min(self.results.len()) {
+                let i = self.results[n];
+                let (x, y) = if across {
+                    (n / span, n % span)
+                } else {
+                    (n % span, n / span)
+                };
+                let r = Rect::from_min_size(
+                    origin + egui::vec2(x as f32 * (w + gap), y as f32 * row_pitch),
+                    egui::vec2(w, full_h),
+                );
+                if !ui.is_rect_visible(r) {
+                    continue;
                 }
-            },
-        );
+                let active = self.desk.cursor == n
+                    && !self.desk.bar
+                    && self.desk.zone == 0
+                    && self.desk.keys;
+                if list {
+                    let mut row =
+                        ui.new_child(egui::UiBuilder::new().id_salt(("item", i)).max_rect(r));
+                    if self.card(&mut row, i, w, h, active).0 {
+                        self.desk.cursor = n;
+                        open = Some(i);
+                    }
+                    continue;
+                }
+                let resp = ui.interact(r, ui.id().with(("sleeve", i)), egui::Sense::click());
+                if resp.hovered() && ui.input(|s| s.pointer.delta() != Vec2::ZERO) {
+                    self.desk.cursor = n;
+                    self.desk.zone = 0;
+                    self.desk.bar = false;
+                }
+                self.sleeve(
+                    ui,
+                    i,
+                    Rect::from_min_size(r.min, egui::vec2(w, h)),
+                    active,
+                    live.then_some(n + 1),
+                );
+                if names {
+                    ui.painter_at(r).text(
+                        r.center_bottom(),
+                        Align2::CENTER_BOTTOM,
+                        self.desk.person.caption(&self.catalog.items[i]),
+                        bold(18. * u),
+                        Color::WHITE,
+                    );
+                }
+                if resp.clicked() {
+                    self.desk.cursor = n;
+                    open = Some(i);
+                }
+                resp.context_menu(|ui| {
+                    if ui.button("Gérer le titre").clicked() {
+                        self.organise(i);
+                        ui.close_menu()
+                    }
+                    if ui.button("Fiche et guide").clicked() {
+                        info = Some(i);
+                        ui.close_menu()
+                    }
+                    if ui
+                        .button(if self.lib.favorites.contains(&self.catalog.items[i].id) {
+                            "Retirer des favoris"
+                        } else {
+                            "Ajouter aux favoris"
+                        })
+                        .clicked()
+                    {
+                        favorite = Some(i);
+                        ui.close_menu()
+                    }
+                });
+            }
+        });
+        if let Some(i) = favorite {
+            self.lib.favorite(&self.catalog.items[i].id);
+            self.filter();
+            self.save_library();
+        }
         if let Some(i) = open {
             self.show_title(ui.ctx(), i)
         }
@@ -1187,14 +1520,14 @@ impl Dock {
     }
 }
 
-pub fn action(
+pub fn control(
     art: &mut art::Art,
     ui: &mut Ui,
     n: usize,
     label: &str,
     size: f32,
     selected: bool,
-) -> bool {
+) -> egui::Response {
     let (r, resp) = ui.allocate_exact_size(Vec2::splat(size), egui::Sense::click());
     let p = ui.painter();
     let hover = resp.hovered() || resp.has_focus();
@@ -1204,13 +1537,18 @@ pub fn action(
         if hover {
             Color::WHITE
         } else {
-            Color::from_rgba_unmultiplied(44, 43, 47, 188)
+            Color::WHITE.gamma_multiply(match n {
+                7 | 17 | 34 | 94 | 71 if size > 49. * unit(ui.ctx().screen_rect().size()) => 0.,
+                11 | 12 => 0.16,
+                69 => 0.12,
+                _ => 0.10,
+            })
         },
     );
     p.circle_stroke(
         r.center(),
         size * 0.49,
-        Stroke::new(1., Color::from_white_alpha(66)),
+        Stroke::new(1., Color::WHITE.gamma_multiply(0.18)),
     );
     if let Some((id, sz)) = art.symbol(ui.ctx(), n) {
         let max = sz.x.max(sz.y).max(1.);
@@ -1223,7 +1561,16 @@ pub fn action(
         };
         p.image(
             id,
-            Rect::from_center_size(r.center(), sz * (size * 0.49 / max)),
+            Rect::from_center_size(
+                r.center(),
+                sz * (size
+                    * if matches!(n, 7 | 69 | 34 | 94) {
+                        0.42
+                    } else {
+                        0.50
+                    }
+                    / max),
+            ),
             Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)),
             tint,
         );
@@ -1236,7 +1583,11 @@ pub fn action(
             7 => "‹",
             35 | 5 => "★",
             33 => "CC",
-            6 => "⚙",
+            6 | 92 => "⚙",
+            91 => "TV",
+            17 => "▤",
+            93 => "×",
+            94 => "↙",
             34 => "↗",
             37 => "›",
             38 => "‹",
@@ -1255,7 +1606,7 @@ pub fn action(
             if hover { INK } else { Color::WHITE },
         );
     }
-    resp.on_hover_text(label).clicked()
+    resp.on_hover_text(label)
 }
 
 pub fn playback_overlay(
@@ -1264,66 +1615,149 @@ pub fn playback_overlay(
     info: &str,
     logo: Option<&str>,
     mini: bool,
-    art: &mut art::Art,
+    full: bool,
+    desk: &mut desk::Desk,
 ) -> (bool, bool, bool) {
     let u = unit(ctx.screen_rect().size());
     let mut close = false;
-    let mut full = false;
+    let mut expand = false;
     let mut toggle = false;
+    let en = desk.home.english;
+    let narrow = mini || ctx.screen_rect().width() < 580.;
+    let art = &mut desk.art;
+    let inset = if narrow { 12. } else { 62. * u };
+    let width = ctx.screen_rect().width() - 2. * inset;
     egui::Area::new(egui::Id::new("title"))
         .order(egui::Order::Foreground)
-        .anchor(Align2::LEFT_TOP, egui::vec2(60. * u, 55. * u))
+        .anchor(Align2::LEFT_TOP, egui::vec2(inset, inset))
+        .movable(false)
         .show(ctx, |ui| {
-            ui.set_width(ctx.screen_rect().width() - 120. * u);
-            ui.horizontal(|ui| {
-                close = action(art, ui, 7, "Retour", 54. * u, false);
-                if let Some(key) = logo.filter(|_| !mini) {
-                    let (r, _) =
-                        ui.allocate_exact_size(egui::vec2(71., 50.) * u, egui::Sense::hover());
-                    if let Some(t) = art.get(ctx, key) {
-                        art::paint(ui.painter(), r, t, false)
+            let (r, _) = ui.allocate_exact_size(Vec2::new(width, 56. * u), egui::Sense::hover());
+            let side = 54. * u;
+            let r0 = Rect::from_center_size(
+                r.left_center() + egui::vec2(side * 0.5, 0.),
+                Vec2::splat(side),
+            );
+            close = ui
+                .put(r0, |ui: &mut Ui| {
+                    control(art, ui, 7, if en { "Back" } else { "Retour" }, side, false)
+                })
+                .clicked();
+            let r1 = Rect::from_center_size(
+                r.right_center() - egui::vec2(side * 0.5, 0.),
+                Vec2::splat(side),
+            );
+            let full_label = match (full, en) {
+                (true, true) => "Exit full screen",
+                (false, true) => "Full screen",
+                (true, false) => "Quitter le plein écran",
+                _ => "Plein écran",
+            };
+            expand = ui
+                .put(r1, |ui: &mut Ui| {
+                    control(art, ui, if full { 94 } else { 34 }, full_label, side, false)
+                })
+                .clicked();
+            let mut x = r0.right() + 19. * u;
+            let mut end = r1.left() - 12. * u;
+            if mini || logo.is_some() && !narrow {
+                let key = r1.translate(egui::vec2(-75. * u, 0.));
+                end = key.left() - 12. * u;
+                let label = match (mini, en) {
+                    (true, true) => "Restore window",
+                    (false, true) => "Channel schedule",
+                    (true, false) => "Rétablir la fenêtre",
+                    _ => "Programmes de la chaîne",
+                };
+                if ui
+                    .put(key, |ui: &mut Ui| {
+                        control(art, ui, if mini { 71 } else { 17 }, label, side, false)
+                    })
+                    .clicked()
+                {
+                    if mini {
+                        toggle = true;
+                    } else {
+                        desk.flyout = if desk.flyout == 17 { 0 } else { 17 };
                     }
                 }
-                ui.vertical(|ui| {
-                    ui.set_width(
-                        (ui.available_width() - 108. * u - 3. * ui.spacing().item_spacing.x)
-                            .max(44.),
-                    );
-                    ui.spacing_mut().item_spacing = Vec2::splat(1.);
-                    ui.add(egui::Label::new(RichText::new(title).font(bold(29. * u))).truncate());
-                    ui.add(egui::Label::new(RichText::new(info).size(19. * u)).truncate());
-                });
-                toggle = action(
-                    art,
-                    ui,
-                    if mini { 71 } else { 70 },
-                    if mini {
-                        "Rétablir la fenêtre"
-                    } else {
-                        "Mini-lecteur"
-                    },
-                    54. * u,
-                    false,
+            }
+            let p = ui.painter();
+            if let Some(key) = logo.filter(|_| !narrow) {
+                let logo_box = Rect::from_center_size(
+                    egui::pos2(x + 42. * u, r.center().y),
+                    egui::vec2(84., 65.) * u,
                 );
-                full = action(art, ui, 34, "Plein écran", 54. * u, false);
-            });
+                p.rect_filled(logo_box, 14. * u, Color::from_black_alpha(97));
+                if let Some(tex) = art.get(ctx, key) {
+                    art::paint(p, logo_box.shrink(6.75 * u), tex, false)
+                }
+                x = logo_box.right() + 16. * u;
+            }
+            let p = p.with_clip_rect(Rect::from_x_y_ranges(x..=end, r.expand(8. * u).y_range()));
+            let sub = !narrow && !info.is_empty();
+            p.text(
+                egui::pos2(x, r.center().y - if sub { 13. * u } else { 0. }),
+                Align2::LEFT_CENTER,
+                title,
+                bold(29.5 * u),
+                Color::WHITE,
+            );
+            if sub {
+                let y = r.center().y + 19. * u;
+                if logo.is_some() {
+                    p.circle_filled(
+                        egui::pos2(x + 5.4 * u, y),
+                        5.4 * u,
+                        Color::from_rgb(255, 60, 54),
+                    );
+                    x = p
+                        .text(
+                            egui::pos2(x + 20. * u, y),
+                            Align2::LEFT_CENTER,
+                            if en { "LIVE" } else { "EN DIRECT" },
+                            bold(19. * u),
+                            Color::WHITE,
+                        )
+                        .right()
+                        + 11. * u;
+                }
+                p.text(
+                    egui::pos2(x, y),
+                    Align2::LEFT_CENTER,
+                    info,
+                    FontId::proportional(20. * u),
+                    Color::WHITE.gamma_multiply(0.78),
+                );
+            }
         });
-    (close, full, toggle)
+    (close, expand, toggle)
 }
 
 impl Dock {
     pub fn stars(&mut self, ui: &mut Ui) {
         let u = unit(ui.ctx().screen_rect().size());
+
         let h = ui.available_height();
+
         let kind = self.desk.favorite_kind.min(3);
+
         let mut next = None;
+
         let mut changed = false;
+
         let tint = Color::from_rgb(255, 195, 99);
+
         let text = Color::from_rgb(105, 231, 236);
+
         let categories = ["Collections", "Chaînes TV", "Films", "Séries"];
+
         let media = ["", "live", "movie", "series"];
+
         let names = ["titre", "chaîne", "film", "série"];
+
         let mut counts = [0usize; 4];
+
         for id in &self.lib.favorites {
             if let Some(item) = self
                 .desk
@@ -1340,136 +1774,311 @@ impl Dock {
             }
         }
         let mut create = None;
+
         ui.spacing_mut().item_spacing = Vec2::splat(7. * u);
-        ui.horizontal_top(|ui|{
-            ui.add_space(10.*u);
-            ui.allocate_ui_with_layout(egui::vec2(318.*u,h),egui::Layout::top_down(egui::Align::Min),|ui|{
-                ui.set_width(318.*u);
-                ui.add_space(17.*u);
-                ui.horizontal(|ui|{
-                    if self.nav_icon(ui,7,"Retour",38.*u){self.back()}
-                    if self.nav_icon(ui,0,"Accueil",38.*u){self.go(0)}
-                    ui.label(RichText::new("FAVORIS").font(bold(20.*u)).color(tint).extra_letter_spacing(1.));
+
+        ui.horizontal_top(|ui| {
+            ui.add_space(18. * u);
+
+            ui.allocate_ui_with_layout(egui::vec2(304. * u, h), egui::Layout::top_down(egui::Align::Min), |ui| {
+                ui.set_width(304. * u);
+
+                ui.add_space(14. * u);
+
+                ui.horizontal(|ui| {
+                    if self.nav_icon(ui, 7, "Retour", 38. * u) {
+                        self.back()
+                    }
+                    if self.nav_icon(ui, 0, "Accueil", 38. * u) {
+                        self.go(0)
+                    }
+                    ui.label(RichText::new("FAVORIS").font(bold(20. * u)).color(tint).extra_letter_spacing(1.));
                 });
-                egui::ScrollArea::vertical().id_salt("favorite-kinds").show(ui,|ui|{
-                    for n in [1,2,3,0]{
-                        let rows=self.desk.person.shelves.iter().enumerate().filter(|(_,r)|r.kind==media[n] && r.available(&self.desk.person.active_source));
-                        if n==0&&rows.clone().next().is_none(){continue}
-                        ui.add_space(9.*u);
-                        ui.label(RichText::new(categories[n].to_uppercase()).font(bold(16.*u)).extra_letter_spacing(1.3).color(tint));
-                        let mut button=|ui:&mut Ui,name:&str,id:Option<usize>|{
-                            let active=id==self.desk.shelf&&n==kind;
-                            let b=egui::Button::new(RichText::new(name).color(Color::WHITE).font(bold(20.*u))).corner_radius(10.).fill(text.gamma_multiply(if active{0.25}else{0.03})).truncate();
-                            if ui.add_sized([ui.available_width(),49.*u],b).clicked(){next=Some((n,id))}
-                        };
-                        if n!=0{button(ui,&format!("★  Favoris                       {}",counts[n]),None);}
-                        for (id,row) in rows{button(ui,&row.title,Some(id));}
-                        if n>0&&ui.add_sized([ui.available_width(),49.*u],egui::Button::new(RichText::new("+  Nouvelle liste").color(text).size(20.*u)).corner_radius(10.).fill(text.gamma_multiply(0.1))).clicked(){
-                            self.desk.make_favorite=Some(n);self.desk.new_list.clear();
+
+                egui::ScrollArea::vertical().id_salt("favorite-kinds").show(ui, |ui| {
+                    for n in [1, 2, 3, 0] {
+                        let rows = self
+                            .desk
+                            .person
+                            .shelves
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, r)| r.kind == media[n] && r.available(&self.desk.person.active_source));
+
+                        if n == 0 && rows.clone().next().is_none() {
+                            continue;
                         }
-                        if self.desk.make_favorite==Some(n){
-                            let r=ui.add(egui::TextEdit::singleline(&mut self.desk.new_list).char_limit(60).hint_text("Nom de la liste"));
+                        ui.add_space(10. * u);
+
+                        catalog_ui::section(ui, categories[n], tint, u);
+
+                        let mut button = |ui: &mut Ui, name: &str, id: Option<usize>, amount: usize, create: bool| {
+                            let active = !create && id == self.desk.shelf && n == kind;
+
+                            let (r, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 49. * u), egui::Sense::click());
+
+                            let p = ui.painter_at(r);
+
+                            let alpha = if active {
+                                0.25
+                            } else if create || resp.hovered() {
+                                0.1
+                            } else {
+                                0.
+                            };
+
+                            p.rect_filled(r, 13. * u, text.gamma_multiply(alpha));
+
+                            let color = if create { text } else { Color::WHITE };
+
+                            let glyph = if create {
+                                18
+                            } else if id.is_none() {
+                                5
+                            } else {
+                                39
+                            };
+
+                            if let Some((icon, _)) = self.desk.art.symbol(ui.ctx(), glyph) {
+                                p.image(
+                                    icon,
+                                    Rect::from_center_size(r.left_center() + egui::vec2(23. * u, 0.), Vec2::splat(20. * u)),
+                                    Rect::from_min_size(egui::Pos2::ZERO, Vec2::splat(1.)),
+                                    if glyph == 5 { Color::GOLD } else { color },
+                                );
+                            }
+                            let at = r.left_center() + egui::vec2(44. * u, 0.);
+
+                            let font = if active { bold(20. * u) } else { FontId::proportional(20. * u) };
+
+                            let clip = r.shrink2(egui::vec2(40. * u, 0.)).intersect(p.clip_rect());
+
+                            p.with_clip_rect(clip).text(at, Align2::LEFT_CENTER, name, font, color);
+
+                            if !create {
+                                p.text(
+                                    r.right_center() - egui::vec2(13. * u, 0.),
+                                    Align2::RIGHT_CENTER,
+                                    format!("{}{}", catalog_ui::count(amount), if active { " ✓" } else { "" }),
+                                    FontId::proportional(16. * u),
+                                    if active { text } else { Color::LIGHT_GRAY },
+                                );
+                            }
+                            if resp.clicked() {
+                                if create {
+                                    self.desk.make_favorite = Some(n);
+                                    self.desk.new_list.clear();
+                                } else {
+                                    next = Some((n, id))
+                                }
+                            }
+                        };
+
+                        if n != 0 {
+                            button(ui, "Favoris", None, counts[n], false);
+                        }
+                        for (id, row) in rows {
+                            let visible = row
+                                .items
+                                .iter()
+                                .filter(|item| self.desk.by_id.get(*item).is_some_and(|&i| self.desk.person.permits(&self.catalog.items[i])))
+                                .count();
+
+                            button(ui, &row.title, Some(id), visible, false);
+                        }
+                        if n > 0 {
+                            button(ui, "Nouvelle liste", None, 0, true);
+                        }
+                        if self.desk.make_favorite == Some(n) {
+                            let r = ui.add(egui::TextEdit::singleline(&mut self.desk.new_list).char_limit(60).hint_text("Nom de la liste"));
+
                             r.request_focus();
-                            if ui.button("Créer").clicked()||r.lost_focus()&&ui.input(|i|i.key_pressed(Key::Enter)){create=Some(n)}
-                            if ui.button("Annuler").clicked(){self.desk.make_favorite=None;}
+
+                            if ui.button("Créer").clicked() || r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+                                create = Some(n)
+                            }
+                            if ui.button("Annuler").clicked() {
+                                self.desk.make_favorite = None;
+                            }
                         }
                     }
                 });
             });
-            if self.desk.space!=5{return}
-            ui.add_space(18.*u);
-            if let Some(n)=create{
-                let name=std::mem::take(&mut self.desk.new_list);
-                match self.desk.new_shelf(&name,false,"",String::new()){
-                    Ok(i)=>{self.desk.person.shelves[i].kind=media[n].into();self.desk.changed=true;next=Some((n,Some(i)));self.desk.make_favorite=None;}
-                    Err(e)=>self.notice=e
+
+            if self.desk.space != 5 {
+                return;
+            }
+            ui.add_space(21. * u);
+
+            if let Some(n) = create {
+                let name = std::mem::take(&mut self.desk.new_list);
+
+                match self.desk.new_shelf(&name, false, "", String::new()) {
+                    Ok(i) => {
+                        self.desk.person.shelves[i].kind = media[n].into();
+                        self.desk.changed = true;
+                        next = Some((n, Some(i)));
+                        self.desk.make_favorite = None;
+                    }
+                    Err(e) => self.notice = e,
                 }
             }
-            if let Some((n,id))=next{self.desk.favorite_kind=n;self.desk.shelf=id;self.query.clear();self.group.clear();self.desk.locale.clear();self.filter()}
-            ui.vertical(|ui|{
-                let title=self.desk.shelf.and_then(|i|self.desk.person.shelves.get(i)).map_or("Favoris",|s|&s.title);
-                let heading=format!("{title} · {}",categories[kind]);
-                let count=self.results.len();let plural=if count>1{"s"}else{""};
-                let line=format!("{count} {}{plural} · {}",names[kind],self.source_label());
-                ui.horizontal(|ui|{
-                    let (r,_)=ui.allocate_exact_size(egui::vec2(376.*u,62.*u),egui::Sense::hover());
-                    let p=ui.painter_at(r);
-                    p.text(r.left_top(),Align2::LEFT_TOP,heading,bold(27.*u),Color::WHITE);
-                    p.text(r.left_bottom(),Align2::LEFT_BOTTOM,line,FontId::proportional(17.5*u),Color::LIGHT_GRAY);
-                    if self.nav_icon(ui,4,"Recherche",29.*u){self.desk.search_focus=true;}
-                    let resp=ui.add_sized([(ui.available_width()-250.*u).max(85.),43.*u],egui::TextEdit::singleline(&mut self.query).frame(false).font(FontId::proportional(20.*u)).hint_text(["Rechercher","Rechercher une chaîne","Rechercher un film","Rechercher une série"][kind]));
-                    if self.desk.search_focus{resp.request_focus();self.desk.search_focus=false}
-                    changed|=resp.changed();
-                    if self.nav_icon(ui,9,"Liste ou grille",42.*u){self.desk.home.grid = !self.desk.home.grid;self.desk.display=if self.desk.home.grid{0}else{3};}
-                    if ui.selectable_label(self.sort,"⇅").clicked(){self.sort = !self.sort;changed=true}
-                    if self.nav_icon(ui,8,"Actualiser la sélection",42.*u){changed=true}
-                    if ui.button("•••").on_hover_text("Gérer les listes").clicked(){self.desk.settings=3;self.go(6);}
+            if let Some((n, id)) = next {
+                self.desk.favorite_kind = n;
+                self.desk.shelf = id;
+                self.query.clear();
+                self.group.clear();
+                self.desk.locale.clear();
+                self.filter()
+            }
+            ui.vertical(|ui| {
+                let title = self.desk.shelf.and_then(|i| self.desk.person.shelves.get(i)).map_or("Favoris", |s| &s.title);
+
+                let kind = self.desk.favorite_kind.min(3);
+                let heading = format!("{title} · {}", categories[kind]);
+
+                let count = self.results.len();
+                let plural = if count > 1 { "s" } else { "" };
+
+                let line = format!("{count} {}{plural} · {}", names[kind], self.source_label());
+
+                ui.horizontal(|ui| {
+                    let (r, _) = ui.allocate_exact_size(egui::vec2(365. * u, 60. * u), egui::Sense::hover());
+
+                    let p = ui.painter_at(r);
+
+                    p.text(r.left_top(), Align2::LEFT_TOP, heading, bold(27. * u), Color::WHITE);
+
+                    p.text(r.left_bottom(), Align2::LEFT_BOTTOM, line, FontId::proportional(17.5 * u), Color::LIGHT_GRAY);
+
+                    let request = std::mem::take(&mut self.desk.search_focus);
+
+                    let w = (ui.available_width() - 350. * u).clamp(85. * u, 600. * u);
+
+                    ui.allocate_ui_with_layout(egui::vec2(w, 46. * u), egui::Layout::top_down(egui::Align::Min), |ui| {
+                        changed |= catalog_ui::search(
+                            ui,
+                            &mut self.desk.art,
+                            &mut self.query,
+                            ["Rechercher", "Rechercher une chaîne", "Rechercher un film", "Rechercher une série"][kind],
+                            request,
+                            Color::LIGHT_GRAY,
+                            u,
+                        );
+                    });
+
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        Self::layout_menu(ui, u, |ui| {
+                            if ui.button("Gérer les listes").clicked() {
+                                self.desk.settings = 3;
+                                self.go(6);
+                                ui.close_menu();
+                            }
+                            if ui.button("Liste ou grille").clicked() {
+                                self.toggle_layout();
+                                ui.close_menu();
+                            }
+                            changed |= ui.checkbox(&mut self.sort, "A → Z").changed();
+                        });
+
+                        if self.nav_icon(ui, 8, "Actualiser la sélection", 44. * u) {
+                            changed = true
+                        }
+                        let _ = self.axis_button(ui, u);
+
+                        if let Some(row) = self.desk.shelf.and_then(|i| self.desk.person.shelves.get_mut(i)) {
+                            if ui.button(if row.dock { "Retirer du dock" } else { "Afficher dans le dock" }).clicked() {
+                                row.dock = !row.dock;
+                                self.desk.changed = true;
+                                self.refresh_rail();
+                            }
+                        } else if self.nav_icon(ui, 99, "Liste ou grille", 50. * u) {
+                            self.toggle_layout();
+                        }
+                    });
                 });
-                if !self.notice.is_empty(){ui.label(&self.notice);}
-                ui.add_space(15.*u);
-                if changed{self.filter()}
-                if self.results.is_empty(){ui.label("Cette liste est vide. Utilisez l’étoile d’une fiche ou le menu d’un titre pour l’ajouter.");}
-                else if self.desk.space==5{self.wall(ui,kind==1,u)}
+
+                if !self.notice.is_empty() {
+                    ui.label(&self.notice);
+                }
+                ui.add_space(20. * u);
+
+                if changed {
+                    self.filter()
+                }
+                if self.results.is_empty() {
+                    ui.label("Cette liste est vide. Utilisez l’étoile d’une fiche ou le menu d’un titre pour l’ajouter.");
+                } else if self.desk.space == 5 {
+                    self.wall(ui, kind == 1, u)
+                }
             });
         });
+
         if self.desk.rescue {
             self.desk.rescue = false;
+
             self.filter()
         }
     }
 }
 
 /// Artwork and key sizes shared by the controls of the film sheet.
-pub fn detail_key(
-    ui: &mut Ui,
+// MediaDetailPresentation.readingScrim uses identical stops on the two sheets.
+pub fn detail_shade(p: &egui::Painter, screen: Rect) {
+    shade(
+        p,
+        screen,
+        true,
+        &[(0., 219), (0.38, 186), (0.72, 56), (1., 31)],
+    );
+    shade(p, screen, false, &[(0.5, 0), (1., 122)]);
+}
+
+pub fn detail_control(
+    p: &egui::Painter,
     art: &mut art::Art,
     n: usize,
-    label: &str,
+    r: Rect,
     tint: Color,
+    hot: bool,
     enabled: bool,
-) -> bool {
-    let u = unit(ui.ctx().screen_rect().size());
-    let size = egui::vec2(if n == 11 { 63. } else { 48. }, 64.) * u;
-    let (r, response) = ui.allocate_exact_size(
-        size,
-        if enabled {
-            egui::Sense::click()
-        } else {
-            egui::Sense::hover()
-        },
-    );
-    let p = ui.painter();
-    let hot = enabled && (response.hovered() || response.has_focus());
-    let bg = if n == 11 {
+) {
+    let u = r.height() / 65.;
+    let primary = n == 11;
+    let bg = if primary {
         Color::from_rgb(201, 15, 28)
     } else if hot {
-        Color::from_white_alpha(42)
+        Color::WHITE.gamma_multiply(0.20)
     } else {
         Color::from_black_alpha(65)
     };
-    p.rect_filled(r, 13. * u, bg);
-    p.rect_stroke(
+    let rim = if hot {
+        Color::WHITE
+    } else if primary {
+        Color::from_rgb(245, 60, 67)
+    } else {
+        Color::WHITE.gamma_multiply(if enabled { 0.17 } else { 0.08 })
+    };
+    p.rect(
         r,
-        13. * u,
-        Stroke::new(
-            if hot { 2. } else { 1. },
-            Color::from_white_alpha(if hot {
-                240
-            } else if n == 11 {
-                168
-            } else {
-                50
-            }),
-        ),
+        15. * u,
+        bg,
+        Stroke::new(if primary || hot { 3. * u } else { 1. }, rim),
         StrokeKind::Inside,
     );
     let col = if enabled {
         tint
     } else {
-        tint.gamma_multiply(0.42)
+        tint.gamma_multiply(0.24)
     };
-    if let Some((id, size)) = art.symbol(ui.ctx(), n) {
-        let bounds = Rect::from_center_size(r.center(), size * (25. * u / size.max_elem()));
+    if let Some((id, size)) = art.symbol(p.ctx(), n) {
+        let span = match n {
+            7 => 20.,
+            11 => 21.,
+            29 => 26.,
+            _ => 24.,
+        };
+        let bounds = Rect::from_center_size(r.center(), size * (span * u / size.max_elem()));
         p.image(
             id,
             bounds,
@@ -1484,9 +2093,265 @@ pub fn detail_key(
             5 => "★",
             72 => "☰",
             26 => "▷",
+            73 => "○",
+            74 => "✓",
             _ => "▥",
         };
         p.text(r.center(), Align2::CENTER_CENTER, text, bold(24. * u), col);
     }
+}
+
+pub fn detail_key(
+    ui: &mut Ui,
+    art: &mut art::Art,
+    n: usize,
+    label: &str,
+    tint: Color,
+    enabled: bool,
+) -> bool {
+    let u = unit(ui.ctx().screen_rect().size());
+    let size = egui::vec2(if n == 11 { 65. } else { 48. }, 65.) * u;
+    let (r, response) = ui.allocate_exact_size(
+        size,
+        if enabled {
+            egui::Sense::click()
+        } else {
+            egui::Sense::hover()
+        },
+    );
+    let hot = enabled && (response.hovered() || response.has_focus());
+    detail_control(ui.painter(), art, n, r, tint, hot, enabled);
     response.on_hover_text(label).clicked() && enabled
+}
+
+pub fn fact_chip(ui: &mut Ui, art: &mut art::Art, text: &str, symbol: Option<usize>, u: f32) {
+    let text = text.trim();
+    if text.is_empty() || text == "0" {
+        return;
+    }
+    let color = Color::WHITE.gamma_multiply(0.91);
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.into(), bold(21. * u), color);
+    let offset = if symbol.is_some() { 28. * u } else { 0. };
+    let size = egui::vec2(
+        (galley.size().x + offset + 34. * u).min(ui.max_rect().width()),
+        41. * u,
+    );
+    let r = ui.allocate_space(size).1;
+    let p = ui.painter().with_clip_rect(r.intersect(ui.clip_rect()));
+    p.rect_filled(r, r.height() * 0.5, Color::WHITE.gamma_multiply(0.09));
+    let start = r.left_center() + egui::vec2(17. * u, 0.);
+    if let Some(s) = symbol {
+        if let Some((id, sz)) = art.symbol(ui.ctx(), s) {
+            let frame = Rect::from_center_size(
+                start + egui::vec2(9. * u, 0.),
+                sz * (18. * u / sz.max_elem()),
+            );
+            p.image(
+                id,
+                frame,
+                Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)),
+                if s == 5 { Color::GOLD } else { Color::WHITE },
+            );
+        } else {
+            p.text(
+                start,
+                Align2::LEFT_CENTER,
+                match s {
+                    5 => "★",
+                    42 => "◷",
+                    16 => "◎",
+                    _ => "▦",
+                },
+                bold(18. * u),
+                color,
+            );
+        }
+    }
+    p.galley(
+        start + egui::vec2(offset, -galley.size().y * 0.5),
+        galley,
+        color,
+    );
+}
+
+pub fn title_duration(raw: &str) -> String {
+    let s = raw.trim();
+    if matches!(s, "" | "0" | "00:00:00") {
+        return String::new();
+    }
+    let minutes = if s.contains(':') {
+        let fields = s
+            .split(':')
+            .map(str::parse::<u32>)
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap_or_default();
+        match fields.as_slice() {
+            [h, m, ss] if *h <= 24 && *m < 60 && *ss < 60 => h * 60 + m,
+            [m, ss] if *m <= 1440 && *ss < 60 => *m,
+            _ => 0,
+        }
+    } else {
+        let digits = s.trim_end_matches(|c: char| !c.is_ascii_digit());
+        let suffix = s[digits.len()..]
+            .trim()
+            .trim_end_matches('.')
+            .to_ascii_lowercase();
+        if matches!(suffix.as_str(), "" | "min" | "mn" | "mins" | "minutes") {
+            digits
+                .parse::<u32>()
+                .ok()
+                .filter(|n| *n < 1000)
+                .unwrap_or_default()
+        } else {
+            0
+        }
+    };
+    match minutes {
+        0 | 1441.. => s.into(),
+        1..=59 => format!("{minutes} min"),
+        _ => format!("{} h {:02}", minutes / 60, minutes % 60),
+    }
+}
+
+pub fn release_label(raw: &str, english: bool) -> String {
+    use chrono::Datelike;
+    let value = raw.trim();
+    if let Some(day) = value
+        .get(..10)
+        .and_then(|d| chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").ok())
+    {
+        if english {
+            return day.format("%b %-d, %Y").to_string();
+        }
+        let months = [
+            "janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.",
+            "nov.", "déc.",
+        ];
+        return format!(
+            "{} {} {}",
+            day.day(),
+            months[day.month0() as usize],
+            day.year()
+        );
+    }
+    value
+        .as_bytes()
+        .windows(4)
+        .find_map(|s| {
+            std::str::from_utf8(s)
+                .ok()
+                .filter(|s| s.parse::<u16>().is_ok_and(|n| (1800..2200).contains(&n)))
+        })
+        .unwrap_or(value)
+        .to_owned()
+}
+
+pub fn names(list: &str, limit: usize) -> Vec<&str> {
+    let mut names = Vec::new();
+    for name in list.split([',', '|', '/', '·', ';']).map(str::trim) {
+        if names.len() == limit {
+            break;
+        }
+        if !matches!(name, "" | "0") && !names.contains(&name) {
+            names.push(name)
+        }
+    }
+    names
+}
+
+pub fn description_screen(
+    ctx: &Context,
+    art: &mut art::Art,
+    title: &str,
+    desc: &str,
+    english: bool,
+) -> bool {
+    let r = ctx.screen_rect();
+    let u = unit(r.size());
+    let padding = 60. * u;
+    let size = egui::vec2((1500. * u).min(r.width() - 40. * u), r.height() - 40. * u);
+    let page = egui::Modal::new(egui::Id::new("description"))
+        .frame(
+            egui::Frame::NONE
+                .fill(Color::from_rgba_unmultiplied(13, 15, 20, 246))
+                .corner_radius(26. * u)
+                .inner_margin(padding),
+        )
+        .show(ctx, |ui| {
+            ui.set_width((size.x - 2. * padding).max(100.));
+            ui.set_min_height((size.y - 2. * padding).max(100.));
+            ui.spacing_mut().item_spacing.y = 26. * u;
+            let back = detail_key(
+                ui,
+                art,
+                7,
+                if english {
+                    "Back to details"
+                } else {
+                    "Retour à la fiche"
+                },
+                Color::WHITE,
+                true,
+            );
+            ui.label(RichText::new(title).font(bold(44. * u)));
+            let height = (ui.available_height() - 84. * u).max(45.);
+            let mut job = egui::text::LayoutJob::simple(
+                desc.into(),
+                FontId::proportional(30. * u),
+                Color::WHITE,
+                ui.available_width(),
+            );
+            job.sections[0].format.line_height = Some(44. * u);
+            let galley = ui.painter().layout_job(job);
+            let scroll = galley.size().y > height;
+            let step = ctx.input(|i| {
+                let down = i.key_pressed(Key::ArrowDown) || i.key_pressed(Key::PageDown);
+                let up = i.key_pressed(Key::ArrowUp) || i.key_pressed(Key::PageUp);
+                (down as i32 - up as i32) as f32
+            });
+            egui::ScrollArea::vertical()
+                .id_salt(title)
+                .auto_shrink([false, false])
+                .max_height(height)
+                .show(ui, |ui| {
+                    if step != 0. {
+                        ui.scroll_with_delta(egui::vec2(0., -step * height * 0.8))
+                    }
+                    ui.label(galley);
+                });
+            let note = match (english, scroll) {
+                (true, true) => "Up / Down to scroll  ·  Back to return",
+                (true, false) => "Back to return",
+                (false, true) => "Haut / Bas pour faire défiler  ·  Retour à la fiche",
+                _ => "Retour à la fiche",
+            };
+            ui.vertical_centered(|ui| {
+                ui.label(RichText::new(note).size(18. * u).color(Color::LIGHT_GRAY))
+            });
+            back
+        });
+    page.should_close() || page.inner || ctx.input(|i| i.key_pressed(Key::Enter))
+}
+
+#[cfg(test)]
+mod detail_tests {
+    use super::*;
+    #[test]
+    fn original_title_facts_formats() {
+        for value in ["01:48:00", "108", "108 min", "108 mins."] {
+            assert_eq!(title_duration(value), "1 h 48")
+        }
+        assert_eq!(title_duration("42:30"), "42 min");
+        assert_eq!(title_duration("1 h 58 min"), "1 h 58 min");
+        assert_eq!(title_duration("00:00:00"), "");
+        assert_eq!(release_label("2011-11-02", false), "2 nov. 2011");
+        assert_eq!(release_label("2011-11-02", true), "Nov 2, 2011");
+        assert_eq!(release_label("DVD (1994)", false), "1994");
+        assert_eq!(
+            names("Aventure | Drame / Aventure · Action", 2),
+            ["Aventure", "Drame"]
+        );
+    }
 }

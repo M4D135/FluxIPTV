@@ -10,6 +10,9 @@ pub(super) struct Browser {
     current: usize,
     season: usize,
     row: bool,
+    action: Option<usize>,
+    moved: bool,
+    pointer: Option<egui::Pos2>,
     search: Option<String>,
     options: bool,
     synopsis: bool,
@@ -54,6 +57,22 @@ impl Browser {
             self.season = n;
         }
     }
+    fn move_focus(&mut self, direction: Key) {
+        self.moved = true;
+        match (self.action, direction) {
+            (Some(0), Key::ArrowDown | Key::ArrowRight) => self.action = Some(1),
+            (Some(_), Key::ArrowUp) => self.action = Some(0),
+            (Some(_), Key::ArrowDown) => self.action = None,
+            (Some(n), Key::ArrowLeft) if n > 1 => self.action = Some(n - 1),
+            (Some(n), Key::ArrowRight) if n < 5 => self.action = Some(n + 1),
+            (None, Key::ArrowUp) if self.row => self.row = false,
+            (None, Key::ArrowUp) => self.action = Some(1),
+            (None, Key::ArrowDown) => self.row = true,
+            (None, Key::ArrowLeft) => self.step(-1),
+            (None, Key::ArrowRight) => self.step(1),
+            _ => {}
+        }
+    }
     fn step(&mut self, d: isize) {
         if self.row {
             let range = &self.groups[self.season];
@@ -72,7 +91,7 @@ impl Browser {
         }
     }
 }
-const LILAC: Color = Color::from_rgb(196, 172, 255);
+const LILAC: Color = Color::from_rgb(199, 179, 255);
 fn season_name(e: &Item) -> &str {
     e.group.rsplit(" · ").next().unwrap_or(&e.group)
 }
@@ -80,7 +99,11 @@ fn episode_name(e: &Item, number: usize, hide: bool) -> String {
     if hide || e.title.is_empty() {
         format!("Épisode {number}")
     } else {
-        e.title.clone()
+        e.title
+            .strip_prefix(&format!("E{number} · "))
+            .unwrap_or(&e.title)
+            .trim()
+            .to_owned()
     }
 }
 fn toggle_watched(l: &mut Library, id: &str) {
@@ -174,23 +197,33 @@ impl Dock {
         let key =
             |key| available && !ctx.wants_keyboard_input() && ctx.input(|s| s.key_pressed(key));
         let mut leave = key(Key::Escape);
-        let mut play = key(Key::Space) || key(Key::Enter);
+        let mut play = key(Key::Space);
         let mut mark = key(Key::V);
         let mut favorite = key(Key::F);
         if key(Key::Slash) || key(Key::S) {
             browser.search = Some(String::new())
         }
-        if key(Key::ArrowUp) {
-            browser.row = false;
+        for direction in [
+            Key::ArrowUp,
+            Key::ArrowDown,
+            Key::ArrowLeft,
+            Key::ArrowRight,
+        ] {
+            if key(direction) {
+                browser.move_focus(direction);
+            }
         }
-        if key(Key::ArrowDown) {
-            browser.row = true;
-        }
-        if key(Key::ArrowRight) {
-            browser.step(1);
-        }
-        if key(Key::ArrowLeft) {
-            browser.step(-1);
+        if key(Key::Enter) {
+            ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::Enter));
+            match browser.action {
+                Some(0) => leave = true,
+                Some(2) => favorite = true,
+                Some(3) => mark = true,
+                Some(4) => browser.synopsis = true,
+                Some(5) => browser.options = true,
+                None if !browser.row && browser.moved => browser.row = true,
+                _ => play = true,
+            }
         }
         if key(Key::Home) {
             browser.step(isize::MIN);
@@ -207,20 +240,28 @@ impl Dock {
                     delta.y
                 };
                 if amount.abs() > 2. {
+                    browser.moved = true;
+                    browser.action = None;
                     browser.row = pos.y > h - 236. * k;
                     browser.step(if amount < 0. { 1 } else { -1 });
                 }
             }
         }
-        chrome::shade(&p, screen, false, &[(0., 213), (0.082, 176), (0.141, 0)]);
-        chrome::shade(
-            &p,
-            screen,
-            true,
-            &[(0., 250), (0.38, 204), (0.72, 59), (1., 8)],
-        );
-        chrome::shade(&p, screen, false, &[(0.4, 0), (0.72, 227), (1., 255)]);
-        let body = Rect::from_min_size(pos2(w * 0.741 - 202. * k, 34. * k), vec2(404., 565.) * k);
+        // Swift leaves the selection banner under the series information.
+        if !self.desk.person.contrast && !self.desk.home.hide_artwork {
+            let key = if demo {
+                "demo-landscape-2"
+            } else {
+                item.logo.as_str()
+            };
+            if self.desk.art.get(&ctx, key).is_some() {
+                if let Some(texture) = self.desk.art.backdrop(&ctx, key, self.desk.home.shade) {
+                    art::paint(&p, screen, texture, true)
+                }
+            }
+        }
+        chrome::detail_shade(&p, screen);
+        let body = Rect::from_min_size(pos2(w * 0.741 - 205. * k, 31. * k), vec2(410., 573.) * k);
         if available {
             self.desk
                 .sleeve
@@ -235,79 +276,101 @@ impl Dock {
                 title,
                 summary: if hide { "" } else { &item.description },
                 release: if demo { "2014" } else { title },
-                image: self.desk.art.get(&ctx, &item.logo),
+                image: if self.desk.home.hide_artwork {
+                    None
+                } else {
+                    self.desk.art.get(&ctx, &item.logo)
+                },
             },
             body,
         );
-        let button = |ui: &mut Ui, x, y, label: &str, tip: &str, selected: bool, color: Color| {
-            let r = rect(x, y, if label == "▶" { 49. } else { 36. }, 49.);
+        let button = |ui: &mut Ui, art: &mut art::Art, x, y, symbol, hot, tip: &str, tint| {
+            let r = rect(x, y, if symbol == 11 { 49. } else { 36. }, 49.);
             let b = ui
                 .interact(r, ui.id().with(tip), Sense::click())
                 .on_hover_text(tip)
                 .on_hover_cursor(egui::CursorIcon::PointingHand);
-            let red = label == "▶";
-            p.rect(
-                r,
-                11. * k,
-                if red {
-                    Color::from_rgb(196, 10, 26)
-                } else {
-                    Color::from_white_alpha(if b.hovered() || selected { 16 } else { 0 })
-                },
-                Stroke::new(
-                    if red { 2. } else { 1. },
-                    if red {
-                        Color::LIGHT_RED
-                    } else {
-                        Color::from_white_alpha(8)
-                    },
-                ),
-                StrokeKind::Inside,
-            );
-            p.text(
-                r.center(),
-                Align2::CENTER_CENTER,
-                label,
-                FontId::proportional(23. * k),
-                color,
-            );
+            chrome::detail_control(&p, art, symbol, r, tint, hot || b.hovered(), true);
             b.clicked() && available
         };
-        leave |= button(ui, 26., 34., "‹", "Retour", false, Color::WHITE);
-        if let Some(icon) = self.desk.art.symbol(&ctx, 3) {
-            art::paint(&p, rect(77., 50., 17., 17.), icon, false)
-        }
-        text(104., 58., "S É R I E", 14., Color::LIGHT_GRAY);
-        let font = chrome::bold(38. * k);
-        let name = p.layout_no_wrap(title.into(), font.clone(), Color::WHITE);
-        p.with_clip_rect(rect(24., 88., 735., 56.)).text(
-            at(26., 118.),
-            Align2::LEFT_CENTER,
-            title,
-            chrome::bold(font.size * (735. * k / name.size().x).clamp(0.65, 1.)),
+        leave |= button(
+            ui,
+            &mut self.desk.art,
+            26.,
+            34.,
+            7,
+            browser.action == Some(0),
+            "Retour au catalogue",
             Color::WHITE,
         );
-        let mut xpos = 26.;
-        for label in if demo {
-            vec!["2014", "42 min", "Drame"]
-        } else {
-            vec![item.group.as_str()]
-        } {
-            let label = label.chars().take(65).collect::<String>();
-            let g = p.layout_no_wrap(label, chrome::bold(16. * k), Color::WHITE);
-            let width = g.size().x / k + 28.;
-            p.rect_filled(
-                rect(xpos, 150., width, 30.),
-                15. * k,
-                Color::from_white_alpha(3),
+        if let Some((id, size)) = self.desk.art.symbol(&ctx, 3) {
+            let bounds = Rect::from_center_size(at(86., 58.), size * (17. * k / size.max_elem()));
+            p.image(
+                id,
+                bounds,
+                Rect::from_min_max(egui::Pos2::ZERO, pos2(1., 1.)),
+                LILAC,
             );
-            p.galley(
-                at(xpos + 14., 165.) - vec2(0., g.size().y / 2.),
-                g,
-                Color::WHITE,
-            );
-            xpos += width + 10.;
         }
+        let mut word = egui::text::LayoutJob::simple_singleline(
+            self.desk.t("SÉRIE").into(),
+            chrome::bold(14. * k),
+            Color::WHITE.gamma_multiply(0.88),
+        );
+        word.sections[0].format.extra_letter_spacing = 1.3 * k;
+        let g = p.layout_job(word);
+        p.galley(at(104., 58.) - vec2(0., g.size().y * 0.5), g, Color::WHITE);
+        let mut job = egui::text::LayoutJob::simple_singleline(
+            title.into(),
+            chrome::bold(38. * k),
+            Color::WHITE,
+        );
+        job.sections[0].format.extra_letter_spacing = -0.7 * k;
+        let name = p.layout_job(job.clone());
+        let name = if name.size().x > 675. * k {
+            job.sections[0].format.font_id.size *= (675. * k / name.size().x).max(0.60);
+            job.wrap.max_width = 675. * k;
+            job.wrap.max_rows = 1;
+            p.layout_job(job)
+        } else {
+            name
+        };
+        p.galley(
+            at(26., 119.) - vec2(0., name.size().y * 0.5),
+            name,
+            Color::WHITE,
+        );
+        ui.scope_builder(
+            egui::UiBuilder::new()
+                .max_rect(rect(26., 150., 675., 31.))
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+            |ui| {
+                ui.spacing_mut().item_spacing.x = 8. * k;
+                if demo {
+                    for (value, icon) in [("2014", Some(41)), ("42 min", Some(42)), ("Drame", None)]
+                    {
+                        chrome::fact_chip(ui, &mut self.desk.art, value, icon, 0.75 * k);
+                    }
+                } else {
+                    let episode = &self.episodes[browser.current];
+                    if let Some(h) = self
+                        .lib
+                        .history
+                        .get(&episode.id)
+                        .filter(|b| b.length >= 60000)
+                    {
+                        chrome::fact_chip(
+                            ui,
+                            &mut self.desk.art,
+                            &chrome::title_duration(&(h.length / 60000).to_string()),
+                            Some(42),
+                            0.75 * k,
+                        );
+                    }
+                    chrome::fact_chip(ui, &mut self.desk.art, &item.group, None, 0.75 * k);
+                }
+            },
+        );
         let current = browser.current;
         let group = &browser.groups[browser.season];
         let number = current - group.start + 1;
@@ -322,73 +385,106 @@ impl Dock {
         };
         let percent = progress_fraction(&ep.id);
         let watched = finished_episode(&self.lib, &ep.id);
-        play |= button(ui, 26., 189., "▶", "Lire cet épisode", false, Color::WHITE);
-        text(
-            84.,
-            214.,
-            &format!("S{season_num} · E{number}"),
-            15.,
+        play |= button(
+            ui,
+            &mut self.desk.art,
+            26.,
+            189.,
+            11,
+            browser.action == Some(1),
+            "Lire cet épisode",
+            Color::WHITE,
+        );
+        let label = p.text(
+            at(84., 214.),
+            Align2::LEFT_CENTER,
+            format!("S{season_num} · E{number}"),
+            chrome::bold(15. * k),
             Color::LIGHT_GRAY,
         );
-        let x =
-            141. + (season_num.len().saturating_sub(1) + number.to_string().len() - 1) as f32 * 9.;
+        let x = label.right() / k + 9.;
         let fav = self.lib.favorites.contains(&item.id);
         favorite |= button(
             ui,
+            &mut self.desk.art,
             x,
             189.,
-            if fav { "★" } else { "☆" },
+            if fav { 5 } else { 35 },
+            browser.action == Some(2),
             "Série favorite · F",
-            fav,
             Color::GOLD,
         );
         mark |= button(
             ui,
+            &mut self.desk.art,
             x + 45.,
             189.,
-            "✓",
-            "Vu ou non vu · V",
-            watched,
-            if watched { MINT } else { Color::WHITE },
+            if watched { 74 } else { 73 },
+            browser.action == Some(3),
+            if watched {
+                "Marquer comme non vu · V"
+            } else {
+                "Marquer comme vu · V"
+            },
+            Color::WHITE,
         );
         if button(
             ui,
+            &mut self.desk.art,
             x + 90.,
             189.,
-            "☰",
-            "Synopsis et épisodes",
-            false,
+            72,
+            browser.action == Some(4),
+            "Description complète",
             Color::WHITE,
         ) {
             browser.synopsis = true
         }
         if button(
             ui,
+            &mut self.desk.art,
             x + 135.,
             189.,
-            "⚙",
-            "Options de série",
-            false,
+            29,
+            browser.action == Some(5),
+            "Ma bibliothèque",
             Color::WHITE,
         ) {
             browser.options = true
         }
-        progress(&p, rect(26., 251., 223., 8.), percent, Color::LIGHT_GRAY);
-        let state = if watched {
-            "Vu".into()
-        } else if percent > 0. {
-            format!("À reprendre · {:.0} %", percent * 100.)
+        let dy = if watched || self.lib.resume(&ep.id) > 0 {
+            progress(
+                &p,
+                rect(26., 251., 223., 8.),
+                percent,
+                Color::from_gray(175),
+            );
+            let state = if watched {
+                format!("✓ {}", self.desk.t("Vu"))
+            } else {
+                format!("{} · {:.0} %", self.desk.t("À reprendre"), percent * 100.)
+            };
+            text(259., 255., &state, 14., Color::LIGHT_GRAY);
+            0.
         } else {
-            "Non vu".into()
+            -21.
         };
-        text(259., 255., &state, 14., Color::LIGHT_GRAY);
-        p.rect_filled(rect(26., 272., 675., 1.), 0., Color::from_white_alpha(70));
-        text(
-            26.,
-            291.,
-            &format!("{}  ·  ÉPISODE {number}", season.to_uppercase()),
-            15.,
+        p.rect_filled(
+            rect(26., 272. + dy, 675., 1.),
+            0.,
+            Color::WHITE.gamma_multiply(0.25),
+        );
+        let mut heading = egui::text::LayoutJob::simple_singleline(
+            format!("{} · ÉPISODE {number}", season.to_uppercase()),
+            chrome::bold(14. * k),
             Color::LIGHT_GRAY,
+        );
+        heading.sections[0].format.extra_letter_spacing = 1.3 * k;
+        let g = p.layout_job(heading);
+        p.galley(
+            at(26., 290. + dy) - vec2(0., g.size().y * 0.5),
+            g,
+            Color::WHITE,
         );
         let desc = if hide {
             "Résumé masqué"
@@ -397,19 +493,32 @@ impl Dock {
         } else {
             &ep.description
         };
-        let summary = if demo || hide {
-            desc.to_string()
-        } else {
-            format!("{}\n{}", ep.title, desc)
-        };
-        let galley = p.layout(
-            summary.clone(),
-            FontId::proportional(18. * k),
-            Color::WHITE,
-            666. * k,
+        let own = episode_name(ep, number, hide);
+        let named = !hide
+            && !own.is_empty()
+            && own != number.to_string()
+            && own.to_lowercase() != format!("épisode {number}")
+            && own.to_lowercase() != format!("episode {number}");
+        let mut top = 305. + dy;
+        if named {
+            p.with_clip_rect(rect(26., top, 675., 28.)).text(
+                at(26., top),
+                Align2::LEFT_TOP,
+                &own,
+                chrome::bold(22. * k),
+                Color::WHITE,
+            );
+            top += 32.;
+        }
+        let mut job = egui::text::LayoutJob::simple(
+            desc.into(),
+            FontId::proportional(18.8 * k),
+            Color::WHITE.gamma_multiply(0.94),
+            675. * k,
         );
-        p.with_clip_rect(rect(26., 306., 675., 256.))
-            .galley(at(26., 306.), galley, Color::WHITE);
+        job.sections[0].format.line_height = Some(25. * k);
+        job.wrap.max_rows = 6;
+        p.galley(at(26., top), p.layout_job(job), Color::WHITE);
         if ui
             .interact(
                 rect(26., 306., 675., 256.),
@@ -424,7 +533,10 @@ impl Dock {
         if !self.notice.is_empty() {
             text(26., 582., &self.notice, 16., Color::LIGHT_RED)
         }
-        let y = h / k - 277.;
+        let pointer = ctx.input(|state| state.pointer.hover_pos());
+        let moved = browser.pointer.is_some() && browser.pointer != pointer;
+        browser.pointer = pointer;
+        let y = h / k - 276.;
         let mut jump = None;
         let capacity = (((w / k - 26.) / 144.).floor() as usize).max(1);
         let start = browser.season.saturating_sub(capacity - 1);
@@ -455,7 +567,10 @@ impl Dock {
                 } else {
                     Color::from_white_alpha(if resp.hovered() { 20 } else { 3 })
                 },
-                Stroke::new((active && !browser.row) as u8 as f32, LILAC),
+                Stroke::new(
+                    (active && !browser.row && browser.action.is_none()) as u8 as f32,
+                    LILAC,
+                ),
                 StrokeKind::Inside,
             );
             text(
@@ -484,7 +599,21 @@ impl Dock {
                 Color::LIGHT_GRAY,
             );
             if resp.clicked() && available {
-                jump = Some((range.start, false, false))
+                let choice = if active {
+                    current
+                } else {
+                    range
+                        .clone()
+                        .filter_map(|j| {
+                            self.lib
+                                .history
+                                .get(&self.episodes[j].id)
+                                .map(|p| (j, p.seen))
+                        })
+                        .max_by_key(|(_, t)| *t)
+                        .map_or(range.start, |(j, _)| j)
+                };
+                jump = Some((choice, true, false))
             }
             x += width + 9.;
         }
@@ -571,9 +700,15 @@ impl Dock {
                 chrome::bold(17. * k),
                 Color::WHITE,
             );
-            text(x + 7., y + 182., &duration, 14., Color::LIGHT_GRAY);
-            if resp.clicked() && available {
-                jump = Some((j, true, true))
+            p.text(
+                at(x + 7., y + 182.),
+                Align2::LEFT_CENTER,
+                &duration,
+                FontId::proportional(14. * k),
+                Color::LIGHT_GRAY,
+            );
+            if available && (resp.clicked() || moved && resp.hovered()) {
+                jump = Some((j, true, resp.clicked()))
             }
         }
         if mark {
@@ -585,23 +720,19 @@ impl Dock {
             self.desk.changed = true
         }
         if browser.synopsis {
-            let answer = egui::Modal::new(egui::Id::new("synopsis")).show(&ctx, |ui| {
-                ui.set_width((560. * k).min(w - 46.));
-                ui.heading(title);
-                egui::ScrollArea::vertical()
-                    .max_height(h * 0.6)
-                    .show(ui, |ui| {
-                        if !hide {
-                            ui.label(&item.description);
-                            ui.separator();
-                        }
-                        ui.strong(format!("{season} · Épisode {number}"));
-                        ui.label(summary);
-                    });
-                ui.button("Fermer").clicked()
-            });
-            if answer.inner || answer.should_close() {
-                browser.synopsis = false
+            let summary = if hide || desc == item.description || item.description.is_empty() {
+                desc.to_string()
+            } else {
+                format!("{}\n\n{season} · {own}\n{desc}", item.description)
+            };
+            if chrome::description_screen(
+                &ctx,
+                &mut self.desk.art,
+                title,
+                &summary,
+                self.desk.home.english,
+            ) {
+                browser.synopsis = false;
             }
         } else if browser.options {
             let answer = egui::Modal::new(egui::Id::new("series-options")).show(&ctx, |ui| {
@@ -714,6 +845,8 @@ impl Dock {
         }
         if let Some((index, row, start)) = jump {
             browser.set(index);
+            browser.moved = true;
+            browser.action = None;
             browser.row = row;
             play = start
         }
@@ -767,6 +900,22 @@ mod tests {
         assert_eq!(b.current, 0);
         assert_eq!(season_name(&episodes[0]), "Saison 0");
         assert_eq!(episode_name(&episodes[0], 1, true), "Épisode 1");
+    }
+    #[test]
+    fn moves_between_back_actions_seasons_and_episodes() {
+        let mut b = Browser::default();
+        b.build(&episodes(), None, &Library::default());
+        b.move_focus(Key::ArrowUp);
+        b.move_focus(Key::ArrowRight);
+        assert_eq!(b.action, Some(2));
+        b.move_focus(Key::ArrowUp);
+        assert_eq!(b.action, Some(0));
+        b.move_focus(Key::ArrowDown);
+        b.move_focus(Key::ArrowDown);
+        b.move_focus(Key::ArrowRight);
+        b.move_focus(Key::ArrowDown);
+        b.move_focus(Key::ArrowRight);
+        assert_eq!((b.action, b.season, b.current, b.row), (None, 1, 9, true));
     }
     #[test]
     fn watched_advances_and_unwatched_deletes_only_current() {

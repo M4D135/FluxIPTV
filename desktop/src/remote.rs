@@ -20,7 +20,7 @@ impl Remote {
             }
         }
     }
-    pub fn panel(&mut self, ctx: &Context, playing: bool, english: bool) -> bool {
+    pub fn panel(&mut self, ctx: &Context, playing: bool, english: bool, silver: bool) -> bool {
         let mut close = false;
         let mut pressed = None;
         let screen = ctx.screen_rect();
@@ -32,7 +32,11 @@ impl Remote {
             .movable(true)
             .show(ctx, |ui| {
                 egui::Frame::NONE
-                    .fill(Color::from_rgba_unmultiplied(15, 18, 24, 239))
+                    .fill(if silver {
+                        Color::from_rgb(181, 185, 192)
+                    } else {
+                        Color::from_rgba_unmultiplied(15, 18, 24, 239)
+                    })
                     .corner_radius(29. * k)
                     .stroke(egui::Stroke::new(1., Color::from_white_alpha(26)))
                     .inner_margin((16. * k) as i8)
@@ -43,7 +47,11 @@ impl Remote {
                             ui.label(
                                 RichText::new("DOCK  IPTV")
                                     .font(chrome::bold(13. * k))
-                                    .color(Color::LIGHT_GRAY),
+                                    .color(if silver {
+                                        Color::BLACK
+                                    } else {
+                                        Color::LIGHT_GRAY
+                                    }),
                             );
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),

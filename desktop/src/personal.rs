@@ -264,6 +264,11 @@ pub struct Home {
     pub startup: String,
     pub guide_override: bool,
     pub english: bool,
+    pub device_language: bool,
+    pub silver_remote: bool,
+    pub hide_artwork: bool,
+    pub no_trailer_search: bool,
+    pub environments: BTreeMap<usize, usize>,
     pub flush: u64,
 }
 #[derive(Clone, Default, Serialize, Deserialize)]

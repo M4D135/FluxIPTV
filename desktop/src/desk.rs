@@ -222,7 +222,6 @@ pub struct Desk {
     pub flyout: usize,
     pub keys: bool,
     pub updating: Option<String>,
-    pub goto: Option<usize>,
     pub key_since: Option<Instant>,
     pub transient: bool,
     pub failures: u32,
@@ -238,31 +237,7 @@ pub struct Desk {
 }
 impl Desk {
     pub fn t<'a>(&self, s: &'a str) -> &'a str {
-        if !self.home.english {
-            return s;
-        }
-        EN.get(s).map_or_else(
-            || match s {
-                "Télévision" => "Live TV",
-                "À reprendre" => "Continue watching",
-                "Historique" => "History",
-                "Guide TV" => "TV guide",
-                "Accueil" => "Home",
-                "Favoris" => "Favorites",
-                "Recherche" => "Search",
-                "Séries" => "Series",
-                "Films" => "Movies",
-                "Réglages" => "Settings",
-                "Réglages de lecture" => "Playback settings",
-                "Sources" => "Sources",
-                "Nouvelle source" => "Add source",
-                "Toutes les catégories" => "All categories",
-                "Tous les pays" => "All countries",
-                "Toutes les langues" => "All languages",
-                _ => s,
-            },
-            String::as_str,
-        )
+        translated(self.home.english, s)
     }
     pub fn accent(&self) -> Color {
         let col = self.home.accents.get(&self.space).unwrap_or(
@@ -510,6 +485,7 @@ impl Dock {
         }
     }
     pub fn wallpaper(&mut self, ctx: &Context) {
+        self.desk.art.wall.visible = false;
         self.desk.art.poll(ctx);
         let space = self.desk.space;
         let region = ctx.screen_rect();
@@ -528,7 +504,22 @@ impl Dock {
         let pick = self
             .cycle
             .picture(ctx, &self.desk.home, space, section, self.desk.person.still);
-        if pick == 1 || self.desk.person.contrast {
+        if self.desk.person.contrast {
+            return;
+        }
+        if pick == 1 {
+            let idx = self
+                .desk
+                .home
+                .environments
+                .get(&section)
+                .copied()
+                .unwrap_or_default();
+            let [r, g, b] = settings::PALETTES
+                .get(idx)
+                .unwrap_or(&settings::PALETTES[0])
+                .1;
+            chrome::gradient(&p, region, Color::from_rgb(r, g, b), INK, false);
             return;
         }
         let selected = self
@@ -547,7 +538,7 @@ impl Dock {
                     .filter(|v| *v < 4)
             }
         });
-        let title_wall = matches!(space, 2 | 3) && pick == 0;
+        let title_wall = matches!(space, 2 | 3) && pick == 0 && !self.desk.home.hide_artwork;
         let mut key = if pick >= 2 {
             SCENES[(pick - 2) % SCENES.len()].0.to_string()
         } else {
@@ -608,12 +599,13 @@ impl Dock {
                     Color::from_black_alpha(26),
                     true,
                 );
-                chrome::gradient(
+                // The header and the footer have their own fades. The shelf itself
+                // already carries the horizontal title gradient.
+                chrome::shade(
                     &p,
                     region,
-                    Color::from_black_alpha(30),
-                    Color::from_black_alpha(99),
                     false,
+                    &[(0., 103), (0.14, 9), (0.66, 17), (1., 96)],
                 );
             } else if has_art {
                 p.rect_filled(
@@ -626,11 +618,11 @@ impl Dock {
                     region,
                     0,
                     Color::from_black_alpha(if space == 1 {
-                        58
+                        32
                     } else if space == 5 {
-                        50
+                        39
                     } else if space == 6 {
-                        62
+                        22
                     } else {
                         122
                     }),
@@ -642,7 +634,11 @@ impl Dock {
                 &p,
                 bottom,
                 Color::TRANSPARENT,
-                Color::from_black_alpha(if space == 0 { 52 } else { 110 }),
+                Color::from_black_alpha(match space {
+                    0 => 28,
+                    6 => 64,
+                    _ => 91,
+                }),
                 false,
             );
         }
@@ -872,7 +868,12 @@ impl Dock {
         } else if !self.results.is_empty() && !matches!(self.desk.space, 6 | 7) {
             let cols = self.desk.columns.max(1) as isize;
             if x != 0 || y != 0 {
-                self.desk.cursor = (self.desk.cursor as isize + x + y * cols)
+                let across = matches!(self.desk.space, 1..=3 | 5)
+                    && self.desk.home.horizontal
+                    && self.desk.home.grid
+                    && self.desk.display != 3;
+                let step = if across { y + x * cols } else { x + y * cols };
+                self.desk.cursor = (self.desk.cursor as isize + step)
                     .rem_euclid(self.results.len() as isize)
                     as usize;
                 self.desk.jump = true;
@@ -1019,7 +1020,7 @@ impl Dock {
                     at(layout.leading - pad, b - size / 2.),
                     at(m.length() + layout.trailing + pad, b + size / 2.),
                 );
-                chrome::glass(
+                self.desk.art.dock_plate(
                     &painter,
                     region,
                     if hero { 46. * k } else { 28. * k },
@@ -1373,4 +1374,32 @@ impl Dock {
             ))
         }));
     }
+}
+
+pub(super) fn translated(english: bool, s: &str) -> &str {
+    if !english {
+        return s;
+    }
+    EN.get(s).map_or_else(
+        || match s {
+            "Télévision" => "Live TV",
+            "À reprendre" => "Continue watching",
+            "Historique" => "History",
+            "Guide TV" => "TV guide",
+            "Accueil" => "Home",
+            "Favoris" => "Favorites",
+            "Recherche" => "Search",
+            "Séries" => "Series",
+            "Films" => "Movies",
+            "Réglages" => "Settings",
+            "Réglages de lecture" => "Playback settings",
+            "Sources" => "Sources",
+            "Nouvelle source" => "Add source",
+            "Toutes les catégories" => "All categories",
+            "Tous les pays" => "All countries",
+            "Toutes les langues" => "All languages",
+            _ => s,
+        },
+        String::as_str,
+    )
 }

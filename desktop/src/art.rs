@@ -8,9 +8,10 @@ type Fetch = (String, Receiver<Result<ColorImage, String>>);
 #[derive(Default)]
 pub struct Art {
     sources: HashMap<String, std::sync::Arc<ColorImage>>,
-    wall: backdrop::Wall,
+    pub wall: backdrop::Wall,
     bank: HashMap<String, TextureHandle>,
     recent: VecDeque<String>,
+    cached_bytes: usize,
     pending: Vec<Fetch>,
     miss: HashMap<String, Instant>,
 }
@@ -73,15 +74,23 @@ impl Art {
                         self.sources
                             .insert(key.clone(), std::sync::Arc::new(image.clone()));
                     }
+                    self.cached_bytes += image.pixels.len() * 4;
                     self.bank.insert(
                         key.clone(),
                         ctx.load_texture("visuel", image, egui::TextureOptions::LINEAR),
                     );
                     self.recent.push_back(key);
-                    if self.recent.len() > 84 {
-                        let key = self.recent.pop_front().unwrap();
+                    // A count alone is insufficient with Retina and UHD backgrounds.
+                    // System glyphs have their own fixed set and never enter this queue.
+                    while self.recent.len() > 84 || self.cached_bytes > 128 * 1024 * 1024 {
+                        let Some(key) = self.recent.pop_front() else {
+                            break;
+                        };
                         self.sources.remove(&key);
-                        self.bank.remove(&key);
+                        if let Some(texture) = self.bank.remove(&key) {
+                            self.cached_bytes =
+                                self.cached_bytes.saturating_sub(texture.byte_size());
+                        }
                     }
                 }
                 Err(_) => {
@@ -102,6 +111,22 @@ impl Art {
         self.wall.show(ctx, key, shade, self.sources.get(key)?)
     }
     pub fn get(&mut self, ctx: &Context, key: &str) -> Option<(TextureId, Vec2)> {
+        self.load(ctx, key, false)
+    }
+    pub fn thumbnail(&mut self, ctx: &Context, key: &str) -> Option<(TextureId, Vec2)> {
+        if let Some(tex) = self.bank.get(key) {
+            return Some((tex.id(), tex.size_vec2()));
+        }
+        self.load(ctx, key, true)
+    }
+    fn load(&mut self, ctx: &Context, source: &str, small: bool) -> Option<(TextureId, Vec2)> {
+        let thumb;
+        let key = if small {
+            thumb = format!("thumb:{source}");
+            &thumb
+        } else {
+            source
+        };
         if key.is_empty() {
             return None;
         }
@@ -122,15 +147,22 @@ impl Art {
             .iter()
             .chain(DOCK)
             .chain(crate::assets::DEMO)
-            .find(|(k, _)| *k == key)
+            .find(|(k, _)| *k == source)
             .map(|(_, b)| *b);
         if data.is_none() && !key.starts_with("https://") && !key.starts_with("http://") {
             return None;
         }
-        let size = if key.starts_with("demo-") {
+        let size = if small {
+            480
+        } else if key.starts_with("plate-") {
+            700
+        } else if key.starts_with("demo-") {
             640
         } else if SCENES.iter().any(|(k, _)| *k == key) {
-            1440
+            let points = ctx.screen_rect().size();
+            (points.x.max(points.y * 16. / 9.) * ctx.pixels_per_point())
+                .ceil()
+                .clamp(1440., 3840.) as u32
         } else {
             240
         };
@@ -144,6 +176,99 @@ impl Art {
         None
     }
 }
+/// DockPackPlate stretches only the middle of the original artwork. The same
+/// texture works on both edges of the screen with its left end turned upwards.
+fn plate_mesh(r: egui::Rect, radius: f32, texture: TextureId, src: Vec2) -> egui::Mesh {
+    let vertical = r.height() > r.width();
+    let (length, width) = if vertical {
+        (r.height(), r.width())
+    } else {
+        (r.width(), r.height())
+    };
+    let inset = (src.y * 0.5 - 2.).max(1.);
+    let cap = (radius * inset * 2. / src.y).min(width * 0.5);
+    let stops = |span: f32, pixels: f32| {
+        [
+            (0., 0.),
+            (cap, inset / pixels),
+            (span - cap, 1. - inset / pixels),
+            (span, 1.),
+        ]
+    };
+    let mut mesh = egui::Mesh::with_texture(texture);
+    for (across, v) in stops(width, src.y) {
+        for (along, u) in stops(length, src.x) {
+            let pos = if vertical {
+                egui::pos2(r.right() - across, r.top() + along)
+            } else {
+                r.min + egui::vec2(along, across)
+            };
+            mesh.vertices.push(egui::epaint::Vertex {
+                pos,
+                uv: egui::pos2(u, v),
+                color: Color::WHITE,
+            });
+        }
+    }
+    for y in 0..3 {
+        for x in 0..3 {
+            let i = y * 4 + x;
+            mesh.add_triangle(i, i + 1, i + 5);
+            mesh.add_triangle(i, i + 5, i + 4);
+        }
+    }
+    mesh
+}
+
+impl Art {
+    pub fn dock_plate(&mut self, p: &egui::Painter, r: egui::Rect, radius: f32, theme: usize) {
+        if let Some(pack) = theme.checked_sub(15).and_then(|i| desk::PACKS.get(i)) {
+            if let Some((id, src)) = self.get(p.ctx(), &format!("plate-{pack}")) {
+                let shadow = egui::epaint::Shadow {
+                    offset: [0, 8],
+                    blur: 14,
+                    spread: 0,
+                    color: Color::from_black_alpha(89),
+                };
+                p.add(shadow.as_shape(r, radius as u8));
+                p.add(plate_mesh(r, radius, id, src));
+            }
+        } else {
+            chrome::glass(p, r, radius, theme);
+        }
+    }
+}
+
+#[test]
+fn dock_caps_keep_their_radius_and_turn_with_the_edge() {
+    use egui::{pos2, vec2, Rect};
+    for pack in desk::PACKS {
+        let key = format!("plate-{pack}");
+        let bytes = DOCK.iter().find(|(k, _)| *k == key).unwrap().1;
+        let image = decode(bytes, 700).unwrap();
+        let size = image.size.map(|v| v as f32);
+        let mesh = |w, h| {
+            plate_mesh(
+                Rect::from_min_size(pos2(0., 0.), vec2(w, h)),
+                28.,
+                TextureId::default(),
+                size.into(),
+            )
+        };
+        let a = mesh(482., 90.);
+        let b = mesh(1200., 90.);
+        let c = mesh(90., 482.);
+        assert_eq!(a.indices.len(), 54);
+        assert!(a.is_valid());
+        assert_eq!(a.vertices[1].pos, b.vertices[1].pos);
+        assert!((25.0..28.).contains(&a.vertices[1].pos.x));
+        for (h, v) in a.vertices.iter().zip(c.vertices.iter()) {
+            assert_eq!(h.uv, v.uv);
+            assert_eq!(v.pos, pos2(90. - h.pos.y, h.pos.x));
+        }
+    }
+}
+
 pub fn paint(p: &egui::Painter, r: egui::Rect, tex: (TextureId, Vec2), cover: bool) {
     let (id, sz) = tex;
     let scale = r.size() / sz;
@@ -223,6 +348,38 @@ impl Art {
             70 => "pip.enter",
             71 => "pip.exit",
             72 => "text.alignleft",
+            73 => "checkmark.circle",
+            74 => "checkmark.circle.fill",
+            75 => "paintpalette.fill",
+            76 => "photo.on.rectangle.angled",
+            77 => "paintbrush",
+            78 => "tv",
+            79 => "film",
+            80 => "film.stack",
+            81 => "checkmark",
+            82 => "arrow.uturn.backward",
+            83 => "equal.circle",
+            84 => "timer",
+            85 => "list.number",
+            86 => "shuffle",
+            87 => "circle.lefthalf.filled",
+            88 => "rectangle.split.2x1",
+            89 => "rectangle.on.rectangle",
+            90 => "captions.bubble.fill",
+            91 => "calendar.day.timeline.left",
+            92 => "gearshape",
+            93 => "speaker.slash.fill",
+            94 => "arrow.down.right.and.arrow.up.left",
+            95 => "arrow.up.arrow.down",
+            96 => "arrow.left.arrow.right",
+            97 => "character.bubble",
+            98 => "chevron.up.chevron.down",
+            99 => "rectangle.bottomthird.inset.filled",
+            100 => "list.bullet.rectangle",
+            101 => "arrow.right",
+            102 => "arrow.left",
+            103 => "keyboard",
+            104 => "arrowtriangle.up.fill",
             _ => [
                 "house.fill",
                 "tv.fill",

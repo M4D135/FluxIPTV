@@ -10,10 +10,60 @@ pub struct MovieInfo {
     pub cast: String,
     pub genre: String,
     pub release_date: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub duration: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub country: String,
     pub tmdb_id: Option<u64>,
     pub rating: Option<f32>,
     pub trailer: Option<String>,
     pub playback_urls: Vec<String>,
+}
+
+/// Keep the provider's original wording unless only a duration in seconds exists.
+fn movie_facts(rows: [&Value; 2]) -> (String, String) {
+    let duration = rows
+        .iter()
+        .map(|r| field(r, &["duration", "runtime", "run_time"]))
+        .find(|s| !s.is_empty() && s != "0" && s != "00:00:00")
+        .or_else(|| {
+            rows.iter().find_map(|r| {
+                let seconds = field(r, &["duration_secs", "duration_seconds"])
+                    .parse::<u32>()
+                    .ok()?;
+                (seconds >= 60).then(|| {
+                    format!(
+                        "{}:{:02}:{:02}",
+                        seconds / 3600,
+                        seconds / 60 % 60,
+                        seconds % 60
+                    )
+                })
+            })
+        })
+        .unwrap_or_default();
+    let country = rows
+        .iter()
+        .find_map(|r| {
+            let text = field(r, &["country", "production_countries", "countries"]);
+            if !text.is_empty() && text != "0" {
+                return Some(text);
+            }
+            ["country", "production_countries", "countries"]
+                .iter()
+                .find_map(|&k| {
+                    let list = r[k].as_array()?;
+                    let names = list
+                        .iter()
+                        .filter_map(|v| v.as_str().or_else(|| v["name"].as_str()))
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .collect::<Vec<_>>();
+                    (!names.is_empty()).then(|| names.join(", "))
+                })
+        })
+        .unwrap_or_default();
+    (duration, country)
 }
 
 fn video_id(id: &str) -> bool {
@@ -123,6 +173,7 @@ pub fn movie_info_with(
             playback_urls.push(url);
         }
     }
+    let (duration, country) = movie_facts(rows);
     Ok(MovieInfo {
         description: text(&["plot", "description", "overview", "storyline"])
             .chars()
@@ -132,7 +183,9 @@ pub fn movie_info_with(
         director: text(&["director"]),
         cast: text(&["cast", "actors"]),
         genre: text(&["genre"]),
-        release_date: text(&["release_date", "releasedate", "year"]),
+        release_date: text(&["release_date", "releaseDate", "releasedate", "year"]),
+        duration,
+        country,
         tmdb_id: text(&["tmdb_id", "tmdb"]).parse().ok().filter(|n| *n != 0),
         rating: rating.filter(|v| *v > 0.0).or(half).or(rating),
         trailer: trailer(rows),
@@ -150,5 +203,24 @@ pub fn movie_info(source: &Source, movie: &Item) -> Result<MovieInfo, String> {
     {
         let _ = (source, movie);
         Err("Le transport réseau doit être fourni par l’application.".into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn movie_facts_support_alternate_units_and_legacy_cached_movies() {
+        let row = serde_json::json!({"duration":"00:00:00","duration_secs":"6480","production_countries":[{"name":"France"},"Italie"]});
+        assert_eq!(
+            movie_facts([&row, &Value::Null]),
+            ("1:48:00".into(), "France, Italie".into())
+        );
+        let other = serde_json::json!({"runtime": 108,"country":"France"});
+        assert_eq!(movie_facts([&other, &row]), ("108".into(), "France".into()));
+        let old = serde_json::to_value(MovieInfo::default()).unwrap();
+        assert!(old.get("country").is_none() && old.get("duration").is_none());
+        let info: MovieInfo = serde_json::from_value(old).unwrap();
+        assert!(info.duration.is_empty() && info.country.is_empty());
     }
 }

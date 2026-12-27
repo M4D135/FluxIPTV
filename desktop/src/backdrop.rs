@@ -52,7 +52,8 @@ impl Shade {
 #[derive(Default)]
 pub struct Wall {
     job: Pending<(String, Shade, ColorImage)>,
-    ready: Option<(String, Shade, TextureHandle)>,
+    ready: Option<(String, Shade, TextureHandle, Arc<ColorImage>)>,
+    pub visible: bool,
 }
 impl Wall {
     pub fn show(
@@ -64,15 +65,22 @@ impl Wall {
     ) -> Option<(egui::TextureId, Vec2)> {
         if let Some(Ok((id, level, img))) = finished(&mut self.job) {
             if id == key && level == shade {
+                let img = Arc::new(img);
                 self.ready = Some((
                     id,
                     level,
-                    ctx.load_texture("Fond de sélection", img, egui::TextureOptions::LINEAR),
+                    ctx.load_texture(
+                        "Fond de sélection",
+                        img.clone(),
+                        egui::TextureOptions::LINEAR,
+                    ),
+                    img,
                 ));
             }
         }
-        if let Some((id, level, tex)) = &self.ready {
+        if let Some((id, level, tex, _)) = &self.ready {
             if id == key && *level == shade {
+                self.visible = true;
                 return Some((tex.id(), tex.size_vec2()));
             }
         }
@@ -82,6 +90,63 @@ impl Wall {
             self.job = Some(task(ctx, move || Ok((id, shade, compose(&input, shade)))));
         }
         None
+    }
+}
+/// SelectionInk in the Mac app samples the already shaded image under each
+/// glyph. Map window coordinates back through the same centred aspect fill.
+fn dark_letter(image: &ColorImage, wall: egui::Rect, glyph: egui::Rect) -> bool {
+    static LINEAR: std::sync::LazyLock<[f32; 256]> = std::sync::LazyLock::new(|| {
+        std::array::from_fn(|i| {
+            let c = i as f32 / 255.;
+            if c <= 0.04045 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
+        })
+    });
+    if !wall.is_positive() {
+        return false;
+    }
+    let size = egui::vec2(image.width() as f32, image.height() as f32);
+    let scale = (size / wall.size()).min_elem();
+    let at = (glyph.center() - wall.center()) * scale + size * 0.5;
+    let dx = glyph.width() * scale * 0.27;
+    let dy = glyph.height() * scale * 0.24;
+    let light = |x: f32, y: f32| {
+        let p = image[(
+            ((at.x + x) as usize).min(image.width() - 1),
+            ((at.y + y) as usize).min(image.height() - 1),
+        )];
+        0.2126 * LINEAR[p.r() as usize]
+            + 0.7152 * LINEAR[p.g() as usize]
+            + 0.0722 * LINEAR[p.b() as usize]
+    };
+    (light(-dx, -dy) + light(dx, -dy) + light(-dx, dy) + light(dx, dy) + 2. * light(0., 0.)) / 6.
+        > 0.179
+}
+impl Wall {
+    pub fn banner(&self, p: &egui::Painter, origin: egui::Pos2, mut text: Arc<egui::Galley>) {
+        if let (true, Some((_, _, _, image))) = (self.visible, &self.ready) {
+            let wall = p.ctx().screen_rect();
+            let clip = p.clip_rect();
+            for row in &mut Arc::make_mut(&mut text).rows {
+                let v = &mut row.visuals;
+                // epaint emits a textured quad per visible glyph. Preserve the
+                // original shaping, line breaks, and cached white text.
+                for quad in v.mesh.vertices[v.glyph_vertex_range.clone()].chunks_exact_mut(4) {
+                    let bounds = egui::Rect::from_two_pos(quad[0].pos, quad[3].pos)
+                        .union(egui::Rect::from_two_pos(quad[1].pos, quad[2].pos))
+                        .translate(origin.to_vec2());
+                    if clip.intersects(bounds) && dark_letter(image, wall, bounds) {
+                        for pt in quad {
+                            pt.color = Color::BLACK;
+                        }
+                    }
+                }
+            }
+        }
+        p.galley(origin, text, Color::WHITE);
     }
 }
 fn ramp(x: f32, a: f32, b: f32) -> f32 {

@@ -55,7 +55,7 @@ const ART: [(&str, usize); 26] = [
     ("Loft panoramique", 1),
     ("Régie de diffusion", 1),
 ];
-const ALL: usize = 10;
+pub(super) const ALL: usize = 10;
 const DURATIONS: [u64; 5] = [15, 30, 60, 300, 900];
 #[derive(Clone, Default, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
@@ -126,7 +126,7 @@ impl Home {
             self.shows.remove(&scope);
         }
     }
-    fn inherit(&mut self, scope: usize, themes: bool) {
+    pub(super) fn inherit(&mut self, scope: usize, themes: bool) {
         if scope == ALL {
             if themes {
                 self.themes.clear()
@@ -183,11 +183,9 @@ impl Cycle {
             if let Some(pos) = images.iter().position(|&n| art::SCENES[n - 2].0 == first) {
                 images.rotate_left(pos)
             }
-            Slides {
-                images,
-                speed: 2,
-                ..Default::default()
-            }
+            let mut plan = home.plan(scope);
+            plan.images = images;
+            plan
         };
         let generated;
         let slides = if let Some(s) = custom {
@@ -242,17 +240,80 @@ impl Cycle {
         }
     }
 }
+pub(super) const FAMILIES: [(&str, usize, usize); 5] = [
+    ("Flux", 0, 5),
+    ("Téléphones et bureaux d’aujourd’hui", 5, 3),
+    ("Années 2000", 8, 2),
+    ("Rétro", 10, 5),
+    ("Illustrés", 15, 5),
+];
+const MODES: [&str; 3] = ["Automatique", "Aucun", "Images choisies"];
+const PLAYBACK: [&str; 9] = [
+    "15 s",
+    "30 s",
+    "1 min",
+    "5 min",
+    "15 min",
+    "Dans l’ordre",
+    "Au hasard",
+    "Fondu",
+    "Direct",
+];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Line {
+    Header,
+    Scope,
+    Themes(usize),
+    Mode,
+    Art,
+    Order,
+    Playback,
+}
+
 #[derive(Default)]
 pub(super) struct Studio {
     pub open: bool,
     themes: bool,
     scope: usize,
-    cursor: [usize; 2],
-    full: bool,
     row: usize,
-    top: usize,
-    edit: Option<Slides>,
+    columns: [usize; 7],
     start: Option<Instant>,
+    full: bool,
+    moving: bool,
+    scroll: f32,
+    first_row: usize,
+    first_col: [usize; 7],
+    scope_tail: bool,
+}
+impl Home {
+    fn plan(&self, scope: usize) -> Slides {
+        let base = self.scene_id(scope);
+        let mut plan = self
+            .shows
+            .get(&self.source_scope(scope))
+            .cloned()
+            .unwrap_or(Slides {
+                speed: 2,
+                ..Default::default()
+            });
+        plan.sanitize();
+        if base >= 2 && plan.images.first() != Some(&base) {
+            plan.images = vec![base];
+        }
+        plan
+    }
+    fn save_plan(&mut self, scope: usize, base: usize, plan: Slides) {
+        self.keep(scope, false, base);
+        self.shows.insert(scope, plan);
+    }
+    fn selected_theme(&self, scope: usize) -> usize {
+        self.themes
+            .get(&scope)
+            .copied()
+            .unwrap_or(self.theme)
+            .min(THEMES.len() - 1)
+    }
 }
 impl Studio {
     pub fn begin(&mut self, home: &Home, themes: bool) {
@@ -260,59 +321,228 @@ impl Studio {
             open: true,
             themes,
             scope: ALL,
-            cursor: [home.scene.min(ART.len() + 1), home.theme.min(19)],
             row: 2,
             ..Default::default()
         };
+        self.switch_scope(home, ALL);
+        if themes {
+            self.row = 2 + group(home.theme.min(19));
+            self.first_row = self.row;
+        }
     }
     pub fn demo(&mut self, home: &Home, themes: bool) {
         self.begin(home, themes);
-        self.cursor = [
-            art::SCENES
+        if themes {
+            self.row = 2 + group(10);
+            self.first_row = self.row;
+            self.columns[self.row] = 0;
+        } else {
+            self.row = 3;
+            self.columns[self.row] = art::SCENES
                 .iter()
                 .position(|(key, _)| *key == "tv-2")
-                .unwrap()
-                + 2,
-            10,
-        ];
-    }
-    fn switch_scope(&mut self, home: &Home, n: usize) {
-        self.scope = n;
-        self.cursor = [
-            home.scene_id(n),
-            home.themes.get(&n).copied().unwrap_or(home.theme).min(19),
-        ];
-    }
-    fn navigate(&mut self, home: &Home, dx: isize, dy: isize) {
-        let tab = self.themes as usize;
-        let max = if self.themes { 19 } else { ART.len() + 1 };
-        if self.row == 0 {
-            self.top = self.top.saturating_add_signed(dx).min(3);
-            if self.top < 2 && dx != 0 {
-                self.themes = self.top == 1;
-            }
-        } else if self.row == 1 {
-            if dx != 0 {
-                let idx = if self.scope == ALL { 0 } else { self.scope + 1 };
-                let n = idx.saturating_add_signed(dx).min(7);
-                self.switch_scope(home, if n == 0 { ALL } else { n - 1 });
-            }
-        } else {
-            let current = self.cursor[tab];
-            if dy < 0 && current < 5 {
-                self.row = 1;
-                return;
-            }
-            if dy > 0 && current / 5 == max / 5 {
-                return;
-            }
-            self.cursor[tab] = current.saturating_add_signed(dx + 5 * dy).min(max);
-            return;
+                .unwrap();
         }
-        self.row = self.row.saturating_add_signed(dy).min(2);
+    }
+    fn switch_scope(&mut self, home: &Home, scope: usize) {
+        self.scope = scope;
+        self.columns[0] = usize::from(self.themes);
+        self.columns[1] = if scope == ALL { 0 } else { scope + 1 };
+        self.columns[2..].fill(0);
+        self.moving = false;
+        self.first_col.fill(0);
+        if self.themes {
+            let n = home.selected_theme(scope);
+            let f = group(n);
+            self.columns[2 + f] = n - FAMILIES[f].1;
+        } else {
+            let base = home.scene_id(scope);
+            let plan = home.plan(scope);
+            self.columns[2] = base.min(2);
+            self.columns[3] = plan.images.first().copied().unwrap_or(2) - 2;
+            let controls = if base >= 2 && plan.images.len() > 1 {
+                5
+            } else {
+                4
+            };
+            self.columns[controls] = plan.speed;
+        }
+    }
+    fn own(&self, home: &Home) -> (bool, bool) {
+        let map = if self.themes {
+            &home.themes
+        } else {
+            &home.scenes
+        };
+        (
+            self.scope != ALL && map.contains_key(&self.scope),
+            !map.is_empty(),
+        )
+    }
+    fn rows(&self, home: &Home) -> Vec<(Line, usize)> {
+        let (follow, same) = self.own(home);
+        let mut lines = vec![
+            (Line::Header, 4),
+            (Line::Scope, 8 + follow as usize + same as usize),
+        ];
+        if self.themes {
+            lines.extend(
+                FAMILIES
+                    .iter()
+                    .enumerate()
+                    .map(|(i, f)| (Line::Themes(i), f.2)),
+            );
+        } else {
+            lines.extend([(Line::Mode, 3), (Line::Art, ART.len())]);
+            let base = home.scene_id(self.scope);
+            if base >= 2 {
+                let count = home.plan(self.scope).images.len();
+                if count > 1 {
+                    lines.push((Line::Order, count));
+                }
+            }
+            if base != 1 {
+                lines.push((Line::Playback, PLAYBACK.len()));
+            }
+        }
+        lines
+    }
+    fn focus(&mut self, row: usize, col: usize) {
+        if row != self.row {
+            self.moving = false;
+        }
+        self.row = row;
+        self.columns[row] = col;
+    }
+    fn select(&mut self, home: &Home, row: usize, col: usize) {
+        self.focus(row, col);
+        if row == 0 && col < 2 && self.themes != (col == 1) {
+            self.themes = col == 1;
+            self.switch_scope(home, self.scope);
+        }
+        if row == 1 && col < 8 {
+            let scope = if col == 0 { ALL } else { col - 1 };
+            if scope != self.scope {
+                self.switch_scope(home, scope);
+            }
+        }
+    }
+    fn navigate(&mut self, home: &mut Home, dx: isize, dy: isize) -> bool {
+        let lines = self.rows(home);
+        if dy != 0 {
+            self.moving = false;
+            if self.row == lines.len() - 1 && dy > 0 {
+                self.row = 0;
+                self.columns[0] = 3;
+                return false;
+            }
+            if self.row == 0 && dy < 0 && self.columns[0] == 3 {
+                self.row = lines.len() - 1;
+                return false;
+            }
+            let next = self.row.saturating_add_signed(dy).min(lines.len() - 1);
+            if self.themes && self.row >= 2 && next >= 2 {
+                self.columns[next] = self.columns[self.row];
+            }
+            self.row = next;
+            return false;
+        }
+        let (line, len) = lines[self.row];
+        let from = self.columns[self.row].min(len - 1);
+        let col = from.saturating_add_signed(dx).min(len - 1);
+        if col == from {
+            return false;
+        }
+        self.select(home, self.row, col);
+        if self.moving && line == Line::Order {
+            let mut s = home.plan(self.scope);
+            s.images.swap(from, col);
+            home.save_plan(self.scope, s.images[0], s);
+            return true;
+        }
+        false
+    }
+    fn activate(&mut self, home: &mut Home) -> bool {
+        let lines = self.rows(home);
+        let (line, len) = lines[self.row];
+        let col = self.columns[self.row].min(len - 1);
+        let scope = self.scope;
+        match line {
+            Line::Header if col == 3 => self.open = false,
+            Line::Header if col == 2 => self.full = true,
+            Line::Scope if col >= 8 => {
+                home.inherit(
+                    if col == 8 && self.own(home).0 {
+                        scope
+                    } else {
+                        ALL
+                    },
+                    self.themes,
+                );
+                self.switch_scope(home, scope);
+                return true;
+            }
+            Line::Header | Line::Scope => {
+                self.select(home, self.row, col);
+                self.row = 2;
+            }
+            Line::Themes(f) => {
+                home.keep(scope, true, FAMILIES[f].1 + col);
+                return true;
+            }
+            Line::Order => self.moving = !self.moving,
+            Line::Art | Line::Mode | Line::Playback => {
+                let mut s = home.plan(scope);
+                let mut base = home.scene_id(scope);
+                match line {
+                    Line::Art => {
+                        let picture = col + 2;
+                        if base < 2 {
+                            s.images.clear();
+                        }
+                        if let Some(pos) = s.images.iter().position(|i| *i == picture) {
+                            s.images.remove(pos);
+                        } else {
+                            s.images.push(picture);
+                        }
+                        base = s.images.first().copied().unwrap_or(0);
+                    }
+                    Line::Mode => {
+                        if col == 2 && s.images.is_empty() {
+                            return false;
+                        }
+                        base = if col < 2 { col } else { s.images[0] };
+                    }
+                    _ => match col {
+                        0..=4 => s.speed = col,
+                        5 | 6 => s.shuffle = col == 6,
+                        _ => s.instant = col == 8,
+                    },
+                }
+                home.save_plan(scope, base, s);
+                let after = self.rows(home);
+                if after != lines {
+                    let speed = home.plan(scope).speed;
+                    if let Some(i) = after.iter().position(|l| l.0 == Line::Playback) {
+                        self.columns[i] = speed;
+                    }
+                    if let Some(i) = after.iter().position(|l| l.0 == Line::Order) {
+                        self.columns[i] = 0;
+                    }
+                }
+                return true;
+            }
+        }
+        false
     }
 }
-fn name(themes: bool, n: usize) -> &'static str {
+pub(super) fn group(n: usize) -> usize {
+    FAMILIES.iter().rposition(|f| n >= f.1).unwrap_or_default()
+}
+pub(super) fn family(n: usize) -> &'static str {
+    FAMILIES[group(n)].0
+}
+pub(super) fn name(themes: bool, n: usize) -> &'static str {
     if themes {
         THEMES[n]
     } else {
@@ -323,7 +553,7 @@ fn name(themes: bool, n: usize) -> &'static str {
         }
     }
 }
-fn description(themes: bool, n: usize) -> &'static str {
+pub(super) fn description(themes: bool, n: usize) -> &'static str {
     if themes {
         SUBTITLES[n]
     } else {
@@ -337,27 +567,27 @@ fn description(themes: bool, n: usize) -> &'static str {
         }
     }
 }
-fn family(themes: bool, n: usize) -> &'static str {
-    if themes {
-        ["Classiques", "Matières", "Rétro", "Illustrés"][n / 5]
-    } else {
-        "Fonds dessinés"
-    }
-}
-fn dock_sample(art: &mut art::Art, p: &egui::Painter, r: Rect, n: usize, count: usize) {
+pub(super) fn dock_sample(
+    art: &mut art::Art,
+    p: &egui::Painter,
+    r: Rect,
+    n: usize,
+    count: usize,
+    selected: usize,
+) {
     let h = r.height();
     let pixel = (10..=14).contains(&n);
-    chrome::glass(p, r, if pixel { 0. } else { h * 0.28 }, n);
-    let dark = matches!(n, 10 | 11 | 19);
+    art.dock_plate(p, r, h * 28. / 90., n);
+    let dark = matches!(n, 10 | 11);
     for j in 0..count {
         let center = pos2(
             r.left() + r.width() * (j as f32 + 0.5) / count as f32,
             r.top() + h * 0.40,
         );
-        let tile = Rect::from_center_size(center, Vec2::splat(h * 0.55));
+        let tile = Rect::from_center_size(center, Vec2::splat(h * 50. / 90.));
         let dest = j + 1;
         if pixel {
-            retro::paint(p, tile, n, dest, j == 0)
+            retro::paint(p, tile, n, dest, dest == selected)
         } else if n >= 15 {
             let key = format!("{}-{}", desk::PACKS[n - 15], desk::ICON[dest]);
             if let Some(t) = art.get(p.ctx(), &key) {
@@ -369,7 +599,7 @@ fn dock_sample(art: &mut art::Art, p: &egui::Painter, r: Rect, n: usize, count: 
                 tile,
                 if pixel { 1 } else { (h * 0.15) as u8 },
                 chrome::color(dest),
-                j == 0,
+                dest == selected,
                 n,
             );
             if let Some(t) = art.symbol(p.ctx(), dest) {
@@ -400,87 +630,45 @@ fn dock_sample(art: &mut art::Art, p: &egui::Painter, r: Rect, n: usize, count: 
         );
     }
 }
-fn edit(ctx: &Context, edit: &mut Option<Slides>) -> Option<Slides> {
-    let s = edit.as_mut()?;
-    let result = egui::Modal::new(egui::Id::new("compose")).show(ctx, |ui| {
-        ui.set_width(ctx.screen_rect().width().min(610.) - 54.);
-        ui.heading("Diaporama");
-        ui.horizontal_wrapped(|ui| {
-            for (n, title) in ["15 s", "30 s", "1 min", "5 min", "15 min"]
-                .into_iter()
-                .enumerate()
-            {
-                ui.selectable_value(&mut s.speed, n, title);
-            }
-        });
-        ui.horizontal_wrapped(|ui| {
-            ui.checkbox(&mut s.shuffle, "Ordre aléatoire");
-            ui.checkbox(&mut s.instant, "Sans fondu");
-        });
-        ui.separator();
-        egui::ScrollArea::vertical()
-            .max_height(ctx.screen_rect().height() * 0.54)
-            .show(ui, |ui| {
-                let mut action = None;
-                for (i, &n) in s.images.iter().enumerate() {
-                    ui.horizontal(|ui| {
-                        if ui.add_enabled(i > 0, egui::Button::new("↑")).clicked() {
-                            action = Some((i, -1))
-                        }
-                        if ui
-                            .add_enabled(i + 1 < s.images.len(), egui::Button::new("↓"))
-                            .clicked()
-                        {
-                            action = Some((i, 1))
-                        }
-                        if ui.button("Retirer").clicked() {
-                            action = Some((i, 0))
-                        }
-                        ui.strong(name(false, n));
-                    });
-                }
-                if let Some((i, d)) = action {
-                    if d == 0 {
-                        s.images.remove(i);
-                    } else {
-                        s.images.swap(i, i.saturating_add_signed(d));
-                    }
-                }
-                ui.separator();
-                ui.horizontal_wrapped(|ui| {
-                    for n in 2..ART.len() + 2 {
-                        if !s.images.contains(&n)
-                            && ui.button(format!("+ {}", name(false, n))).clicked()
-                        {
-                            s.images.push(n)
-                        }
-                    }
-                });
-            });
-        ui.horizontal(|ui| {
-            if ui.button("Annuler").clicked() {
-                return -1;
-            }
-            if ui
-                .add_enabled(
-                    !s.images.is_empty(),
-                    egui::Button::new("Garder le diaporama"),
-                )
-                .clicked()
-            {
-                return 1;
-            }
-            0
-        })
-        .inner
-    });
-    if result.inner == 1 {
-        return edit.take();
+const TABS: [&str; 4] = ["Fonds", "Thème", "Plein écran", "Terminé"];
+const SCOPES: [&str; 8] = [
+    "Tous les écrans",
+    "Accueil",
+    "TV",
+    "Films",
+    "Séries",
+    "Recherche",
+    "Favoris",
+    "Réglages",
+];
+fn draw_hint(p: &egui::Painter, right: egui::Pos2, k: f32, key: &str, text: &str) -> f32 {
+    let t = p.text(
+        right,
+        Align2::RIGHT_CENTER,
+        text,
+        FontId::proportional(15. * k),
+        Color::LIGHT_GRAY,
+    );
+    let g = p.layout_no_wrap(key.into(), chrome::bold(15. * k), Color::WHITE);
+    let sz = g.size() + vec2(16., 6.) * k;
+    let r = Rect::from_center_size(t.left_center() - vec2(8. * k + sz.x * 0.5, 0.), sz);
+    p.rect_filled(r, 6. * k, Color::WHITE.gamma_multiply(0.16));
+    p.galley(r.center() - g.size() * 0.5, g, Color::WHITE);
+    r.left() - 22. * k
+}
+fn thumb(ui: &Ui, r: Rect, image: Option<(egui::TextureId, Vec2)>, radius: f32) {
+    let p = ui.painter();
+    p.rect_filled(r, radius, INK);
+    if let Some(t) = image {
+        let crop = r.size() / t.1;
+        egui::Image::from_texture(t)
+            .uv(Rect::from_center_size(
+                pos2(0.5, 0.5),
+                crop / crop.max_elem(),
+            ))
+            .corner_radius(radius)
+            .paint_at(ui, r);
     }
-    if result.inner < 0 || result.should_close() {
-        *edit = None
-    }
-    None
 }
 impl Dock {
     pub fn studio_page(&mut self, ctx: &Context) {
@@ -491,10 +679,10 @@ impl Dock {
         let region = ctx.screen_rect();
         let k = (region.width() / 1440.).min(region.height() / 900.);
         let offset = region.center() - vec2(720., 450.) * k;
-        let point = |x: f32, y: f32| offset + vec2(x, y) * k;
+        let point = |x, y| offset + vec2(x, y) * k;
         let rect = |x, y, w, h| Rect::from_min_size(point(x, y), vec2(w, h) * k);
         let key = |key| ctx.input(|i| i.key_pressed(key));
-        let mut keep = false;
+        let mut changed = false;
         if studio.full {
             if ctx.input(|i| {
                 i.pointer.any_click()
@@ -513,67 +701,112 @@ impl Dock {
                 ctx.request_repaint();
                 return;
             }
-        } else if studio.edit.is_none() {
+        } else {
             if key(Key::Escape) {
-                studio.open = false;
+                if studio.moving {
+                    studio.moving = false;
+                } else {
+                    studio.open = false;
+                }
                 ctx.request_repaint();
                 return;
             }
-            if key(Key::Space) {
-                studio.full = true;
-            }
+            studio.full = key(Key::Space);
             let dx = key(Key::ArrowRight) as isize - key(Key::ArrowLeft) as isize;
-            let scroll = ctx.input(|i| i.raw_scroll_delta.y);
-            let dy = (key(Key::ArrowDown) || scroll < -4.) as isize
-                - (key(Key::ArrowUp) || scroll > 4.) as isize;
+            studio.scroll += ctx.input(|i| i.raw_scroll_delta.y);
+            let wheel = if studio.scroll.abs() > 28. {
+                let v = studio.scroll.signum() as isize;
+                studio.scroll = 0.;
+                v
+            } else {
+                0
+            };
+            let dy = key(Key::ArrowDown) as isize - key(Key::ArrowUp) as isize - wheel;
             if dx != 0 || dy != 0 {
-                studio.navigate(home, dx, dy)
+                changed = studio.navigate(home, dx, dy.signum());
             }
-            if key(Key::Enter) {
-                match studio.row {
-                    0 => match studio.top {
-                        0 | 1 => studio.themes = studio.top == 1,
-                        2 => studio.full = true,
-                        _ => studio.open = false,
-                    },
-                    1 => studio.row = 2,
-                    _ => keep = true,
-                }
+            if ctx.input(|i| {
+                i.events.iter().any(|e| {
+                    matches!(
+                        e,
+                        egui::Event::Key {
+                            key: Key::Enter,
+                            pressed: true,
+                            repeat: false,
+                            ..
+                        }
+                    )
+                })
+            }) {
+                changed |= studio.activate(home);
+            }
+        }
+        let lines = studio.rows(home);
+        let (line, len) = lines[studio.row];
+        let col = studio.columns[studio.row].min(len - 1);
+        // Keep the pointer over the same card between move, press and release.
+        let first = studio.first_row.clamp(2, lines.len() - 2);
+        studio.first_row = if studio.row < 2 {
+            first
+        } else {
+            first
+                .clamp(studio.row.saturating_sub(1), studio.row)
+                .clamp(2, lines.len() - 2)
+        };
+        if line == Line::Scope {
+            if col >= 8 {
+                studio.scope_tail = true;
+            }
+            if col == 0 {
+                studio.scope_tail = false;
             }
         }
         let themes = studio.themes;
         let scope = studio.scope;
-        let tab = themes as usize;
-        let n = studio.cursor[tab];
+        let scope_label = if scope == ALL {
+            "tous les écrans"
+        } else {
+            SCOPES[scope + 1]
+        };
+        let base = home.scene_id(scope);
+        let plan = home.plan(scope);
+        let kept = home.selected_theme(scope);
+        let theme = match line {
+            Line::Themes(f) => FAMILIES[f].1 + col,
+            _ => kept,
+        };
+        let scene = match line {
+            Line::Art => col + 2,
+            Line::Order => plan.images[col],
+            Line::Mode if col < 2 => col,
+            Line::Mode => plan.images.first().copied().unwrap_or(base),
+            _ => base,
+        };
         let time = studio
             .start
             .get_or_insert_with(Instant::now)
             .elapsed()
             .as_secs();
-        let shop = if self.desk.person.still {
-            0
-        } else {
-            ctx.request_repaint_after(Duration::from_secs(15 - time % 15));
-            (time / 15) % 3
-        };
-        let scene = if themes {
-            if scope == ALL {
-                0
-            } else {
-                home.scene_id(scope)
-            }
-        } else {
-            n
-        };
         let key = match scene {
-            0 if themes && scope == ALL => "tv-1",
-            0 if scope == ALL => ["store-1", "store-2", "store-3"][shop as usize],
-            0 => desk::SCENE[scope],
+            _ if matches!(line, Line::Header) && col < 2 => {
+                let slot = if self.desk.person.still {
+                    0
+                } else {
+                    ctx.request_repaint_after(Duration::from_secs(15 - time % 15));
+                    (time / 15) % 3
+                };
+                ["store-1", "store-2", "store-3"][slot as usize]
+            }
+            0 => desk::SCENE[if scope == ALL { 1 } else { scope }],
             1 => "",
             _ => art::SCENES[scene - 2].0,
         };
         let bg = art.get(ctx, key);
         let accent = Color::from_rgb(99, 223, 248);
+        let ring = chrome::selection(home.selection);
+        let mut hovered = None;
+        let mut clicked = false;
+        let moved = ctx.input(|i| i.pointer.delta() != Vec2::ZERO);
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
             .show(ctx, |ui| {
@@ -582,45 +815,57 @@ impl Dock {
                 if let Some(t) = bg {
                     art::paint(&p, region, t, true)
                 }
-                let theme = if themes { n } else { studio.cursor[1] };
                 let target = home.theme_target;
-                let sample = |art: &mut art::Art, p: &egui::Painter, y: f32, scale: f32| {
-                    let dock = rect(720. - 266. * scale, y, 316. * scale, 61. * scale);
-                    let panel = rect(720. + 70. * scale, y, 196. * scale, 61. * scale);
+                let selected = if (1..=6).contains(&scope) { scope } else { 1 };
+                let sample = |art: &mut art::Art, y: f32, scale: f32| {
+                    let dock = rect(720. - 266. * scale, y, 316. * scale, 62. * scale);
+                    let panel = rect(720. + 70. * scale, y, 196. * scale, 64. * scale);
                     let window = if target == 1 { 0 } else { theme };
-                    dock_sample(art, p, dock, if target == 2 { 0 } else { theme }, 6);
-                    chrome::glass(p, panel, 10. * k * scale, window);
-                    let ink = if matches!(window, 10 | 11 | 19) {
-                        Color::BLACK
+                    dock_sample(
+                        art,
+                        &p,
+                        dock,
+                        if target == 2 { 0 } else { theme },
+                        6,
+                        selected,
+                    );
+                    if (10..=14).contains(&window) {
+                        p.rect_filled(panel, 0, Color::from_gray(32));
+                        p.rect_stroke(
+                            panel,
+                            0,
+                            Stroke::new(3. * k * scale, Color::from_gray(181)),
+                            StrokeKind::Inside,
+                        );
                     } else {
-                        Color::WHITE
-                    };
+                        chrome::glass(&p, panel, 10. * k * scale, window);
+                    }
+                    let s = k * scale;
                     p.text(
-                        panel.min + vec2(11., 16.) * k * scale,
+                        panel.min + vec2(12., 18.) * s,
                         Align2::LEFT_CENTER,
                         "Fenêtres",
-                        chrome::bold(12. * k * scale),
-                        ink,
+                        chrome::bold(12. * s),
+                        Color::WHITE,
                     );
                     p.text(
-                        panel.min + vec2(11., 34.) * k * scale,
+                        panel.min + vec2(12., 36.) * s,
                         Align2::LEFT_CENTER,
                         "Colonne, panneaux, fiches, réglages",
-                        FontId::proportional(10. * k * scale),
-                        ink,
+                        FontId::proportional(10. * s),
+                        Color::LIGHT_GRAY,
                     );
-                    p.rect_filled(
-                        Rect::from_min_size(
-                            panel.min + vec2(11., 48.) * k * scale,
-                            vec2(42., 4.) * k * scale,
-                        ),
-                        2.,
-                        ink,
-                    );
+                    for (x, w, a) in [(12., 42., 0.85), (59., 63., 0.35)] {
+                        p.rect_filled(
+                            Rect::from_min_size(panel.min + vec2(x, 49.) * s, vec2(w, 5.) * s),
+                            3. * s,
+                            Color::WHITE.gamma_multiply(a),
+                        );
+                    }
                 };
                 if studio.full {
                     if themes {
-                        sample(art, &p, 385., 2.05)
+                        sample(art, 385., 2.05);
                     }
                     return;
                 }
@@ -638,312 +883,506 @@ impl Dock {
                         t,
                         chrome::bold(size * k),
                         c,
-                    );
+                    )
                 };
-                let icons: [_; 11] =
-                    [22, 17, 22, 20, 0, 1, 2, 3, 4, 5, 6].map(|n| art.symbol(ctx, n));
-                if let Some(t) = icons[0] {
-                    art::paint(&p, rect(71., 60., 27., 24.), t, false)
-                }
-                let chip =
-                    |ui: &mut Ui, r: Rect, t: &str, active: bool, focused: bool, done: bool| {
-                        let a = ui
-                            .interact(r, ui.id().with(t), Sense::click())
-                            .on_hover_cursor(egui::CursorIcon::PointingHand);
-                        let bg = if done {
-                            Color::from_rgb(164, 229, 193)
-                        } else {
-                            Color::from_white_alpha(if active || a.hovered() { 15 } else { 3 })
-                        };
-                        let border = if focused {
-                            Color::LIGHT_RED
-                        } else if active {
-                            accent
-                        } else {
-                            Color::from_white_alpha(7)
-                        };
-                        p.rect(
-                            r,
-                            24. * k,
-                            bg,
-                            Stroke::new(if focused { 2. } else { 1. }, border),
-                            StrokeKind::Inside,
-                        );
-                        let icon = [
-                            "Fonds",
-                            "Thème",
-                            "Tous les écrans",
-                            "Accueil",
-                            "TV",
-                            "Films",
-                            "Séries",
-                            "Recherche",
-                            "Favoris",
-                            "Réglages",
-                        ]
-                        .iter()
-                        .position(|v| *v == t)
-                        .and_then(|i| icons[i + 1]);
-                        if let Some(tex) = icon {
-                            art::paint(
-                                &p,
-                                Rect::from_center_size(
-                                    r.left_center() + vec2(23. * k, 0.),
-                                    Vec2::splat(18. * k),
-                                ),
-                                tex,
-                                false,
-                            );
-                        }
-                        p.text(
-                            r.center() + vec2(if icon.is_some() { 12. * k } else { 0. }, 0.),
-                            Align2::CENTER_CENTER,
-                            t,
-                            chrome::bold(17. * k),
-                            if done { Color::BLACK } else { Color::WHITE },
-                        );
-                        a.clicked()
-                    };
-                label(109., 72., "Studio", 23., Color::WHITE);
-                for (j, (x, w, t)) in [
-                    (204., 117., "Fonds"),
-                    (334., 119., "Thème"),
-                    (1080., 150., "↗  Plein écran"),
-                    (1244., 126., "✓  Terminé"),
-                ]
-                .into_iter()
-                .enumerate()
-                {
-                    if chip(
-                        ui,
-                        rect(x, 49., w, 47.),
-                        t,
-                        j == tab,
-                        studio.row == 0 && studio.top == j,
-                        j == 3,
-                    ) {
-                        studio.top = j;
-                        match j {
-                            0 | 1 => studio.themes = j == 1,
-                            2 => studio.full = true,
-                            _ => studio.open = false,
-                        }
+                let mut interact = |ui: &Ui, r: Rect, row: usize, c: usize| {
+                    let a = ui
+                        .interact(r, ui.id().with(("studio", row, c)), Sense::click())
+                        .on_hover_cursor(egui::CursorIcon::PointingHand);
+                    if (a.hovered() && moved) || a.clicked() {
+                        hovered = Some((row, c));
+                        clicked = a.clicked();
                     }
-                }
-                let mut x = 76.;
-                for (j, label) in [
-                    "Tous les écrans",
-                    "Accueil",
-                    "TV",
-                    "Films",
-                    "Séries",
-                    "Recherche",
-                    "Favoris",
-                    "Réglages",
-                ]
-                .into_iter()
-                .enumerate()
-                {
-                    let size = [184., 125., 92., 108., 114., 147., 124., 136.][j];
-                    let idx = if j == 0 { ALL } else { j - 1 };
-                    if chip(
-                        ui,
-                        rect(x, 123., size, 46.),
-                        label,
-                        scope == idx,
-                        studio.row == 1 && scope == idx,
-                        false,
-                    ) {
-                        studio.switch_scope(home, idx)
-                    }
-                    x += size + 10.;
-                }
-                if chip(
-                    ui,
-                    rect(1100., 177., 270., 40.),
-                    if scope == ALL {
-                        "Le même partout"
+                    a.hovered()
+                };
+                let chip = |art: &mut art::Art,
+                            r: Rect,
+                            t: &str,
+                            icon: usize,
+                            active: bool,
+                            focused: bool,
+                            done: bool,
+                            over: bool| {
+                    let bg = if done {
+                        Color::from_rgb(164, 229, 193)
                     } else {
-                        "Comme tous les écrans"
-                    },
-                    false,
-                    false,
-                    false,
-                ) {
-                    home.inherit(scope, themes);
-                    studio.switch_scope(home, scope);
-                    self.desk.changed = true;
+                        Color::WHITE.gamma_multiply(if active || over { 0.25 } else { 0.10 })
+                    };
+                    let border = if focused {
+                        ring
+                    } else if active {
+                        accent
+                    } else {
+                        Color::WHITE.gamma_multiply(0.17)
+                    };
+                    p.rect(
+                        r,
+                        24. * k,
+                        bg,
+                        Stroke::new(
+                            if focused {
+                                3. * k
+                            } else if active {
+                                1.8 * k
+                            } else {
+                                1.
+                            },
+                            border,
+                        ),
+                        StrokeKind::Inside,
+                    );
+                    let ink = if done { Color::BLACK } else { Color::WHITE };
+                    let g = p.layout_no_wrap(t.into(), chrome::bold(16.5 * k), ink);
+                    let symbol = if icon != usize::MAX {
+                        art.symbol(ctx, icon)
+                    } else {
+                        None
+                    };
+                    let shift = if symbol.is_some() { 13. * k } else { 0. };
+                    let anchor = r.center() + vec2(shift, 0.) - g.size() * 0.5;
+                    if let Some((id, size)) = symbol {
+                        let tile = Rect::from_center_size(
+                            pos2(anchor.x - 17. * k, r.center().y),
+                            size * (18. * k / size.max_elem()),
+                        );
+                        p.image(
+                            id,
+                            tile,
+                            Rect::from_min_size(pos2(0., 0.), Vec2::splat(1.)),
+                            ink,
+                        );
+                    }
+                    p.galley(anchor, g, ink);
+                };
+                if let Some(t) = art.symbol(ctx, 75) {
+                    art::paint(&p, rect(71., 60., 29., 24.), t, false)
                 }
-                label(70., 210., name(themes, n), 31., Color::WHITE);
+                label(110., 72., "Studio", 23., Color::WHITE);
+                for (j, (x, w, icon)) in [
+                    (204., 117., 76),
+                    (334., 119., 77),
+                    (1080., 150., 34),
+                    (1244., 126., 81),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    let r = rect(x, 49., w, 46.);
+                    chip(
+                        art,
+                        r,
+                        TABS[j],
+                        icon,
+                        j == themes as usize,
+                        line == Line::Header && col == j,
+                        j == 3,
+                        interact(ui, r, 0, j),
+                    );
+                }
+                let (follow, same) = studio.own(home);
+                let mut x = 76.;
+                let mut scopes: Vec<_> = SCOPES
+                    .iter()
+                    .copied()
+                    .zip([184., 125., 92., 108., 114., 147., 124., 136.])
+                    .zip([20, 0, 78, 79, 80, 4, 5, 92])
+                    .collect();
+                if follow {
+                    scopes.push((("Comme tous les écrans", 233.), 82));
+                }
+                if same {
+                    scopes.push((("Le même partout", 194.), 83));
+                }
+                let width = scopes.iter().map(|s| s.0 .1 + 10.).sum::<f32>();
+                if width > 1300. && studio.scope_tail {
+                    x -= width - 1300.;
+                }
+                if width > 1300. {
+                    let right = !studio.scope_tail;
+                    let r = rect(if right { 1378. } else { 18. }, 122., 44., 46.);
+                    if ui
+                        .interact(r, ui.id().with("scope-page"), Sense::click())
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .clicked()
+                    {
+                        studio.scope_tail = right;
+                        studio.row = 1;
+                        studio.columns[1] = if right { 8 } else { 0 };
+                        if !right {
+                            studio.switch_scope(home, ALL);
+                        }
+                        ctx.request_repaint();
+                    }
+                    p.text(
+                        r.center(),
+                        Align2::CENTER_CENTER,
+                        if right { "›" } else { "‹" },
+                        chrome::bold(28. * k),
+                        Color::WHITE,
+                    );
+                }
+                for (j, ((t, w), icon)) in scopes.into_iter().enumerate() {
+                    let r = rect(x, 122., w, 46.);
+                    if x >= 65. && x + w < 1378. {
+                        chip(
+                            art,
+                            r,
+                            t,
+                            icon,
+                            if scope == ALL { j == 0 } else { j == scope + 1 },
+                            line == Line::Scope && col == j,
+                            false,
+                            interact(ui, r, 1, j),
+                        );
+                        if j > 0
+                            && j < 8
+                            && (if themes { &home.themes } else { &home.scenes })
+                                .contains_key(&(j - 1))
+                        {
+                            p.circle_filled(r.center_bottom() - vec2(0., 4. * k), 2. * k, accent);
+                        }
+                    }
+                    x += w + 10.;
+                }
+                let header = match line {
+                    Line::Header => TABS[col],
+                    Line::Scope => {
+                        if col < 8 {
+                            SCOPES[col]
+                        } else if col == 8 && follow {
+                            "Comme tous les écrans"
+                        } else {
+                            "Le même partout"
+                        }
+                    }
+                    Line::Mode => MODES[col],
+                    Line::Playback => PLAYBACK[col],
+                    Line::Themes(_) => THEMES[theme],
+                    _ => name(false, scene),
+                };
+                let detail = match line {
+                    Line::Mode => [
+                        "Les images de l’écran",
+                        "La couleur seule",
+                        "Les images que vous choisissez.",
+                    ][col],
+                    Line::Art | Line::Order => description(false, scene),
+                    Line::Themes(_) => description(true, theme),
+                    _ => "",
+                };
+                label(70., 210., header, 31., Color::WHITE);
                 p.text(
                     point(70., 246.),
                     Align2::LEFT_CENTER,
-                    description(themes, n),
-                    FontId::proportional(19. * k),
-                    Color::LIGHT_GRAY,
+                    detail,
+                    FontId::proportional(20. * k),
+                    Color::WHITE.gamma_multiply(0.84),
                 );
-                let family_label = if themes {
-                    format!("Docks · {}", family(true, n))
-                } else {
-                    "Fonds dessinés".to_owned()
+                let family_label = match line {
+                    Line::Themes(_) => format!("Docks · {}", family(theme)),
+                    Line::Art | Line::Order => "Fonds dessinés".to_owned(),
+                    _ => String::new(),
                 };
-                label(
-                    70.,
-                    279.,
-                    &format!("{family_label}    ·    Inclus"),
-                    16.,
-                    Color::WHITE,
-                );
-                let kept = if themes {
-                    home.themes.get(&scope).copied().unwrap_or(home.theme)
-                } else {
-                    home.scene_id(scope)
-                };
-                label(
-                    310.,
-                    279.,
-                    if n == kept {
-                        "✓  Choix actuel"
-                    } else if scope == ALL {
-                        "OK le garde pour tous les écrans"
-                    } else {
-                        "OK le garde pour cet écran"
-                    },
-                    17.,
-                    accent,
-                );
-                if !themes
-                    && chip(
-                        ui,
-                        rect(1100., 219., 270., 46.),
-                        "Composer un diaporama",
-                        false,
-                        false,
-                        false,
-                    )
-                {
-                    let mut s = home
-                        .shows
-                        .get(&home.source_scope(scope))
-                        .cloned()
-                        .unwrap_or_default();
-                    s.sanitize();
-                    if s.images.is_empty() && n >= 2 {
-                        s.images.push(n)
-                    }
-                    studio.edit = Some(s);
+                let mut left = 70.;
+                if !family_label.is_empty() {
+                    let bound = label(left, 279., &family_label, 16., Color::LIGHT_GRAY);
+                    left += (bound.width() / k) + 12.;
+                    let tag = rect(left, 266., 62., 26.);
+                    p.rect(
+                        tag,
+                        13. * k,
+                        accent.gamma_multiply(0.22),
+                        Stroke::new(1., accent.gamma_multiply(0.7)),
+                        StrokeKind::Inside,
+                    );
+                    p.text(
+                        tag.center(),
+                        Align2::CENTER_CENTER,
+                        "Inclus",
+                        chrome::bold(15. * k),
+                        Color::WHITE,
+                    );
+                    left += 74.;
                 }
-                sample(art, &p, 306., 1.);
-                let max = if themes { 20 } else { ART.len() + 2 };
-                let start = (n / 5 / 2) * 10;
-                let moved = ctx.input(|i| i.pointer.delta() != Vec2::ZERO);
-                for j in start..(start + 10).min(max) {
-                    let x = 82. + 258. * ((j - start) % 5) as f32;
-                    let y = 445. + 214. * ((j - start) / 5) as f32;
-                    if j % 5 == 0 {
-                        label(70., y - 22., family(themes, j), 18., Color::LIGHT_GRAY);
+                let action = match line {
+                    Line::Themes(_) if theme == kept => format!("Gardé pour {scope_label}"),
+                    Line::Themes(_) => format!("OK le garde pour {scope_label}"),
+                    Line::Mode if col == 2 && plan.images.is_empty() => {
+                        "Choisissez d’abord des images".into()
                     }
-                    let r = rect(x, y, 244., 97.);
-                    let a = ui
-                        .interact(
-                            rect(x, y, 244., 164.),
-                            ui.id().with(("sample", j)),
-                            Sense::click(),
-                        )
-                        .on_hover_cursor(egui::CursorIcon::PointingHand);
-                    if (a.hovered() && moved) || a.clicked() {
-                        studio.cursor[tab] = j;
-                        studio.row = 2;
-                        ctx.request_repaint();
+                    Line::Art if base >= 2 && plan.images.contains(&scene) => {
+                        "OK la retire du diaporama".into()
                     }
-                    if a.clicked() {
-                        keep = true;
-                    }
-                    let pic = if themes {
-                        bg
-                    } else if j == 0 {
-                        art.get(ctx, "store-1")
-                    } else if j == 1 {
-                        None
-                    } else {
-                        art.get(ctx, art::SCENES[j - 2].0)
+                    Line::Art if base >= 2 => format!("OK l’ajoute au diaporama de {scope_label}"),
+                    Line::Art => format!("OK la garde pour {scope_label}"),
+                    Line::Order if studio.moving => "← → la déplacent, OK la pose".into(),
+                    Line::Order => "OK puis ← → pour la déplacer".into(),
+                    Line::Mode | Line::Playback => format!("OK le choisit pour {scope_label}"),
+                    _ => String::new(),
+                };
+                label(left, 279., &action, 16., accent);
+                if themes {
+                    sample(art, 305., 1.);
+                }
+                let start = studio.first_row;
+                for (row, &(kind, count)) in lines.iter().enumerate().skip(start).take(2) {
+                    let y = 445. + 214. * (row - start) as f32;
+                    let title = match kind {
+                        Line::Themes(f) => FAMILIES[f].0.into(),
+                        Line::Mode => format!("Fond de {scope_label}"),
+                        Line::Art => "Fonds dessinés".into(),
+                        Line::Order => "Ordre du diaporama".into(),
+                        Line::Playback => "Diaporama".into(),
+                        _ => unreachable!(),
                     };
-                    p.rect_filled(r, 15. * k, INK);
-                    if let Some(t) = pic {
-                        let crop = r.size() / t.1;
-                        let crop = crop / crop.max_elem();
-                        egui::Image::from_texture(t)
-                            .uv(Rect::from_center_size(pos2(0.5, 0.5), crop))
-                            .corner_radius(15. * k)
-                            .paint_at(ui, r);
+                    label(70., y - 22., &title, 18., Color::LIGHT_GRAY);
+                    if kind == Line::Playback {
+                        let mut x = 82.;
+                        for (j, w) in [96., 80., 90., 90., 96., 158., 148., 114., 108.]
+                            .into_iter()
+                            .enumerate()
+                        {
+                            let r = rect(x, y, w, 46.);
+                            let active = match j {
+                                0..=4 => j == plan.speed,
+                                5 | 6 => plan.shuffle == (j == 6),
+                                _ => plan.instant == (j == 8),
+                            };
+                            chip(
+                                art,
+                                r,
+                                PLAYBACK[j],
+                                [
+                                    84,
+                                    usize::MAX,
+                                    usize::MAX,
+                                    usize::MAX,
+                                    usize::MAX,
+                                    85,
+                                    86,
+                                    87,
+                                    88,
+                                ][j],
+                                active,
+                                studio.row == row && j == col,
+                                false,
+                                interact(ui, r, row, j),
+                            );
+                            x += w + 12.;
+                        }
+                        continue;
                     }
-                    if themes {
-                        p.rect_filled(r, 15. * k, Color::from_black_alpha(103));
-                        dock_sample(art, &p, rect(x + 43., y + 24., 158., 49.), j, 4);
-                    }
-                    let active = n == j && studio.row == 2;
-                    p.rect_stroke(
-                        r.expand(if active { 3. * k } else { 0. }),
-                        15. * k,
-                        Stroke::new(
-                            if active { 3. * k } else { 1. },
-                            if active {
-                                Color::from_rgb(255, 43, 59)
-                            } else if j == kept {
-                                accent
+                    let c = studio.columns[row].min(count - 1);
+                    let first = studio.first_col[row]
+                        .clamp(c.saturating_sub(4), c)
+                        .min(count.saturating_sub(5));
+                    studio.first_col[row] = first;
+                    for (left, visible) in [(true, first > 0), (false, first + 5 < count)] {
+                        if !visible {
+                            continue;
+                        }
+                        let r = rect(if left { 26. } else { 1365. }, y, 50., 97.);
+                        if ui
+                            .interact(r, ui.id().with(("shelf-page", row, left)), Sense::click())
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .clicked()
+                        {
+                            let next = if left {
+                                first.saturating_sub(5)
                             } else {
-                                Color::from_white_alpha(42)
+                                (first + 5).min(count - 5)
+                            };
+                            studio.first_col[row] = next;
+                            studio.columns[row] = next;
+                            studio.row = row;
+                            studio.moving = false;
+                            ctx.request_repaint();
+                        }
+                        p.text(
+                            r.center(),
+                            Align2::CENTER_CENTER,
+                            if left { "‹" } else { "›" },
+                            chrome::bold(30. * k),
+                            Color::WHITE,
+                        );
+                    }
+                    for j in first..(first + 5).min(count) {
+                        let x = 82. + 258. * (j - first) as f32;
+                        let r = rect(x, y, 244., 97.);
+                        let active = studio.row == row && col == j;
+                        let idx = match kind {
+                            Line::Themes(f) => FAMILIES[f].1 + j,
+                            Line::Art => j + 2,
+                            Line::Order => plan.images[j],
+                            Line::Mode if j == 2 => plan.images.first().copied().unwrap_or(1),
+                            _ => j,
+                        };
+                        let chosen = match kind {
+                            Line::Themes(_) => idx == kept,
+                            Line::Mode => base.min(2) == j,
+                            Line::Art => base >= 2 && plan.images.contains(&idx),
+                            _ => false,
+                        };
+                        interact(ui, rect(x, y, 244., 164.), row, j);
+                        let pic = if themes || idx == 0 {
+                            art.thumbnail(ctx, desk::SCENE[if scope == ALL { 1 } else { scope }])
+                        } else if idx == 1 {
+                            None
+                        } else {
+                            art.thumbnail(ctx, art::SCENES[idx - 2].0)
+                        };
+                        let r = if active && !self.desk.person.still {
+                            r.expand2(r.size() * 0.035)
+                        } else {
+                            r
+                        };
+                        let radius = 16. * k;
+                        if active {
+                            p.add(
+                                egui::epaint::Shadow {
+                                    offset: [0, (8. * k) as i8],
+                                    blur: (16. * k) as u8,
+                                    spread: 0,
+                                    color: Color::from_black_alpha(127),
+                                }
+                                .as_shape(r, radius as u8),
+                            );
+                        }
+                        thumb(ui, r, pic, radius);
+                        if themes {
+                            p.rect_filled(r, radius, Color::from_black_alpha(64));
+                            dock_sample(
+                                art,
+                                &p,
+                                Rect::from_center_size(
+                                    r.center(),
+                                    vec2(156.48, 43.2)
+                                        * k
+                                        * if active && !self.desk.person.still {
+                                            1.07
+                                        } else {
+                                            1.
+                                        },
+                                ),
+                                idx,
+                                4,
+                                selected,
+                            );
+                        }
+                        // SwiftUI StudioGloss ends its highlight at 55% of the card.
+                        let gloss =
+                            Rect::from_min_max(r.min, pos2(r.right(), r.top() + r.height() * 0.55));
+                        chrome::tile_gradient(
+                            &p,
+                            gloss,
+                            radius as u8,
+                            Some((
+                                Color::from_white_alpha(if active { 44 } else { 20 }),
+                                Color::TRANSPARENT,
+                            )),
+                            (Color::TRANSPARENT, Color::TRANSPARENT),
+                        );
+                        let border = if active {
+                            ring
+                        } else {
+                            Color::WHITE.gamma_multiply(0.19)
+                        };
+                        p.rect_stroke(
+                            r,
+                            radius,
+                            Stroke::new(if active { 3. * k } else { 1. }, border),
+                            StrokeKind::Inside,
+                        );
+                        if chosen {
+                            let check = Rect::from_center_size(
+                                r.right_top() + vec2(-18., 18.) * k,
+                                Vec2::splat(21. * k),
+                            );
+                            if let Some((id, size)) = art.symbol(ctx, 74) {
+                                p.image(
+                                    id,
+                                    Rect::from_center_size(
+                                        check.center(),
+                                        size * (check.width() / size.max_elem()),
+                                    ),
+                                    Rect::from_min_size(pos2(0., 0.), Vec2::splat(1.)),
+                                    accent,
+                                );
+                            } else {
+                                p.text(
+                                    check.center(),
+                                    Align2::CENTER_CENTER,
+                                    "✓",
+                                    chrome::bold(16. * k),
+                                    accent,
+                                );
+                            }
+                        }
+                        let title = if kind == Line::Mode {
+                            MODES.get(j).copied().unwrap_or_default()
+                        } else {
+                            name(themes, idx)
+                        };
+                        label(x, y + 114., title, 17., Color::WHITE);
+                        let sub = match kind {
+                            Line::Mode => match j {
+                                0 => "Les images de l’écran".into(),
+                                1 => "La couleur seule".into(),
+                                _ if plan.images.is_empty() => "Aucune pour l’instant".into(),
+                                _ => format!(
+                                    "{} image{}",
+                                    plan.images.len(),
+                                    if plan.images.len() > 1 { "s" } else { "" }
+                                ),
                             },
-                        ),
-                        StrokeKind::Outside,
-                    );
-                    label(x, y + 114., name(themes, j), 17., Color::WHITE);
-                    let g = p.layout(
-                        description(themes, j).into(),
-                        FontId::proportional(14. * k),
-                        Color::LIGHT_GRAY,
-                        243. * k,
-                    );
-                    p.with_clip_rect(rect(x, y + 129., 244., 47.)).galley(
-                        point(x, y + 129.),
-                        g,
-                        Color::LIGHT_GRAY,
-                    );
+                            Line::Order => format!("{} / {}", j + 1, count),
+                            _ => description(themes, idx).into(),
+                        };
+                        let g = p.layout(
+                            sub,
+                            FontId::proportional(14.5 * k),
+                            Color::WHITE.gamma_multiply(0.66),
+                            243. * k,
+                        );
+                        p.with_clip_rect(rect(x, y + 129., 244., 47.)).galley(
+                            point(x, y + 129.),
+                            g,
+                            Color::LIGHT_GRAY,
+                        );
+                    }
                 }
-                label(
-                    74.,
-                    855.,
-                    &format!(
-                        "↑ ↓   Parcourir les collections      {} / {}",
-                        start / 10 + 1,
-                        max.div_ceil(10)
+                let mut x = point(1369., 853.).x;
+                for (key, t) in [
+                    ("Échap", if studio.moving { "poser" } else { "terminé" }),
+                    ("Espace", "plein écran"),
+                    ("← →", "déplacer"),
+                    (
+                        "Entrée",
+                        if studio.moving {
+                            "poser l’image"
+                        } else {
+                            "choisir"
+                        },
                     ),
-                    15.,
-                    Color::LIGHT_GRAY,
-                );
-                p.text(
-                    point(1369., 855.),
-                    Align2::RIGHT_CENTER,
-                    "Entrée   choisir        Espace   plein écran        Échap   terminé",
-                    chrome::bold(16. * k),
-                    Color::WHITE,
-                );
+                ] {
+                    if key == "← →" && !studio.moving {
+                        continue;
+                    }
+                    x = draw_hint(&p, pos2(x, point(0., 853.).y), k, key, t);
+                }
             });
-        if keep {
-            home.keep(scope, themes, studio.cursor[tab]);
-            self.desk.changed = true;
-            self.cycle = Default::default();
+        if let Some((row, c)) = hovered {
+            // The Mac pointer previews cards. Tabs wait for a click or Return.
+            studio.focus(row, c);
+            if clicked {
+                changed |= studio.activate(home);
+            }
+            ctx.request_repaint();
         }
-        if let Some(slides) = edit(ctx, &mut studio.edit) {
-            let first = slides.images[0];
-            home.keep(scope, false, first);
-            home.shows.insert(scope, slides);
-            studio.cursor[0] = first;
-            self.desk.changed = true;
+        if changed {
             self.cycle = Default::default();
-        }
-        if self.desk.changed {
-            self.save_library()
+            self.desk.changed = true;
+            self.save_library();
         }
     }
 }
@@ -951,13 +1390,63 @@ impl Dock {
 mod tests {
     use super::*;
     #[test]
+    fn hovering_tabs_waits_for_confirmation_but_arrows_switch_immediately() {
+        let mut h = Home::default();
+        let mut s = Studio::default();
+        s.begin(&h, true);
+        s.focus(0, 0);
+        assert!(s.themes);
+        assert!(!s.activate(&mut h));
+        assert!(!s.themes);
+        s.focus(1, 3);
+        assert_eq!(s.scope, ALL);
+        s.activate(&mut h);
+        assert_eq!(s.scope, 2);
+        s.navigate(&mut h, 0, -1);
+        s.navigate(&mut h, -1, 0);
+        assert_eq!(s.scope, 1);
+    }
+    #[test]
+    fn second_row_stays_under_pointer_until_release() {
+        let ctx = Context::default();
+        let mut d = Dock::default();
+        d.desk.transient = true;
+        d.studio.begin(&d.desk.home, true);
+        let frame = |d: &mut Dock, events| {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(1440., 900.))),
+                events,
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| d.studio_page(ctx));
+        };
+        let pos = pos2(400., 710.);
+        let button = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        frame(&mut d, vec![egui::Event::PointerMoved(pos2(200., 500.))]);
+        frame(&mut d, vec![egui::Event::PointerMoved(pos)]);
+        assert_eq!(d.studio.row, 3);
+        frame(&mut d, vec![button(true)]);
+        assert_eq!(d.studio.first_row, 2);
+        assert_eq!(d.desk.home.theme, 0);
+        frame(&mut d, vec![button(false)]);
+        assert_eq!(d.desk.home.theme, 6);
+    }
+    #[test]
     fn trial_does_not_save_and_reset_preserves_other_tab() {
         let mut h = Home::default();
         let mut s = Studio::default();
         s.begin(&h, true);
-        s.navigate(&h, 0, 1);
-        s.navigate(&h, 1, 1);
-        assert_eq!(s.cursor, [0, 11]);
+        for _ in 0..3 {
+            s.navigate(&mut h, 0, 1);
+        }
+        s.navigate(&mut h, 1, 0);
+        assert_eq!(s.rows(&h)[s.row], (Line::Themes(3), 5));
+        assert_eq!(FAMILIES[3].1 + s.columns[s.row], 11);
         assert_eq!(h.theme, 0);
         h.keep(0, true, 11);
         h.keep(1, false, 13);
@@ -966,6 +1455,67 @@ mod tests {
         h.inherit(ALL, true);
         assert!(h.themes.is_empty());
         assert_eq!(h.scene_id(1), 13);
+    }
+    #[test]
+    fn family_boundaries_keep_the_column_and_done_returns_to_last_line() {
+        let mut h = Home::default();
+        let mut s = Studio::default();
+        s.begin(&h, true);
+        s.select(&h, 2, 4);
+        for expected in [3, 2, 5, 5] {
+            s.navigate(&mut h, 0, 1);
+            assert_eq!(s.rows(&h)[s.row].1, expected);
+            assert_eq!(s.columns[s.row], 4);
+        }
+        s.navigate(&mut h, 0, 1);
+        assert_eq!((s.row, s.columns[0]), (0, 3));
+        s.navigate(&mut h, 0, -1);
+        assert_eq!(s.row, 6);
+        assert!(s.activate(&mut h));
+        assert_eq!(h.theme, 19);
+        assert_eq!(s.rows(&h)[1].1, 8);
+        s.switch_scope(&h, 1);
+        s.select(&h, 2, 1);
+        assert!(s.activate(&mut h));
+        assert_eq!(s.rows(&h)[1].1, 10);
+        s.select(&h, 1, 8);
+        assert!(s.activate(&mut h));
+        assert_eq!(h.selected_theme(1), 19);
+        assert_eq!(s.rows(&h)[1].1, 8);
+    }
+    #[test]
+    fn choosing_reordering_and_restoring_a_slideshow() {
+        let mut h = Home::default();
+        let mut s = Studio::default();
+        s.begin(&h, false);
+        for col in [4, 2, 7] {
+            s.select(&h, 3, col);
+            assert!(s.activate(&mut h));
+        }
+        assert_eq!(s.rows(&h)[4], (Line::Order, 3));
+        s.select(&h, 4, 0);
+        s.activate(&mut h);
+        assert!(s.navigate(&mut h, 1, 0));
+        assert_eq!(h.plan(ALL).images, [4, 6, 9]);
+        assert_eq!(h.scene, 4);
+        for j in [3, 6, 8] {
+            s.select(&h, 5, j);
+            assert!(s.activate(&mut h));
+        }
+        let plan = h.plan(ALL);
+        assert!(plan.shuffle && plan.instant);
+        assert_eq!(plan.speed, 3);
+        s.select(&h, 2, 1);
+        s.activate(&mut h);
+        assert_eq!(s.rows(&h).len(), 4);
+        s.select(&h, 2, 2);
+        s.activate(&mut h);
+        assert_eq!(h.plan(ALL), plan);
+        s.switch_scope(&h, 4);
+        s.select(&h, 3, 7);
+        s.activate(&mut h);
+        assert_eq!(h.plan(4).images, [4, 6]);
+        assert_eq!(h.plan(ALL), plan);
     }
     #[test]
     fn slideshow_deduplicates_and_visits_each_picture() {

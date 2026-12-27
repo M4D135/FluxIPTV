@@ -219,6 +219,9 @@ impl Dock {
             .map(|e| format!("{e} Accès suspendu pour préserver les données."))
             .unwrap_or_default();
         let (profiles, mut home) = loaded.unwrap_or_default();
+        if home.device_language {
+            home.english = settings::device_english();
+        }
         if home.order.iter().copied().collect::<BTreeSet<_>>() != (1..=6).collect()
             || home.order.len() != 6
         {
@@ -1029,13 +1032,19 @@ impl Dock {
                 .fixed_size(egui::vec2(w * 0.36, h - 125. * u))
                 .frame(egui::Frame::NONE);
             let p = ctx.layer_painter(egui::LayerId::background());
-            chrome::gradient(
-                &p,
-                region,
-                Color::from_black_alpha(207),
-                Color::from_black_alpha(6),
-                true,
-            );
+            // A fiche opened from home or favourites uses the selected film's own artwork.
+            if !self.desk.person.contrast && !self.desk.home.hide_artwork {
+                let key = item
+                    .id
+                    .strip_prefix("demo-movie-")
+                    .and_then(|v| v.parse::<usize>().ok())
+                    .map(|n| format!("demo-landscape-{}", n % 3));
+                if let Some(texture) = self.desk.art.get(ctx, key.as_deref().unwrap_or(&item.logo))
+                {
+                    art::paint(&p, region, texture, true);
+                }
+            }
+            chrome::detail_shade(&p, region);
             let release = self
                 .metadata
                 .as_ref()
@@ -1079,11 +1088,26 @@ impl Dock {
                     title: self.desk.person.caption(item),
                     summary,
                     release,
-                    image: self.desk.art.get(ctx, &item.logo),
+                    image: if self.desk.home.hide_artwork {
+                        None
+                    } else {
+                        self.desk.art.get(ctx, &item.logo)
+                    },
                 },
                 region,
             );
-            p.text(egui::pos2(w*0.5,h-48.*u),egui::Align2::CENTER_CENTER,"Directions · choisir     Valider · ouvrir     Lecture · regarder     Retour · fermer",egui::FontId::proportional(20.*u),Color::LIGHT_GRAY);
+            let hint = if self.desk.home.english {
+                "Arrows to choose  ·  Select to open  ·  Play to watch  ·  Back to close"
+            } else {
+                "Directions : choisir  ·  Valider : ouvrir  ·  Lecture : regarder  ·  Retour : fermer"
+            };
+            p.text(
+                egui::pos2(w * 0.5, h - 48. * u),
+                egui::Align2::CENTER_CENTER,
+                hint,
+                egui::FontId::proportional(22. * u),
+                Color::WHITE.gamma_multiply(0.7),
+            );
         } else {
             frame = frame
                 .default_width(w.min(590.))
@@ -1096,7 +1120,7 @@ impl Dock {
                 if chrome::detail_key(ui, &mut self.desk.art, 7, "Retour", Color::WHITE, true) {
                     open = false
                 }
-                ui.add_space(6. * u);
+                ui.add_space(11. * u);
                 if let Some(tex) = self.desk.art.symbol(
                     ctx,
                     match item.kind {
@@ -1105,7 +1129,7 @@ impl Dock {
                         _ => 3,
                     },
                 ) {
-                    let r = ui.allocate_space(Vec2::splat(21. * u)).1;
+                    let r = ui.allocate_space(Vec2::splat(23. * u)).1;
                     ui.painter().image(
                         tex.0,
                         r,
@@ -1120,45 +1144,83 @@ impl Dock {
                         _ => "SÉRIES",
                     })
                     .font(chrome::bold(19. * u))
-                    .extra_letter_spacing(1.4),
+                    .extra_letter_spacing(1.3)
+                    .color(Color::WHITE.gamma_multiply(0.88)),
                 );
             });
-            ui.label(RichText::new(self.desk.person.caption(item)).font(chrome::bold(31. * u)));
+            let title = self.desk.person.caption(item).to_owned();
+            let title = title.as_str();
+            // The film column shares its height with the crew and cast strip.
+            // At that width the Swift layout compresses its title to the 60% floor.
+            let has_cast = item.id == "demo-movie-0"
+                || self.metadata.as_ref().is_some_and(|m| !m.cast.is_empty());
+            let nominal = if has_cast { 31.8 } else { 53. };
+            let name =
+                ui.painter()
+                    .layout_no_wrap(title.into(), chrome::bold(nominal * u), Color::WHITE);
+            let title_size = (nominal * u * ui.available_width() / name.size().x.max(1.))
+                .clamp(31.8 * u, nominal * u);
+            ui.add(
+                egui::Label::new(
+                    RichText::new(title)
+                        .font(chrome::bold(title_size))
+                        .extra_letter_spacing(-0.45),
+                )
+                .truncate(),
+            );
             if let Some(n) = item
                 .id
                 .strip_prefix("demo-movie-")
                 .and_then(|v| v.parse::<usize>().ok())
             {
                 ui.horizontal_wrapped(|ui| {
-                    for (idx, part) in [
-                        if n % 4 == 1 { "1994" } else { "2011" },
-                        "1 h 48",
-                        "Aventure",
-                        "Drame",
-                    ]
-                    .into_iter()
-                    .enumerate()
-                    {
-                        egui::Frame::NONE
-                            .inner_margin(egui::Margin::symmetric(10, 6))
-                            .corner_radius(17.)
-                            .fill(Color::from_white_alpha(5))
-                            .show(ui, |ui| {
-                                ui.horizontal(|ui| {
-                                    if let Some(t) = (idx < 2)
-                                        .then(|| self.desk.art.symbol(ctx, 41 + idx))
-                                        .flatten()
-                                    {
-                                        let r = ui.allocate_space(Vec2::splat(18. * u)).1;
-                                        art::paint(ui.painter(), r, t, false);
-                                    }
-                                    ui.label(RichText::new(part).font(chrome::bold(21. * u)));
-                                });
-                            });
+                    ui.spacing_mut().item_spacing.x = 11. * u;
+                    for (s, symbol) in [
+                        (if n % 4 == 1 { "1994" } else { "2011" }, Some(41)),
+                        ("1 h 48", Some(42)),
+                        ("Aventure", None),
+                        ("Drame", None),
+                    ] {
+                        chrome::fact_chip(ui, &mut self.desk.art, s, symbol, u);
                     }
                 });
-            } else {
-                ui.label(&item.group);
+            } else if let Some(info) = self.metadata.as_ref() {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing.x = 11. * u;
+                    chrome::fact_chip(
+                        ui,
+                        &mut self.desk.art,
+                        &chrome::release_label(&info.release_date, self.desk.home.english),
+                        Some(41),
+                        u,
+                    );
+                    chrome::fact_chip(
+                        ui,
+                        &mut self.desk.art,
+                        &chrome::title_duration(&info.duration),
+                        Some(42),
+                        u,
+                    );
+                    if let Some(note) = info.rating.filter(|n| *n > 0.) {
+                        let mut rating = format!("{note:.1}");
+                        if !self.desk.home.english {
+                            rating = rating.replace('.', ",")
+                        }
+                        chrome::fact_chip(ui, &mut self.desk.art, &rating, Some(5), u);
+                    }
+                    chrome::fact_chip(
+                        ui,
+                        &mut self.desk.art,
+                        &chrome::names(&info.country, 2).join(", "),
+                        Some(16),
+                        u,
+                    );
+                    for genre in chrome::names(&info.genre, 5) {
+                        chrome::fact_chip(ui, &mut self.desk.art, genre, None, u)
+                    }
+                });
+            } else if !item.group.is_empty() {
+                chrome::fact_chip(ui, &mut self.desk.art, &item.group, None, u);
             }
             let urls = self
                 .metadata
@@ -1167,10 +1229,10 @@ impl Dock {
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 12. * u;
                 if !item.url.is_empty()
-                    && !self.desk.full_description
                     && (chrome::detail_key(ui, &mut self.desk.art, 11, "Lire", Color::WHITE, true)
                         || ctx.input(|i| i.key_pressed(Key::Space) || i.key_pressed(Key::Enter))
                             && !ctx.wants_keyboard_input()
+                            && !self.desk.full_description
                             && self.desk.manage.is_none()
                             && self.resume.is_none())
                 {
@@ -1209,7 +1271,10 @@ impl Dock {
                         .and_then(|m| m.trailer.as_ref())
                         .is_none_or(|url| url.starts_with("https://www.youtube.com/watch?v="))
                 {
-                    if item.id.starts_with("demo-movie-") || self.desk.person.child {
+                    if item.id.starts_with("demo-movie-")
+                        || self.desk.person.child
+                        || self.desk.home.no_trailer_search
+                    {
                         chrome::detail_key(
                             ui,
                             &mut self.desk.art,
@@ -1220,8 +1285,8 @@ impl Dock {
                         );
                         ui.label(
                             RichText::new(self.desk.t("Pas de bande-annonce"))
-                                .size(20. * u)
-                                .color(Color::from_white_alpha(127)),
+                                .font(chrome::bold(21. * u))
+                                .color(Color::WHITE.gamma_multiply(0.43)),
                         );
                     } else if self.trailer.lookup.is_some() {
                         ui.spinner();
@@ -1315,6 +1380,28 @@ impl Dock {
                     }
                 }
             }
+            if fullscreen {
+                if let Some(b) = self.lib.history.get(&item.id).filter(|b| {
+                    b.length > 0
+                        && (self.lib.resume(&item.id) > 0 || b.at >= b.length - b.length / 50)
+                }) {
+                    let fraction = (b.at as f32 / b.length as f32).min(1.);
+                    ui.horizontal(|ui| {
+                        ui.add(
+                            egui::ProgressBar::new(fraction)
+                                .desired_width(295. * u)
+                                .desired_height(10. * u)
+                                .fill(Color::from_rgb(255, 195, 124)),
+                        );
+                        let state = if self.lib.resume(&item.id) > 0 {
+                            format!("{} · {:.0} %", self.desk.t("À reprendre"), fraction * 100.)
+                        } else {
+                            format!("✓ {}", self.desk.t("Vu"))
+                        };
+                        ui.label(RichText::new(state).size(19. * u).color(Color::LIGHT_GRAY));
+                    });
+                }
+            }
             ui.separator();
             if item.kind == Kind::Series {
                 if ui
@@ -1350,84 +1437,179 @@ impl Dock {
                 .map(|m| &m.description)
                 .filter(|s| !s.is_empty())
                 .unwrap_or(&item.description);
-            if !desc.is_empty() && !self.desk.person.spoiler {
+            let demo = item.id == "demo-movie-0";
+            let info = self.metadata.as_ref();
+            let director = if demo {
+                "Alexandre Laurent"
+            } else {
+                info.map_or("", |m| m.director.as_str())
+            };
+            let cast = if demo {
+                vec!["Camille Morel", "Gabriel Martin", "Louise Perrin"]
+            } else {
+                info.map_or_else(Vec::new, |m| chrome::names(&m.cast, 120))
+            };
+            if !self.desk.person.spoiler && (fullscreen || !desc.is_empty()) {
+                ui.add_space(-6. * u);
+                ui.spacing_mut().item_spacing.y = 5. * u;
                 ui.label(
                     RichText::new("SYNOPSIS")
-                        .font(chrome::bold(18. * u))
-                        .extra_letter_spacing(1.2),
+                        .font(chrome::bold(19. * u))
+                        .extra_letter_spacing(1.3)
+                        .color(Color::WHITE.gamma_multiply(0.82)),
                 );
-                ui.label(RichText::new(desc).size(25.5 * u));
+                let synopsis = if desc.is_empty() {
+                    self.desk.t("Aucune description fournie pour ce titre.")
+                } else {
+                    desc
+                };
+                let mut job = egui::text::LayoutJob::simple(
+                    synopsis.into(),
+                    egui::FontId::proportional(25. * u),
+                    Color::WHITE.gamma_multiply(0.94),
+                    ui.available_width(),
+                );
+                job.sections[0].format.line_height = Some(33. * u);
+                let limit = if cast.is_empty() {
+                    h - 150. * u
+                } else {
+                    h * 0.67
+                };
+                job.wrap.max_rows =
+                    (((limit - ui.cursor().min.y) / (33. * u)).floor() as usize).max(3);
+                if ui
+                    .add(egui::Label::new(job).sense(egui::Sense::click()))
+                    .clicked()
+                {
+                    self.desk.full_description = true;
+                }
             }
-            if item.id == "demo-movie-0" {
-                ui.add_space((h * 0.69 - ui.cursor().min.y).max(10.));
-                ui.label(RichText::new("Réalisation    Alexandre Laurent").size(19. * u));
-                ui.label(RichText::new("Production    Marion Dumas").size(19. * u));
-                ui.label(RichText::new("DISTRIBUTION").extra_letter_spacing(1.));
-                ui.horizontal_top(|ui| {
-                    for (name, role) in [
-                        ("Camille Morel", "La projectionniste"),
-                        ("Gabriel Martin", "Le musicien"),
-                        ("Louise Perrin", "L’ancienne comédienne"),
-                    ] {
-                        ui.vertical(|ui| {
-                            ui.set_width(150. * u);
-                            let r = ui.allocate_space(Vec2::splat(108. * u)).1;
-                            ui.painter().circle_filled(
-                                r.center(),
-                                54. * u,
-                                Color::from_white_alpha(5),
-                            );
-                            let initials = name
-                                .split_whitespace()
-                                .filter_map(|s| s.chars().next())
-                                .collect::<String>();
-                            if let Some((id, _)) = (name == "Camille Morel")
-                                .then(|| self.desk.art.get(ctx, "demo-film-11"))
-                                .flatten()
-                            {
-                                ui.painter().add(
-                                    egui::epaint::RectShape::filled(
-                                        r,
-                                        r.width() / 2.,
-                                        Color::WHITE,
-                                    )
-                                    .with_texture(
-                                        id,
-                                        egui::Rect::from_min_max(
-                                            egui::pos2(0., 0.12),
-                                            egui::pos2(1., 0.88),
-                                        ),
-                                    ),
-                                );
-                            } else {
-                                ui.painter().text(
-                                    r.center(),
-                                    egui::Align2::CENTER_CENTER,
-                                    initials,
-                                    chrome::bold(30. * u),
-                                    Color::WHITE,
-                                );
-                            }
-                            ui.label(RichText::new(name).font(chrome::bold(19. * u)));
-                            ui.label(RichText::new(role).size(18. * u));
-                        });
-                    }
-                });
+            if let Some(info) =
+                info.filter(|m| !m.original_title.is_empty() && m.original_title != title)
+            {
+                ui.label(format!(
+                    "{} · {}",
+                    self.desk.t("Titre original"),
+                    info.original_title
+                ));
             }
-            if let Some(m) = &self.metadata {
-                for (label, v) in [
-                    ("Titre original", &m.original_title),
-                    ("Genre", &m.genre),
-                    ("Sortie", &m.release_date),
-                    ("Réalisation", &m.director),
-                    ("Distribution", &m.cast),
+            if !director.is_empty() || !cast.is_empty() {
+                ui.add_space(
+                    (h * if cast.is_empty() { 0.84 } else { 0.685 } - ui.cursor().min.y).max(10.),
+                );
+                ui.spacing_mut().item_spacing.y = 6. * u;
+                for (kind, name) in [
+                    ("Réalisation", director),
+                    ("Production", if demo { "Marion Dumas" } else { "" }),
                 ] {
-                    if !v.is_empty() {
-                        ui.label(format!("{label} · {v}"));
+                    if name.is_empty() {
+                        continue;
+                    }
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(
+                            RichText::new(self.desk.t(kind))
+                                .size(20. * u)
+                                .color(Color::LIGHT_GRAY),
+                        );
+                        ui.label(RichText::new(name).size(20. * u));
+                    });
+                }
+            }
+            if !cast.is_empty() {
+                ui.add_space(7. * u);
+                ui.label(
+                    RichText::new(self.desk.t("DISTRIBUTION"))
+                        .font(chrome::bold(19. * u))
+                        .extra_letter_spacing(1.3)
+                        .color(Color::WHITE.gamma_multiply(0.85)),
+                );
+                let capacity = ((w / u - 200.) / 166.).floor().max(1.) as usize;
+                let pages = cast.len().div_ceil(capacity);
+                let id = ui.id().with(("cast", i, self.year));
+                let mut page = ctx
+                    .data(|m| m.get_temp::<usize>(id))
+                    .unwrap_or(0)
+                    .min(pages - 1);
+                // Keep cast columns outside the left text column on wide sheets.
+                let area =
+                    egui::Rect::from_min_size(ui.cursor().min, egui::vec2(w - 68. * u, 213. * u));
+                let p = ui.painter().with_clip_rect(region);
+                for (index, name) in cast.iter().skip(page * capacity).take(capacity).enumerate() {
+                    let role = if demo {
+                        ["La projectionniste", "Le musicien", "L’ancienne comédienne"][index]
+                    } else {
+                        ""
+                    };
+                    let role_lines = p
+                        .layout(
+                            role.into(),
+                            egui::FontId::proportional(19. * u),
+                            Color::LIGHT_GRAY,
+                            145. * u,
+                        )
+                        .rows
+                        .len();
+                    let origin = area.min
+                        + egui::vec2(index as f32 * 166., if role_lines == 1 { 10. } else { 0. })
+                            * u;
+                    let r = egui::Rect::from_min_size(origin, Vec2::splat(108. * u));
+                    p.circle_filled(r.center(), 54. * u, Color::WHITE.gamma_multiply(0.13));
+                    if let Some((id, _)) = (demo && index == 0)
+                        .then(|| self.desk.art.get(ctx, "demo-film-11"))
+                        .flatten()
+                    {
+                        p.add(
+                            egui::epaint::RectShape::filled(r, r.width() / 2., Color::WHITE)
+                                .with_texture(
+                                    id,
+                                    egui::Rect::from_min_max(
+                                        egui::pos2(0., 0.1667),
+                                        egui::pos2(1., 0.8333),
+                                    ),
+                                ),
+                        );
+                    } else {
+                        let initials = name
+                            .split_whitespace()
+                            .filter_map(|s| s.chars().next())
+                            .take(2)
+                            .collect::<String>();
+                        p.text(
+                            r.center(),
+                            egui::Align2::CENTER_CENTER,
+                            initials,
+                            chrome::bold(29. * u),
+                            Color::LIGHT_GRAY,
+                        );
+                    }
+                    let mut top = r.left_bottom() + egui::vec2(0., 6. * u);
+                    for (line, font, c) in [
+                        (*name, chrome::bold(19. * u), Color::WHITE),
+                        (role, egui::FontId::proportional(19. * u), Color::LIGHT_GRAY),
+                    ] {
+                        let mut job = egui::text::LayoutJob::simple(line.into(), font, c, 145. * u);
+                        job.wrap.max_rows = 2;
+                        let g = p.layout_job(job);
+                        let dy = g.size().y + 4. * u;
+                        p.galley(top, g, c);
+                        top.y += dy;
                     }
                 }
-                if let Some(note) = m.rating {
-                    ui.colored_label(MINT, format!("Note · {note:.1}"));
+                ui.add_space(area.height());
+                if pages > 1 {
+                    ui.horizontal(|ui| {
+                        if ui.add_enabled(page > 0, egui::Button::new("‹")).clicked() {
+                            page -= 1;
+                        }
+                        ui.label(format!("{} / {}", page + 1, pages));
+                        if ui
+                            .add_enabled(page + 1 < pages, egui::Button::new("›"))
+                            .clicked()
+                        {
+                            page += 1;
+                        }
+                    });
+                    ctx.data_mut(|m| m.insert_temp(id, page));
                 }
             }
             for (n, url) in urls.iter().enumerate().skip(1) {
@@ -1489,23 +1671,17 @@ impl Dock {
                 .map(|m| m.description.as_str())
                 .filter(|s| !s.is_empty())
                 .unwrap_or(&item.description);
-            let mut close = false;
-            let response = egui::Modal::new(egui::Id::new("description")).show(ctx, |ui| {
-                ui.set_width((920. * u).min(w * 0.84));
-                if ui.button(self.desk.t("Retour à la fiche")).clicked() {
-                    close = true;
-                }
-                ui.heading(self.desk.person.caption(item));
-                egui::ScrollArea::vertical()
-                    .max_height(h * 0.7)
-                    .show(ui, |ui| {
-                        ui.label(
-                            RichText::new(if desc.is_empty() { &item.group } else { desc })
-                                .size(27. * u),
-                        );
-                    });
-            });
-            if close || response.should_close() {
+            if chrome::description_screen(
+                ctx,
+                &mut self.desk.art,
+                self.desk.person.caption(item),
+                if desc.is_empty() {
+                    "Aucune description fournie pour ce titre."
+                } else {
+                    desc
+                },
+                self.desk.home.english,
+            ) {
                 self.desk.full_description = false;
             }
             return;
@@ -1615,13 +1791,19 @@ impl Dock {
                 if escape {
                     self.desk.channel_bar = false;
                 } else {
-                    switch =
-                        player_ui::channels(ctx, &mut self.desk, &self.catalog, step, !in_list);
+                    switch = player_ui::channels(
+                        ctx,
+                        &mut self.desk,
+                        &self.catalog,
+                        &self.lib,
+                        step,
+                        !in_list,
+                    );
                     step = 0;
                 }
             }
         }
-        if ctx.input(|i| i.key_pressed(Key::M)) && !ctx.wants_keyboard_input() {
+        if ctx.input(|i| i.key_pressed(Key::M)) && !ctx.wants_keyboard_input() && !in_list {
             if let Some(volume) = self.desk.muted.take() {
                 self.lib.volume = volume;
             } else {
@@ -1634,16 +1816,17 @@ impl Dock {
         let mut close = (escape && !in_list && !options) || ended || expired;
         let mut pause = !ctx.wants_keyboard_input()
             && ctx.input(|i| {
-                i.key_pressed(Key::Space) || i.key_pressed(Key::Enter) && !in_list && !options
+                (i.key_pressed(Key::Space) || i.key_pressed(Key::Enter)) && !in_list && !options
             });
-        let mut full = !ctx.wants_keyboard_input() && ctx.input(|i| i.key_pressed(Key::F));
+        let mut full =
+            !in_list && !ctx.wants_keyboard_input() && ctx.input(|i| i.key_pressed(Key::F));
         if !options && ctx.input(|i| i.key_pressed(Key::ArrowLeft)) {
             s.jump(s.position.saturating_sub(15000))
         }
         if !options && ctx.input(|i| i.key_pressed(Key::ArrowRight)) {
             s.jump(s.position + 15000)
         }
-        if ctx.input(|i| i.key_pressed(Key::R)) {
+        if !in_list && !options && ctx.input(|i| i.key_pressed(Key::R)) {
             s.sync()
         }
         let visible = options
@@ -1654,114 +1837,118 @@ impl Dock {
             || s.show_stats
             || s.dragging.is_some()
             || ctx.memory(|m| m.any_popup_open());
-        let mut toggle_mini = !ctx.wants_keyboard_input() && ctx.input(|i| i.key_pressed(Key::P));
-        if self.desk.flyout == 33 && !self.desk.channel_bar {
-            let (quit, expand, small) = chrome::playback_overlay(
-                ctx,
-                &s.item.title,
-                &format!("{}  ·  {}", time(s.duration), s.item.group),
-                s.live().then_some(s.item.logo.as_str()),
-                self.mini.is_some(),
-                &mut self.desk.art,
+        let mut toggle_mini =
+            !in_list && !ctx.wants_keyboard_input() && ctx.input(|i| i.key_pressed(Key::P));
+        let mut next_episode = None;
+        if self.desk.flyout != 33 {
+            ctx.data_mut(|d| d.remove::<(usize, usize)>(egui::Id::new("tracks-focus")));
+        }
+        if visible && !self.desk.channel_bar {
+            let item_selected = self
+                .selected
+                .and_then(|i| self.catalog.items.get(i))
+                .is_some_and(|it| it.id == s.item.id);
+            let meta = player_ui::title_line(
+                s,
+                self.metadata.as_ref().filter(|_| item_selected),
+                self.desk.zap_cursor,
             );
-            close |= quit;
-            full |= expand;
-            toggle_mini |= small;
-            player_ui::tracks(ctx, s, &mut self.desk);
-        } else if visible && !self.desk.channel_bar {
-            let unit = chrome::unit(ctx.screen_rect().size());
-            let meta = if s.live() {
-                let line = self
-                    .guide
-                    .as_ref()
-                    .and_then(|g| g.current(&s.item, now() as i64))
-                    .map_or("", |p| &p.title);
-                let label = if s
-                    .window()
-                    .is_some_and(|(_, edge, _)| edge.saturating_sub(s.position) > 5000)
-                {
-                    "En différé"
-                } else {
-                    "En direct"
-                };
-                format!(
-                    "{label}  ·  {}  ·  {}   {}  {}",
-                    self.desk.zap_cursor + 1,
-                    s.item.group,
-                    line,
-                    chrono::Local::now().format("%H:%M")
-                )
-            } else {
-                format!("{}  ·  {}", time(s.duration), s.item.group)
-            };
             let (quit, expand, small) = chrome::playback_overlay(
                 ctx,
                 &s.item.title,
                 &meta,
                 s.live().then_some(s.item.logo.as_str()),
                 self.mini.is_some(),
-                &mut self.desk.art,
+                self.full,
+                &mut self.desk,
             );
-            toggle_mini |= small;
             close |= quit;
             full |= expand;
-            egui::Area::new(egui::Id::new("transport")).order(egui::Order::Foreground).anchor(egui::Align2::CENTER_BOTTOM,egui::vec2(0.,-58.*unit)).show(ctx,|ui|{
-            let unit=unit.min((ctx.screen_rect().width()-40.)/900.);
-            ui.set_width(((if s.live(){914.}else{771.})*unit).min(ctx.screen_rect().width()-40.));
-            ui.spacing_mut().item_spacing=egui::vec2(14.*unit,12.*unit);
-            if let Some((first,edge,joins))=s.window(){
-                let en=self.desk.home.english;
-                ui.horizontal(|ui|{
-                    if ui.button("−15 s").clicked(){s.tune(ctx,s.position.saturating_sub(15000),self.lib.volume);}
-                    let mut at=s.dragging.unwrap_or(s.position).clamp(first,edge);
-                    ui.spacing_mut().slider_width=(ui.available_width()-250.*unit).max(64.);
-                    let slider=ui.add(egui::Slider::new(&mut at,first..=edge).show_value(false));
-                    if slider.dragged(){s.dragging=Some(at)}
-                    if slider.drag_stopped()||slider.changed()&&!slider.dragged(){s.tune(ctx,at,self.lib.volume)}
-                    ui.monospace(format!("−{}",time(edge-at)));
-                    if ui.button("+15 s").clicked(){s.tune(ctx,s.position.saturating_add(15000),self.lib.volume);}
-                    if ui.button(if en{"● Live"}else{"● Direct"}).clicked(){s.tune(ctx,edge,self.lib.volume);}
-                });
+            toggle_mini |= small;
+            if self.desk.flyout == 33 {
+                player_ui::tracks(ctx, s, &mut self.desk);
+            } else if matches!(self.desk.flyout, 17 | 91) && s.live() {
+                let fallback = if item_selected {
+                    self.programmes.as_slice()
+                } else {
+                    &[]
+                };
+                switch = player_ui::programmes(
+                    ctx,
+                    &mut self.desk,
+                    &self.catalog,
+                    self.guide.as_ref(),
+                    fallback,
+                );
+            } else {
+                let unit = chrome::unit(ctx.screen_rect().size());
+                egui::Area::new(egui::Id::new("transport")).order(egui::Order::Foreground).movable(false).anchor(egui::Align2::CENTER_BOTTOM,egui::vec2(0.,-56.*unit)).show(ctx,|ui|{
+            let episode=self.playing_episode;
+            let en=self.desk.home.english;
+            let delayed=s.window();
+            let live=s.live();
+            let mut keys=vec![];
+            if live{
+                keys.extend([9,91,0,38]);
+                if delayed.is_some(){keys.push(31);}
+            }else{
+                if episode.is_some(){keys.push(38);}
+                keys.push(31);
+            }
+            keys.push(if s.paused{11}else{12});
+            if live {
+                if delayed.is_some(){keys.push(27);}
+                keys.push(37);
+            } else {
+                keys.push(32);
+                if episode.is_some(){keys.push(37);}
+            }
+            let fav=self.lib.favorites.contains(&s.item.id);
+            keys.extend([0,if fav {5}else{35},33,92,if self.desk.muted.is_some(){93}else{14}]);
+            let (width,button)=player_ui::transport_size(&keys,unit,ctx.screen_rect().width());
+            ui.set_width(width);
+            ui.spacing_mut().item_spacing=egui::vec2(0.,11.*unit);
+            player_ui::timeline(ui,s,self.lib.volume,unit,en);
+            if let Some((first,edge,joins))=delayed{
                 if s.show_stats {ui.label(format!("Réserve {} · {} raccords",time(edge-first),joins));}
             }
-            if s.duration>0 && !s.live() && s.player.seekable(){
-                ui.horizontal(|ui|{
-                    ui.monospace(time(s.dragging.unwrap_or(s.position)));
-                    let mut pos=s.dragging.unwrap_or(s.position);
-                    ui.spacing_mut().slider_width=(ui.available_width()-100.).max(60.);
-                    let slider=ui.add(egui::Slider::new(&mut pos,0..=s.duration).show_value(false));
-                    if slider.dragged(){s.dragging=Some(pos)}
-                    if slider.drag_stopped() || slider.changed() && !slider.dragged(){s.dragging=None;s.jump(pos)}
-                    ui.monospace(time(s.duration));
-                });
-            }
-            ui.horizontal(|ui|{
-                use chrome::action;
-                let k=64.*unit;let art=&mut self.desk.art;
-                ui.spacing_mut().item_spacing.x=31.*unit;
-                if s.live(){
-                    if action(art,ui,9,"Chaînes",k,false){self.desk.channel_bar=true}
-                    if action(art,ui,38,"Précédente",k,false){step = -1}
-                }else{ui.add_space(12.*unit);if action(art,ui,31,"Reculer de 15 secondes",k,false){s.jump(s.position.saturating_sub(15000))}}
-                pause|=action(art,ui,if s.paused{11}else{12},if s.paused{"Lecture"}else{"Pause"},k*1.22,false);
-                if s.live(){if action(art,ui,37,"Suivante",k,false){step=1}}
-                else if action(art,ui,32,"Avancer de 15 secondes",k,false){s.jump(s.position+15000)}
-                ui.separator();
-                let fav=self.lib.favorites.contains(&s.item.id);
-                if action(art,ui,if fav{5}else{35},"Favori",k,fav){self.lib.favorite(&s.item.id);self.desk.changed=true;}
-                for (id,label) in [(33,"Langues"),(6,"Réglages"),(14,"Volume")]{
-                    if action(art,ui,id,label,k,self.desk.flyout==id){self.desk.flyout=if self.desk.flyout==id{0}else{id};}
+            if let Some(action)=player_ui::transport(ui,&mut self.desk.art,&keys,button,en,live){
+                match action{
+                    9=>self.desk.channel_bar=true,
+                    38|37=>{
+                        let delta=if action==38{-1}else{1};
+                        if let Some(current)=episode{
+                            next_episode=current.checked_add_signed(delta).filter(|i|*i<self.episodes.len());
+                        }else{step=delta;}
+                    }
+                    31 if live=>s.tune(ctx,s.position.saturating_sub(15000),self.lib.volume),
+                    31=>s.jump(s.position.saturating_sub(15000)),
+                    32=>s.jump(s.position.saturating_add(15000)),
+                    27=>s.tune(ctx,u64::MAX,self.lib.volume),
+                    11|12=>pause=true,
+                    5|35=>{self.lib.favorite(&s.item.id);self.desk.changed=true;},
+                    14|93=>{
+                        if let Some(volume)=self.desk.muted.take(){self.lib.volume=volume;}
+                        else{self.desk.muted=Some(self.lib.volume);self.lib.volume=0;}
+                        s.player.sound(self.lib.volume,self.lib.delay_ms);
+                    }
+                    other=>{
+                        let id=if other==92{6}else{other};
+                        self.desk.flyout=if self.desk.flyout==id{0}else{id};
+                    }
                 }
-            });
+            }
             if s.error&&pill(ui,"Réessayer",true){retry=true}
             if self.desk.flyout!=0&&self.desk.flyout!=33{
                 let id=self.desk.flyout;
                 egui::Window::new(match id{33=>"Langues",14=>"Son",_=>"Réglages"}).id(egui::Id::new("player_options")).anchor(egui::Align2::CENTER_CENTER,[0.,-30.]).collapsible(false).vscroll(true).max_height(ctx.screen_rect().height()*0.5).show(ctx,|ui|{
-                    if id==14{
+                    if id==14 || id==6{
+                        ui.label(if en {"Volume"} else {"Volume sonore"});
                         ui.spacing_mut().slider_width=220.;
                         if ui.add(egui::Slider::new(&mut self.lib.volume,0..=100)).changed(){self.desk.muted=None;s.player.sound(self.lib.volume,self.lib.delay_ms);}
                     }
                     if id==6{
+                    if ui.button(if self.mini.is_some(){"Rétablir la fenêtre (P)"}else{"Mini-lecteur (P)"}).clicked(){toggle_mini=true;self.desk.flyout=0;}
                     ui.label("Décalage audio");
                     if ui.add(egui::Slider::new(&mut self.lib.delay_ms,-3000..=3000).step_by(50.).suffix(" ms")).changed(){
                         s.player.sound(self.lib.volume,self.lib.delay_ms);
@@ -1798,6 +1985,7 @@ impl Dock {
             if let Some(t)=self.timer{ui.label(format!("Arrêt dans {}",time(t.saturating_duration_since(Instant::now()).as_millis() as u64)));}
             ui.add_space(4.);
         });
+            }
         }
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
@@ -1830,6 +2018,11 @@ impl Dock {
                 .rem_euclid(self.desk.playing_group.len() as isize)
                 as usize;
             switch = Some(self.desk.playing_group[self.desk.zap_cursor])
+        }
+        if let Some(n) = next_episode {
+            self.close_video(ctx);
+            self.episode(ctx, n);
+            return;
         }
         if retry || switch.is_some() {
             let (item, at) = switch.map_or_else(
@@ -1914,9 +2107,12 @@ impl eframe::App for Dock {
         }
         if self.desk.home.remote
             && self.desk.unlock.is_none()
-            && self
-                .remote
-                .panel(ctx, self.session.is_some(), self.desk.home.english)
+            && self.remote.panel(
+                ctx,
+                self.session.is_some(),
+                self.desk.home.english,
+                self.desk.home.silver_remote,
+            )
         {
             self.desk.home.remote = false;
             self.save_library();

@@ -625,3 +625,285 @@ fn toggle(list: &mut Vec<String>, id: &str) {
         list.push(id.into())
     }
 }
+
+// CatalogSleeveArtwork / TitleFacts.printed: the provider's language prefix
+// and final year are separate from the title used for the printer's ink.
+pub(super) fn printed_name(name: &str) -> (&str, Option<&str>) {
+    let mut name = name.trim();
+    if let Some(prefix) = dock_core::title_label(name) {
+        let marker = Item {
+            group: prefix.to_owned(),
+            ..Default::default()
+        };
+        if dock_core::language(&marker) != "unclassified" {
+            let tail = name[prefix.len()..]
+                .trim_start()
+                .trim_start_matches(['-', '|', ':', '–', '—'])
+                .trim();
+            if !tail.is_empty() {
+                name = tail;
+            }
+        }
+    }
+    if let Some((title, year)) = name.strip_suffix(')').and_then(|s| s.rsplit_once('(')) {
+        if year.len() == 4
+            && year
+                .parse::<u16>()
+                .is_ok_and(|n| (1880..=2100).contains(&n))
+            && !title.trim().is_empty()
+        {
+            return (title.trim_end(), Some(year));
+        }
+    }
+    (name, None)
+}
+
+fn ink(title: &str) -> usize {
+    title
+        .to_lowercase()
+        .chars()
+        .fold(2_166_136_261_u32, |hash, c| {
+            (hash ^ c as u32).wrapping_mul(16_777_619)
+        }) as usize
+        % 8
+}
+pub(super) fn sleeve_print(
+    art: &mut art::Art,
+    p: &egui::Painter,
+    rect: Rect,
+    name: &str,
+    series: bool,
+) {
+    const INKS: [(Color, Color); 8] = [
+        (Color::from_rgb(41, 107, 120), Color::from_rgb(13, 41, 51)),
+        (Color::from_rgb(77, 69, 143), Color::from_rgb(26, 20, 61)),
+        (Color::from_rgb(133, 61, 102), Color::from_rgb(51, 18, 41)),
+        (Color::from_rgb(153, 84, 48), Color::from_rgb(59, 26, 15)),
+        (Color::from_rgb(97, 112, 56), Color::from_rgb(31, 41, 18)),
+        (Color::from_rgb(61, 92, 143), Color::from_rgb(18, 31, 61)),
+        (Color::from_rgb(140, 51, 56), Color::from_rgb(54, 15, 20)),
+        (Color::from_rgb(84, 92, 107), Color::from_rgb(26, 28, 36)),
+    ];
+    let (title, year) = printed_name(name);
+    let (a, b) = INKS[ink(title)];
+    let p = p.with_clip_rect(rect.intersect(p.clip_rect()));
+    let w = rect.width();
+    chrome::gradient(&p, rect, a, b, false);
+    if let Some((id, _)) = art.symbol(p.ctx(), if series { 3 } else { 2 }) {
+        p.image(
+            id,
+            Rect::from_center_size(
+                rect.center_top() + egui::vec2(0., w * 0.33),
+                egui::vec2(0.34, 0.27) * w,
+            ),
+            Rect::from_min_size(egui::Pos2::ZERO, Vec2::splat(1.)),
+            Color::WHITE.gamma_multiply(0.16),
+        );
+    }
+    let mut job = egui::text::LayoutJob::simple(
+        title.into(),
+        chrome::bold((w * 0.105).max(11.)),
+        Color::WHITE,
+        w * 0.82,
+    );
+    job.wrap.max_rows = 4;
+    let label = p.layout_job(job);
+    let foot = rect.left_bottom() + egui::vec2(w * 0.09, -w * 0.09);
+    let year = year.map(|s| {
+        p.layout_no_wrap(
+            s.into(),
+            FontId::proportional((w * 0.075).max(9.)),
+            Color::WHITE.gamma_multiply(0.74),
+        )
+    });
+    let name_pos = foot
+        - egui::vec2(
+            0.,
+            label.size().y + year.as_ref().map_or(0., |y| y.size().y + w * 0.025),
+        );
+    let shade = Rect::from_min_max(egui::pos2(rect.left(), name_pos.y - w * 0.20), rect.max);
+    chrome::gradient(
+        &p,
+        shade,
+        Color::TRANSPARENT,
+        Color::from_black_alpha(128),
+        false,
+    );
+    p.galley(name_pos, label, Color::WHITE);
+    if let Some(g) = year {
+        p.galley(foot - egui::vec2(0., g.size().y), g, Color::WHITE);
+    }
+}
+pub(super) fn count(n: usize) -> String {
+    let raw = n.to_string();
+    let mut result = String::new();
+    for (i, c) in raw.chars().enumerate() {
+        if i > 0 && (raw.len() - i).is_multiple_of(3) {
+            result.push(' ')
+        }
+        result.push(c);
+    }
+    result
+}
+
+pub(super) fn section(ui: &mut Ui, title: &str, tint: Color, u: f32) {
+    let (r, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 23. * u), Sense::hover());
+    let p = ui.painter_at(r);
+    let mut job =
+        egui::text::LayoutJob::simple_singleline(title.to_uppercase(), chrome::bold(16. * u), tint);
+    job.sections[0].format.extra_letter_spacing = 2. * u;
+    let g = p.layout_job(job);
+    let at = r.left_center() + egui::vec2(12. * u, 0.);
+    let start = at.x + g.size().x + 12. * u;
+    p.galley(at - egui::vec2(0., g.size().y / 2.), g, tint);
+    if start < r.max.x - 12. * u {
+        p.hline(
+            start..=r.max.x - 12. * u,
+            at.y,
+            Stroke::new(1., tint.gamma_multiply(0.27)),
+        );
+    }
+}
+
+pub(super) fn search(
+    ui: &mut Ui,
+    art: &mut art::Art,
+    query: &mut String,
+    hint: &str,
+    request: bool,
+    color: Color,
+    u: f32,
+) -> bool {
+    let w = ui.available_width();
+    let (r, _) = ui.allocate_exact_size(egui::vec2(w, 46. * u), Sense::hover());
+    let r = r.shrink2(egui::vec2(12. * u, 0.));
+    let icon = Rect::from_center_size(
+        r.left_center() + egui::vec2(10. * u, 0.),
+        Vec2::splat(20. * u),
+    );
+    let search = ui.interact(icon, ui.id().with("magnifier"), Sense::click());
+    if let Some(t) = art.symbol(ui.ctx(), 4) {
+        ui.painter().image(
+            t.0,
+            icon,
+            Rect::from_min_size(egui::Pos2::ZERO, Vec2::splat(1.)),
+            color,
+        );
+    }
+    let mut edit = r;
+    edit.min.x += 28. * u;
+    let mut changed = false;
+    if !query.is_empty() {
+        edit.max.x -= 28. * u;
+        let clear = Rect::from_center_size(
+            r.right_center() - egui::vec2(10. * u, 0.),
+            Vec2::splat(24. * u),
+        );
+        let c = ui.interact(clear, ui.id().with("clear"), Sense::click());
+        ui.painter().text(
+            clear.center(),
+            Align2::CENTER_CENTER,
+            "×",
+            chrome::bold(24. * u),
+            color,
+        );
+        if c.on_hover_text("Effacer").clicked() {
+            query.clear();
+            changed = true;
+        }
+    }
+    let field = ui.put(
+        edit,
+        egui::TextEdit::singleline(query)
+            .font(FontId::proportional(20. * u))
+            .hint_text(RichText::new(hint).color(color.gamma_multiply(0.85)))
+            .vertical_align(egui::Align::Center)
+            .frame(false),
+    );
+    if request || search.clicked() {
+        field.request_focus();
+    }
+    field.changed() || changed
+}
+
+#[cfg(test)]
+mod catalog_tests {
+    use super::*;
+    #[test]
+    fn catalog_switches_axis_without_losing_a_deep_selection() {
+        let ctx = Context::default();
+        let mut d = Dock::default();
+        d.catalog.items = (0..4_096)
+            .map(|id| Item {
+                id: id.to_string(),
+                title: format!("FR - Film {id} (1999)"),
+                kind: Kind::Movie,
+                ..Default::default()
+            })
+            .collect();
+        d.desk.index(&d.catalog);
+        d.desk.space = 2;
+        d.tab = 2;
+        d.desk.home.grid = true;
+        d.filter();
+        d.desk.cursor = 3011;
+        for across in [false, true] {
+            d.desk.home.horizontal = across;
+            d.desk.jump = true;
+            let out = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1440., 900.),
+                    )),
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| d.catalog_screen(ui));
+                },
+            );
+            assert!(out.shapes.len() < 2000);
+            assert_eq!(d.desk.cursor, 3011);
+            let span = d.desk.columns;
+            assert!(span > 1);
+            let key = if across {
+                Key::ArrowRight
+            } else {
+                Key::ArrowDown
+            };
+            let _ = ctx.run(
+                egui::RawInput {
+                    events: vec![egui::Event::Key {
+                        key,
+                        physical_key: None,
+                        pressed: true,
+                        repeat: false,
+                        modifiers: Default::default(),
+                    }],
+                    ..Default::default()
+                },
+                |ctx| d.shortcuts(ctx),
+            );
+            assert_eq!(d.desk.cursor, 3011 + span);
+            d.desk.cursor = 3011;
+        }
+    }
+
+    #[test]
+    fn printed_sleeves_keep_words_and_extract_year() {
+        for (src, n) in [
+            ("FR - La dernière séance 2 (2002)", 2),
+            ("FR - Au-delà des dunes 2 (2003)", 4),
+        ] {
+            let (title, year) = printed_name(src);
+            assert!(year.is_some() && !title.starts_with("FR"));
+            assert_eq!(ink(title), n);
+        }
+        assert_eq!(
+            printed_name("Une histoire (Partie 2)"),
+            ("Une histoire (Partie 2)", None)
+        );
+        assert_eq!(printed_name("Le film (1879)"), ("Le film (1879)", None));
+        assert_eq!(count(58093), "58 093");
+    }
+}

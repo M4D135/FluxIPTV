@@ -36,3 +36,22 @@ fn old_profiles_use_automatic_and_new_ones_persist() {
         serde_json::from_slice(&serde_json::to_vec(&home).unwrap()).unwrap();
     assert_eq!(restored.shade, Shade::Medium);
 }
+
+#[test]
+fn banner_ink_samples_the_visible_crop_and_changes_with_luminance() {
+    use egui::{pos2, vec2, Rect};
+    let wall = Rect::from_min_size(pos2(40., 50.), vec2(100., 100.));
+    let glyph = |x| Rect::from_center_size(pos2(x, 100.), vec2(6., 10.));
+    // The wide image loses 50 pixels at each end in this square window.
+    let mut image = ColorImage::new([200, 100], Color::BLACK);
+    for pixels in image.pixels.chunks_exact_mut(200) {
+        pixels[50..100].fill(Color::WHITE);
+    }
+    assert!(dark_letter(&image, wall, glyph(50.)));
+    assert!(!dark_letter(&image, wall, glyph(130.)));
+    for (grey, dark) in [(117, false), (118, true)] {
+        let flat = ColorImage::new([1, 1], Color::from_gray(grey));
+        assert_eq!(dark_letter(&flat, wall, glyph(80.)), dark);
+        assert!(!dark_letter(&flat, Rect::NOTHING, glyph(80.)));
+    }
+}
