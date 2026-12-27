@@ -56,6 +56,27 @@ jobs:
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
           "APP=test/Dock-IPTV-Windows-x64.exe" >> $env:GITHUB_ENV
+      - name: Contrôler le moteur Windows et ses points d’entrée requis
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:ProgramFiles 'VideoLAN\VLC'
+          $dll = Join-Path $dir 'libvlc.dll'
+          Get-Item $dll, (Join-Path $dir 'libvlccore.dll') | Format-Table Name, Length, VersionInfo
+          $native = [System.Runtime.InteropServices.NativeLibrary]
+          $core = $native::Load((Join-Path $dir 'libvlccore.dll'))
+          $lib = $native::Load($dll)
+          $api = (Get-Content 'desktop/src/vlc.rs' -Raw).Split('api! {')[1].Split('}')[0]
+          $symbols = [regex]::Matches($api,'(?m)^    (\w+)\(')
+          if ($symbols.Count -lt 25) { throw 'Liste des fonctions VLC incomplète' }
+          foreach ($sym in $symbols) {
+            $name = 'libvlc_' + $sym.Groups[1].Value
+            $pointer = [IntPtr]::Zero
+            if (!$native::TryGetExport($lib, $name, [ref]$pointer)) { throw "API absente : $name" }
+          }
+          Write-Host "$($symbols.Count) fonctions VLC présentes"
+          $native::Free($lib)
+          $native::Free($core)
       - name: Lecture de la mire locale, reprise et aperçu
         run: '"$APP" --verify-playback'
       - name: Choix des pistes et réouverture de la série
