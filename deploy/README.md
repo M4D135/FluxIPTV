@@ -1,6 +1,6 @@
 # Distribution de Dock IPTV Rust
 
-Le site de téléchargement diffuse uniquement les applications Rust. La 0.2.12 (15), révision de distribution 2, regroupe les sept paquets pour les six plateformes. La révision corrige la recherche des bibliothèques de VLC sous Windows et ajoute les dépendances X11 au DEB. La version Debian est `0.2.12-2`.
+Le site de téléchargement diffuse uniquement les applications Rust. La 0.2.12 (15), révision de distribution 2, regroupe les sept paquets pour les six plateformes. La révision corrige la recherche des bibliothèques de VLC sous Windows et ajoute les dépendances X11 au DEB. L’archive Windows corrigée porte le suffixe `-vlc.zip`. La version Debian est `0.2.12-2`.
 
 ## Publier une révision
 

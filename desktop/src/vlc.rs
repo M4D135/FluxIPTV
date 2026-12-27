@@ -28,7 +28,9 @@ macro_rules! api {
         impl Api {
             unsafe fn resolve(lib:Library)->Option<Self> {
                 let version = lib.get::<unsafe extern "C" fn()->*const c_char>(b"libvlc_get_version").ok()?();
-                if !CStr::from_ptr(version).to_bytes().starts_with(b"3."){return None}
+                if version.is_null() || !CStr::from_ptr(version).to_bytes().starts_with(b"3.") {
+                    return None;
+                }
                 Some(Self { $($f:*lib.get(concat!("libvlc_",stringify!($f)).as_bytes()).ok()?,)+ _library:lib })
             }
         }
@@ -74,11 +76,33 @@ unsafe fn open_library(p: &std::path::Path) -> Option<Library> {
     use libloading::os::windows::{
         Library as WinLibrary, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32,
     };
-    if !p.is_absolute() {
+    let report = std::env::args_os()
+        .nth(1)
+        .is_some_and(|s| s.to_string_lossy().starts_with("--verify-"));
+    if !p.is_absolute() || !p.is_file() {
+        if report {
+            eprintln!("VLC · bibliothèque absente de cet emplacement");
+        }
         return None;
     }
     let flags = LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32;
-    WinLibrary::load_with_flags(p, flags).ok().map(Into::into)
+    let load = |name| {
+        WinLibrary::load_with_flags(p.with_file_name(name), flags)
+            .inspect_err(|e| {
+                if report {
+                    eprintln!("VLC · {name} · {e:?}")
+                }
+            })
+            .ok()
+    };
+    // Load the core from the selected VLC installation first. libvlc keeps
+    // its import alive after the temporary handle is released.
+    let _core = load("libvlccore.dll")?;
+    let lib = load("libvlc.dll")?;
+    if report {
+        eprintln!("VLC · moteur chargé");
+    }
+    Some(lib.into())
 }
 
 #[cfg(not(windows))]
@@ -108,8 +132,16 @@ impl Api {
             .map(PathBuf::from),
         );
         #[cfg(windows)]
-        if let Some(p) = std::env::var_os("ProgramFiles") {
-            paths.push(PathBuf::from(p).join("VideoLAN/VLC/libvlc.dll"));
+        for key in ["ProgramFiles", "ProgramW6432"] {
+            if let Some(dir) = std::env::var_os(key) {
+                let dll = PathBuf::from(dir)
+                    .join("VideoLAN")
+                    .join("VLC")
+                    .join("libvlc.dll");
+                if !paths.contains(&dll) {
+                    paths.push(dll);
+                }
+            }
         }
         #[cfg(target_os = "linux")]
         paths.push(PathBuf::from("libvlc.so.5"));
