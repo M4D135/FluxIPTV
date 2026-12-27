@@ -214,6 +214,91 @@ fn vlc_waits_for_an_attached_video_surface_of_usable_size() {
 }
 
 #[test]
+fn vlc_clock_holds_overshoot_then_adopts_snap() {
+    let mut c = VlcClock::default();
+    assert_eq!(c.observe(Some(1743), 50, 198, 1000, true), Some(1743));
+    assert_eq!(c.observe(Some(2707), 50, 198, 1150, true), Some(1743));
+    assert!(c.held());
+    assert_eq!(c.observe(Some(2000), 66, 210, 1217, true), Some(2000));
+    assert!(!c.held());
+}
+
+#[test]
+fn vlc_clock_holds_backward_snap_while_counters_advance() {
+    let mut c = VlcClock::default();
+    assert_eq!(c.observe(Some(1343), 34, 138, 1000, true), Some(1343));
+    assert_eq!(c.observe(Some(1000), 41, 151, 1081, true), Some(1343));
+    assert_eq!(c.observe(Some(1209), 41, 151, 1200, true), Some(1343));
+    assert_eq!(c.observe(Some(2000), 56, 187, 1300, true), Some(2000));
+}
+
+#[test]
+fn vlc_clock_expires_persistent_backward_correction() {
+    let mut c = VlcClock::default();
+    assert_eq!(c.observe(Some(2000), 10, 10, 0, true), Some(2000));
+    assert_eq!(c.observe(Some(1000), 20, 20, 100, true), Some(2000));
+    assert_eq!(c.observe(Some(1000), 20, 20, 400, true), Some(2000));
+    assert_eq!(c.observe(Some(1000), 20, 20, 1100, true), Some(1000));
+}
+
+#[test]
+fn vlc_clock_honours_discontinuity_and_pause_freeze() {
+    let mut c = VlcClock::default();
+    assert_eq!(c.observe(Some(5000), 10, 10, 0, true), Some(5000));
+    assert_eq!(c.observe(Some(5100), 10, 10, 100, false), Some(5000));
+    c.reset();
+    assert_eq!(c.observe(Some(1000), 10, 10, 200, true), Some(1000));
+}
+
+#[test]
+fn vlc_clock_adopts_forward_with_progress_but_rejects_small_reversals() {
+    let mut c = VlcClock::default();
+    assert_eq!(c.observe(Some(1140), 30, 83, 0, true), Some(1140));
+    assert_eq!(c.observe(Some(1822), 86, 144, 100, true), Some(1822));
+    assert_eq!(c.observe(Some(2000), 86, 144, 200, true), Some(2000));
+    assert_eq!(c.observe(Some(1950), 86, 144, 300, true), Some(2000));
+    assert_eq!(c.observe(None, 86, 144, 400, true), Some(2000));
+}
+
+#[test]
+fn vlc_clock_guard_and_auto_resync_are_narrow() {
+    assert!(vlc_clock_guard(true, true, false, false));
+    for args in [
+        (false, true, false, false),
+        (true, false, false, false),
+        (true, true, true, false),
+        (true, true, false, true),
+    ] {
+        assert!(!vlc_clock_guard(args.0, args.1, args.2, args.3));
+    }
+    assert!(!auto_resync_allowed(1999, false));
+    assert!(!auto_resync_allowed(3000, true));
+    assert!(auto_resync_allowed(2000, false));
+}
+#[test]
+fn vlc_clock_accepts_a_sparse_update_even_when_stats_are_batched() {
+    let mut c = VlcClock::default();
+    assert_eq!(c.observe(Some(1000), 20, 45, 50, true), Some(1000));
+    assert_eq!(c.observe(Some(1000), 20, 45, 750, true), Some(1000));
+    assert_eq!(c.observe(Some(2000), 20, 45, 1050, true), Some(2000));
+    assert!(!c.held());
+}
+
+#[test]
+fn vlc_clock_resets_on_changed_counters_and_explicit_rewind() {
+    let mut c = VlcClock::default();
+    assert_eq!(c.observe(None, 0, 0, 0, true), None);
+    assert_eq!(c.observe(Some(4500), 50, 90, 100, true), Some(4500));
+    assert_eq!(c.observe(Some(4000), 55, 96, 600, true), Some(4500));
+    assert!(c.held());
+    assert_eq!(c.observe(Some(200), 1, 1, 1100, true), Some(200));
+    assert!(!c.held());
+    c.reset();
+    assert_eq!(c.position(), None);
+    assert_eq!(c.observe(Some(0), 1, 1, 1101, false), Some(0));
+}
+
+#[test]
 fn invalid_vlc_startup_clock_cannot_wrap_to_a_scene_in_the_film() {
     for invalid in [-1, i64::MIN, 4_643_000_109_586_448, i64::MAX] {
         assert_eq!(vlc_millis(invalid, 0), None);

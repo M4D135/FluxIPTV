@@ -129,6 +129,7 @@ pub struct Player {
     resume_retried: bool,
     resume_paused: bool,
     requested_seek: SeekIntent,
+    vlc_clock: dock_tv::quality::VlcClock,
     resume_mask: Obj,
     seek_clock: u64,
     seek_frames: u64,
@@ -440,6 +441,7 @@ impl Player {
             resume_retried: false,
             resume_paused,
             requested_seek: Default::default(),
+            vlc_clock: Default::default(),
             resume_mask,
             seek_clock: 0,
             seek_frames: 0,
@@ -475,6 +477,7 @@ impl Player {
     }
 
     fn interrupted(&mut self, now: u64) {
+        self.vlc_clock.reset();
         if let Some(g) = self.filter_guard.as_mut() {
             g.interrupt();
         }
@@ -585,6 +588,9 @@ impl Player {
         }
         if self.vlc {
             let state = send!(self.decoder,"state";isize);
+            if self.paused != (state == 3) {
+                self.vlc_clock.reset();
+            }
             self.paused = state == 3;
             if (state == 6 || state == 4 || !self.ready && now >= u64::from(self.timeout) * 1000)
                 && self.transport.is_some()
@@ -625,7 +631,16 @@ impl Player {
             let clock = vlc_time(o!(self.decoder, "time"), if self.live { 0 } else { total });
             // Keep checking readiness and timeouts, but never seek from an invalid clock.
             let ms = clock.unwrap_or((self.position * 1000.) as u64);
-            self.position = ms as f64 / 1000.;
+            let guarded = self.resume == 0.
+                && dock_tv::quality::vlc_clock_guard(self.hd, self.vlc, self.live, self.software);
+            let display_ms = if guarded {
+                self.vlc_clock
+                    .observe(clock, stats.shown, stats.audio, now, state == 2)
+                    .unwrap_or(ms)
+            } else {
+                ms
+            };
+            self.position = display_ms as f64 / 1000.;
             self.length = total as f64 / 1000.;
             if !self.ready && stats.shown > 0 && send!(self.decoder,"hasVideoOut";bool) {
                 self.ready = true;
@@ -682,6 +697,8 @@ impl Player {
                 }
             }
             if self.hd && self.ready && self.resume == 0. && clock.is_some() {
+                let allow_resync =
+                    !guarded || dock_tv::quality::auto_resync_allowed(ms, self.vlc_clock.held());
                 let sample = Sample {
                     clock: now,
                     position: ms,
@@ -694,6 +711,7 @@ impl Player {
                     live: self.live,
                 };
                 if playing
+                    && allow_resync
                     && !self.live
                     && sample.seekable
                     && ms + 5000 < total
@@ -716,7 +734,9 @@ impl Player {
                     self.pictures.interrupt();
                 }
                 match self.watch.read(sample) {
-                    Action::Resync if self.corrections < 2 && now >= self.next_native_seek => {
+                    Action::Resync
+                        if allow_resync && self.corrections < 2 && now >= self.next_native_seek =>
+                    {
                         self.sync();
                         self.next_native_seek = now + 60_000;
                     }
@@ -733,7 +753,11 @@ impl Player {
                 let pos = if self.live {
                     "Direct".into()
                 } else {
-                    format!("{} / {}", duration(ms / 1000), duration(total / 1000))
+                    format!(
+                        "{} / {}",
+                        duration(display_ms / 1000),
+                        duration(total / 1000)
+                    )
                 };
                 let pause = if state == 3 { "Pause · " } else { "" };
                 let text = format!("{pause}{pos}     ← → {} s     OK · Commandes     ↑ Audio {}     ↓ Sous-titres {}     Menu · Retour", self.skip,self.tracks[0],self.tracks[1]);
@@ -938,7 +962,9 @@ impl Player {
         if self.resume > 0. {
             return self.resume;
         }
-        let clock = if self.vlc {
+        let clock = if let Some(ms) = self.vlc_clock.position() {
+            ms as f64 / 1000.
+        } else if self.vlc {
             vlc_time(
                 o!(self.decoder, "time"),
                 if self.live {
@@ -1297,10 +1323,10 @@ fn configure(
     }
     let pending = dock_tv::quality::defer_vlc_start(hd, live, settings.hardware);
     if !live {
-        // Keep the seek clock precise from the outset. The A8 polls it
-        // directly, so it can leave delegate notifications at VLC's cadence.
+        // VLCKit reads both intervals when playback starts. Keep the
+        // interpolated position close to the latest decoder update.
         v!(decoder,"setMinimalTimePeriod:",i64=>85_000);
-        if !pending {
+        if !pending || resume == 0. {
             v!(decoder,"setTimeChangeUpdateInterval:",f64=>0.10);
         }
     }

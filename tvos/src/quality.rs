@@ -310,6 +310,81 @@ impl Decoder {
     }
 }
 
+/// VLCKit can replace an interpolated timestamp with an older time point.
+/// Only the position used by the UI and bookmarks is debounced. Decoder
+/// health checks keep using the original clock and cumulative counters.
+#[derive(Default)]
+pub struct VlcClock {
+    last_good: Option<u64>,
+    last_changed_at: u64,
+    last_good_shown: u64,
+    last_good_audio: u64,
+    held_since: Option<u64>,
+}
+
+impl VlcClock {
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    pub fn held(&self) -> bool {
+        self.held_since.is_some()
+    }
+
+    pub fn position(&self) -> Option<u64> {
+        self.last_good
+    }
+
+    /// Reject a transient backward correction or an unsupported forward
+    /// spike. Use elapsed time since the last distinct position so a
+    /// sparse update is not mistaken for a jump. Accept persistent
+    /// corrections after one second, even without an explicit seek.
+    pub fn observe(
+        &mut self,
+        raw: Option<u64>,
+        shown: u64,
+        audio: u64,
+        now_ms: u64,
+        playing: bool,
+    ) -> Option<u64> {
+        let Some(raw) = raw else {
+            return self.last_good;
+        };
+        if let Some(last) = self.last_good {
+            if !playing {
+                return Some(last);
+            }
+            let stalled = shown == self.last_good_shown && audio == self.last_good_audio;
+            let reset = shown < self.last_good_shown || audio < self.last_good_audio;
+            let elapsed = now_ms.saturating_sub(self.last_changed_at);
+            let spike = stalled && raw.saturating_sub(last) > elapsed.saturating_add(300);
+            if !reset && (raw < last || spike) {
+                let since = *self.held_since.get_or_insert(now_ms);
+                if now_ms.saturating_sub(since) < 1000 {
+                    return Some(last);
+                }
+            }
+        }
+        if self.last_good != Some(raw) {
+            self.last_changed_at = now_ms;
+        }
+        self.last_good = Some(raw);
+        self.last_good_shown = shown;
+        self.last_good_audio = audio;
+        self.held_since = None;
+        Some(raw)
+    }
+}
+
+pub fn vlc_clock_guard(hd: bool, vlc: bool, live: bool, software: bool) -> bool {
+    hd && vlc && !live && !software
+}
+
+/// Avoid flushing a new or temporarily unstable video output.
+pub fn auto_resync_allowed(media_ms: u64, held: bool) -> bool {
+    !held && media_ms >= 2000
+}
+
 /// A second remote press can arrive while a demuxer still reports the old
 /// scene. Fold it into the last requested seek, not the last half-second poll.
 #[derive(Default)]
