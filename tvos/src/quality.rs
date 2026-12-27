@@ -254,6 +254,12 @@ pub fn defer_vlc_start(hd: bool, live: bool, hardware: bool) -> bool {
     hd && !live && hardware
 }
 
+/// Prime AVAudioSession only for a cold, hardware-decoded HD VOD start.
+/// 4K, software, live and resume keep their existing audio path.
+pub fn prime_audio_at_decoder_start(hd: bool, live: bool, hardware: bool, resume: f64) -> bool {
+    defer_vlc_start(hd, live, hardware) && resume == 0.0
+}
+
 /// Avoid contending with cold tvOS launch on the A8. Measure from app setup,
 /// not from Play, so browsing and subsequent selections incur no extra delay.
 pub fn vlc_surface_ready(

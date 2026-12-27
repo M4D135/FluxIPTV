@@ -149,6 +149,7 @@ pub struct Player {
     pub filter_suspended: bool,
     decode_guard: Option<FilterGuard>,
     pending_surface: Option<Obj>,
+    primed_audio: bool,
     pub software: bool,
 }
 
@@ -241,6 +242,7 @@ impl Player {
         let mut output = NIL;
         let mut overlay = NIL;
         let mut pending_surface = None;
+        let mut primed_audio = false;
         let decoder = if vlc {
             let video = o!(modal, "view");
             let frame = send!(video,"bounds";Rect);
@@ -257,6 +259,12 @@ impl Player {
                     // The modal owns this view until the player is dropped.
                     v!(host,"setAutoresizingMask:",usize=>2 | 16);
                     pending_surface = Some(host);
+                    primed_audio = dock_tv::quality::prime_audio_at_decoder_start(
+                        hd,
+                        live,
+                        settings.hardware,
+                        resume,
+                    ) && prime_audio_at_start();
                 }
                 vlc_decoder(host, url, settings, hd, live, resume, &mut transport)
             };
@@ -460,6 +468,7 @@ impl Player {
             filter_suspended: false,
             software: vlc && !settings.hardware,
             pending_surface,
+            primed_audio,
             decode_guard: (vlc && settings.hardware && !live && settings.reconnect_vod)
                 .then(FilterGuard::default),
         })
@@ -1017,6 +1026,12 @@ impl Drop for Player {
     fn drop(&mut self) {
         if self.vlc {
             self.transport = None;
+            // Before the first play VLC has no audio output to release.
+            // After play, leave the shared session to VLC.
+            if self.pending_surface.is_some() && self.primed_audio {
+                let session = o!(class("AVAudioSession"), "sharedInstance");
+                send!(session,"setActive:withOptions:error:",bool=>false,usize=>1,Obj=>NIL;bool);
+            }
             retire(std::mem::replace(&mut self.decoder, NIL));
         } else {
             v!(self.decoder, "pause");
@@ -1030,6 +1045,8 @@ impl Drop for Player {
 
 #[link(name = "AVFoundation", kind = "framework")]
 extern "C" {
+    static AVAudioSessionCategoryPlayback: Obj;
+    static AVAudioSessionModeMoviePlayback: Obj;
     static AVMediaCharacteristicAudible: Obj;
     static AVMediaCharacteristicLegible: Obj;
 }
@@ -1195,6 +1212,32 @@ impl Player {
         self.refresh_track(0);
         self.refresh_track(1);
     }
+}
+
+fn prime_audio_at_start() -> bool {
+    // Let VLC do its normal setup if tvOS refuses the session.
+    let session = o!(class("AVAudioSession"), "sharedInstance");
+    if session.is_null() {
+        return false;
+    }
+    if !send!(
+        session,
+        "setCategory:mode:options:error:",
+        Obj => AVAudioSessionCategoryPlayback,
+        Obj => AVAudioSessionModeMoviePlayback,
+        usize => 0,
+        Obj => NIL;
+        bool
+    ) {
+        return false;
+    }
+    send!(
+        session,
+        "setActive:error:",
+        bool => true,
+        Obj => NIL;
+        bool
+    )
 }
 
 fn vlc_decoder(

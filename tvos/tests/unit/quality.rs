@@ -186,6 +186,17 @@ fn only_hd_hardware_vod_defers_the_first_play() {
 }
 
 #[test]
+fn prime_audio_only_for_cold_hardware_hd_vod() {
+    assert!(prime_audio_at_decoder_start(true, false, true, 0.));
+    assert!(!prime_audio_at_decoder_start(false, false, true, 0.)); // 4K
+    assert!(!prime_audio_at_decoder_start(true, true, true, 0.)); // live
+    assert!(!prime_audio_at_decoder_start(true, false, false, 0.)); // software
+    assert!(!prime_audio_at_decoder_start(true, false, true, 5.)); // resume
+    assert!(!prime_audio_at_decoder_start(true, false, true, 0.001));
+    assert!(!prime_audio_at_decoder_start(true, false, true, f64::NAN));
+}
+
+#[test]
 fn vlc_waits_for_an_attached_video_surface_of_usable_size() {
     use std::time::Duration;
     let age = Duration::from_millis(1200);

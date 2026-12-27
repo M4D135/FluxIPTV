@@ -1,8 +1,14 @@
 # Dock IPTV Rust pour tvOS
 
-Version de travail 0.2.14, build 17, pour tvOS 17 ou supérieur.
+Version de travail 0.2.15, build 18, pour tvOS 17 ou supérieur.
 
 Le code applicatif et l’outil d’assemblage sont en Rust. UIKit, SceneKit, AVKit, AVFoundation, Security et le décodeur tiers VLCKit sont appelés avec leur ABI native arm64. La version d’essai utilise son propre identifiant `com.m4d135.FluxIPTV.RustTV`. Elle ne lit pas le trousseau de la version historique.
+
+## Changements de la 0.2.15
+
+**Ouverture des films et séries sur Apple TV HD.** Pour une lecture depuis le début avec VLC et le décodage matériel, Dock IPTV prépare la session audio de tvOS en mode cinéma avant de créer le lecteur. Si tvOS refuse cette préparation, VLC effectue son initialisation habituelle. Si la vidéo est fermée avant le premier démarrage, l’application libère la session qu’elle a activée.
+
+Le lecteur conserve l’horloge audio de VLC, le contrôle de la surface vidéo et les réglages de synchronisation. Les reprises, le direct, les aperçus, le décodage logiciel et l’Apple TV 4K conservent leur chemin de lecture précédent.
 
 ## Changements de la 0.2.14
 
