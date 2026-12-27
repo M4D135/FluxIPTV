@@ -1,0 +1,50 @@
+flux.estrasse.fr {
+    route {
+        import security_headers
+        header >Referrer-Policy "no-referrer"
+        root * /home/ddd/apps/fluxiptv-web/current
+
+        @androidTV path /tv /tv/
+        redir @androidTV /telechargements/rust-0.2.12-r2/Dock-IPTV-Rust-Android-TV.apk 302
+        @androidNear path_regexp (?i)^/(tv[\s.,;:!_-]+|tv\.apk|apk|android|androidtv|android-tv|box)/?$
+        redir @androidNear /tv 302
+        @home path /applications.html /lg /lg/ /lg.html /iphone /iphone/
+        redir @home / 302
+
+        # No signed update is offered for any of the retired applications.
+        @retired path /mises-a-jour/* /mac-appcast.xml /windows-update.json
+        respond @retired 410
+        @oldPackages {
+            path /telechargements/*
+            not path /telechargements/rust-0.2.12-r2/* /telechargements/decodeur-android-0c32e70-84177b2/*
+        }
+        respond @oldPackages 410
+        @manifest path /version.json /android-version.json
+        header @manifest {
+            Access-Control-Allow-Origin "*"
+            >Cache-Control "private, no-store"
+        }
+        @downloads path /telechargements/*
+        header @downloads Content-Disposition attachment
+        header @downloads >Cache-Control "private, no-store"
+    }
+    @apk path /telechargements/rust-0.2.12-r2/Dock-IPTV-Rust-Android-TV.apk
+    header @apk {
+        >Content-Type application/vnd.android.package-archive
+        >Content-Disposition "attachment; filename=\"Dock-IPTV-Rust-Android-TV.apk\""
+    }
+    encode zstd gzip
+    header {
+        Cache-Control "no-cache"
+        Content-Security-Policy "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+    }
+    file_server
+    handle_errors 404 {
+        import security_headers
+        header -Content-Disposition
+        root * /home/ddd/apps/fluxiptv-web/current
+        rewrite * /introuvable.html
+        header Cache-Control "no-store"
+        file_server
+    }
+}

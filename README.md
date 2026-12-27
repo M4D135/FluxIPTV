@@ -130,7 +130,7 @@ rustc --edition 2021 desktop/package.rs -o build/package-mac
 build/package-mac build/Dock-IPTV-Rust.zip
 ```
 
-Windows x64 cherche libVLC 3 dans le répertoire de l’application ou dans Program Files/VideoLAN/VLC. Linux x64 cherche libvlc.so.5 sur le système ou dans ../lib. Installer les modules VLC correspondants. Les exécutables compilés sur un autre système nécessitent des essais sur le système cible. Le DEB amd64 utilise le dossier séparé `/opt/dock-iptv-rust` et déclare les dépendances vidéo et de coffre. Les ZIP ne contiennent pas le décodeur.
+Windows x64 cherche libVLC 3 dans le répertoire de l’application ou dans Program Files/VideoLAN/VLC. Linux x64 cherche libvlc.so.5 sur le système ou dans ../lib. Pour une installation minimale, le DEB installe aussi les bibliothèques du clavier X11, dont libxkbcommon-x11-0. Avec l’archive portable, prévoir ces bibliothèques et les pilotes OpenGL. Installer les modules VLC correspondants. Les exécutables compilés sur un autre système nécessitent des essais sur le système cible. Le DEB amd64 utilise le dossier séparé `/opt/dock-iptv-rust` et déclare les dépendances vidéo et de coffre. Les ZIP ne contiennent pas le décodeur.
 
 Pour assembler les ZIP et le DEB sur Mac, placer les exécutables x64 liés sous les noms `Dock-IPTV-Windows-x64.exe` et `Dock-IPTV-Linux-x64` dans le même dossier de sortie. Utiliser les outils système tar et zip.
 

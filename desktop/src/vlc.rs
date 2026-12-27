@@ -66,6 +66,26 @@ api! {
     audio_set_volume(Ptr,i32)->i32;
     audio_set_delay(Ptr,i64)->i32;
 }
+// libvlc.dll imports libvlccore.dll from the same directory. With a plain
+// LoadLibrary call Windows can find VLC but fail to locate its dependencies.
+// Scope the search to this load, without changing PATH or the working directory.
+#[cfg(windows)]
+unsafe fn open_library(p: &std::path::Path) -> Option<Library> {
+    use libloading::os::windows::{
+        Library as WinLibrary, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32,
+    };
+    if !p.is_absolute() {
+        return None;
+    }
+    let flags = LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32;
+    WinLibrary::load_with_flags(p, flags).ok().map(Into::into)
+}
+
+#[cfg(not(windows))]
+unsafe fn open_library(p: &std::path::Path) -> Option<Library> {
+    Library::new(p).ok()
+}
+
 impl Api {
     fn open() -> Result<Self, String> {
         let mut paths: Vec<PathBuf> = Vec::new();
@@ -95,7 +115,7 @@ impl Api {
         paths.push(PathBuf::from("libvlc.so.5"));
         paths
             .into_iter()
-            .find_map(|p| unsafe { Self::resolve(Library::new(p).ok()?) })
+            .find_map(|p| unsafe { Self::resolve(open_library(&p)?) })
             .ok_or_else(|| {
                 "Lecteur indisponible. Installez VLC 3 et relancez Dock IPTV.".to_string()
             })

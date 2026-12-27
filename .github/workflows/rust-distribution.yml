@@ -27,7 +27,7 @@ jobs:
         shell: bash
     env:
       PACKAGE: ${{ matrix.package }}
-      RELEASE: https://flux.estrasse.fr/telechargements/rust-0.2.12
+      RELEASE: https://flux.estrasse.fr/telechargements/rust-0.2.12-r2
     steps:
       - uses: actions/checkout@v4
         with:
