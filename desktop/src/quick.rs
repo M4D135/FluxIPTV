@@ -15,14 +15,57 @@ enum Destination {
     Page,
 }
 #[derive(Clone, Debug)]
+struct Cover {
+    logo: String,
+    icon: usize,
+    item: usize,
+}
+impl Cover {
+    fn paint(&self, art: &mut art::Art, p: &egui::Painter, tile: Rect, radius: f32) {
+        let live = self.icon == 1;
+        let tint = chrome::color(self.icon);
+        let rim = (Color::WHITE.gamma_multiply(0.42), tint.gamma_multiply(0.26));
+        let image = art.get(p.ctx(), &self.logo);
+        if live || image.is_none() {
+            p.rect_filled(tile, radius, Color::from_rgb(12, 14, 18));
+            chrome::tile_gradient(
+                p,
+                tile,
+                radius as u8,
+                Some((tint.gamma_multiply(0.46), tint.gamma_multiply(0.16))),
+                rim,
+            );
+        }
+        let Some((id, size)) = image else {
+            if let Some(icon) = art.symbol(p.ctx(), self.icon) {
+                art::paint(p, tile.shrink(tile.width() * 0.18), icon, false);
+            }
+            return;
+        };
+        if live {
+            let fit = size * (tile.width() * 0.74 / size.max_elem());
+            p.image(
+                id,
+                Rect::from_center_size(tile.center(), fit),
+                Rect::from_min_size(egui::Pos2::ZERO, Vec2::splat(1.)),
+                Color::WHITE,
+            );
+        } else {
+            let ratio = tile.size() / size;
+            let uv = Rect::from_center_size(egui::pos2(0.5, 0.5), ratio / ratio.max_elem());
+            p.add(egui::epaint::RectShape::filled(tile, radius, Color::WHITE).with_texture(id, uv));
+            chrome::tile_gradient(p, tile, radius as u8, None, rim);
+        }
+    }
+}
+#[derive(Clone, Debug)]
 pub struct Entry {
     dest: Destination,
     title: String,
-    logo: String,
+    covers: Vec<Cover>,
     badge: String,
     progress: f32,
     symbol: Option<usize>,
-    live: bool,
     pinned: Option<usize>,
 }
 impl Entry {
@@ -30,23 +73,25 @@ impl Entry {
         Self {
             dest,
             title: title.into(),
-            logo: String::new(),
+            covers: Vec::new(),
             badge: String::new(),
             progress: 0.,
             symbol: None,
-            live: false,
             pinned: None,
         }
     }
     pub fn paint(&self, art: &mut art::Art, p: &egui::Painter, r: Rect, hover: bool, theme: usize) {
-        let round = r.width() * 0.26;
+        let side = r.width();
+        let round = side * 0.28125;
         let folder = matches!(self.dest, Destination::Folder(_) | Destination::More);
-        let shade = if folder {
-            Color::from_rgb(118, 84, 21)
+        let tint = chrome::color(if folder {
+            5
         } else {
-            Color::from_rgb(28, 66, 79)
-        };
-        p.rect_filled(r, round, shade);
+            self.covers.first().map_or(2, |c| c.icon)
+        });
+        if folder {
+            chrome::tile(p, r, round as u8, tint, false, 0);
+        }
         if let Some(idx) = self.symbol {
             if let Some(tex) = art.symbol(p.ctx(), 43 + idx) {
                 art::paint(p, r.shrink(round * 0.68), tex, false);
@@ -60,70 +105,73 @@ impl Entry {
                     Color::WHITE,
                 );
             }
-        } else if folder && (10..=14).contains(&theme) {
-            retro::paint(p, r, theme, 7, hover)
-        } else if let Some((id, size)) = art.get(p.ctx(), &self.logo) {
-            let r = if folder {
-                let side = r.size() * 0.48;
-                for layer in [2., 1.] {
-                    let back = Rect::from_center_size(
-                        r.center() + vec2(layer * 0.12 - 0.09, 0.07 - layer * 0.12) * r.width(),
-                        side,
-                    );
-                    p.rect_filled(back, round * 0.45, Color::from_white_alpha(71));
+        } else if self.covers.is_empty() {
+            if let Some(icon) = art.symbol(p.ctx(), if folder { 39 } else { 26 }) {
+                art::paint(p, r.shrink(round * 0.68), icon, false);
+            }
+        } else if folder {
+            if (10..=14).contains(&theme) {
+                retro::paint(p, r, theme, 7, hover);
+            }
+            // FluxDockCell.folder draws the first three permitted titles back to front.
+            let center = (self.covers.len() - 1) as f32 * 0.5;
+            for (index, cover) in self.covers.iter().enumerate().rev() {
+                // Swift identifies the cover by title, including for several episodes
+                // of a single series. Keep a single card at its backmost depth.
+                if self.covers[index + 1..]
+                    .iter()
+                    .any(|other| other.item == cover.item)
+                {
+                    continue;
                 }
-                Rect::from_center_size(r.center() + vec2(-0.09, 0.07) * r.width(), side)
-            } else if self.live {
-                Rect::from_center_size(r.center(), size * (r.width() * 0.8 / size.max_elem()))
-            } else {
-                r
-            };
-            let round = if folder || self.live {
-                r.width() * 0.13
-            } else {
-                round
-            };
-            let ratio = r.size() / size;
-            p.add(
-                egui::epaint::RectShape::filled(r, round, Color::WHITE).with_texture(
-                    id,
-                    Rect::from_center_size(egui::pos2(0.5, 0.5), ratio / ratio.max_elem()),
-                ),
-            );
-        } else if let Some(icon) = art.symbol(p.ctx(), if folder { 39 } else { 26 }) {
-            art::paint(p, r.shrink(round * 0.68), icon, false);
+                let depth = index as f32;
+                let scale = 1. - depth * 0.10;
+                let offset = vec2((depth - center) * 0.17, -depth * 0.035) * side;
+                let tile = Rect::from_center_size(r.center() + offset, r.size() * 0.66 * scale);
+                let mut layer = p.clone();
+                layer.multiply_opacity(1. - depth * 0.16);
+                cover.paint(art, &layer, tile, round * 0.55 * scale);
+            }
+        } else {
+            self.covers[0].paint(art, p, r, round);
         }
-        p.rect_stroke(
-            r,
-            round,
-            Stroke::new(
-                if hover { 2. } else { 1. },
-                if hover {
-                    Color::WHITE
-                } else {
-                    Color::from_white_alpha(21)
-                },
-            ),
-            StrokeKind::Inside,
-        );
+        if hover {
+            p.rect_stroke(r, round, Stroke::new(2., Color::WHITE), StrokeKind::Inside);
+        }
         if !self.badge.is_empty() {
             let g = p.layout_no_wrap(
                 self.badge.clone(),
-                chrome::bold((r.width() * 0.21).max(10.)),
+                chrome::bold((side * if folder { 0.20 } else { 0.21 }).max(9.)),
                 Color::BLACK,
             );
-            let pill =
-                Rect::from_center_size(r.right_top() + vec2(-4., 4.), g.size() + vec2(8., 3.));
-            p.rect_filled(pill, round, Color::GOLD);
+            let size = g.size() + vec2(0.18, 0.06) * side;
+            let pill = Rect::from_min_size(
+                r.right_top() + vec2(side * 0.10 - size.x, -side * 0.08),
+                size,
+            );
+            p.rect_filled(pill, round, tint);
+            p.rect_stroke(
+                pill,
+                round,
+                Stroke::new(0.8, Color::from_black_alpha(89)),
+                StrokeKind::Inside,
+            );
             p.galley(pill.center() - g.size() * 0.5, g, Color::BLACK);
         }
         if self.progress > 0. {
-            let area = Rect::from_min_size(r.left_bottom() - vec2(0., 2.), vec2(r.width(), 4.));
-            p.rect_filled(area, 2., Color::from_black_alpha(155));
+            let h = (side * 0.075).max(3.);
+            let area = Rect::from_center_size(
+                r.center_bottom() + vec2(0., side * 0.035 - h * 0.5),
+                vec2(side * 0.78, h),
+            );
+            p.rect_filled(area, h, Color::from_black_alpha(158));
             p.rect_filled(
-                Rect::from_min_size(area.min, vec2(area.width() * self.progress, 4.)),
-                2.,
-                Color::from_rgb(247, 131, 25),
+                Rect::from_min_size(
+                    area.min,
+                    vec2((area.width() * self.progress.min(1.)).max(h), h),
+                ),
+                h,
+                tint,
             );
         }
     }
@@ -202,9 +250,13 @@ impl Rail {
                 left.extend(recent.split_off(remaining - keep))
             }
             let mut more = Entry::new(Destination::More, "Autres");
-            if let Some(first) = left.first() {
-                more.logo = first.logo.clone()
-            }
+            more.covers = left
+                .iter()
+                .filter(|e| e.pinned.is_some())
+                .flat_map(|e| &e.covers)
+                .take(3)
+                .cloned()
+                .collect();
             more.badge = left.len().to_string();
             self.more = left;
             pins.push(more);
@@ -300,8 +352,15 @@ impl Dock {
             Destination::Title(i)
         };
         let mut e = Entry::new(dest, self.desk.person.caption(it));
-        e.live = it.kind == Kind::Live;
-        e.logo = it.logo.clone();
+        e.covers.push(Cover {
+            logo: it.logo.clone(),
+            item: i,
+            icon: match it.kind {
+                Kind::Live => 1,
+                Kind::Series | Kind::Episode => 3,
+                _ => 2,
+            },
+        });
         if parent != id {
             e.badge = self
                 .desk
@@ -323,18 +382,22 @@ impl Dock {
             .person
             .shelves
             .iter()
-            .filter(|sh| sh.dock && sh.parent == s.title)
+            .filter(|sh| {
+                sh.dock && sh.parent == s.title && sh.available(&self.desk.person.active_source)
+            })
             .count();
         let items = s.items.iter().filter_map(|id| self.title_entry(id, false));
         let mut total = children;
         for it in items {
-            if e.logo.is_empty() {
-                e.logo = it.logo;
+            if e.covers.len() < 3 {
+                e.covers.extend(it.covers);
             }
             total += 1;
         }
         e.symbol = art::FOLDERS.iter().position(|f| s.symbol == f.0);
-        e.badge = total.to_string();
+        if total > 0 {
+            e.badge = total.to_string();
+        }
         e
     }
     pub fn refresh_rail(&mut self) {
@@ -601,6 +664,7 @@ impl desk::Desk {
         p: &egui::Painter,
         label: egui::Pos2,
         text_size: f32,
+        label_width: f32,
     ) {
         let Some(e) = self.rail.visible.get(n) else {
             return;
@@ -640,19 +704,16 @@ impl desk::Desk {
             }
         }
         e.paint(&mut self.art, p, tile, hover, theme);
-        let mut title = e.title.clone();
-        let mut n = title.chars().count();
-        let font = chrome::bold(text_size);
-        while n > 2
-            && p.layout_no_wrap(title.clone(), font.clone(), Color::WHITE)
-                .size()
-                .x
-                > tile.width() * 1.28
-        {
-            n -= 1;
-            title = truncate(&e.title, n);
-        }
-        p.text(label, Align2::CENTER_CENTER, title, font, Color::WHITE);
+        let mut job = egui::text::LayoutJob::simple_singleline(
+            e.title.clone(),
+            chrome::bold(text_size),
+            Color::WHITE.gamma_multiply(0.88),
+        );
+        job.wrap.max_width = label_width;
+        job.wrap.max_rows = 1;
+        job.wrap.break_anywhere = true;
+        let g = p.layout_job(job);
+        p.galley(label - g.size() * 0.5, g, Color::WHITE);
     }
 }
 #[cfg(test)]
@@ -680,6 +741,11 @@ mod tests {
         for n in 0..5 {
             let mut entry = Entry::new(Destination::Title(n), "TV");
             entry.pinned = Some(n);
+            entry.covers.push(Cover {
+                logo: n.to_string(),
+                item: n,
+                icon: 2,
+            });
             pins.push(entry);
         }
         let history = vec![
@@ -690,6 +756,43 @@ mod tests {
         rail.fill(pins, history, vec![folder], 6);
         assert_eq!(rail.breaks(6), [6, 9, 11]);
         assert_eq!(rail.visible[2].badge, "3");
+        assert_eq!(
+            rail.visible[2]
+                .covers
+                .iter()
+                .map(|c| c.logo.as_str())
+                .collect::<Vec<_>>(),
+            ["2", "3", "4"]
+        );
+    }
+    #[test]
+    fn stack_covers_and_count_use_only_permitted_items() {
+        let mut d = Dock::default();
+        for n in 0..6 {
+            d.catalog.items.push(Item {
+                id: n.to_string(),
+                logo: format!("cover{n}"),
+                ..Default::default()
+            });
+        }
+        d.desk.index(&d.catalog);
+        d.desk.person.child = true;
+        d.desk
+            .person
+            .allowed
+            .extend(["1", "2", "4", "5"].map(str::to_string));
+        let shelf = Shelf {
+            items: (0..6).map(|i| i.to_string()).collect(),
+            ..Default::default()
+        };
+        let e = d.folder_entry(0, &shelf);
+        assert_eq!(e.badge, "4");
+        assert_eq!(
+            e.covers.iter().map(|c| c.item).collect::<Vec<_>>(),
+            [1, 2, 4]
+        );
+        let empty = d.folder_entry(0, &Shelf::default());
+        assert!(empty.covers.is_empty() && empty.badge.is_empty());
     }
     #[test]
     fn overflow_and_profile_limits() {

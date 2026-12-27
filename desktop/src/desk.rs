@@ -1059,8 +1059,20 @@ impl Dock {
                 let label = egui::pos2(mid.x, y);
                 let text_size = font * scale;
                 if i >= count {
-                    self.desk
-                        .draw_extra(ui, i - count, tile, theme, &painter, label, text_size);
+                    self.desk.draw_extra(
+                        ui,
+                        i - count,
+                        tile,
+                        theme,
+                        &painter,
+                        label,
+                        text_size,
+                        if vertical {
+                            74. * k * scale
+                        } else {
+                            cell * scale
+                        },
+                    );
                     continue;
                 }
                 let dest = self.desk.home.order[i];
@@ -1156,7 +1168,11 @@ impl Dock {
                     Align2::CENTER_CENTER,
                     self.desk.t(if dest == 1 { "TV" } else { NAMES[dest] }),
                     chrome::bold(text_size),
-                    if active == dest { color } else { Color::WHITE },
+                    if active == dest {
+                        color
+                    } else {
+                        Color::WHITE.gamma_multiply(0.88)
+                    },
                 );
                 if active == dest {
                     painter.rect_filled(

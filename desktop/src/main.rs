@@ -554,18 +554,30 @@ impl Dock {
                                 Some("dock" | "fan" | "home-resume")
                             )
                         {
-                            self.desk.person.pinned = [0, 25, 26, 27, 28]
-                                .map(|n| self.catalog.items[n].id.clone())
-                                .into();
+                            // Same titles as CatalogUISmoke's full dock, including the first
+                            // episode of season 3 and episode 15 of season 12.
+                            self.desk.person.pinned = [
+                                "demo-live-0",
+                                "demo-movie-1",
+                                "demo-series",
+                                "demo-series:episode:32",
+                                "demo-series:episode:190",
+                            ]
+                            .map(str::to_string)
+                            .into();
+                            for (episode, label) in [(32, "S3"), (190, "S12·E15")] {
+                                self.desk
+                                    .person
+                                    .episode_labels
+                                    .insert(format!("demo-series:episode:{episode}"), label.into());
+                            }
                             self.lib.favorite("demo-live-0");
-                            self.lib.record("demo-movie-4", 30000, 80000, 3);
+                            self.lib.record("demo-movie-4", 2520000, 6480000, 3);
                             history::visit(&mut self.lib, "demo-live-5", 2);
                             self.desk.library(&self.lib);
                             self.desk.person.shelves.push(personal::Shelf {
                                 title: "Favoris".into(),
-                                items: [5, 27, 0, 1, 25]
-                                    .map(|n| self.catalog.items[n].id.clone())
-                                    .into(),
+                                items: [3, 0, 2, 5, 8].map(|n| format!("demo-movie-{n}")).into(),
                                 dock: true,
                                 ..Default::default()
                             });

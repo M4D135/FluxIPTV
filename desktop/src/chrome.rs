@@ -94,30 +94,59 @@ pub fn glass(p: &egui::Painter, r: Rect, radius: f32, theme: usize) {
         StrokeKind::Inside,
     );
 }
-pub fn tile(p: &egui::Painter, r: Rect, round: u8, col: Color, focus: bool, theme: usize) {
-    let strength = if theme == 1 {
-        0.95
-    } else if focus {
-        0.74
-    } else {
-        0.52
-    };
-    if theme != 4 {
-        for y in 0..18 {
-            let t = y as f32 / 18.;
-            let mut stripe = r;
-            stripe.min.y = (stripe.min.y + r.height() * t).round();
-            stripe.max.y = (r.min.y + r.height() * (t + 1. / 18.)).round();
-            let c = if theme == 3 { 0.1 } else { strength - 0.34 * t };
-            p.with_clip_rect(stripe.intersect(p.clip_rect()))
-                .rect_filled(r, round, col.gamma_multiply(c));
+// Keep the antialiased edge from egui and interpolate the two SwiftUI stops
+// across it. Each tile needs a single mesh, without rows of scissor rectangles.
+pub fn tile_gradient(
+    p: &egui::Painter,
+    r: Rect,
+    radius: u8,
+    fill: Option<(Color, Color)>,
+    rim: (Color, Color),
+) {
+    use egui::epaint::{RectShape, Tessellator};
+    let mut t = Tessellator::new(
+        p.ctx().pixels_per_point(),
+        Default::default(),
+        [1, 1],
+        Vec::new(),
+    );
+    let mut mesh = egui::Mesh::default();
+    let mut draw = |shape, a: Color, b: Color| {
+        let start = mesh.vertices.len();
+        t.tessellate_rect(&shape, &mut mesh);
+        for v in &mut mesh.vertices[start..] {
+            let y = ((v.pos.y - r.top()) / r.height()).clamp(0., 1.);
+            v.color = a
+                .lerp_to_gamma(b, y)
+                .gamma_multiply(v.color.a() as f32 / 255.);
         }
+    };
+    if let Some((a, b)) = fill {
+        draw(RectShape::filled(r, radius, Color::WHITE), a, b);
     }
-    p.rect_stroke(
+    draw(
+        RectShape::stroke(r, radius, Stroke::new(1., Color::WHITE), StrokeKind::Inside),
+        rim.0,
+        rim.1,
+    );
+    p.add(mesh);
+}
+pub fn tile(p: &egui::Painter, r: Rect, round: u8, col: Color, focus: bool, theme: usize) {
+    let (a, b) = match theme {
+        1 => (0.95, 0.61),
+        3 => (0.10, 0.10),
+        _ if focus => (0.74, 0.36),
+        _ => (0.52, 0.18),
+    };
+    tile_gradient(
+        p,
         r,
         round,
-        Stroke::new(1., Color::from_white_alpha(if focus { 154 } else { 93 })),
-        StrokeKind::Inside,
+        (theme != 4).then(|| (col.gamma_multiply(a), col.gamma_multiply(b))),
+        (
+            Color::WHITE.gamma_multiply(if focus { 0.66 } else { 0.46 }),
+            col.gamma_multiply(0.28),
+        ),
     );
     if focus && theme != 0 {
         p.rect_stroke(
@@ -208,20 +237,22 @@ impl Dock {
             self.desk.home.english,
         );
         ui.ctx().request_repaint_after(Duration::from_secs(8));
-        let header = p.text(
-            pos(x, y),
-            Align2::LEFT_CENTER,
-            "D O C K  I P T V",
-            bold(20. * u),
+        let mut wordmark = egui::text::LayoutJob::simple_singleline(
+            "DOCK IPTV".into(),
+            bold(23. * u),
             Color::WHITE,
         );
+        wordmark.sections[0].format.extra_letter_spacing = 2.4 * u;
+        let title = p.layout_job(wordmark);
+        let header = Rect::from_min_size(pos(x, y + 2. * u - title.size().y * 0.5), title.size());
+        p.galley(header.min, title, Color::WHITE);
         p.rect_filled(
-            Rect::from_center_size(pos(header.max.x + 18. * u, y), egui::vec2(1., 16. * u)),
+            Rect::from_center_size(pos(header.max.x + 16. * u, y), egui::vec2(1., 16. * u)),
             0,
             Color::from_white_alpha(99),
         );
         let label = p.text(
-            pos(header.max.x + 34. * u, y),
+            pos(header.max.x + 33. * u, y + 2. * u),
             Align2::LEFT_CENTER,
             self.source_label(),
             FontId::proportional(22. * u),
