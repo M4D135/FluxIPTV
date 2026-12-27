@@ -84,6 +84,7 @@ fn download(url: &str) -> Option<Thumbnail> {
 }
 #[derive(Default)]
 pub struct Artwork {
+    pub hide_posters: bool,
     pending: VecDeque<String>,
     running: HashMap<String, Receiver<Option<Thumbnail>>>,
     destinations: HashMap<String, Vec<Obj>>,

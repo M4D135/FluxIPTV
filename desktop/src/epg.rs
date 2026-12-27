@@ -6,6 +6,7 @@ use std::io::Read;
 
 mod disk;
 mod grid;
+mod listing;
 const MAX_CHANNELS: usize = 500;
 const MAX_ACTIVE: usize = 3;
 
@@ -29,6 +30,7 @@ pub(super) struct Schedules {
     pub player_cursor: Option<usize>,
     pub start: Option<i64>,
     pub search: bool,
+    panel: Option<listing::Panel>,
     pub selected: Option<(usize, i64)>,
     pub xml_error: bool,
     pub xml_language: bool,
@@ -44,6 +46,7 @@ impl Schedules {
     /// A change of viewing rights invalidates an in-flight reply too. Keep
     /// guide settings, provider cooldown and unrelated channel caches intact.
     pub fn permissions_changed(&mut self, catalog: &Catalog) {
+        self.close_panel();
         self.selected = None;
         self.player_cursor = None;
         for it in &catalog.items {

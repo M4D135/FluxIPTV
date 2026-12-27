@@ -3,7 +3,7 @@ use super::*;
 
 const PAGE: usize = 9;
 const HOUR: i64 = 3600;
-const SPAN: i64 = HOUR * 2;
+const WINDOWS: [i64; 4] = [HOUR * 2, HOUR, 20 * 60, 4 * 60];
 const DAYS: [&str; 7] = [
     "dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi",
 ];
@@ -165,6 +165,7 @@ impl Listing {
 pub struct Grid {
     channels: Vec<usize>,
     first: usize,
+    zoom: usize,
     start: i64,
     dates: [i64; 8],
     job: Option<AbortController>,
@@ -206,8 +207,12 @@ fn floor_clock(date: &Date) -> i64 {
         - i64::from(date.get_minutes() % 30) * 60
         - i64::from(date.get_seconds())
 }
-fn window_cells(events: &[Programme], start: i64) -> impl Iterator<Item = (usize, i64, i64)> + '_ {
-    let end = start.saturating_add(SPAN);
+fn window_cells(
+    events: &[Programme],
+    start: i64,
+    span: i64,
+) -> impl Iterator<Item = (usize, i64, i64)> + '_ {
+    let end = start.saturating_add(span);
     let mut cursor = start;
     events
         .iter()
@@ -248,6 +253,28 @@ fn focus(id: &str) {
 }
 
 impl Grid {
+    fn span(&self) -> i64 {
+        WINDOWS[self.zoom]
+    }
+    fn current_window(&self) -> i64 {
+        let start = half_hour();
+        if self.span() >= HOUR {
+            start
+        } else {
+            let step = self.span() / 2;
+            start + (now() / 1000 - start).div_euclid(step) * step
+        }
+    }
+    fn zoom_to(&mut self, zoom: usize, at: i64) {
+        self.zoom = zoom;
+        let increment = (self.span() / 4).min(1800);
+        let origin = self.dates[0];
+        let relative = at - origin;
+        self.start = (origin + relative.div_euclid(increment) * increment - increment)
+            .clamp(self.earliest.get(), self.dates[7] - self.span() / 2);
+        self.cursor = Some(at);
+        self.follow_now = false;
+    }
     fn day(&self) -> usize {
         self.dates
             .partition_point(|&d| d <= self.start)
@@ -260,7 +287,8 @@ impl Grid {
     fn shift(&mut self, delta: i64) {
         self.follow_now = false;
         self.cursor = None;
-        self.start = (self.start + delta * HOUR).clamp(self.earliest.get(), self.dates[7] - HOUR);
+        let step = self.span() / 2;
+        self.start = (self.start + delta * step).clamp(self.earliest.get(), self.dates[7] - step);
     }
 }
 
@@ -337,7 +365,11 @@ impl App {
         let footer = append(&root, "footer", "");
         sign(&footer, "epg-prev", "back", "Précédente");
         with_id(&footer, "span", "epg-range", "");
-        with_id(&footer, "div", "epg-preview", "");
+        let zoom = button(&footer, "epg-zoom", "");
+        attr(&zoom, "aria-keyshortcuts", "+ - 0");
+        let preview = with_id(&footer, "div", "epg-preview", "");
+        attr(&preview, "aria-live", "polite");
+        attr(&preview, "aria-atomic", "true");
         button(&footer, "epg-retry", "Réessayer");
         sign(&footer, "epg-next", "next", "Suivante");
         popup("guide-grid");
@@ -376,6 +408,8 @@ impl App {
         }
         for &i in grid.page() {
             let line = styled(&rows, "div", "guide-row", "");
+            attr(&line, "role", "group");
+            attr(&line, "aria-label", self.title(i));
             let channel = button(&line, &format!("epg-channel-{i}"), "");
             attr(&channel, "title", self.title(i));
             let initials: String = self
@@ -588,7 +622,7 @@ impl App {
             }
         }
         self.grid.start = if self.grid.follow_now {
-            half_hour()
+            self.grid.current_window()
         } else {
             self.grid.start.max(self.grid.earliest.get())
         };
@@ -674,8 +708,18 @@ impl App {
                 tr(if count == 1 { "chaîne" } else { "chaînes" })
             ),
         );
-        disable("epg-after", grid.start >= grid.dates[7] - HOUR);
-        let during = (0..SPAN).contains(&(now() / 1000 - grid.start));
+        let span = grid.span();
+        disable("epg-after", grid.start >= grid.dates[7] - span / 2);
+        let zoom = element("epg-zoom");
+        let duration = ["2 h", "1 h", "20 min", "4 min"][grid.zoom];
+        text("epg-zoom", duration);
+        let hint = format!("{} · {duration} (+ / −)", tr("Échelle du guide"));
+        attr(&zoom, "title", &hint);
+        attr(&zoom, "aria-label", &hint);
+        for (id, caption) in [("epg-before", "Reculer"), ("epg-after", "Avancer")] {
+            transport::caption(id, &format!("{} · {} min", tr(caption), span / 120));
+        }
+        let during = (0..span).contains(&(now() / 1000 - grid.start));
         pressed("epg-now", during);
         self.retry_state();
         let times = element("epg-hours");
@@ -683,7 +727,11 @@ impl App {
         append(&times, "strong", &tr("Chaînes"));
         let ticks = styled(&times, "div", "guide-ticks", "");
         for k in 0..4 {
-            append(&ticks, "span", &local_time(grid.start + k * 1800, false));
+            append(
+                &ticks,
+                "span",
+                &local_time(grid.start + k * span / 4, false),
+            );
         }
         if during {
             let mark = styled(&ticks, "i", "guide-now", "");
@@ -692,7 +740,7 @@ impl App {
                 "width",
                 &format!(
                     "{}%",
-                    100. * (now() / 1000 - grid.start) as f64 / SPAN as f64
+                    100. * (now() / 1000 - grid.start) as f64 / span as f64
                 ),
             );
         }
@@ -740,7 +788,8 @@ impl App {
         let events = self.programmes(i);
         let t = now() / 1000;
         let mut restore = format!("epg-channel-{i}");
-        for (n, left, width) in window_cells(events, self.grid.start) {
+        let span = self.grid.span();
+        for (n, left, width) in window_cells(events, self.grid.start, span) {
             let p = &events[n];
             let cell = button(&track, &format!("epg-cell-{i}-{n}"), "");
             attr(&cell, "data-start", &p.start.to_string());
@@ -758,12 +807,13 @@ impl App {
             cell.style().set_css_text(&format!(
                 "--done:{}%;left:{}%;width:max(1px,calc({}% - 2px))",
                 elapsed as f64 * 100. / width as f64,
-                left as f64 * 100. / SPAN as f64,
-                width as f64 * 100. / SPAN as f64
+                left as f64 * 100. / span as f64,
+                width as f64 * 100. / span as f64
             ));
             let clock = local_time(p.start, false);
             let mut facts = format!("{} · {clock} – {}", self.title(i), local_time(p.end, false));
             if p.start <= t && t < p.end {
+                attr(&cell, "aria-current", "time");
                 facts.push_str(" · ");
                 facts.push_str(&tr("En direct"));
             }
@@ -818,9 +868,11 @@ impl App {
         }
     }
     fn focus_time(&self, i: usize, at: i64) {
-        let held = window_cells(self.programmes(i), self.grid.start).find(|(_, left, width)| {
-            (self.grid.start + left..self.grid.start + left + width).contains(&at)
-        });
+        let held = window_cells(self.programmes(i), self.grid.start, self.grid.span()).find(
+            |(_, left, width)| {
+                (self.grid.start + left..self.grid.start + left + width).contains(&at)
+            },
+        );
         if let Some((n, _, _)) = held {
             focus(&format!("epg-cell-{i}-{n}"));
         } else {
@@ -850,11 +902,39 @@ impl App {
             self.turn_grid(forward);
         }
     }
+    fn change_zoom(&mut self, zoom: usize) {
+        let grid = &mut self.grid;
+        if zoom == grid.zoom {
+            return;
+        }
+        let live = now() / 1000;
+        let focused = doc().active_element().and_then(|el| {
+            let from = el.get_attribute("data-at")?.parse::<i64>().ok()?;
+            let to = el.get_attribute("data-until")?.parse::<i64>().ok()?;
+            Some(if (from..to).contains(&live) {
+                live
+            } else {
+                from
+            })
+        });
+        let start = grid.start;
+        let at = focused
+            .or(grid.cursor)
+            .filter(|v| (start..start + grid.span()).contains(v))
+            .unwrap_or(if grid.follow_now {
+                live
+            } else {
+                start + grid.span() / 2
+            });
+        grid.zoom_to(zoom, at);
+        self.grid_redraw();
+    }
     pub fn grid_action(&mut self, id: &str) {
         let index = |prefix: &str| id.strip_prefix(prefix)?.parse::<usize>().ok();
         match id {
             "epg-open" | "epg-launch" | "epg-advanced" => self.open_grid(),
             "epg-exit" => self.close_grid(),
+            "epg-zoom" => self.change_zoom((self.grid.zoom + 1) % WINDOWS.len()),
             "epg-retry" if shown("guide-grid") && !self.guide_limit.blocked(now()) => {
                 if self.guide_error {
                     self.guide_expires = Some(0);
@@ -894,7 +974,7 @@ impl App {
                 self.grid.follow_now = d == 0;
                 self.grid.cursor = None;
                 self.grid.start = if d == 0 {
-                    half_hour()
+                    self.grid.current_window()
                 } else {
                     self.grid.dates[d]
                 };
@@ -993,6 +1073,15 @@ impl App {
         }
     }
     pub fn epg_key(&mut self, key: &str) -> bool {
+        if let Some(zoom) = match key {
+            "+" | "=" => Some((self.grid.zoom + 1).min(WINDOWS.len() - 1)),
+            "-" => Some(self.grid.zoom.saturating_sub(1)),
+            "0" => Some(0),
+            _ => None,
+        } {
+            self.change_zoom(zoom);
+            return true;
+        }
         if key == "Escape" || key == "BrowserBack" {
             self.close_grid();
             return true;
@@ -1060,9 +1149,32 @@ impl App {
             "ArrowLeft" => col -= 1,
             "ArrowRight" if k + 1 < keys.length() as usize => col += 1,
             "ArrowRight" => {
-                self.grid.shift(1);
-                self.grid_redraw();
-                col = 1
+                let Some(at) = read("data-until") else {
+                    self.grid.shift(1);
+                    self.grid_redraw();
+                    return true;
+                };
+                let edge = self.grid.start + self.grid.span();
+                if let Some(p) = self
+                    .programmes(self.grid.page()[dest])
+                    .iter()
+                    .find(|p| p.end > edge && p.start >= at)
+                {
+                    let tick = self.grid.span() / 4;
+                    let anchor = p.start;
+                    self.grid.follow_now = false;
+                    self.grid.cursor = Some(anchor);
+                    let offset = (anchor - self.grid.start).div_euclid(tick);
+                    self.grid.start =
+                        (self.grid.start + offset * tick).min(self.grid.dates[7] - tick * 2);
+                    self.grid_redraw();
+                } else if at >= edge && at < self.grid.dates[7] {
+                    self.grid.shift(1);
+                    self.grid.cursor = Some(at);
+                    self.grid_redraw();
+                } else {
+                    return true;
+                }
             }
             "ArrowUp" if at > 0 => dest -= 1,
             "ArrowUp" if self.grid.first > 0 => {
@@ -1217,7 +1329,7 @@ fn grid_clips_overlap_and_uses_half_open_intervals() {
         ..Default::default()
     });
     assert_eq!(
-        window_cells(&rows, 0).collect::<Vec<_>>(),
+        window_cells(&rows, 0, WINDOWS[0]).collect::<Vec<_>>(),
         [(1, 0, 60), (3, 60, 60), (4, 6100, 1100)]
     );
 }
@@ -1326,4 +1438,33 @@ fn watch_backs_off_until_provider_recovers() {
     entry.receive(Ok(vec![]), &mut limit, ms);
     assert_eq!(entry.retry, 0);
     assert_eq!(entry.watch_at, ms + 900_000);
+}
+
+#[test]
+fn short_shows_keep_their_time_slot_across_guide_scales() {
+    let events = [(0, 600), (600, 720), (720, 900), (900, 7200)].map(|(start, end)| Programme {
+        start,
+        end,
+        ..Default::default()
+    });
+    let mut grid = Grid {
+        dates: std::array::from_fn(|d| d as i64 * 86400),
+        ..Default::default()
+    };
+    for zoom in [0, 1, 2, 3, 2, 1, 0] {
+        grid.zoom_to(zoom, 680);
+        assert!(grid.start <= 680 && grid.start + grid.span() > 680);
+        let (_, left, width) = window_cells(&events, grid.start, grid.span())
+            .find(|cell| cell.0 == 1)
+            .unwrap();
+        assert_eq!((grid.start + left, width), (600, 120));
+        if zoom == 2 {
+            assert_eq!(width * 10, grid.span());
+        } else if zoom == 3 {
+            assert_eq!(width * 2, grid.span());
+        }
+    }
+    grid.zoom_to(2, 7 * 86400 - 1);
+    grid.shift(1);
+    assert_eq!(grid.start, 7 * 86400 - 600);
 }

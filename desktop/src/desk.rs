@@ -351,6 +351,7 @@ impl Dock {
         }
     }
     pub fn enter(&mut self, loc: Place) {
+        self.epg.close_panel();
         if loc.space != 6 {
             self.tmdb_input.clear();
             self.tmdb_status.clear();
@@ -672,6 +673,9 @@ impl Dock {
         }
     }
     pub fn shortcuts(&mut self, ctx: &Context) {
+        if self.epg.panel_open() {
+            return;
+        }
         if self.desk.rail.open() {
             return;
         }
@@ -713,6 +717,10 @@ impl Dock {
                     self.full = !self.full;
                     ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.full));
                 } else {
+                    if self.desk.space == 7 {
+                        self.epg.open_search();
+                        return;
+                    }
                     self.go(4);
                     self.desk.search_focus = true;
                     self.desk.bar = false;
@@ -1152,6 +1160,20 @@ impl Dock {
                 } else {
                     (len * scale * 0.28) as u8
                 };
+                // ContentView.focusShown follows keyboard/remote navigation.
+                // Mouse hover has its own magnifier, independent of the focus look.
+                let tile = if self.desk.bar && self.desk.keys && self.desk.focus == i {
+                    chrome::dock_focus(
+                        &painter,
+                        tile,
+                        self.desk.home.focus,
+                        edge,
+                        color,
+                        round as f32,
+                    )
+                } else {
+                    tile
+                };
                 if theme == 0 || theme == 1 || hover {
                     let radius = if hero { 16. * k } else { 6. * k };
                     let alpha = if hero {
@@ -1177,7 +1199,7 @@ impl Dock {
                         theme,
                         dest,
                         active == dest,
-                        hover.then(|| chrome::selection(self.desk.home.selection)),
+                        None,
                     );
                     skins::label(
                         &painter,
@@ -1233,14 +1255,19 @@ impl Dock {
                     },
                 );
                 if active == dest {
-                    painter.rect_filled(
-                        Rect::from_center_size(
-                            label + egui::vec2(0., 15. * k * scale),
-                            egui::vec2(12., 2.4) * k * scale,
-                        ),
-                        2,
-                        color,
-                    );
+                    let distance = 5. * k * scale;
+                    let mark = match edge {
+                        1 => tile.center_top() - egui::vec2(0., distance),
+                        2 => tile.left_center() - egui::vec2(distance, 0.),
+                        3 => tile.right_center() + egui::vec2(distance, 0.),
+                        _ => label + egui::vec2(0., 15. * k * scale),
+                    };
+                    let size = if vertical {
+                        egui::vec2(2.4, 12.)
+                    } else {
+                        egui::vec2(12., 2.4)
+                    };
+                    painter.rect_filled(Rect::from_center_size(mark, size * k * scale), 2, color);
                 }
             }
             if let Some((a, b)) = swap.filter(|&(a, _)| a < count) {

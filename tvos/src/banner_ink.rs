@@ -39,6 +39,7 @@ extern "C" {
 }
 #[derive(Default)]
 pub struct BannerInk {
+    pub shade: selection_ink::Shade,
     last: Option<Obj>,
     wall: Option<Obj>,
     pixels: Vec<u8>,
@@ -75,6 +76,30 @@ impl BannerInk {
                 &[0., 0.48, 0.84],
                 false,
             );
+            if self.shade.strength() > 0. {
+                self.draw(host);
+                let [side, head, foot, hold] = self.shade.masks(&self.pixels);
+                positioned_gradient(
+                    backdrop,
+                    rect(0., 0., 1920. * 0.86, 1080.),
+                    &[(0, side), (0, side), (0, 0.)],
+                    &[0., hold, 1.],
+                    true,
+                );
+                positioned_gradient(
+                    backdrop,
+                    rect(0., 0., 1920., 1080. * 0.26),
+                    &[(0, head), (0, head), (0, 0.)],
+                    &[0., 0.54, 1.],
+                    false,
+                );
+                gradient(
+                    backdrop,
+                    rect(0., 1080. * 0.52, 1920., 1080. * 0.48),
+                    &[(0, 0.), (0, foot)],
+                    false,
+                );
+            }
             positioned_gradient(
                 backdrop,
                 wall,
@@ -125,7 +150,8 @@ impl BannerInk {
             }
         }
         let channel = |i: usize, bias: f64| -> u32 {
-            (f64::from(totals[i]) * 0.70 / (width * height) as f64 + bias * 255.).round() as u32
+            (f64::from(totals[i]) * self.shade.tint() / (width * height) as f64 + bias * 255.)
+                .round() as u32
         };
         (channel(0, 0.012) << 16) | (channel(1, 0.012) << 8) | channel(2, 0.016)
     }

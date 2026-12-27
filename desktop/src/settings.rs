@@ -39,6 +39,7 @@ fn reset_appearance(h: &mut personal::Home) {
     h.environments.clear();
     h.shade = Default::default();
     h.selection = 0;
+    h.focus = 1;
     h.case_format = 0;
     h.collector = false;
     h.grid = true;
@@ -418,7 +419,7 @@ impl Dock {
             ui.heading(desk::translated(h.english, "Disposition du dock"));
             ui.horizontal(|ui| {
                 for (i, name) in ["Bas", "Haut", "Gauche", "Droite"].iter().enumerate() {
-                    ui.selectable_value(&mut h.edge, i, *name);
+                    ui.selectable_value(&mut h.edge, i, desk::translated(h.english, name));
                 }
             });
             ui.checkbox(
@@ -435,12 +436,14 @@ impl Dock {
                     .into_iter()
                     .enumerate()
                 {
-                    ui.selectable_value(&mut h.zoom, i, label);
+                    ui.selectable_value(&mut h.zoom, i, desk::translated(h.english, label));
                 }
             });
-            ui.horizontal(|ui| {
-                ui.selectable_value(&mut h.focus, 0, "Contour");
-                ui.selectable_value(&mut h.focus, 1, "Halo");
+            ui.heading(desk::translated(h.english, "Sélection"));
+            ui.horizontal_wrapped(|ui| {
+                for (i, label) in ["Contour", "Halo", "Soulevé"].into_iter().enumerate() {
+                    ui.selectable_value(&mut h.focus, i, desk::translated(h.english, label));
+                }
             });
             ui.label(desk::translated(
                 h.english,
@@ -591,7 +594,7 @@ impl Dock {
             gap(ui);
             panel.show(ui,|ui|{
                 caption(ui,"Thème","L’apparence du dock et des fenêtres, sur tous les écrans ou écran par écran.");
-                if try_studio(ui,&mut self.desk.art){self.studio.begin(h,true);}
+                if try_studio(ui,&mut self.desk.art){self.studio.open_shelf(h,true);}
                 if !h.themes.is_empty(){
                     let overrides=h.themes.iter().filter_map(|(i,n)|Some(format!("{} ({})",tx(NAMES.get(*i)?),tx(THEMES.get(*n)?)))).collect::<Vec<_>>().join(", ");
                     if choice(ui,"Le même thème sur tous les écrans",false,false){h.themes.clear();}
@@ -643,7 +646,7 @@ impl Dock {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(RichText::new(tx(current)).size(20. * u));
                     if try_studio(ui, &mut self.desk.art) {
-                        self.studio.begin(h, false);
+                        self.studio.open_shelf(h, false);
                     }
                     if !h.scenes.is_empty() && choice(ui, "Le même partout", false, false) {
                         h.inherit(studio::ALL, false);
@@ -1468,6 +1471,28 @@ impl Dock {
 mod tests {
     use super::*;
     #[test]
+    fn all_original_dock_looks_persist_without_changing_the_edge_or_magnification() {
+        for focus in 0..3 {
+            for edge in 0..4 {
+                let profile = personal::Home {
+                    focus,
+                    edge,
+                    zoom: 4,
+                    ..Default::default()
+                };
+                let saved = serde_json::to_vec(&profile).unwrap();
+                let restored: personal::Home = serde_json::from_slice(&saved).unwrap();
+                assert_eq!(
+                    (restored.focus, restored.edge, restored.zoom),
+                    (focus, edge, 4)
+                );
+            }
+        }
+        for word in ["Contour", "Halo", "Soulevé"] {
+            assert_ne!(desk::translated(true, word), word);
+        }
+    }
+    #[test]
     fn reset_keeps_profiles_dock_order_and_language() {
         let mut h = personal::Home {
             order: vec![4, 1, 2, 3, 5, 6],
@@ -1485,6 +1510,7 @@ mod tests {
         reset_appearance(&mut h);
         assert!(h.english && h.people.contains_key("parent"));
         assert_eq!(h.order[0], 4);
+        assert_eq!(h.focus, 1);
         assert_eq!((h.selection, h.theme, h.scene), (0, 0, 0));
         assert!(
             h.themes.is_empty() && h.environments.is_empty() && !h.collector && !h.hide_artwork

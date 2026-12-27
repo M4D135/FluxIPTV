@@ -482,7 +482,14 @@ impl App {
         }
     }
     fn keyboard(&mut self, event: &KeyboardEvent) -> bool {
-        if event.is_composing() || event.key_code() == 229 || event.alt_key() || event.shift_key() {
+        if self.transport_key(event) {
+            return true;
+        }
+        if event.is_composing()
+            || event.key_code() == 229
+            || event.alt_key()
+            || (event.shift_key() && !(shown("guide-grid") && event.key() == "+"))
+        {
             return false;
         }
         if event.key() == "Tab" && !self.capturing.is_empty() {
@@ -498,6 +505,9 @@ impl App {
             return true;
         }
         if shown("guide-grid") && !shown("modal") {
+            if event.ctrl_key() || event.meta_key() {
+                return false;
+            }
             if raw == "Enter" && event.key() != "Enter" {
                 if let Some(el) = doc().active_element() {
                     defer(move || el.unchecked_into::<HtmlElement>().click(), 0)
@@ -786,13 +796,7 @@ impl App {
             "ArrowLeft" | "MediaRewind" if playing => self.seek(-(pref.step as f64)),
             "ArrowRight" | "MediaFastForward" if playing => self.seek(pref.step as f64),
             "ArrowUp" | "ArrowDown" if playing => {
-                let v = video();
-                let vol = (v.volume() + if key == "ArrowUp" { 0.05 } else { -0.05 }).clamp(0., 1.);
-                if key == "ArrowUp" && v.muted() {
-                    v.set_muted(false)
-                }
-                set("volume", &(vol * 100.).round().to_string());
-                self.media_change("volume");
+                self.adjust_volume(if key == "ArrowUp" { 5 } else { -5 });
             }
             "MediaPlayPause" | "Space" if playing => self.pause(),
             "MediaPlay" | "MediaPause" if playing => {
@@ -838,7 +842,7 @@ impl App {
     }
 }
 /// Synchronously dispatched focus and media events may occur while DOM nodes are changing.
-fn if_idle(f: impl FnOnce(&mut App)) {
+pub(super) fn if_idle(f: impl FnOnce(&mut App)) {
     APP.with(|app| {
         if let Ok(mut a) = app.try_borrow_mut() {
             f(&mut a)
@@ -920,7 +924,11 @@ pub fn start() {
         if let Some(el) = target_button(&e) {
             let id = el.id();
             e.prevent_default();
-            update(|a| a.click(if id.is_empty() { "profiles" } else { &id }));
+            update(|a| {
+                if !a.held_click(&id) {
+                    a.click(if id.is_empty() { "profiles" } else { &id });
+                }
+            });
         }
     });
     listen(&element("source-form"), "submit", |e| {
@@ -1106,15 +1114,21 @@ pub fn start() {
             }
         })
     });
+    transport::install();
     listen(&element("play-dialog"), "pointermove", |_| {
-        if_idle(|a| {
-            a.controls_at = now();
-            toggle_class(&element("play-dialog"), "quiet", false)
-        })
+        if_idle(App::wake_player)
     });
     // Capture on the permanent container. Preview promotion replaces the video node.
     for (name, action) in [
         ("loadedmetadata", App::tick as fn(&mut App)),
+        ("seeked", |a: &mut App| {
+            if !video().seeking() {
+                a.transport.pending = None;
+            }
+        }),
+        ("loadstart", |a: &mut App| {
+            a.transport.pending = None;
+        }),
         ("ended", App::ended),
         ("pause", |a: &mut App| a.checkpoint(false)),
     ] {

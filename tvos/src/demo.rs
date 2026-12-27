@@ -116,20 +116,22 @@ pub fn items() -> Vec<Item> {
     }
     items
 }
+// TVCatalogUISmoke renders CGColorCreateGenericRGB into its image.
+// Convert those fixed fixture colours to sRGB once, before UIKit draws them.
 pub fn color_for(i: &Item) -> u32 {
     if i.kind == Kind::Series {
-        return 0x8e60a9;
+        return 0x8e62ae;
     }
     let n =
         i.id.trim_start_matches("demo_tv_")
             .trim_start_matches("demo")
             .parse::<usize>()
             .unwrap_or(1);
-    [0xce843e, 0x308bb6, 0x299583, 0x8e609f][n % 4]
+    [0xce843f, 0x2e8cbc, 0x24977e, 0x8e62ae][n % 4]
 }
 pub fn poster(host: Obj, item: &Item, r: Rect) {
     let live = item.kind == Kind::Live;
-    let card = panel(host, r, 0x05080a, 1., 2.);
+    let card = panel(host, r, 0x000000, 1., 2.);
     v!(card,"setClipsToBounds:",bool=>true);
     let col = color_for(item);
     panel(card, rect(0., 0., r.w, r.h), col, 0.20, 0.);
@@ -189,9 +191,9 @@ pub fn poster(host: Obj, item: &Item, r: Rect) {
 /// Deterministic two-ridge fixture used by the original TV catalogue tests.
 pub fn scenery(host: Obj, index: usize) {
     let (top, horizon, sun, far, near) = [
-        (0x1a1442, 0xf5854d, 0xffcc85, 0x523352, 0x170f1c),
-        (0x5799eb, 0xfcf0cc, 0xfffae6, 0x7094a8, 0x335747),
-        (0x2e669e, 0xd1e6f0, 0xfffff2, 0x426b8a, 0x0d3852),
+        (0x221e54, 0xf9985e, 0xffd596, 0x654564, 0x1e1425),
+        (0x68abef, 0xfdf2d5, 0xfffbea, 0x82a5b7, 0x41695a),
+        (0x3a7bae, 0xd9ebf3, 0xfffff5, 0x537f9c, 0x0a4965),
     ][index % 3];
     let canvas = panel(host, rect(0., 0., 1920., 1080.), horizon, 1., 0.);
     v!(canvas,"setClipsToBounds:",bool=>true);
@@ -207,6 +209,11 @@ pub fn scenery(host: Obj, index: usize) {
         v!(colors,"addObject:",Obj=>o!(opacity(sun,alpha),"CGColor"));
     }
     v!(glow,"setColors:",Obj=>colors);
+    let radii = o!(class("NSMutableArray"), "array");
+    for ratio in [0.05 / 0.55, 1.] {
+        v!(radii,"addObject:",Obj=>o!(class("NSNumber"),"numberWithDouble:",f64=>ratio));
+    }
+    v!(glow,"setLocations:",Obj=>radii);
     v!(glow,"setType:",Obj=>kCAGradientLayerRadial);
     v!(glow,"setStartPoint:",Point=>Point{x:0.5,y:0.5});
     v!(glow,"setEndPoint:",Point=>Point{x:1.,y:1.});

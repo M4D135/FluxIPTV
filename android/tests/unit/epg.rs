@@ -877,3 +877,85 @@ fn empty_xtream_grid_only_borrows_a_permitted_schedule_never_the_stream() {
     assert!(limited.is_err_and(|e| throttled(&e)));
     assert_eq!(calls, 1);
 }
+
+#[test]
+fn two_minute_and_single_letter_programmes_remain_visible_and_selectable() {
+    use grid::{Action, Focus, Grid};
+    let now = ts("2026-12-27T21:15:00+01:00");
+    let channel = Item {
+        id: "short".into(),
+        kind: Kind::Live,
+        title: "TV Minute".into(),
+        ..Default::default()
+    };
+    let browser = Browser::new(
+        dock_core::Catalog {
+            items: vec![channel],
+            guide_url: None,
+        },
+        false,
+    );
+    let days = std::array::from_fn(|i| ts("2026-12-27T00:00:00+01:00") + 86400 * i as i64);
+    let mut grid = Grid::new(&browser, now, days).unwrap();
+    let mut guide = Cache::default();
+    let row = |a: i64, b: i64, label: &str| {
+        serde_json::json!({"title":label,
+        "start_timestamp":grid.start+a,"stop_timestamp":grid.start+b})
+    };
+    let mock = serde_json::json!({"epg_listings":[
+        row(0,840,"En scène"), row(840,960,"UQ=="), row(960,1020,"Météo express"),
+        row(1020,1050,"<mini>"),row(1050,7200,"Le cinéma du dimanche")
+    ]});
+    let data = dock_core::parse_xtream_guide(&serde_json::to_vec(&mock).unwrap()).unwrap();
+    assert_eq!(data[1].title, "Q");
+    assert_eq!(data[1].end - data[1].start, 120);
+    guide.remember(
+        Download {
+            id: "short".into(),
+            data: Data::Channel(data),
+        },
+        now,
+    );
+    assert_eq!(grid.key(&browser, &guide, now, 22), Action::Draw);
+    assert_eq!(grid.key(&browser, &guide, now, 22), Action::Draw);
+    assert_eq!(grid.focus, Focus::Row(2));
+    let html = render(
+        &browser,
+        &guide,
+        now,
+        Screen::Timeline(&grid, paris),
+        "EPG-Court",
+    );
+    assert!(html.contains("21:14 – 21:16 · Q"));
+    assert!(html.contains("aria-label='21:14 · Q'"));
+    assert!(!html.contains("<mini>"));
+    let tiles = check_native(&grid, &browser, &guide, now, "Natif-Court");
+    assert!(tiles
+        .iter()
+        .any(|tile| tile.label.contains("21:14 – 21:16  ·  Q")));
+    let active = tiles.iter().find(|t| t.focused).unwrap();
+    let [x, y, z, t] = active.rect;
+    assert_eq!(
+        grid.touch(
+            &browser,
+            &guide,
+            now,
+            (x + z) / 2.,
+            (y + t) / 2.,
+            (1600., false)
+        ),
+        Some(23)
+    );
+    assert_eq!(grid.focus, Focus::Row(2));
+    assert_eq!(grid.key(&browser, &guide, now, 22), Action::Draw);
+    assert_eq!(grid.focus, Focus::Row(3));
+    let html = render(
+        &browser,
+        &guide,
+        now,
+        Screen::Timeline(&grid, paris),
+        "EPG-Minute",
+    );
+    assert!(html.contains("21:16 – 21:17 · Météo express"));
+    assert!(html.contains("&lt;mini&gt;"));
+}

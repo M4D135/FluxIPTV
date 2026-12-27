@@ -697,3 +697,50 @@ fn studio_uses_packaged_assets_and_focused_film_preferences() {
         &draw(&p, Screen::Studio(Studio::new(&p.settings, true))),
     );
 }
+
+#[test]
+fn same_movie_picker_and_single_playback_recovery_use_personal_dialog() {
+    let member = Member::new("Maison", false);
+    let mut b = Browser::new(showroom(), false);
+    b.filter = 2;
+    b.refresh(&member.library);
+    let ui = UI {
+        member: &member,
+        bar: &Bar::build(&b, &member, "demo"),
+        browser: &b,
+        scope: "demo",
+        note: "",
+        art: &Map::new(),
+        group: "",
+        folder: None,
+        guide: None,
+    };
+    let versions = ui.render(Screen::Versions(
+        &[
+            "Automatique",
+            "✓  Les passagers du ciel (2011) HD · mp4",
+            "Les passagers du ciel (2011) UHD · mkv",
+        ],
+        1,
+        false,
+    ));
+    assert!(
+        versions.contains("personal-dialog glass tv-versions")
+            && versions.contains("Employer cette version")
+    );
+    assert!(versions.contains("✓  Les passagers du ciel"));
+    capture("Versions", &versions);
+    let other = ui.render(Screen::Versions(
+        &[
+            "Les passagers du ciel (2011) HD · mp4 · Reprendre à 0:27:10",
+            "Les passagers du ciel (2011) VF · mkv · Lire depuis le début",
+        ],
+        0,
+        true,
+    ));
+    assert!(other.contains("Ce choix s’applique à cette lecture."));
+    assert!(other.contains("Autre version"));
+    capture("Autre-version", &other);
+    let invalid = ui.render(Screen::Versions(&["<script>bad()</script>"], 0, true));
+    assert!(!invalid.contains("<script>bad()"));
+}

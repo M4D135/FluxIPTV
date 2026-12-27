@@ -169,6 +169,25 @@ unsafe extern "C" fn on_input(_: i32, _: i32, data: *mut c_void) -> i32 {
                                     && key == 23;
                                 return app.grid_key(env, if details { 186 } else { key });
                             }
+                            if let Some(menu) = app.menu.last_mut().filter(|m| {
+                                matches!(m.page, Page::Versions | Page::RecoverVersion)
+                                    && app.view.web.as_ref().is_some_and(|web| !web.broken.get())
+                            }) {
+                                if let Some(index) = crate::versions::touch(
+                                    menu.rows.len(),
+                                    menu.selected,
+                                    x,
+                                    y,
+                                    (width / app.view.density, height / app.view.density),
+                                ) {
+                                    menu.selected = index;
+                                    return app.key(env, 23, true);
+                                }
+                                if !(0.15..=0.85).contains(&x) || x < 0.45 && y < 0.5 {
+                                    return app.key(env, 4, true);
+                                }
+                                return Ok(());
+                            }
                             let content =
                                 app.menu.is_empty() && app.waiting.is_none() && app.entry.is_none();
                             if content && app.play.is_some() {

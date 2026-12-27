@@ -280,7 +280,11 @@ pub(super) struct Studio {
     columns: [usize; 7],
     start: Option<Instant>,
     full: bool,
+    full_since: Option<Instant>,
     moving: bool,
+    waiting: Option<(usize, Instant)>,
+    resting: Option<usize>,
+    cycle: Cycle,
     scroll: f32,
     first_row: usize,
     first_col: [usize; 7],
@@ -316,7 +320,14 @@ impl Home {
     }
 }
 impl Studio {
-    pub fn begin(&mut self, home: &Home, themes: bool) {
+    // Opening from Settings starts on the requested tab. The capture
+    // harness can instead place the cursor on a particular card.
+    pub fn open_shelf(&mut self, home: &Home, themes: bool) {
+        self.begin(home, themes);
+        self.row = 0;
+        self.first_row = 2;
+    }
+    fn begin(&mut self, home: &Home, themes: bool) {
         *self = Self {
             open: true,
             themes,
@@ -330,6 +341,11 @@ impl Studio {
             self.first_row = self.row;
         }
     }
+    pub fn fullscreen(&mut self) {
+        self.full = true;
+        self.full_since = Some(Instant::now());
+    }
+
     pub fn demo(&mut self, home: &Home, themes: bool) {
         self.begin(home, themes);
         if themes {
@@ -341,8 +357,29 @@ impl Studio {
             self.columns[self.row] = art::SCENES
                 .iter()
                 .position(|(key, _)| *key == "tv-2")
-                .unwrap();
+                .unwrap_or_default();
         }
+    }
+    // Match the native resting cursor: passing quickly over a row should
+    // not trigger a full-resolution decode for every image on the way.
+    fn rest(&mut self, scene: usize, delayed: bool, now: Instant) -> Option<Duration> {
+        const DELAY: Duration = Duration::from_millis(220);
+        if delayed && self.resting.is_some_and(|last| last != scene) {
+            let since = match self.waiting {
+                Some((pending, since)) if pending == scene => since,
+                _ => {
+                    self.waiting = Some((scene, now));
+                    now
+                }
+            };
+            let remaining = DELAY.saturating_sub(now.saturating_duration_since(since));
+            if !remaining.is_zero() {
+                return Some(remaining);
+            }
+        }
+        self.waiting = None;
+        self.resting = Some(scene);
+        None
     }
     fn switch_scope(&mut self, home: &Home, scope: usize) {
         self.scope = scope;
@@ -456,7 +493,8 @@ impl Studio {
         self.select(home, self.row, col);
         if self.moving && line == Line::Order {
             let mut s = home.plan(self.scope);
-            s.images.swap(from, col);
+            let picked = s.images.remove(from);
+            s.images.insert(col, picked);
             home.save_plan(self.scope, s.images[0], s);
             return true;
         }
@@ -469,7 +507,7 @@ impl Studio {
         let scope = self.scope;
         match line {
             Line::Header if col == 3 => self.open = false,
-            Line::Header if col == 2 => self.full = true,
+            Line::Header if col == 2 => self.fullscreen(),
             Line::Scope if col >= 8 => {
                 home.inherit(
                     if col == 8 && self.own(home).0 {
@@ -586,6 +624,36 @@ fn text(en: bool, value: &str) -> &str {
         _ => desk::translated(true, value),
     }
 }
+// Desk.pt = 1.35 times the TV unit. The original shows the same assembly
+// at 65% in Studio and at regular size against the bottom of the full preview.
+fn sample_rects(region: Rect, k: f32, y: f32, scale: f32) -> (Rect, Rect) {
+    let pt = 1.35 * 0.75 * k;
+    let unit = pt * 0.65 * scale;
+    let h = 98. * unit;
+    let bottom = if y == 0. {
+        region.bottom() - 28. * pt
+    } else {
+        region.center().y + (y - 450.) * k + h
+    };
+    let left = region.center().x - 405. * unit;
+    let dock = Rect::from_min_size(
+        pos2(left, bottom - (90. + 8. / 1.35) * unit),
+        vec2(482., 90. + 8. / 1.35) * unit,
+    );
+    let panel = Rect::from_min_size(pos2(left + 510. * unit, bottom - h), vec2(300. * unit, h));
+    (dock, panel)
+}
+
+fn hint_opacity(seconds: f32, still: bool) -> f32 {
+    if seconds < 2.6 {
+        1.
+    } else if still {
+        0.
+    } else {
+        ((3. - seconds) / 0.4).clamp(0., 1.)
+    }
+}
+
 pub(super) fn dock_sample(
     art: &mut art::Art,
     p: &egui::Painter,
@@ -595,7 +663,7 @@ pub(super) fn dock_sample(
     selected: usize,
     home: &Home,
 ) {
-    let h = r.height();
+    let h = r.height() * 90. / (90. + 8. / 1.35);
     let skinned = (5..=14).contains(&n);
     art.dock_plate(p, r, h * 28. / 90., n);
 
@@ -608,16 +676,18 @@ pub(super) fn dock_sample(
         );
         let tile = Rect::from_center_size(center, Vec2::splat(h * 50. / 90.));
         let dest = j + 1;
+        let tile = if dest == selected {
+            let radius = if (10..=14).contains(&n) {
+                0.
+            } else {
+                tile.width() * 0.28
+            };
+            chrome::dock_focus(p, tile, home.focus, 0, chrome::color(dest), radius)
+        } else {
+            tile
+        };
         if skinned {
-            skins::icon(
-                art,
-                p,
-                tile,
-                n,
-                dest,
-                dest == selected,
-                (dest == selected).then(|| chrome::selection(home.selection)),
-            )
+            skins::icon(art, p, tile, n, dest, dest == selected, None)
         } else if n >= 15 {
             let key = format!("{}-{}", desk::PACKS[n - 15], desk::ICON[dest]);
             if let Some(t) = art.get(p.ctx(), &key) {
@@ -651,7 +721,7 @@ pub(super) fn dock_sample(
             text(home.english, label),
             n,
             dest == selected,
-            h * 11. / 90.,
+            h * (18. / 1.35) / 90.,
         );
     }
 }
@@ -724,6 +794,7 @@ impl Dock {
                     })
             }) {
                 studio.full = false;
+                studio.full_since = None;
                 ctx.request_repaint();
                 return;
             }
@@ -737,7 +808,9 @@ impl Dock {
                 ctx.request_repaint();
                 return;
             }
-            studio.full = key(Key::Space);
+            if key(Key::Space) {
+                studio.fullscreen();
+            }
             let dx = key(Key::ArrowRight) as isize - key(Key::ArrowLeft) as isize;
             studio.scroll += ctx.input(|i| i.raw_scroll_delta.y);
             let wheel = if studio.scroll.abs() > 28. {
@@ -801,13 +874,30 @@ impl Dock {
             Line::Themes(f) => FAMILIES[f].1 + col,
             _ => kept,
         };
+        let rotating = !(matches!(line, Line::Art | Line::Order | Line::Mode)
+            || line == Line::Header && col < 2);
         let scene = match line {
             Line::Art => col + 2,
             Line::Order => plan.images[col],
             Line::Mode if col < 2 => col,
             Line::Mode => plan.images.first().copied().unwrap_or(base),
+            _ if rotating => studio.cycle.picture(
+                ctx,
+                home,
+                scope,
+                if scope == ALL { 1 } else { scope },
+                self.desk.person.still,
+            ),
             _ => base,
         };
+        if let Some(wait) = studio.rest(
+            scene,
+            matches!(line, Line::Art | Line::Order) && !studio.full,
+            Instant::now(),
+        ) {
+            ctx.request_repaint_after(wait);
+        }
+        let scene = studio.resting.unwrap_or(scene);
         let time = studio
             .start
             .get_or_insert_with(Instant::now)
@@ -841,11 +931,13 @@ impl Dock {
                 if let Some(t) = bg {
                     art::paint(&p, region, t, true)
                 }
+                if rotating {
+                    studio.cycle.fade(ctx, art, &p, region);
+                }
                 let target = home.theme_target;
                 let selected = if (1..=6).contains(&scope) { scope } else { 1 };
                 let sample = |art: &mut art::Art, y: f32, scale: f32| {
-                    let dock = rect(720. - 266. * scale, y, 316. * scale, 62. * scale);
-                    let panel = rect(720. + 70. * scale, y, 196. * scale, 64. * scale);
+                    let (dock, panel) = sample_rects(region, k, y, scale);
                     let window = if target == 1 { 0 } else { theme };
                     dock_sample(
                         art,
@@ -892,7 +984,36 @@ impl Dock {
                 };
                 if studio.full {
                     if themes {
-                        sample(art, 385., 2.05);
+                        sample(art, 0., 1. / 0.65);
+                    }
+                    if let Some(since) = studio.full_since {
+                        let elapsed = since.elapsed().as_secs_f32();
+                        let opacity = hint_opacity(elapsed, self.desk.person.still);
+                        if opacity > 0. {
+                            let title = if en {
+                                "Press a key or click to return to the studio"
+                            } else {
+                                "Une touche ou un clic pour revenir au studio"
+                            };
+                            let g = p.layout_no_wrap(
+                                title.into(),
+                                chrome::bold(17. * k),
+                                Color::from_white_alpha((255. * opacity) as u8),
+                            );
+                            let hint = Rect::from_center_size(
+                                region.center_top() + vec2(0., 53. * k),
+                                g.size() + vec2(36., 20.) * k,
+                            );
+                            p.rect_filled(
+                                hint,
+                                hint.height() * 0.5,
+                                Color::from_black_alpha((140. * opacity) as u8),
+                            );
+                            p.galley(hint.center() - g.size() * 0.5, g, Color::WHITE);
+                            ctx.request_repaint_after(Duration::from_secs_f32(
+                                (2.6 - elapsed).max(0.016),
+                            ));
+                        }
                     }
                     return;
                 }
@@ -1160,11 +1281,11 @@ impl Dock {
                 };
                 label(left, 279., &action, 16., accent);
                 if themes {
-                    sample(art, 305., 1.);
+                    sample(art, 304.5, 1.);
                 }
                 let start = studio.first_row;
                 for (row, &(kind, count)) in lines.iter().enumerate().skip(start).take(2) {
-                    let y = 445. + 214. * (row - start) as f32;
+                    let y = 445. + 215.5 * (row - start) as f32;
                     let title = match kind {
                         Line::Themes(f) => FAMILIES[f].0.into(),
                         Line::Mode => scoped("Fond de %@"),
@@ -1274,7 +1395,17 @@ impl Dock {
                         } else {
                             r
                         };
-                        let radius = 16. * k;
+                        let lifted = kind == Line::Order && active && studio.moving;
+                        let r = if lifted {
+                            r.translate(vec2(0., -8. * k))
+                        } else {
+                            r
+                        };
+                        let radius = match kind {
+                            Line::Order => 12.,
+                            Line::Themes(_) => 16.,
+                            _ => 14.,
+                        } * k;
                         if active {
                             p.add(
                                 egui::epaint::Shadow {
@@ -1294,7 +1425,8 @@ impl Dock {
                                 &p,
                                 Rect::from_center_size(
                                     r.center(),
-                                    vec2(156.48, 43.2)
+                                    vec2(326., 90. + 8. / 1.35)
+                                        * (0.48 * 1.35 * 0.75)
                                         * k
                                         * if active && !self.desk.person.still {
                                             1.07
@@ -1316,7 +1448,9 @@ impl Dock {
                             gloss,
                             radius as u8,
                             Some((
-                                Color::from_white_alpha(if active { 40 } else { 16 }),
+                                // The original StudioGloss uses white at 24% or 11%.
+                                // Interpolate premultiplied sRGB in the egui mesh.
+                                Color::WHITE.gamma_multiply(if active { 0.24 } else { 0.11 }),
                                 Color::TRANSPARENT,
                             )),
                             (Color::TRANSPARENT, Color::TRANSPARENT),
@@ -1332,6 +1466,27 @@ impl Dock {
                             Stroke::new(if active { 3. * k } else { 1. }, border),
                             StrokeKind::Inside,
                         );
+                        if kind == Line::Order {
+                            if lifted {
+                                p.rect_filled(r, radius, Color::from_black_alpha(89));
+                                p.text(
+                                    r.center(),
+                                    Align2::CENTER_CENTER,
+                                    "↔",
+                                    chrome::bold(30. * k),
+                                    Color::WHITE,
+                                );
+                            }
+                            let badge = r.left_top() + vec2(23., 23.) * k;
+                            p.circle_filled(badge, 15. * k, Color::from_black_alpha(205));
+                            p.text(
+                                badge,
+                                Align2::CENTER_CENTER,
+                                (j + 1).to_string(),
+                                chrome::bold(16. * k),
+                                Color::WHITE,
+                            );
+                        }
                         if chosen {
                             let check = Rect::from_center_size(
                                 r.right_top() + vec2(-18., 18.) * k,
@@ -1435,6 +1590,22 @@ impl Dock {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn full_preview_is_anchored_to_the_lower_edge_and_returns_without_saving() {
+        for size in [vec2(1440., 900.), vec2(1920., 1080.), vec2(1024., 768.)] {
+            let frame = Rect::from_min_size(pos2(0., 0.), size);
+            let k = (size.x / 1440.).min(size.y / 900.);
+            let (dock, panel) = sample_rects(frame, k, 0., 1. / 0.65);
+            assert!(dock.bottom() > size.y * 0.90 && dock.bottom() < size.y);
+            assert!((dock.bottom() - panel.bottom()).abs() < 0.01);
+            assert!((panel.left() - dock.right() - 28. * 1.35 * 0.75 * k).abs() < 0.01);
+            assert!((panel.right() + dock.left() - size.x).abs() < 0.01);
+        }
+        assert_eq!(hint_opacity(2.59, false), 1.);
+        assert_eq!(hint_opacity(2.6, true), 0.);
+        assert!((hint_opacity(2.8, false) - 0.5).abs() < 0.01);
+        assert_eq!(hint_opacity(3., false), 0.);
+    }
     #[test]
     fn english_studio_uses_localised_scope_action_and_skin_text() {
         assert_eq!(text(true, "Rétro"), "Retro");
@@ -1542,6 +1713,48 @@ mod tests {
         assert!(s.activate(&mut h));
         assert_eq!(h.selected_theme(1), 19);
         assert_eq!(s.rows(&h)[1].1, 8);
+    }
+    #[test]
+    fn opens_on_requested_tab_then_waits_for_a_stationary_picture() {
+        let home = Home::default();
+        for themes in [false, true] {
+            let mut s = Studio::default();
+            s.open_shelf(&home, themes);
+            assert_eq!((s.row, s.columns[0]), (0, usize::from(themes)));
+            let t = Instant::now();
+            let ms = Duration::from_millis;
+            assert_eq!(s.rest(0, false, t), None);
+            assert_eq!(s.rest(4, true, t), Some(ms(220)));
+            assert_eq!(s.rest(6, true, t + ms(219)), Some(ms(220)));
+            assert_eq!(s.rest(6, true, t + ms(438)), Some(ms(1)));
+            assert_eq!(s.resting, Some(0));
+            assert_eq!(s.rest(6, true, t + ms(439)), None);
+            assert_eq!(s.resting, Some(6));
+            s.rest(7, true, t + ms(440));
+            assert_eq!(s.rest(1, false, t + ms(441)), None);
+            assert_eq!(s.resting, Some(1));
+            assert!(s.waiting.is_none());
+        }
+    }
+    #[test]
+    fn moving_a_slide_across_two_positions_preserves_the_order_of_the_others() {
+        let mut h = Home::default();
+        h.save_plan(
+            ALL,
+            6,
+            Slides {
+                images: vec![6, 4, 9],
+                ..Default::default()
+            },
+        );
+        let mut s = Studio::default();
+        s.begin(&h, false);
+        s.select(&h, 4, 0);
+        s.activate(&mut h);
+        assert!(s.navigate(&mut h, 2, 0));
+        assert_eq!(h.plan(ALL).images, [4, 9, 6]);
+        assert!(s.navigate(&mut h, -2, 0));
+        assert_eq!(h.plan(ALL).images, [6, 4, 9]);
     }
     #[test]
     fn choosing_reordering_and_restoring_a_slideshow() {

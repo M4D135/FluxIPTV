@@ -543,10 +543,24 @@ impl Tv {
                     }
                 };
                 if arg("--test-player-guide") {
+                    if arg("--test-short-programme") {
+                        self.short_slot();
+                    }
                     press(self, &[2, 2, 4]);
                     assert_eq!(self.cinema.controls.mode, 6);
                     let playing = self.selection;
                     let decoder = self.player.as_ref().unwrap().tray;
+                    if arg("--test-short-programme") {
+                        guide_probe::check_short(decoder, true);
+                        press(self, &[3]);
+                        guide_probe::check_short(decoder, false);
+                        press(self, &[2]);
+                        guide_probe::check_short(decoder, true);
+                        assert_eq!(self.selection, playing);
+                        assert_eq!(self.player.as_ref().unwrap().tray, decoder);
+                        eprintln!("PASS créneau court en lecture et maintien du direct");
+                        return;
+                    }
                     let row = self.cinema.controls.guide.row;
                     press(self, &[1, 4]);
                     assert_eq!(self.cinema.controls.mode, 8);

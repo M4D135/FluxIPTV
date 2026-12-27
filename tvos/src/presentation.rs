@@ -108,8 +108,14 @@ impl Tv {
         THEMES[n % THEMES.len()]
     }
     pub fn background(&self, which: usize) -> Obj {
-        self.background_name(which, now())
-            .map_or(NIL, |name| asset(&format!("Backdrops/{name}.jpg")))
+        let Some(name) = self.background_name(which, now()) else {
+            return NIL;
+        };
+        let room = asset(&format!("Backdrops/{name}.jpg"));
+        if self.desk.screen == Panel::Settings && !is_hd() {
+            return defocused_room(name, room).unwrap_or(room);
+        }
+        room
     }
     pub fn slide_tick(&mut self) {
         let t = now();
@@ -160,6 +166,7 @@ impl Tv {
         let host = o!(self.root, "view");
         let bounds = send!(host,"bounds";Rect);
         self.layout = Default::default();
+        self.layout.ink.shade = selection_ink::Shade(self.library.settings.shade);
         self.focus = NIL;
         self.fields = [NIL; 5];
         self.focused_tag = tag;
@@ -167,6 +174,7 @@ impl Tv {
         self.banner = NIL;
         self.subhead = NIL;
         self.art.reset();
+        self.art.hide_posters = !self.library.settings.artwork;
         self.preview = None;
         self.preview_target = None;
         self.cursor_view = NIL;
@@ -188,15 +196,10 @@ impl Tv {
         if home {
             gradient(c, bounds, &[(0, 0.65), (0, 0.14), (0, 0.59)], false);
         } else if self.desk.screen == Panel::Settings {
-            let shade = chrome(
-                c,
-                bounds,
-                0x080305,
-                if is_hd() { 0.66 } else { 0.34 },
-                0.,
-                !is_hd(),
-            );
-            stroke(shade, INK, 0., 0.);
+            let dim = is_hd() || unsafe { UIAccessibilityIsReduceTransparencyEnabled() };
+            // Slow Apple TVs dim the room instead of running the blur.
+            panel(c, bounds, 0, if dim { 0.66 } else { 0.22 }, 0.);
+            gradient(c, bounds, &[(0, 0.), (0, 0.), (0, 0.12)], false);
         } else if self.desk.screen == Panel::Browse {
             panel(c, bounds, 0, 0.30, 0.);
         } else if !matches!(self.desk.screen, Panel::Detail | Panel::Episodes) {

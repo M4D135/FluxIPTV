@@ -57,7 +57,8 @@ fn render_tile(host: Obj, item: &Item, area: Rect, art: &mut artwork::Artwork, h
     };
     gradient(card, rect(0., 0., area.w, area.h), &colors, false);
     stroke(card, 0xffffff, 0.11, 1.);
-    if item.url == "demo" || item.id == "demo_series" {
+    let art_enabled = live || !art.hide_posters;
+    if art_enabled && (item.url == "demo" || item.id == "demo_series") {
         let r = if live && home {
             rect(area.w * 0.23, area.h * 0.23, area.w * 0.54, area.h * 0.54)
         } else if live {
@@ -66,7 +67,7 @@ fn render_tile(host: Obj, item: &Item, area: Rect, art: &mut artwork::Artwork, h
             rect(0., 0., area.w, area.h)
         };
         demo::poster(card, item, r);
-    } else if !item.logo.is_empty() {
+    } else if art_enabled && !item.logo.is_empty() {
         let r = if live && home {
             rect(area.w * 0.15, area.h * 0.13, area.w * 0.7, area.h * 0.74)
         } else if live {
@@ -77,7 +78,7 @@ fn render_tile(host: Obj, item: &Item, area: Rect, art: &mut artwork::Artwork, h
         let im = image(card, r, NIL, live);
         art.show(im, &item.logo);
     } else {
-        let text = lines(
+        let text = literal_lines(
             card,
             rect(8., area.h * 0.22, area.w - 16., area.h * 0.56),
             &item.title,
@@ -160,7 +161,7 @@ impl Tv {
     }
     pub fn tick_desktop(&mut self) {
         self.slide_tick();
-        if let Some(art) = self.layout.art {
+        if let Some(art) = self.layout.art.filter(|_| self.library.settings.artwork) {
             self.layout.ink.update(art, &self.layout.headline, false);
         }
         self.tick_clock();
@@ -171,7 +172,9 @@ impl Tv {
             if at.elapsed().as_millis() >= if is_hd() { 650 } else { 360 } {
                 self.layout.scene = None;
                 let item = &self.catalog.items[id];
-                self.art.replace(image, &item.logo);
+                if !self.art.hide_posters {
+                    self.art.replace(image, &item.logo);
+                }
                 if item.kind == Kind::Movie && self.layout.pending_meta.is_none() {
                     if let Some(src @ Source::Xtream { .. }) = self.source.clone() {
                         let item = item.clone();
@@ -522,7 +525,9 @@ impl Tv {
                     true,
                 );
                 if let Some(it) = &item {
-                    self.art.show(im, &it.logo);
+                    if it.kind == Kind::Live || !self.art.hide_posters {
+                        self.art.show(im, &it.logo);
+                    }
                 }
             }
             let active = self.desk.current == tag;

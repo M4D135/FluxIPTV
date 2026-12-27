@@ -262,7 +262,7 @@ impl Tv {
         label(
             menu,
             rect(26., 839., 282., 32.),
-            &format!("Dock IPTV {} · build 12", env!("CARGO_PKG_VERSION")),
+            &format!("Dock IPTV {} · build 13", env!("CARGO_PKG_VERSION")),
             17.,
             0.07,
             MUTE,

@@ -527,9 +527,16 @@ impl Tv {
         let demo = self.source_id == "demo";
         let search = self.desk.tab == 0;
         if !g.live {
-            let backdrop = panel(c, rect(0., 0., 1920., 1080.), 0x1a232e, 1., 0.);
+            let posters = self.library.settings.artwork;
+            let backdrop = panel(
+                c,
+                rect(0., 0., 1920., 1080.),
+                0x1a232e,
+                if posters { 1. } else { 0. },
+                0.,
+            );
             let area = rect(441.6, 0., 1612.8, 907.2);
-            if demo {
+            if demo && posters {
                 let scene = panel(backdrop, rect(0., 0., 1920., 1080.), 0, 0., 0.);
                 demo::scenery(scene, if self.desk.tab == 0 { 0 } else { 1 });
                 scale(scene, 0.84);
@@ -537,7 +544,9 @@ impl Tv {
             }
             let art = image(backdrop, area, NIL, false);
             self.layout.art = Some(art);
-            self.layout.ink.update(art, &[], true);
+            if posters {
+                self.layout.ink.update(art, &[], true);
+            }
             if let Some(&id) = self.matches.get(self.desk.page * slots) {
                 let y = g.top + if search { 82. } else { 72. };
                 for (offset, h, size, weight, lines_n) in [
@@ -870,7 +879,7 @@ impl Tv {
             v!(star,"setHidden:",bool=>!fav);
             v!(star,"setFrame:",Rect=>rect(x,r.y+4.,26.,26.));
         }
-        if let Some(art) = self.layout.art {
+        if let Some(art) = self.layout.art.filter(|_| self.library.settings.artwork) {
             self.layout.ink.update(art, &self.layout.headline, true);
         }
         if self.layout.focus_index != Some(id) {

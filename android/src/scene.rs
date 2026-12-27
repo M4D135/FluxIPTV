@@ -162,6 +162,7 @@ pub enum Screen<'a> {
     Preferences(&'a str, &'a [&'a str], usize),
     Studio(studio::Studio),
     Focused(&'a str, usize),
+    Versions(&'a [&'a str], usize, bool),
     Settings(&'a str, &'a str, &'a [&'a str], usize, &'a str),
     Details(
         &'a str,
@@ -896,7 +897,7 @@ impl UI<'_> {
             _ => "État du lecteur, sans adresse ni mot de passe.",
         };
         let line = self.t(line);
-        let _=write!(panel,"<small class='version'>Dock IPTV 0.2.9 (12)</small></aside><section class='settings-panel glass'><header class='settings-heading'><h1>{}</h1><p>{line}</p></header>",escape(self.t(section)));
+        let _=write!(panel,"<small class='version'>Dock IPTV 0.2.10 (13)</small></aside><section class='settings-panel glass'><header class='settings-heading'><h1>{}</h1><p>{line}</p></header>",escape(self.t(section)));
         let mut cards = String::new();
         if preferences::cards(&mut cards, section, &self.member.settings, focused) {
             if crate::locale::english(self.member.settings.language) {
@@ -962,6 +963,7 @@ impl UI<'_> {
            let current=rows.iter().position(|k|*k==title).unwrap_or_default();
            ("reglages","",None,self.preferences_panel("",&rows,current,Some(index)))
        }
+       Screen::Versions(rows,selected,recovery)=>("films","",None,self.versions(rows,selected,recovery)),
        Screen::Settings(title,subtitle,rows,selected,hint)=>("reglages","",None,settings(title,subtitle,rows,selected,hint)),
        Screen::Details(title,subtitle,rows,selected,hint,metadata)=>(ROOMS[room(self.browser)].0,"",None,self.film(title,subtitle,rows,selected,hint,metadata)),
        Screen::Source(format,sel)=>("reglages","",None,source_form(format,sel,None)),
@@ -1161,7 +1163,7 @@ fn settings(title: &str, subtitle: &str, rows: &[&str], selected: usize, hint: &
             escape(row)
         );
     }
-    let _=write!(panel,"<small class='version'>Dock IPTV Rust 0.2.9</small></aside><section class='tv-choices glass'><h1>{}</h1><p class='eyebrow'>{}</p>{}<small>{}</small></section></section>",escape(title),escape(subtitle),buttons(rows,selected),escape(hint));
+    let _=write!(panel,"<small class='version'>Dock IPTV Rust 0.2.10</small></aside><section class='tv-choices glass'><h1>{}</h1><p class='eyebrow'>{}</p>{}<small>{}</small></section></section>",escape(title),escape(subtitle),buttons(rows,selected),escape(hint));
     panel
 }
 #[cfg(test)]

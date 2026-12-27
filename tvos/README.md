@@ -1,8 +1,16 @@
 # Dock IPTV Rust pour tvOS
 
-Version de travail 0.2.9, build 12, pour tvOS 17 ou supérieur.
+Version de travail 0.2.10, build 13, pour tvOS 17 ou supérieur.
 
 Le code applicatif et l’outil d’assemblage sont en Rust. UIKit, SceneKit, AVKit, AVFoundation, Security et le décodeur tiers VLCKit sont appelés avec leur ABI native arm64. La version d’essai utilise son propre identifiant `com.m4d135.FluxIPTV.RustTV`. Elle ne lit pas le trousseau de la version historique.
+
+## Changements de la 0.2.10
+
+**Guide TV.** Dans le catalogue et pendant la lecture, le focus sur une émission courte présente le titre dans la zone sous la grille. La largeur du créneau n’impose aucune limite à cette zone. Elle peut utiliser deux lignes et adapter la taille du texte. Le libellé d’accessibilité garde le titre fourni, y compris si le texte dépasse les deux lignes ou s’il ressemble à une commande traduite.
+
+**Films et séries.** Les fiches utilisent la date de sortie puis l’année du catalogue pour choisir les proportions VHS ou DVD. La jaquette reste entière entre la tranche et le bord du boîtier. La pochette ouvre toujours la vue 3D, y compris quand les affiches sont masquées.
+
+**Apparence.** Dans Réglages, puis Apparence, faire défiler la colonne des réglages. Essayer en plein écran ouvre directement l’onglet du Studio correspondant au thème ou aux fonds. Le profil conserve le périmètre du thème, le niveau d’assombrissement de l’image dans le catalogue, la visibilité des jaquettes, le sens de défilement et l’espacement. Apparence par défaut remet ces choix, les couleurs de sélection, thèmes, fonds et diaporamas du profil à zéro. L’ordre et la position du dock, les réglages de lecture et les sources sont conservés. Une Apple TV HD assombrit le fond des réglages. Les appareils plus rapides utilisent un flou de 26 points quand la transparence est autorisée.
 
 ## Changements de la 0.2.9
 

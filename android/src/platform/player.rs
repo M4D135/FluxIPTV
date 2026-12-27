@@ -1,7 +1,18 @@
 use super::provider::remote;
 use super::*;
 impl App {
-    pub(super) fn start(&mut self, env: &mut JNIEnv, mut item: Item, resume: bool) -> Result<()> {
+    pub(super) fn start(&mut self, env: &mut JNIEnv, item: Item, resume: bool) -> Result<()> {
+        self.recovery = Default::default();
+        let at = if resume && item.kind != Kind::Live {
+            self.browser
+                .resume(&self.house.current, &self.scope, &item)
+                .min(i32::MAX as u64) as i32
+        } else {
+            0
+        };
+        self.start_at(env, item, at)
+    }
+    pub(super) fn start_at(&mut self, env: &mut JNIEnv, mut item: Item, at: i32) -> Result<()> {
         let alternatives = crate::film::playback(&mut item, self.movie.as_ref());
         if !local(&item.url) && !remote(&item.url) {
             self.note = if item.url.is_empty() {
@@ -58,13 +69,6 @@ impl App {
             }
         }
         let member = &mut self.house.current;
-        let at = if resume && item.kind != Kind::Live {
-            self.browser
-                .resume(member, &self.scope, &item)
-                .min(i32::MAX as u64) as i32
-        } else {
-            0
-        };
         if item.kind == Kind::Episode {
             if let Some(series) = self.parent.as_ref().and_then(Browser::current) {
                 if let Some(f) = member.follows.get_mut(&series.id) {
@@ -139,7 +143,7 @@ impl App {
                         return self.retry(env);
                     }
                     self.note = message;
-                    return self.stop(env);
+                    return self.failed(env);
                 }
                 None => return Ok(()),
             }
@@ -152,7 +156,7 @@ impl App {
                     }
                     self.note =
                         "Adresse vidéo inaccessible ou privée en dehors du fournisseur.".into();
-                    return self.stop(env);
+                    return self.failed(env);
                 }
                 Some(true) => {}
             }
@@ -282,6 +286,16 @@ impl App {
         self.open(env)
     }
     pub(super) fn stop(&mut self, env: &mut JNIEnv) -> Result<()> {
+        self.recovery = Default::default();
+        self.finish(env)
+    }
+    fn failed(&mut self, env: &mut JNIEnv) -> Result<()> {
+        if let Some(p) = &self.play {
+            self.recovery.fail(p, &self.scope);
+        }
+        self.finish(env)
+    }
+    fn finish(&mut self, env: &mut JNIEnv) -> Result<()> {
         self.save();
         self.menu.clear();
         self.release(env)?;
@@ -291,6 +305,17 @@ impl App {
         self.preview = Preview::Blocked(self.browser.selected);
         self.sleep = None;
         self.timer_mode();
+        // Preserve the filtered cursor while the viewer decides. A history
+        // sort could otherwise offer encodes of another film.
+        if !self
+            .recovery
+            .choices(&self.browser, &self.house.current, &self.scope)
+            .is_empty()
+        {
+            self.push(Page::RecoverVersion);
+            return self.draw(env);
+        }
+        self.recovery = Default::default();
         if !self.browser.episodes
             && self
                 .selection
@@ -659,6 +684,14 @@ impl App {
                 player.settings(env, &self.house.current)?;
                 vlc::safe(&self.dir);
             }
+            if sample.playing && !live && player.pending_tracks != [0; 2] {
+                player.restore_tracks(
+                    env,
+                    &self.house.current,
+                    &p.item,
+                    self.parent.as_ref().and_then(Browser::current),
+                );
+            }
             p.dvr = live && sample.seekable && sample.duration > 1000;
             self.sample = Some(sample);
             if !p.paused && self.house.current.settings.auto_sync {
@@ -732,7 +765,7 @@ impl App {
             }
             Pulse::Abort => {
                 self.note = "Lecture interrompue après deux essais de reprise.".into();
-                return self.stop(env);
+                return self.failed(env);
             }
             Pulse::End => {
                 p.position = p.duration;

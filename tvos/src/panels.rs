@@ -157,7 +157,7 @@ impl Tv {
             self.theme().2,
             1,
         );
-        lines(
+        literal_lines(
             c,
             rect(131., 326., 1630., 146.),
             &p.title,

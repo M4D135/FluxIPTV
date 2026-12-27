@@ -674,7 +674,7 @@ impl desk::Desk {
         let response = ui
             .interact(r, ui.id().with(("rail", idx)), Sense::click_and_drag())
             .on_hover_cursor(egui::CursorIcon::PointingHand);
-        let hover = response.hovered() || self.keys && self.bar && self.focus == idx;
+        let focused = self.keys && self.bar && self.focus == idx;
         if response.clicked() {
             self.rail.chosen = Some(n)
         }
@@ -703,7 +703,24 @@ impl desk::Desk {
                 }
             }
         }
-        e.paint(&mut self.art, p, tile, hover, theme);
+        let tile = if focused {
+            let dest = if matches!(e.dest, Destination::Folder(_) | Destination::More) {
+                5
+            } else {
+                e.covers.first().map_or(2, |c| c.icon)
+            };
+            chrome::dock_focus(
+                p,
+                tile,
+                self.home.focus,
+                if self.space == 0 { 0 } else { self.home.edge },
+                chrome::color(dest),
+                tile.width() * 0.28125,
+            )
+        } else {
+            tile
+        };
+        e.paint(&mut self.art, p, tile, false, theme);
         let mut job = egui::text::LayoutJob::simple_singleline(
             e.title.clone(),
             chrome::bold(text_size),

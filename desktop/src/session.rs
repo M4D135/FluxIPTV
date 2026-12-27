@@ -46,6 +46,7 @@ pub struct Session {
     resume: u64,
     settings_applied: bool,
     volume: u32,
+    pub recovery: crate::recovery::Recovery,
     pub error: bool,
     pub tracks_applied: bool,
     last_frame: Instant,
@@ -115,6 +116,7 @@ impl Session {
             resume: at,
             settings_applied: false,
             volume: lib.volume,
+            recovery: Default::default(),
             error: false,
             tracks_applied: false,
             last_frame: started,
@@ -188,17 +190,13 @@ impl Session {
     pub fn reopen(&mut self, ctx: &Context) {
         if self.attempts >= 2 {
             self.error = true;
-            self.message = "Flux interrompu. Revenez au catalogue pour réessayer.".into();
+            self.message = "Flux interrompu après deux tentatives de reconnexion.".into();
             return;
         }
         self.attempts += 1;
         let clock = self.tick();
         self.watch.interrupt(clock);
-        self.resume = if self.live() {
-            0
-        } else {
-            self.position.max(self.resume)
-        };
+        self.resume = self.retry_position();
         self.opened = Instant::now();
         self.settings_applied = false;
         self.tracks_applied = false;
@@ -209,12 +207,18 @@ impl Session {
         self.player.stop();
         self.feed = None;
         self.origin = 0;
-        if !self.live() && !self.alternates.is_empty() {
-            self.item.url = self.alternates.remove(0);
-        }
+        // Preserve the catalogue URL for a manual retry or external hand-off.
+        let address = if self.live() {
+            &self.item.url
+        } else {
+            self.alternates
+                .get(self.attempts as usize - 1)
+                .or_else(|| self.alternates.last())
+                .unwrap_or(&self.item.url)
+        };
         let cache = if self.live() { 3000 } else { 5000 };
         match Player::open(
-            &self.item.url,
+            address,
             cache * self.attempts as u32,
             Some(ctx.clone()),
             self.volume,
@@ -228,6 +232,13 @@ impl Session {
                 self.message = msg;
                 self.error = true;
             }
+        }
+    }
+    pub fn retry_position(&self) -> u64 {
+        if self.live() {
+            0
+        } else {
+            self.position.max(self.resume)
         }
     }
     pub fn record(&self, lib: &mut Library) {
@@ -319,6 +330,7 @@ impl Session {
         }
         self.position = self.origin.saturating_add(self.player.position());
         self.duration = self.player.duration();
+        self.recovery.resume(&mut self.resume, self.duration);
         if !self.settings_applied {
             self.player.sound(lib.volume, lib.delay_ms);
             if self.speed != 1. {
@@ -328,7 +340,7 @@ impl Session {
         }
         if self.resume > 0 && self.duration > 0 && self.player.seekable() {
             let at = std::mem::take(&mut self.resume);
-            if at + 5000 < self.duration {
+            if at.saturating_add(5000) < self.duration {
                 self.jump(at)
             }
             return false;

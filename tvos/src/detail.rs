@@ -47,6 +47,104 @@ pub fn badge(c: Obj, x: f64, y: f64, right: f64, title: &str, icon: &str) -> Opt
 }
 
 impl Tv {
+    /// One sleeve for film, series and episode sheets. Keep the whole
+    /// poster visible inside its format even for square provider artwork.
+    pub fn sheet_cover(&mut self, item: &Item, release: &str, cx: f64, top: f64, h: f64) {
+        let size = case_model::Format::resolve(release, item.year).sleeve(h);
+        let (w, edge, pad) = (size.width, size.spine, size.inset);
+        let area = rect(cx - w / 2., top, w, h);
+        let poster = panel(self.canvas, area, 0x141414, 1., size.radius);
+        let inside = panel(poster, rect(0., 0., w, h), 0, 0., size.radius);
+        v!(inside,"setClipsToBounds:",bool=>true);
+        gradient(
+            inside,
+            rect(0., 0., edge, h),
+            &[(0, 1.), (0x333333, 1.), (0x131313, 1.)],
+            true,
+        );
+        panel(inside, rect(edge - 1., 0., 1., h), 0xffffff, 0.26, 0.);
+        let side = literal_lines(
+            inside,
+            rect((edge - h * 0.78) / 2., (h - edge) / 2., h * 0.78, edge),
+            &item.title,
+            (h * 0.026).max(6.),
+            0.30,
+            0xd7d7d7,
+            1,
+        );
+        center(side);
+        v!(side,"setMinimumScaleFactor:",f64=>0.65);
+        v!(side,"setTransform:",Scale=>Scale{a:0.,b:-1.,c:1.,d:0.,tx:0.,ty:0.});
+        let (cw, ch) = (w - edge - pad, h - 2. * pad);
+        let front = panel(
+            inside,
+            rect(edge, pad, cw, ch),
+            0,
+            1.,
+            (size.radius * 0.55).max(2.),
+        );
+        v!(front,"setClipsToBounds:",bool=>true);
+        if item.kind == Kind::Live {
+            desktop::tile(
+                front,
+                item,
+                rect(0., (ch - 280.) / 2., cw, 280.),
+                &mut self.art,
+            );
+        } else if !self.art.hide_posters && (item.url == "demo" || item.id == "demo_series") {
+            let width = cw.min(ch / 1.5);
+            demo::poster(
+                front,
+                item,
+                rect(
+                    (cw - width) / 2.,
+                    (ch - width * 1.5) / 2.,
+                    width,
+                    width * 1.5,
+                ),
+            );
+        } else if !self.art.hide_posters && !item.logo.is_empty() {
+            let im = image(front, rect(0., 0., cw, ch), NIL, true);
+            self.art.show(im, &item.logo);
+        } else {
+            gradient(
+                front,
+                rect(0., 0., cw, ch),
+                &[(0x172936, 1.), (0, 1.)],
+                false,
+            );
+            let sys = if item.kind == Kind::Series {
+                "square.stack.3d.up"
+            } else {
+                "film"
+            };
+            image(
+                front,
+                rect(cw / 2. - h * 0.045, h * 0.34, h * 0.09, h * 0.09),
+                symbol(sys, 0xdadada),
+                true,
+            );
+            center(literal_lines(
+                front,
+                rect(0.07 * cw, h * 0.46, 0.86 * cw, h * 0.18),
+                &item.title,
+                h * 0.045,
+                0.32,
+                0xdadada,
+                3,
+            ));
+        }
+        sleeve_finish(
+            poster,
+            w,
+            h,
+            size.radius,
+            is_hd() && self.library.settings.profile == 0,
+        );
+        if item.kind != Kind::Live {
+            self.hit(area, 950, "Examiner le boîtier 3D");
+        }
+    }
     pub fn detail(&mut self) {
         self.layout.custom = true;
         let item = self.item().clone();
@@ -59,7 +157,7 @@ impl Tv {
                 director: "Alexandre Laurent".into(),
                 cast: "Camille Morel, Gabriel Martin, Louise Perrin".into(),
                 genre: "Aventure, Drame".into(),
-                release_date: "18 mars 2026".into(),
+                release_date: if arg("--vhs") { "1995" } else { "18 mars 2026" }.into(),
                 country: "France".into(),
                 duration: "1 h 58 min".into(),
                 rating: Some(8.4),
@@ -80,9 +178,9 @@ impl Tv {
         } else {
             info
         };
-        if demo {
+        if demo && !self.art.hide_posters {
             demo::scenery(c, self.selection);
-        } else if !item.logo.is_empty() {
+        } else if !self.art.hide_posters && !item.logo.is_empty() {
             let im = image(c, rect(0., 0., 1920., 1080.), NIL, false);
             self.art.show(im, &item.logo);
         }
@@ -356,42 +454,9 @@ impl Tv {
             });
         }
         if !self.inline_video() {
-            let poster = panel(c, rect(1051., 65., 502., 716.), 0x0d1017, 1., 13.);
-            sleeve_perspective(poster);
-            shadow(poster);
-            stroke(poster, 0xffffff, 0.26, 1.);
-            desktop::tile(
-                poster,
-                &item,
-                if item.kind == Kind::Live {
-                    rect(8., 212., 486., 280.)
-                } else {
-                    rect(33., 6., 464., 703.)
-                },
-                &mut self.art,
-            );
-            gradient(
-                poster,
-                rect(0., 0., 37., 716.),
-                &[(0x2d2d2d, 1.), (0, 0.96), (0x4f4f4f, 1.)],
-                true,
-            );
-            let side = literal_lines(
-                poster,
-                rect(-249., 341., 530., 25.),
-                &item.title,
-                17.,
-                0.43,
-                INK,
-                1,
-            );
-            center(side);
-            v!(side,"setTransform:",Scale=>Scale{a:0.,b:-1.,c:1.,d:0.,tx:0.,ty:0.});
-            if item.kind != Kind::Live {
-                self.hit(rect(1051., 65., 502., 716.), 950, "Examiner le boîtier 3D");
-            }
+            self.sheet_cover(&item, &info.release_date, 1302., 64., 716.);
         }
-        let note = lines(c, rect(150., 996., 1620., 50.), "", 21., 0.04, 0xcacdd3, 1);
+        let note = lines(c, rect(150., 1000., 1620., 50.), "", 20., 0.04, 0xb7b7b7, 1);
         center(note);
         self.layout.summary = Some(note);
         v!(self.status,"setTextColor:",Obj=>color(TEAL));

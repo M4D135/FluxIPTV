@@ -62,7 +62,50 @@ fn xml(instant: i64) -> String {
         .to_string()
 }
 
+// Two minutes occupy less than 24 points on the full two-hour guide.
+// Use a title longer than a single preview line and a neighbouring title
+// that is also a localized menu label.
+const SHORT: &str = "Les dernières nouvelles de la côte et des îles de l’Atlantique — les gardiens du phare, les équipes de sauvetage et les pêcheurs racontent la tempête de cette nuit et les opérations prévues avant le retour de la marée haute";
+pub fn check_short(host: Obj, short: bool) {
+    let label = o!(host,"viewWithTag:",isize=>-7211);
+    assert!(!label.is_null());
+    let name = if short { SHORT } else { "Réglages" };
+    assert_eq!(rust_string(o!(label, "text")), name);
+    assert_eq!(rust_string(o!(label, "accessibilityLabel")), name);
+    let bounds = send!(label,"bounds";Rect);
+    let count = send!(label,"numberOfLines";isize);
+    assert_eq!(count, if short { 2 } else { 1 });
+    v!(label,"setNumberOfLines:",isize=>0);
+    let need = send!(label,"sizeThatFits:",Point=>Point{x:bounds.w,y:2048.};Point);
+    v!(label,"setNumberOfLines:",isize=>count);
+    assert!(need.y <= bounds.h && need.x <= bounds.w);
+    if short {
+        assert!(need.y > 27., "le titre doit réellement occuper deux lignes");
+        eprintln!("PASS titre intégral de deux minutes, {} caractères, {count} lignes, hauteur {:.1} sur {:.1}",name.chars().count(),need.y,bounds.h);
+    }
+}
+
 impl Tv {
+    pub fn short_slot(&mut self) {
+        let t = now();
+        let start = t - 30;
+        let shows = [
+            (start - 1800, start, "Édition spéciale"),
+            (start, start + 120, SHORT),
+            (start + 120, start + 3720, "Réglages"),
+        ]
+        .into_iter()
+        .map(|(start, end, title)| Programme {
+            start,
+            end,
+            title: title.into(),
+            category: "Journal".into(),
+            description: DESCRIPTION.into(),
+        })
+        .collect();
+        self.guide.install_channel(self.selection, shows, t);
+    }
+
     pub fn exercise_guide(&mut self) {
         assert!(arg("--test-theatre"));
         self.library.settings.preview = 2;
@@ -219,6 +262,23 @@ impl Tv {
         self.install(catalog, index);
         self.guide = schedules;
         self.switch(11);
+        if arg("--test-short-programme") {
+            self.short_slot();
+            self.select(19);
+            assert_eq!(self.desk.screen, Panel::Guide);
+            let short = self.focused_tag;
+            assert!(short >= 1100);
+            let button = self.control(short);
+            assert!(send!(button,"bounds";Rect).w < 36.);
+            assert!(rust_string(o!(button, "accessibilityLabel")).contains(SHORT));
+            check_short(self.canvas, true);
+            self.focus_tag(short + 1);
+            check_short(self.canvas, false);
+            self.focus_tag(short);
+            check_short(self.canvas, true);
+            eprintln!("PASS créneau court dans le catalogue et retour du focus");
+            return;
+        }
         self.select(19);
         assert_eq!(self.desk.screen, Panel::Guide);
         assert_eq!(

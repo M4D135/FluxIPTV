@@ -1,8 +1,8 @@
 use super::*;
 use chrono::{DateTime, Local, TimeZone, Timelike};
 use egui::{vec2, Align2, Rect, Stroke, StrokeKind};
-const SPAN: i64 = 7200;
-fn clock(t: i64) -> String {
+pub(super) const SPAN: i64 = 7200;
+pub(super) fn clock(t: i64) -> String {
     DateTime::from_timestamp(t, 0)
         .map(|v| v.with_timezone(&Local).format("%H:%M").to_string())
         .unwrap_or_default()
@@ -121,7 +121,29 @@ fn horizontal(cells: &[Cell], left: Option<i64>, dx: i64, now: i64) -> (i64, Opt
     (SPAN * dx, None)
 }
 
+impl Schedules {
+    pub(crate) fn open_search(&mut self) {
+        self.find_show(self.start.unwrap_or_else(|| slot(now() as i64)), "");
+    }
+}
 impl Dock {
+    pub(crate) fn preview_listing(&mut self, mode: &str) {
+        let start = slot(now() as i64);
+        if mode == "guide-search" {
+            self.epg.find_show(start, "edition");
+        } else if mode == "guide-detail" {
+            if let Some(&i) = self.results.get(1) {
+                let it = &self.catalog.items[i];
+                if let Some(p) = self.epg.current(self.guide.as_ref(), it, start) {
+                    let card = listing::Listing::new(i, it, p, start);
+                    self.desk.cursor = 1;
+                    self.epg.selected = Some((i, start));
+                    self.epg.panel = Some(listing::Panel::Detail(card, 0));
+                }
+            }
+        }
+    }
+
     pub(crate) fn timeline(&mut self, ui: &mut Ui, u: f32) {
         let ctx = ui.ctx().clone();
         let (play, replay, see) = self.draw_schedule(ui, u, false);
@@ -193,6 +215,7 @@ impl Dock {
         u: f32,
         playing: bool,
     ) -> (Option<usize>, Option<Item>, Option<usize>) {
+        let panel_was_open = self.epg.panel_open();
         let channels = if playing {
             self.desk.playing_group.as_slice()
         } else {
@@ -297,11 +320,18 @@ impl Dock {
         );
         if ui
             .interact(button, ui.id().with("epg-search"), egui::Sense::click())
-            .on_hover_text(t("Rechercher un programme", "Search programmes"))
+            .on_hover_text(t(
+                "Rechercher un programme · Maj + clic pour filtrer la grille",
+                "Search programmes · Shift-click to filter the grid",
+            ))
             .clicked()
         {
-            self.epg.search = !self.epg.search;
-            self.desk.guide_search.clear();
+            if ui.input(|k| k.modifiers.shift) || self.epg.search {
+                self.epg.search = !self.epg.search;
+                self.desk.guide_search.clear();
+            } else {
+                self.epg.find_show(start, "");
+            }
         }
         let size = ui.available_size();
         let block = Rect::from_min_size(ui.cursor().min, size);
@@ -314,6 +344,7 @@ impl Dock {
         let mut replay = None;
         let mut see = None;
         let mut selection = self.epg.selected;
+        let mut open_card = None;
         let ctx = ui.ctx().clone();
         ctx.request_repaint_after(Duration::from_secs(15));
         let content = block.shrink(17. * u);
@@ -465,8 +496,10 @@ impl Dock {
             } else {
                 filtered.as_slice()
             };
-            let keyboard = !ctx.wants_keyboard_input()
+            let keyboard = !self.epg.panel_open()
+                && !ctx.wants_keyboard_input()
                 && (playing || (!self.desk.bar && self.desk.zone == 0 && self.selected.is_none()));
+            let instant_live = keyboard && ctx.input(|i| i.key_pressed(Key::Space));
             let (dx, dy, enter) = if keyboard {
                 ctx.input(|i| {
                     (
@@ -620,7 +653,7 @@ impl Dock {
                         ui.id().with(("channel", index)),
                         egui::Sense::click(),
                     );
-                    if response.clicked() || enter && on && selection.is_none() {
+                    if response.clicked() || on && (instant_live || enter && selection.is_none()) {
                         play = Some(index);
                     }
                     if !playing && response.secondary_clicked() {
@@ -694,6 +727,23 @@ impl Dock {
                                 p.layout_job(job),
                                 Color::WHITE,
                             );
+                        } else if cell.width() >= 26. * u {
+                            // Very short programmes still have a target and a readable card.
+                            let mut job = egui::text::LayoutJob::simple(
+                                prog.title.clone(),
+                                chrome::bold(16. * u),
+                                Color::WHITE,
+                                cell.width() - 8. * u,
+                            );
+                            job.wrap.max_rows = 2;
+                            let g = p.layout_job(job);
+                            p.galley(cell.center() - g.size() * 0.5, g, Color::WHITE);
+                        } else if cell.width() >= 6. * u {
+                            p.circle_filled(
+                                cell.center(),
+                                2. * u,
+                                if current { tint } else { MUTED },
+                            );
                         }
                         let r = ui
                             .interact(cell, ui.id().with((index, left)), egui::Sense::click())
@@ -710,8 +760,10 @@ impl Dock {
                             self.desk.cursor = n;
                             selection = Some((index, left));
                         }
-                        if r.double_clicked() && current {
-                            play = Some(index);
+                        if !panel_was_open && (r.clicked() || (enter && !instant_live && selected))
+                        {
+                            let card = listing::Listing::new(index, it, prog, left);
+                            open_card = Some(card);
                         }
                     }
                     if !found {
@@ -753,18 +805,13 @@ impl Dock {
                         )
                     });
                 ui.horizontal(|ui| {
-                    if enter && selection.is_some() {
-                        play = Some(i);
-                    }
                     if let Some(p) = prog {
                         if let Some(url) = self
                             .source
                             .as_ref()
                             .and_then(|s| dock_core::replay_url(s, item, p, now))
                         {
-                            if ui.button(t("Revoir", "Replay")).clicked()
-                                || (enter && selection.is_some())
-                            {
+                            if ui.button(t("Revoir", "Replay")).clicked() {
                                 play = None;
                                 replay = Some(Item {
                                     title: p.title.clone(),
@@ -799,6 +846,16 @@ impl Dock {
             }
         });
         self.epg.selected = selection;
+        if let Some(card) = open_card {
+            self.epg.panel = Some(listing::Panel::Detail(card, 0));
+        }
+        if panel_was_open {
+            let (live, catchup) = self.listing_panel(&ctx, playing, u);
+            return (live, catchup, None);
+        }
+        if self.epg.panel_open() {
+            ctx.request_repaint();
+        }
         (play, replay, see)
     }
 }

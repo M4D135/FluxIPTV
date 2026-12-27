@@ -36,5 +36,9 @@ mod remote;
 mod scene;
 #[cfg(any(test, target_os = "android"))]
 mod shelves;
+#[cfg(any(test, target_os = "android"))]
+mod tracks;
+#[cfg(any(test, target_os = "android"))]
+mod versions;
 #[cfg(target_os = "android")]
 mod vlc;

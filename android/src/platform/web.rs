@@ -352,6 +352,9 @@ impl App {
                 Page::Graphics if m.selected < 3 => Screen::Focused(&m.title, m.selected),
                 Page::Network if m.selected == 0 => Screen::Focused(&m.title, m.selected),
                 Page::Image if m.selected < 5 => Screen::Focused(&m.title, m.selected),
+                Page::Versions | Page::RecoverVersion => {
+                    Screen::Versions(&all, m.selected, matches!(m.page, Page::RecoverVersion))
+                }
                 Page::Item => Screen::Details(
                     &m.title,
                     &m.subtitle,

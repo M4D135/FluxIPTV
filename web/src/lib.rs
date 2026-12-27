@@ -33,6 +33,7 @@ mod preview;
 mod smoke;
 #[cfg(test)]
 mod tests;
+mod transport;
 
 use dock_core::{Catalog, Guide, Item, Kind, MovieInfo, Programme, Source};
 use js_sys::Date;
@@ -339,6 +340,7 @@ struct App {
     dragging: String,
     capturing: String,
     controls_at: i64,
+    transport: transport::Transport,
     active_episode: usize,
     sleep_count: usize,
     sleep_parent: Option<String>,

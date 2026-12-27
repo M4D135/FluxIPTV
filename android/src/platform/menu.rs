@@ -97,6 +97,7 @@ pub(super) enum Page {
     Facet(u8),
     Item,
     Versions,
+    RecoverVersion,
     Tools,
     Text,
     Organize,
@@ -133,6 +134,7 @@ pub(super) enum Command {
     Guide,
     Trailer,
     Version(Option<usize>),
+    TryVersion(String),
     SearchFilm,
     Favorite,
     Pin,
@@ -153,7 +155,7 @@ pub(super) enum Command {
     Import,
     Pair(String),
     Pref(Preference),
-    Track(bool, i32),
+    Track(bool, i32, Option<crate::tracks::Choice>),
     Resync,
     Restart,
     Season(String),
@@ -600,17 +602,31 @@ impl App {
                     m.row(name, Facet(k, code.to_string()));
                 }
             }
+            Page::RecoverVersion => {
+                let t = |s| crate::locale::label(p.settings.language, s);
+                m.head(
+                    t("Autre version"),
+                    t("Ce choix s’applique à cette lecture."),
+                );
+                for choice in self.recovery.choices(&self.browser, p, &self.scope) {
+                    m.row(
+                        choice.label(p.settings.language),
+                        TryVersion(choice.item.id.clone()),
+                    );
+                }
+            }
             Page::Versions => {
-                m.head("Version", "Employer cette version");
+                let t = |s| crate::locale::label(p.settings.language, s);
+                m.head(t("Version"), t("Employer cette version"));
                 let selected = self
                     .browser
                     .preferred(p, &self.scope)
                     .map(|it| it.id.as_str());
                 m.row(
                     if selected.is_none() {
-                        "✓  Automatique"
+                        format!("✓  {}", t("Automatique"))
                     } else {
-                        "Automatique"
+                        t("Automatique").to_owned()
                     },
                     Version(None),
                 );
@@ -622,7 +638,10 @@ impl App {
                     } else {
                         ""
                     };
-                    m.row(format!("{label}{}", it.title), Version(Some(j)));
+                    m.row(
+                        format!("{label}{}", crate::versions::label(it)),
+                        Version(Some(j)),
+                    );
                 }
             }
             Page::Item | Page::Text | Page::Tools => {
@@ -1020,7 +1039,7 @@ impl App {
             }
             Page::About => {
                 m.head(
-                    "Dock IPTV Rust 0.2.9",
+                    "Dock IPTV Rust 0.2.10",
                     "Décodeur VLC pour ARM sous LGPL. Notices dans assets/licences.",
                 );
                 for s in [
@@ -1050,7 +1069,8 @@ impl App {
                 "Aucune piste supplémentaire si la liste est vide.",
             );
             for (id, name) in player.tracks(env, sub)? {
-                m.row(name, Command::Track(sub, id));
+                let choice = crate::tracks::Choice::from_track(id, &name);
+                m.row(name, Command::Track(sub, id, choice));
             }
             m.empty();
             self.menu.push(m);
@@ -1077,6 +1097,9 @@ impl App {
             if matches!(m.page, Page::Dock) {
                 self.save();
                 env.call_method(&self.view.activity, "finish", "()V", &[])?;
+            }
+            if matches!(m.page, Page::RecoverVersion) {
+                self.recovery = Default::default();
             }
             if matches!(m.page, Page::Pair) {
                 self.pending_backup = None;
@@ -1520,6 +1543,20 @@ impl App {
                     self.open_archive(true);
                 }
             }
+            TryVersion(id) => {
+                // Permission and identity are checked again at confirmation.
+                if let Some(choice) = self
+                    .recovery
+                    .choices(&self.browser, &self.house.current, &self.scope)
+                    .into_iter()
+                    .find(|c| c.item.id == id)
+                {
+                    self.start_at(env, choice.item.clone(), choice.at)?;
+                } else {
+                    self.note = "Version indisponible.".into();
+                    self.back(env)?;
+                }
+            }
             Version(n) => {
                 if self
                     .browser
@@ -1667,9 +1704,20 @@ impl App {
                 }
             }
             Pref(which) => self.preference(env, which)?,
-            Track(sub, id) => {
-                if let Some(v) = self.player.as_ref() {
+            Track(sub, id, choice) => {
+                if let Some(v) = self.player.as_mut() {
                     self.note = if v.track(env, sub, id)? {
+                        v.pending_tracks[sub as usize] = 0;
+                        if let (Some(choice), Some(p)) = (choice, self.play.as_ref()) {
+                            if !self.house.current.settings.private {
+                                self.house.current.tracks.remember(
+                                    &p.item,
+                                    self.parent.as_ref().and_then(Browser::current),
+                                    sub,
+                                    choice,
+                                );
+                            }
+                        }
                         "Piste sélectionnée.".into()
                     } else {
                         "Piste indisponible.".into()

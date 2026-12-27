@@ -872,6 +872,9 @@ impl Tv {
                     self.open_title(id, true)
                 }
             }
+            840..=863 if self.desk.screen == Panel::Settings && self.desk.section == 1 => {
+                self.appearance_action(tag)
+            }
             800..=809 => self.settings_section((tag - 800) as usize),
             830..=832 => {
                 language_choice(Some((tag - 830) as usize));

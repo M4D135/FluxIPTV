@@ -8,6 +8,8 @@ mod chrome;
 mod clarity;
 mod desk;
 mod epg;
+#[cfg(target_os = "macos")]
+mod external;
 mod history;
 mod home;
 mod live;
@@ -20,6 +22,7 @@ mod personal;
 mod player_ui;
 mod preview;
 mod quick;
+mod recovery;
 mod release;
 mod remote;
 mod retro;
@@ -293,6 +296,7 @@ impl Dock {
             home.order = (1..=6).collect();
             home.grid = true;
             home.zoom = 2;
+            home.focus = 1;
             home.auto_preview = true;
             home.preview_delay = 1;
         }
@@ -325,11 +329,16 @@ impl Dock {
         }
         if !cfg!(test) && transient {
             if std::env::args().nth(1).as_deref() == Some("--preview") {
-                if let Some(mode @ ("studio" | "studio-en" | "fonds" | "fonds-en")) =
-                    std::env::args().nth(4).as_deref()
+                if let Some(
+                    mode @ ("studio" | "studio-en" | "studio-full" | "fonds" | "fonds-en"
+                    | "fonds-full"),
+                ) = std::env::args().nth(4).as_deref()
                 {
                     d.desk.home.english = mode.ends_with("-en");
                     d.studio.demo(&d.desk.home, mode.starts_with("studio"));
+                    if mode.ends_with("-full") {
+                        d.studio.fullscreen();
+                    }
                 }
                 if std::env::args().nth(4).as_deref() == Some("remote") {
                     d.desk.home.remote = true;
@@ -349,15 +358,25 @@ impl Dock {
                     d.desk.home.hide_bar = false;
                 }
                 d.desk.settings = match std::env::args().nth(4).as_deref() {
+                    Some("dock-settings") => 2,
                     Some("live-settings") => 9,
                     Some("versions") => 11,
                     Some("shade") => 7,
                     Some("transfer") => 6,
                     _ => 1,
                 };
-                if let Some(mode @ ("home-films" | "home-series" | "home-resume")) =
-                    std::env::args().nth(4).as_deref()
+                if let Some(
+                    mode @ ("home-films" | "home-series" | "home-resume" | "home-ring"
+                    | "home-lift" | "home-halo"),
+                ) = std::env::args().nth(4).as_deref()
                 {
+                    d.desk.keys = matches!(mode, "home-ring" | "home-halo" | "home-lift");
+                    d.desk.home.focus = match mode {
+                        "home-ring" => 0,
+                        "home-halo" => 1,
+                        "home-lift" => 2,
+                        _ => d.desk.home.focus,
+                    };
                     d.desk.focus = if mode == "home-series" { 2 } else { 1 };
                     d.desk.person.still = false;
                     d.desk.lens_preview = Some(d.desk.focus as f32);
@@ -635,6 +654,11 @@ impl Dock {
                         self.group.clear();
                         self.query.clear();
                         self.go(self.desk.preview_space);
+                        if self.desk.preview_path.is_some() && self.desk.preview_space == 7 {
+                            self.preview_listing(
+                                std::env::args().nth(4).as_deref().unwrap_or_default(),
+                            );
+                        }
                         if self.desk.preview_path.is_some()
                             && std::env::args().nth(4).as_deref() == Some("pages")
                             && self.results.len() > 1
@@ -756,6 +780,7 @@ impl Dock {
         }
     }
     fn filter(&mut self) {
+        self.epg.close_panel();
         let kind = if self.desk.space == 5 {
             KINDS[self.desk.favorite_kind.min(3)].1
         } else {
@@ -938,6 +963,7 @@ impl Dock {
             Ok,
         ) {
             Ok(mut s) => {
+                s.recovery.replay = recovery::origin(&self.catalog, &s.item, &self.desk.person);
                 s.alternates = alternates;
                 s.detail = self.desk.home.detail;
                 self.session = Some(s);
@@ -1796,6 +1822,31 @@ impl Dock {
         self.desk.art.poll(ctx);
         let s = self.session.as_mut().unwrap();
         let ended = s.update(ctx, &self.lib);
+        #[cfg(target_os = "macos")]
+        if let Some(receive) = &s.recovery.external {
+            match receive.try_recv() {
+                Ok(true) => {
+                    self.close_video(ctx);
+                    return;
+                }
+                Ok(false) | Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    s.recovery.external = None;
+                    s.message = if self.desk.home.english {
+                        "Could not open this stream in VLC."
+                    } else {
+                        "Impossible d’ouvrir le flux dans VLC."
+                    }
+                    .into();
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    // Ignore repeated confirmations until AppKit responds.
+                    if ctx.input(|i| i.key_pressed(Key::Escape)) {
+                        self.close_video(ctx);
+                    }
+                    return;
+                }
+            }
+        }
         if !s.tracks_applied && s.stats.0 >= 5 {
             for sub in [false, true] {
                 let tracks = s.player.tracks(sub);
@@ -1840,8 +1891,16 @@ impl Dock {
             self.desk.dial = Default::default();
             None
         };
-        let escape = ctx.input(|i| i.key_pressed(Key::Escape));
-        if ctx.input(|i| i.key_pressed(Key::O))
+        if self.desk.flyout == 91
+            && !self.epg.panel_open()
+            && ctx.input(|i| i.modifiers.command && i.key_pressed(Key::F))
+        {
+            self.epg.open_search();
+        }
+        let guide_panel = self.desk.flyout == 91 && self.epg.panel_open();
+        let escape = !guide_panel && ctx.input(|i| i.key_pressed(Key::Escape));
+        if !guide_panel
+            && ctx.input(|i| i.key_pressed(Key::O))
             && !ctx.wants_keyboard_input()
             && !self.desk.channel_bar
         {
@@ -1876,7 +1935,7 @@ impl Dock {
             step = ctx.input(|i| {
                 i.key_pressed(Key::ArrowDown) as isize - i.key_pressed(Key::ArrowUp) as isize
             });
-            if options {
+            if options || s.error && !self.desk.channel_bar {
                 step = 0;
             }
             if self.desk.channel_bar {
@@ -1895,7 +1954,11 @@ impl Dock {
                 }
             }
         }
-        if ctx.input(|i| i.key_pressed(Key::M)) && !ctx.wants_keyboard_input() && !in_list {
+        if !guide_panel
+            && ctx.input(|i| i.key_pressed(Key::M))
+            && !ctx.wants_keyboard_input()
+            && !in_list
+        {
             if let Some(volume) = self.desk.muted.take() {
                 self.lib.volume = volume;
             } else {
@@ -1906,12 +1969,15 @@ impl Dock {
         }
         let expired = self.timer.is_some_and(|t| Instant::now() >= t);
         let mut close = (escape && !in_list && !options) || ended || expired;
-        let mut pause = !ctx.wants_keyboard_input()
+        let mut pause = !s.error
+            && !ctx.wants_keyboard_input()
             && ctx.input(|i| {
                 (i.key_pressed(Key::Space) || i.key_pressed(Key::Enter)) && !in_list && !options
             });
-        let mut full =
-            !in_list && !ctx.wants_keyboard_input() && ctx.input(|i| i.key_pressed(Key::F));
+        let mut full = !guide_panel
+            && !in_list
+            && !ctx.wants_keyboard_input()
+            && ctx.input(|i| i.key_pressed(Key::F));
         if !options && ctx.input(|i| i.key_pressed(Key::ArrowLeft)) {
             s.jump(s.position.saturating_sub(15000))
         }
@@ -1930,8 +1996,10 @@ impl Dock {
             || s.show_stats
             || s.dragging.is_some()
             || ctx.memory(|m| m.any_popup_open());
-        let mut toggle_mini =
-            !in_list && !ctx.wants_keyboard_input() && ctx.input(|i| i.key_pressed(Key::P));
+        let mut toggle_mini = !guide_panel
+            && !in_list
+            && !ctx.wants_keyboard_input()
+            && ctx.input(|i| i.key_pressed(Key::P));
         let mut next_episode = None;
         if self.desk.flyout != 33 {
             ctx.data_mut(|d| d.remove::<(usize, usize)>(egui::Id::new("tracks-focus")));
@@ -1990,6 +2058,7 @@ impl Dock {
                 keys.push(37);
             } else {
                 keys.push(32);
+                if s.recovery.replay.is_some(){keys.push(27);}
                 if episode.is_some(){keys.push(37);}
             }
             let fav=self.lib.favorites.contains(&s.item.id);
@@ -2013,7 +2082,8 @@ impl Dock {
                     31 if live=>s.tune(ctx,s.position.saturating_sub(15000),self.lib.volume),
                     31=>s.jump(s.position.saturating_sub(15000)),
                     32=>s.jump(s.position.saturating_add(15000)),
-                    27=>s.tune(ctx,u64::MAX,self.lib.volume),
+                    27 if live=>s.tune(ctx,u64::MAX,self.lib.volume),
+                    27=>switch=recovery::origin(&self.catalog,&s.item,&self.desk.person),
                     11|12=>pause=true,
                     5|35=>{self.lib.favorite(&s.item.id);self.desk.changed=true;},
                     14|93=>{
@@ -2027,7 +2097,6 @@ impl Dock {
                     }
                 }
             }
-            if s.error&&pill(ui,"Réessayer",true){retry=true}
             if self.desk.flyout!=0&&self.desk.flyout!=33{
                 let id=self.desk.flyout;
                 egui::Window::new(match id{33=>"Langues",14=>"Son",_=>"Réglages"}).id(egui::Id::new("player_options")).anchor(egui::Align2::CENTER_CENTER,[0.,-30.]).collapsible(false).vscroll(true).max_height(ctx.screen_rect().height()*0.5).show(ctx,|ui|{
@@ -2102,6 +2171,64 @@ impl Dock {
                     );
                 }
             });
+        if s.error && !close && !self.desk.channel_bar && self.desk.flyout == 0 && switch.is_none()
+        {
+            let options =
+                s.recovery
+                    .options(&self.catalog, &self.versions, &s.item, &self.desk.person);
+            let live = s.live();
+            #[cfg(target_os = "macos")]
+            let external = external::variants(
+                &s.item,
+                &s.alternates,
+                self.desk.person.child,
+                self.desk.home.english,
+            );
+            #[cfg(not(target_os = "macos"))]
+            let external = Vec::new();
+            if let Some(choice) = recovery::failure(
+                ctx,
+                &mut s.recovery.focus,
+                &options,
+                &self.catalog,
+                self.desk.home.english,
+                (&s.message, live),
+                &external,
+            ) {
+                #[cfg(target_os = "macos")]
+                if let Some((address, _)) = choice
+                    .checked_sub(options.len() + 1)
+                    .and_then(|n| external.get(n))
+                {
+                    s.record(&mut self.lib);
+                    match external::request(ctx, address, self.desk.home.english) {
+                        Ok(receive) => s.recovery.external = Some(receive),
+                        Err(reason) => s.message = reason.to_owned(),
+                    }
+                    return;
+                }
+                if choice == 0 {
+                    retry = true;
+                } else if let Some(&index) = options.get(choice - 1) {
+                    let next = self.catalog.items[index].clone();
+                    let mut recovery = std::mem::take(&mut s.recovery);
+                    s.record(&mut self.lib);
+                    let at = recovery.position(
+                        &self.lib,
+                        &s.item,
+                        &next,
+                        s.retry_position(),
+                        s.duration,
+                    );
+                    self.session = None;
+                    self.watch(ctx, next, at);
+                    if let Some(session) = &mut self.session {
+                        session.recovery = recovery;
+                    }
+                    return;
+                }
+            }
+        }
         if step != 0 && !self.desk.playing_group.is_empty() {
             self.desk.zap_cursor = (self.desk.zap_cursor as isize + step)
                 .rem_euclid(self.desk.playing_group.len() as isize)
@@ -2115,14 +2242,18 @@ impl Dock {
         }
         if retry || switch.is_some() {
             let (item, at) = switch.map_or_else(
-                || (s.item.clone(), s.position),
+                || (s.item.clone(), s.retry_position()),
                 |i| (self.catalog.items[i].clone(), 0),
             );
+            let recovery = retry.then(|| std::mem::take(&mut s.recovery));
             let keep = self.desk.channel_bar;
             let channels = std::mem::take(&mut self.desk.channels);
             s.record(&mut self.lib);
             self.session = None;
             self.watch(ctx, item, at);
+            if let (Some(session), Some(recovery)) = (&mut self.session, recovery) {
+                session.recovery = recovery;
+            }
             self.desk.channel_bar = keep;
             if keep {
                 self.desk.channels = channels;
@@ -2167,6 +2298,7 @@ impl Dock {
             self.player_guide(ctx);
         } else {
             self.epg.player_cursor = None;
+            self.epg.close_panel();
         }
     }
 }

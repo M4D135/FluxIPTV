@@ -241,6 +241,68 @@ pub fn image(parent: Obj, frame: Rect, im: Obj, fit: bool) -> Obj {
     v!(v,"setClipsToBounds:",bool=>true);
     v
 }
+/// Settings float over the room with a 26-point defocus in the Swift
+/// layout. Only bundled, still backdrops come through here. Render at a
+/// quarter of the screen width, independent of the video composition.
+pub fn defocused_room(name: &str, original: Obj) -> Option<Obj> {
+    #[link(name = "CoreGraphics", kind = "framework")]
+    extern "C" {
+        fn CGImageRelease(image: Obj);
+    }
+    if original.is_null() || unsafe { UIAccessibilityIsReduceTransparencyEnabled() } {
+        return None;
+    }
+    // UIKit calls this on the main thread. NSCache can evict both pictures
+    // under memory pressure, and redraws when moving focus are cheap.
+    static CACHE: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    let cache = *CACHE.get_or_init(|| {
+        let c = o!(class("NSCache"), "new");
+        v!(c,"setCountLimit:",usize=>2);
+        c as usize
+    }) as Obj;
+    let key = string(name);
+    let cached = o!(cache,"objectForKey:",Obj=>key);
+    if !cached.is_null() {
+        return Some(cached);
+    }
+    let picture = o!(original, "CGImage");
+    if picture.is_null() {
+        return None;
+    }
+    let input = o!(class("CIImage"),"imageWithCGImage:",Obj=>picture);
+    if input.is_null() {
+        return None;
+    }
+    let extent = send!(input,"extent";Rect);
+    if extent.w <= 0. || extent.h <= 0. {
+        return None;
+    }
+    let scale = (480. / extent.w).max(270. / extent.h);
+    let small = o!(input,"imageByApplyingTransform:",[f64;6]=>[scale,0.,0.,scale,0.,0.]);
+    let blurred = o!(small,"imageByApplyingGaussianBlurWithSigma:",f64=>6.5);
+    let context = o!(class("CIContext"),"contextWithOptions:",Obj=>NIL);
+    if blurred.is_null() || context.is_null() {
+        return None;
+    }
+    let cg = o!(context,"createCGImage:fromRect:",Obj=>blurred,Rect=>send!(small,"extent";Rect));
+    if cg.is_null() {
+        return None;
+    }
+    let result = o!(class("UIImage"),"imageWithCGImage:",Obj=>cg);
+    unsafe {
+        CGImageRelease(cg);
+    }
+    if result.is_null() {
+        return None;
+    }
+    v!(cache,"setObject:forKey:",Obj=>result,Obj=>key);
+    #[cfg(target_abi = "sim")]
+    if crate::testing() {
+        eprintln!("PASS flou Réglages, rayon 26 points");
+    }
+    Some(result)
+}
+
 pub fn asset(path: &str) -> Obj {
     o!(class("UIImage"),"imageNamed:",Obj=>string(path))
 }
@@ -454,13 +516,56 @@ pub fn time_clock() -> String {
     time.split_whitespace().last().unwrap_or("").into()
 }
 
-pub fn sleeve_perspective(poster: Obj) {
-    // The original sleeve recedes along its left spine. CATransform3D is
-    // a 4x4 row-major matrix of CGFloat on arm64.
+/// The lightweight browsing sleeve rests at -8 degrees, with the same
+/// 0.28 perspective, diagonal reflection and shadow as MediaDetailCaseBox.
+pub fn sleeve_finish(poster: Obj, w: f64, h: f64, radius: f64, flat: bool) {
+    let layer = o!(poster, "layer");
+    let (sin, cos) = 8_f64.to_radians().sin_cos();
+    // Project on the original sheet plane. Keeping Z on that plane avoids
+    // intersecting the full-screen background and clipping adjacent labels.
     let turn = [
-        1., 0., 0., -0.000061, 0., 1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1.,
+        cos,
+        0.,
+        0.,
+        -0.28 * sin / h,
+        0.,
+        1.,
+        0.,
+        0.,
+        0.,
+        0.,
+        1.,
+        0.,
+        0.,
+        0.,
+        0.,
+        1.,
     ];
-    v!(o!(poster,"layer"),"setTransform:",[f64;16]=>turn);
+    v!(layer,"setTransform:",[f64;16]=>turn);
+    if !flat {
+        v!(layer,"setShadowColor:",Obj=>o!(color(0),"CGColor"));
+        v!(layer,"setShadowOpacity:",f32=>0.55);
+        v!(layer,"setShadowRadius:",f64=>14.);
+        v!(layer,"setShadowOffset:",Point=>Point{x:12.,y:14.});
+    }
+    let gloss = panel(poster, rect(0., 0., w, h), 0, 0., radius);
+    v!(gloss,"setClipsToBounds:",bool=>true);
+    positioned_gradient(
+        gloss,
+        rect(0., 0., w, h),
+        &[
+            (0xffffff, 0.16),
+            (0xffffff, 0.),
+            (0xffffff, 0.),
+            (0xffffff, 0.045),
+        ],
+        &[0., 0.16, 0.82, 1.],
+        true,
+    );
+    let highlight = o!(o!(o!(gloss, "layer"), "sublayers"), "lastObject");
+    v!(highlight,"setStartPoint:",Point=>Point{x:0.,y:0.});
+    v!(highlight,"setEndPoint:",Point=>Point{x:1.,y:1.});
+    stroke(gloss, 0xffffff, 0.40, 1.2);
 }
 
 pub fn reading_scrim(c: Obj) {

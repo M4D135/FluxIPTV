@@ -16,7 +16,7 @@ fn num(obj: &JsValue, key: &str) -> f64 {
 fn string(obj: &JsValue, key: &str) -> String {
     get(obj, key).as_string().unwrap_or_default()
 }
-fn call(obj: &JsValue, key: &str, args: &[&JsValue]) -> J<JsValue> {
+pub(super) fn call(obj: &JsValue, key: &str, args: &[&JsValue]) -> J<JsValue> {
     let f = get(obj, key).dyn_into::<Function>()?;
     let a = Array::new();
     for v in args {
@@ -1253,13 +1253,11 @@ impl App {
             0
         };
         let preview = self.preview.borrow_mut().take();
-        self.stop();
+        self.release_player();
         self.sleep_at = keep;
         self.sleep_count = remaining;
         self.sleep_parent = media.parent.clone();
         self.cancel_next = false;
-        self.scrubbing = false;
-        self.scrub_range = None;
         self.report = Some(Report {
             session: vault::uid(),
             started: now(),
@@ -1297,6 +1295,10 @@ impl App {
         attr(&doc().body().unwrap(), "data-effect", &pref.effect);
         self.decoder = Playback::make(media, &pref, pos, preview);
         self.sync_tray();
+        self.wake_player();
+        if device::tv() || pref.remote {
+            let _ = element("pause").focus();
+        }
         if self.decoder.is_none() {
             text(
                 "play-state",
@@ -1421,29 +1423,87 @@ impl App {
         }
     }
     pub fn seek(&mut self, by: f64) {
-        let Some(p) = &mut self.decoder else { return };
         let v = video();
-        let target = if p.media.live() {
-            p.timeline.jump(v.current_time(), by)
+        let base = self
+            .transport
+            .pending
+            .filter(|pending| pending.pending(now(), v.current_time(), v.seeking()))
+            .map_or(v.current_time(), |p| p.time);
+        self.seek_to(base + by, true)
+    }
+    fn seek_to(&mut self, requested: f64, preview: bool) {
+        if !requested.is_finite() {
+            return;
+        }
+        let v = video();
+        let ms = now();
+        let pending = self
+            .transport
+            .pending
+            .filter(|p| p.pending(ms, v.current_time(), v.seeking()));
+        let Some(p) = &mut self.decoder else { return };
+        let live = p.media.live();
+        let span = if live {
+            p.timeline.range()
         } else {
             let ranges = v.seekable();
-            ranges.length().checked_sub(1).map(|last| {
-                let a = ranges.start(0).unwrap_or_default();
-                let b = ranges.end(last).unwrap_or(v.current_time());
-                (v.current_time() + by).clamp(a, b.max(a))
-            })
+            ranges
+                .length()
+                .checked_sub(1)
+                .and_then(|last| Some((ranges.start(0).ok()?, ranges.end(last).ok()?)))
         };
-        let Some(target) = target else { return };
+        let Some((a, b)) = span
+            .or_else(|| pending.map(|s| s.range))
+            .filter(|(a, b)| a.is_finite() && b.is_finite() && b > a)
+        else {
+            return;
+        };
+        let target = requested.clamp(a, b);
+        if (target - v.current_time()).abs() < 0.05 && !v.seeking() {
+            return;
+        }
+        self.transport.pending = Some(transport::Seek {
+            time: target,
+            range: (a, b),
+            expires: ms + 5_000,
+        });
         v.set_current_time(target);
-        p.watch.interrupt(now() as u64);
-        p.frame_mark = now();
+        p.watch.interrupt(ms as u64);
+        p.frame_mark = ms;
         p.drift = 0;
-        p.last_drift = now()
+        p.last_drift = ms;
+        if preview && !live {
+            self.last_preview = ms;
+            show("thumbnail", true);
+            p.thumbnails.show(target);
+            events::defer(
+                move || {
+                    events::if_idle(|a| {
+                        if !a.scrubbing && a.last_preview == ms {
+                            show("thumbnail", false)
+                        }
+                    })
+                },
+                1100,
+            );
+        }
+    }
+    pub fn cancel_scrub(&mut self) {
+        self.scrubbing = false;
+        self.scrub_range = None;
+        self.last_preview = 0;
+        show("thumbnail", false);
     }
     pub fn exit_theatre(&self) {
         toggle_class(&doc().body().unwrap(), "theatre", false)
     }
     pub fn stop(&mut self) {
+        if shown("play-dialog") && doc().fullscreen_element().is_some() {
+            transport::full_screen();
+        }
+        self.release_player()
+    }
+    fn release_player(&mut self) {
         self.stop_preview();
         self.checkpoint(false);
         self.sync_tray();
@@ -1456,6 +1516,7 @@ impl App {
             p.release()
         }
         system_keys(false);
+        self.reset_transport();
         element("thumbnail").set_text_content(None);
         show("thumbnail", false);
         self.sleep_at = 0;
@@ -1591,13 +1652,7 @@ impl App {
                 let _ = doc().body().unwrap().class_list().toggle("theatre");
                 window().scroll_to_with_x_and_y(0., 0.)
             }
-            "fullscreen" => {
-                if doc().fullscreen_element().is_some() {
-                    doc().exit_fullscreen()
-                } else {
-                    let _ = element("play-dialog").request_fullscreen();
-                }
-            }
+            "fullscreen" => transport::full_screen(),
             "retry" => {
                 if let Some(p) = &mut self.decoder {
                     p.attempt = 0;
@@ -1607,11 +1662,7 @@ impl App {
                     self.play_selected(false)
                 }
             }
-            "pip" => {
-                if call(&video(), "requestPictureInPicture", &[]).is_err() {
-                    text("play-state", "Incrustation indisponible.")
-                }
-            }
+            "pip" => transport::picture_in_picture(),
             _ => return false,
         }
         true
@@ -1734,9 +1785,20 @@ impl App {
             toggle_class(
                 &element("play-dialog"),
                 "quiet",
-                t - self.controls_at > 4000
+                t - self.controls_at > 3800
+                    && !self.scrubbing
                     && !video().paused()
-                    && element("episode-panel").hidden(),
+                    && element("episode-panel").hidden()
+                    && element("next-episode").hidden()
+                    && (!element("play-actions")
+                        .matches(":focus-within")
+                        .unwrap_or(false)
+                        || device::tv()
+                        || self
+                            .family
+                            .options
+                            .get(&self.family.me().id)
+                            .is_some_and(|pref| pref.remote)),
             );
             let person = self.family.me();
             let fallback;
@@ -1937,14 +1999,31 @@ impl App {
                     .unwrap_or_default()
                     .clamp(0., 1000.)
                 / 1000.;
+        self.wake_player();
         text("position", &elapsed(pos - a));
         if finish {
-            self.seek(pos - video().current_time());
+            self.seek_to(pos, false);
             self.scrubbing = false;
             show("thumbnail", false);
             return;
         }
+        attr(
+            &element("scrub"),
+            "aria-valuetext",
+            &format!("{} / {}", elapsed(pos - a), elapsed(b - a)),
+        );
         if self.decoder.as_ref().is_some_and(|p| p.media.live()) {
+            attr(
+                &element("scrub"),
+                "aria-valuetext",
+                &format!(
+                    "{} · −{} · {} {}",
+                    tr("Direct"),
+                    elapsed(b - pos),
+                    tr("Réserve"),
+                    elapsed(b - a)
+                ),
+            );
             text("duration", &format!("−{}", elapsed(b - pos)));
             show("thumbnail", false);
             return;
@@ -1979,9 +2058,8 @@ impl App {
         show("player-epg", live || p.media.replay);
         self.line_up(live.then_some(p.media.index));
         pressed("mute", v.muted());
-        attr(
-            &element("mute"),
-            "aria-label",
+        transport::caption(
+            "mute",
             &tr(if v.muted() {
                 "Réactiver le son"
             } else {
@@ -1991,7 +2069,7 @@ impl App {
         let pref = self.family.options.get(&self.me().id);
         let step = pref.map_or(15, |p| p.step);
         for (k, direction) in [("backward", "−"), ("forward", "+")] {
-            attr(&element(k), "aria-label", &format!("{direction}{step} s"));
+            transport::caption(k, &format!("{direction}{step} s"));
             if let Some(label) = element(k).query_selector(".skip-seconds").ok().flatten() {
                 label.set_text_content(Some(&step.to_string()));
             }
@@ -2020,19 +2098,31 @@ impl App {
                     )
                 }
                 pressed("live-now", lag <= 2.);
-                attr(
-                    &element("scrub"),
-                    "aria-valuetext",
-                    &format!(
-                        "{} · −{} · {} {}",
-                        tr("Direct"),
-                        elapsed(lag),
-                        tr("Réserve"),
-                        elapsed(b - a)
-                    ),
-                );
+                if !self.scrubbing {
+                    attr(
+                        &element("scrub"),
+                        "aria-valuetext",
+                        &format!(
+                            "{} · −{} · {} {}",
+                            tr("Direct"),
+                            elapsed(lag),
+                            tr("Réserve"),
+                            elapsed(b - a)
+                        ),
+                    );
+                }
             } else {
-                let _ = element("scrub").remove_attribute("aria-valuetext");
+                if !self.scrubbing {
+                    attr(
+                        &element("scrub"),
+                        "aria-valuetext",
+                        &format!(
+                            "{} / {}",
+                            elapsed((v.current_time() - a).max(0.)),
+                            elapsed(b - a)
+                        ),
+                    );
+                }
                 text("duration", &elapsed(b - a))
             }
         } else {
@@ -2050,9 +2140,8 @@ impl App {
                 "Ⅱ"
             }))
         }
-        attr(
-            &element("pause"),
-            "aria-label",
+        transport::caption(
+            "pause",
             &tr(if p.stopped {
                 "Réessayer"
             } else if paused {
@@ -2265,6 +2354,7 @@ impl App {
                 let muted = !v.muted();
                 v.set_muted(muted);
                 pressed("mute", muted);
+                self.sound_feedback();
             }
             "player-epg" => {
                 if self.decoder.as_ref().is_some_and(|p| p.media.replay) {

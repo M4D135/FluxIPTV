@@ -34,6 +34,106 @@ pub fn color(dest: usize) -> Color {
         _ => Color::from_rgb(158, 174, 204),
     }
 }
+// DockFocusLook keeps the label, magnifier and pointer target in place.
+// Only the face moves, away from the screen edge that holds the dock.
+fn lift(edge: usize, side: f32) -> Vec2 {
+    let (x, y) = match edge {
+        1 => (0., 1.),
+        2 => (1., 0.),
+        3 => (-1., 0.),
+        _ => (0., -1.),
+    };
+    egui::vec2(x, y) * (side * 0.1)
+}
+
+fn halo(center: egui::Pos2, side: f32, tint: Color) -> egui::Mesh {
+    const N: u32 = 32;
+    let mut mesh = egui::Mesh::default();
+    let radius = side * 0.76;
+    mesh.colored_vertex(center, tint.gamma_multiply(0.85));
+    for (ring, (scale, alpha)) in [(0.52, 0.85), (0.75, 0.35), (1., 0.)]
+        .into_iter()
+        .enumerate()
+    {
+        let start = 1 + ring as u32 * N;
+        for i in 0..N {
+            let d = Vec2::angled(std::f32::consts::TAU * i as f32 / N as f32);
+            mesh.colored_vertex(center + d * (scale * radius), tint.gamma_multiply(alpha));
+        }
+        for i in 0..N {
+            let (a, b) = (start + i, start + (i + 1) % N);
+            if ring == 0 {
+                mesh.add_triangle(0, a, b);
+            } else {
+                mesh.add_triangle(a - N, a, b);
+                mesh.add_triangle(a - N, b, b - N);
+            }
+        }
+    }
+    mesh
+}
+
+pub fn dock_focus(
+    p: &egui::Painter,
+    r: Rect,
+    look: usize,
+    edge: usize,
+    tint: Color,
+    radius: f32,
+) -> Rect {
+    match look {
+        1 => {
+            p.add(halo(r.center(), r.width(), tint));
+        }
+        2 => {
+            let rise = lift(edge, r.width());
+            let tile = r.translate(rise);
+            p.add(
+                egui::epaint::Shadow {
+                    offset: [(-0.9 * rise.x).round() as i8, (-0.9 * rise.y).round() as i8],
+                    blur: (0.24 * r.width()).round() as u8,
+                    spread: 0,
+                    color: Color::from_black_alpha(153),
+                }
+                .as_shape(tile, radius as u8),
+            );
+            return tile;
+        }
+        _ => {
+            let stroke = (r.width() * 0.055).max(1.);
+            p.rect_stroke(
+                r.expand(stroke),
+                radius + stroke,
+                Stroke::new(stroke, Color::WHITE),
+                StrokeKind::Inside,
+            );
+        }
+    }
+    r
+}
+
+#[cfg(test)]
+mod focus_tests {
+    use super::*;
+    #[test]
+    fn raised_face_moves_inward_on_all_four_edges() {
+        for (i, (x, y)) in [(0., -5.), (0., 5.), (5., 0.), (-5., 0.)]
+            .into_iter()
+            .enumerate()
+        {
+            assert_eq!(lift(i, 50.), egui::vec2(x, y));
+        }
+    }
+    #[test]
+    fn halo_uses_the_dock_tint_and_fades_to_transparent() {
+        let m = halo(egui::Pos2::ZERO, 100., Color::RED);
+        assert!(m.is_valid());
+        for (i, r, a) in [(1, 39.52, 0.85), (33, 57., 0.35), (65, 76., 0.)] {
+            assert!((m.vertices[i].pos.x - r).abs() < 0.01);
+            assert_eq!(m.vertices[i].color, Color::RED.gamma_multiply(a));
+        }
+    }
+}
 pub fn gradient(p: &egui::Painter, r: Rect, a: Color, b: Color, horizontal: bool) {
     let mut m = egui::Mesh::default();
     for (pt, c) in [

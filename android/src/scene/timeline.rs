@@ -62,6 +62,7 @@ impl UI<'_> {
             let _ = write!(html, "<span>{}</span>", label(grid.start + step * 1800).1);
         }
         html.push_str("</div><div class='guide-rows'>");
+        let mut short_caption = None;
         for slot in grid.first()..grid.last() {
             let Some(it) = grid.item(self.browser, slot) else {
                 continue;
@@ -90,7 +91,21 @@ impl UI<'_> {
                 } else {
                     ""
                 };
-                let _=write!(html,"<button class='{live} {}' style='left:{:.4}%;width:{:.4}%' title='{time} · {name}{detail}'><small>{time}</small><span>{name}</span></button>",row_focus(i+1),c.left,c.width);
+                let focus = row_focus(i + 1);
+                let compact = if c.width < 2.5 {
+                    " short-programme tiny-programme"
+                } else if c.width < 5. {
+                    " short-programme"
+                } else {
+                    ""
+                };
+                if !focus.is_empty() && c.width < 12. {
+                    short_caption = Some(format!(
+                        "<span class='short-caption'>{time} – {} · {name}</span>",
+                        label(c.row.end).1
+                    ));
+                }
+                let _=write!(html,"<button class='{live} {focus}{compact}' style='left:{:.4}%;width:{:.4}%' title='{time} · {name}{detail}' aria-label='{time} · {name}'><small>{time}</small><span>{name}</span></button>",c.left,c.width);
             }
             if !shown {
                 let msg = if list.is_none() && !grid.failed.contains(&slot) {
@@ -102,7 +117,8 @@ impl UI<'_> {
             }
             html.push_str("</div></div>");
         }
-        let _=write!(html,"</div><footer><button class='sign-key {0}' {1} data-sign='back' aria-label='{3}' title='{3}'>{2}</button><span>{4} – {5} / {6}</span><button class='sign-key {7}' {8} data-sign='next' aria-label='{10}' title='{10}'>{9}</button></footer></dialog>",focus(Focus::Footer(false)),if grid.first()==0{"disabled"}else{""},icon("back"),self.t("Précédente"),grid.first()+1,grid.last(),grid.channels.len(),focus(Focus::Footer(true)),if grid.last()==grid.channels.len(){"disabled"}else{""},icon("next"),self.t("Suivante"));
+        let short_caption = short_caption.unwrap_or_default();
+        let _=write!(html,"</div><footer><button class='sign-key {0}' {1} data-sign='back' aria-label='{3}' title='{3}'>{2}</button>{short_caption}<span>{4} – {5} / {6}</span><button class='sign-key {7}' {8} data-sign='next' aria-label='{10}' title='{10}'>{9}</button></footer></dialog>",focus(Focus::Footer(false)),if grid.first()==0{"disabled"}else{""},icon("back"),self.t("Précédente"),grid.first()+1,grid.last(),grid.channels.len(),focus(Focus::Footer(true)),if grid.last()==grid.channels.len(){"disabled"}else{""},icon("next"),self.t("Suivante"));
         html
     }
 }

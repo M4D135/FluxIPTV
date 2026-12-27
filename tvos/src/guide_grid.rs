@@ -25,6 +25,39 @@ fn hhmm(t: i64) -> String {
     stamp.rsplit(' ').next().unwrap_or(&stamp).to_owned()
 }
 
+// Keep the full label independent of the width of the programme cell.
+// The normal three-line preview retains a separate metadata and synopsis
+// row. A long programme title borrows a little of the vertical spacing.
+fn preview_text(title: Obj, summary: Obj, name: &str, description: &str) {
+    v!(title,"setText:",Obj=>string(name));
+    v!(title,"setAccessibilityLabel:",Obj=>string(name));
+    v!(summary,"setText:",Obj=>string(description));
+    v!(title,"setFont:",Obj=>font(26.,0.45));
+    v!(title,"setNumberOfLines:",isize=>1);
+    v!(title,"setLineBreakMode:",isize=>4);
+    let width = send!(title,"intrinsicContentSize";Point).x;
+    let wrap = width > 1708.;
+    if wrap {
+        // Measure the actual lines with no limit before applying the two-line
+        // cap. The size of an EPG cell never constrains the focus preview.
+        v!(title,"setLineBreakMode:",isize=>0);
+        v!(title,"setNumberOfLines:",isize=>0);
+        for size in (18..=22).rev() {
+            v!(title,"setFont:",Obj=>font(size as f64,0.42));
+            let need = send!(title,"sizeThatFits:",Point=>Point{x:1708.,y:2048.};Point);
+            if need.y <= 55. {
+                break;
+            }
+            if size == 18 {
+                v!(title,"setLineBreakMode:",isize=>4);
+            }
+        }
+        v!(title,"setNumberOfLines:",isize=>2);
+    }
+    v!(title,"setFrame:",Rect=>if wrap{rect(104.,895.,1708.,55.)}else{rect(104.,898.,1708.,36.)});
+    v!(summary,"setFrame:",Rect=>rect(104.,if wrap{952.}else{939.},1708.,33.));
+}
+
 impl Tv {
     pub fn open_guide(&mut self) {
         if self.desk.screen != Panel::Guide {
@@ -336,12 +369,15 @@ impl Tv {
                 .collect::<Vec<_>>()
                 .join("   ·   ");
             v!(metadata,"setText:",Obj=>string(&text));
-            v!(title,"setText:",Obj=>string(&p.title));
-            v!(summary,"setText:",Obj=>string(&p.description));
+            preview_text(title, summary, &p.title, &p.description);
         } else {
             v!(metadata,"setText:",Obj=>string(channel));
-            v!(title,"setText:",Obj=>ui("Aucun programme pour cette chaîne."));
-            v!(summary,"setText:",Obj=>string(""));
+            preview_text(
+                title,
+                summary,
+                language::text("Aucun programme pour cette chaîne."),
+                "",
+            );
         }
     }
     pub fn guide_grid(&mut self) {
@@ -486,7 +522,7 @@ impl Tv {
                 );
                 paint(b, INK, 0.07, 15.);
                 lines(b, rect(22., 10., 163., 68.), &when, 22., 0.27, TEAL, 1);
-                lines(
+                literal_lines(
                     b,
                     rect(202., 10., 333., 68.),
                     &self.catalog.items[id].title,
@@ -495,7 +531,7 @@ impl Tv {
                     MUTE,
                     1,
                 );
-                lines(b, rect(550., 10., 1138., 68.), &title, 25., 0.43, INK, 1);
+                literal_lines(b, rect(550., 10., 1138., 68.), &title, 25., 0.43, INK, 2);
             }
             return;
         }
@@ -633,7 +669,7 @@ impl Tv {
                 TEAL,
                 1,
             );
-            lines(b, rect(85., 30., 180., 34.), &title, 22., 0.32, INK, 1);
+            literal_lines(b, rect(85., 30., 180., 34.), &title, 22., 0.32, INK, 1);
             let entries = epg::spans(self.schedule_for(id), start);
             if entries.is_empty() {
                 let msg = if self.guide.resting(t) {
@@ -706,20 +742,19 @@ impl Tv {
                     if on_air { 0.18 } else { 0.08 },
                     12.,
                 );
-                if on_air && width > 28. {
+                let inset = (width * 0.18).min(10.);
+                if on_air {
                     let elapsed = (t - left) as f64 / (right - left) as f64;
-                    panel(
-                        b,
-                        rect(11., 64., (width - 22.) * elapsed, 3.),
-                        TEAL,
-                        0.95,
-                        1.5,
-                    );
+                    panel(b, rect(0., 0., 3_f64.min(width), 73.), TEAL, 0.90, 1.);
+                    panel(b, rect(0., 0., width * elapsed, 73.), TEAL, 0.12, 3.);
+                    panel(b, rect(0., 70., width * elapsed, 2.5), TEAL, 0.85, 1.);
                 }
-                if width < 36. {
+                // A short cell still has its own focus target and complete
+                // accessibility label. Do not squeeze a fragment into it.
+                if width <= 56. {
                     continue;
                 }
-                let inset = if width < 105. { 6. } else { 15. };
+                let clock = width > 96.;
                 let line = if width < 115. {
                     hhmm(start)
                 } else if width > 220. && !action.is_empty() {
@@ -727,27 +762,34 @@ impl Tv {
                 } else {
                     time
                 };
-                lines(
+                if clock {
+                    lines(
+                        b,
+                        rect(inset, 3., width - 2. * inset, 27.),
+                        &line,
+                        17.,
+                        0.28,
+                        if on_air {
+                            TEAL
+                        } else if replay {
+                            GOLD
+                        } else {
+                            MUTE
+                        },
+                        1,
+                    );
+                }
+                literal_lines(
                     b,
-                    rect(inset, 3., width - 2. * inset, 27.),
-                    &line,
-                    17.,
-                    0.28,
-                    if on_air {
-                        TEAL
-                    } else if replay {
-                        GOLD
-                    } else {
-                        MUTE
-                    },
-                    1,
-                );
-                lines(
-                    b,
-                    rect(inset, 28., width - 2. * inset, 36.),
+                    rect(
+                        inset,
+                        if clock { 28. } else { 16. },
+                        width - 2. * inset,
+                        36.,
+                    ),
                     &title,
                     22.,
-                    0.35,
+                    if on_air { 0.35 } else { 0.23 },
                     INK,
                     1,
                 );
@@ -759,9 +801,12 @@ impl Tv {
             panel(c, rect(x - 5., 256., 12., 12.), 0xff5061, 1., 6.);
         }
         panel(c, rect(104., 853., 1708., 1.), INK, 0.20, 0.);
+        let heading = lines(c, rect(104., 898., 1708., 36.), "", 26., 0.45, INK, 1);
+        #[cfg(target_abi = "sim")]
+        v!(heading,"setTag:",isize=>-7211);
         [
             lines(c, rect(104., 866., 1708., 30.), "", 19., 0.24, TEAL, 1),
-            lines(c, rect(104., 898., 1708., 36.), "", 26., 0.45, INK, 1),
+            heading,
             lines(c, rect(104., 939., 1708., 33.), "", 20., 0.12, MUTE, 1),
         ]
     }

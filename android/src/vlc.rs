@@ -282,6 +282,7 @@ pub struct Player {
     focus: Option<(GlobalRef, GlobalRef)>,
     dimensions: (i32, i32),
     pub active: bool,
+    pub pending_tracks: [u8; 2],
     pub texture: bool,
 }
 impl Player {
@@ -319,6 +320,7 @@ impl Player {
             focus: None,
             dimensions: (0, 0),
             active: false,
+            pending_tracks: [5; 2],
             texture: views.texture,
         };
         if let Err(e) = p.start(env, core, ctx, views, play, member, engine) {
@@ -624,6 +626,45 @@ impl Player {
             ));
         }
         Ok(choices)
+    }
+    // Tracks can appear a few ticks after the first frame. A missing list
+    // must not interrupt playback, and a manual selection cancels retries.
+    pub fn restore_tracks(
+        &mut self,
+        env: &mut JNIEnv,
+        member: &Member,
+        item: &dock_core::Item,
+        series: Option<&dock_core::Item>,
+    ) {
+        for sub in [false, true] {
+            let lane = sub as usize;
+            if self.pending_tracks[lane] == 0 {
+                continue;
+            }
+            self.pending_tracks[lane] -= 1;
+            let Some(saved) = (!member.settings.private)
+                .then(|| member.tracks.get(item, series, sub))
+                .flatten()
+            else {
+                self.pending_tracks[lane] = 0;
+                continue;
+            };
+            let restored = env.with_local_frame(160, |env| -> Result<bool> {
+                let list = self.tracks(env, sub)?;
+                if let Some(id) = saved.resolve(&list) {
+                    self.track(env, sub, id)
+                } else {
+                    Ok(false)
+                }
+            });
+            match restored {
+                Ok(true) => self.pending_tracks[lane] = 0,
+                Err(_) => {
+                    let _ = env.exception_clear();
+                }
+                _ => {}
+            }
+        }
     }
     pub fn track(&self, env: &mut JNIEnv, sub: bool, id: i32) -> Result<bool> {
         env.call_method(

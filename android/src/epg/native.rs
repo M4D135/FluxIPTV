@@ -226,19 +226,29 @@ impl GuideView<'_> {
             ));
             let rows = self.cache.rows(ch, self.now, false);
             let mut shown = false;
+            // Keep space for full-sized listings and the focused programme,
+            // even when a feed supplies hundreds of very short interludes.
+            let mut space = 20usize.saturating_sub(
+                cells(rows.unwrap_or_default(), grid.start)
+                    .filter(|c| c.width >= 5.)
+                    .count(),
+            );
             for (i, cell) in cells(rows.unwrap_or_default(), grid.start).enumerate() {
                 let chosen = row_focus(i + 1);
                 // Keep JNI work bounded even for malformed schedules with a
                 // programme every second. The focused entry always survives.
                 if cell.width < 5. && !chosen {
-                    continue;
+                    if space == 0 {
+                        continue;
+                    }
+                    space -= 1;
                 }
                 let x = axis + (right - axis) * (cell.left / 100.) as f32;
                 let end = axis + (right - axis) * ((cell.left + cell.width) / 100.) as f32;
                 let p = cell.row;
                 let time = self.stamp(p.start).1;
                 if chosen && cell.width < 12. {
-                    caption = format!("{time}  ·  {}", p.title);
+                    caption = format!("{time} – {}  ·  {}", self.stamp(p.end).1, p.title);
                 }
                 let bg = if p.start <= self.now && self.now < p.end {
                     LIVE
@@ -248,11 +258,17 @@ impl GuideView<'_> {
                 tiles.push(
                     Tile::new(
                         [x, y, end.min(right), y + 0.065],
-                        format!("{time}\n{}", p.title),
+                        if cell.width < 2.5 {
+                            "•".into()
+                        } else if cell.width < 5. {
+                            p.title.clone()
+                        } else {
+                            format!("{time}\n{}", p.title)
+                        },
                         bg,
                         chosen,
                     )
-                    .lines(2),
+                    .lines(if cell.width < 5. { 1 } else { 2 }),
                 );
                 shown = true;
             }

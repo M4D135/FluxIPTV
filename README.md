@@ -22,6 +22,14 @@ En direct, l’aperçu apparaît dans la vignette après une seconde sur un prof
 
 Sur la fiche d’un film, cliquer sur le boîtier ou appuyer sur R le retourne. Le glisser horizontalement le fait pivoter et le glisser verticalement l’incline. Les titres antérieurs à 2000 utilisent un boîtier VHS quand une année est connue. Le verso reprend le titre et le résumé. Le bouton « Aperçu au verso » lit une bande-annonce directe sur le boîtier. La retourner suspend la vidéo. « Voir la bande-annonce » agrandit la même session, sans enregistrer le clip dans la progression du film. Pour les profils adultes, la recherche facultative transmet le titre nettoyé à l’iTunes Store et vérifie les résultats avec l’année disponible. Les étuis de collection restent à compléter.
 
+## Bureau 0.2.10
+
+- **Réglages → Dock** propose les trois effets de sélection de la version d’origine. Contour entoure l’icône, Halo reprend sa couleur et Soulevé décale l’icône vers l’intérieur de l’écran. Ces effets suivent le clavier et la télécommande. Le pointeur conserve sa loupe indépendante.
+- Dans **Télévision → Guide TV**, cliquer sur une émission ou appuyer sur Entrée affiche sa fiche. Les flèches permettent de choisir le direct, le replay quand il est disponible ou le retour à la grille. Espace ouvre le direct. Ces commandes fonctionnent aussi dans le guide du lecteur.
+- La loupe, ⌘F sur Mac ou Ctrl+F sur PC recherchent plusieurs mots dans les chaînes, titres, descriptions et catégories du guide chargé. La recherche parcourt jusqu’à 80 chaînes autour de la sélection et 128 programmes par chaîne. Au-delà de 100 résultats, préciser la requête. Maj+clic sur la loupe filtre la grille directement.
+- Après une interruption persistante, utiliser les flèches et Entrée pour réessayer ou choisir une autre version du même film. Le marque-page de cette version est prioritaire. Avant de transférer une position, le lecteur compare les durées des montages. Sur Mac, un adulte peut aussi demander l’ouverture du flux HTTP(S) dans VLC installé séparément. Si plusieurs adresses sont disponibles, le menu indique leur numéro et leur format. Cette action transmet uniquement l’adresse choisie à VLC. Le bouton de retour au direct depuis un replay retrouve la chaîne d’origine.
+- Le Studio s’ouvre sur l’onglet demandé. En parcourant les fonds, l’image change après 220 ms sur une vignette. Le diaporama permet de déplacer une image en conservant l’ordre des autres. L’aperçu en plein écran reprend la disposition du Studio et son aide temporaire. Les changements de thème restent propres au profil.
+
 ## Bureau 0.2.9
 
 - Dans **Télévision → Guide TV**, TF1 et France 4 peuvent emprunter les horaires d’une autre diffusion française de la même chaîne lorsque les deux grilles Xtream de la diffusion choisie sont vides. Le lecteur garde le flux, le numéro et les droits de rattrapage de la sélection. La recherche respecte les chaînes masquées et les restrictions du profil. Elle exclut les chaînes décalées, les autres comptes et les identifiants contradictoires. Si le même identifiant est utilisé pour les deux chaînes, il ne permet pas de les distinguer. Les horaires XMLTV explicites restent prioritaires.
@@ -127,6 +135,10 @@ build/cargo/release/dock-iptv --preview build/catalogue.png 2 pages
 build/cargo/release/dock-iptv --preview build/pistes.png 2 languages
 build/cargo/release/dock-iptv --preview build/chaines.png 1 zap
 build/cargo/release/dock-iptv --preview build/differe.png 1 delayed
+build/cargo/release/dock-iptv --preview build/guide-fiche.png 7 guide-detail
+build/cargo/release/dock-iptv --preview build/guide-recherche.png 7 guide-search
+build/cargo/release/dock-iptv --preview build/studio-plein-ecran.png 6 studio-full
+build/cargo/release/dock-iptv --preview build/fonds-plein-ecran.png 6 fonds-full
 cargo run --release --locked -p dock-iptv --example compare -- original.png build/accueil.png
 ```
 

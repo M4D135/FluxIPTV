@@ -275,7 +275,7 @@ impl Tv {
         );
         stroke(card, INK, 0.17, 1.5);
         let channel = &self.catalog.items[id];
-        lines(
+        literal_lines(
             card,
             rect(44., 31., 1622., 51.),
             &channel.title,
@@ -293,7 +293,7 @@ impl Tv {
                 current.category
             );
             lines(card, rect(44., 91., 1622., 44.), &meta, 25., 0.24, MUTE, 1);
-            lines(
+            literal_lines(
                 card,
                 rect(44., 149., 1622., 116.),
                 &current.title,

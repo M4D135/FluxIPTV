@@ -162,3 +162,32 @@ impl UI<'_> {
         panel
     }
 }
+
+impl UI<'_> {
+    /// Match the original personal-dialog panel, with rows directly operable
+    /// from a TV remote when WebView scripting and native selects are disabled.
+    pub(super) fn versions(&self, rows: &[&str], selected: usize, recovery: bool) -> String {
+        let heading = if recovery {
+            self.t("Autre version")
+        } else {
+            self.t("Version")
+        };
+        let hint = if recovery {
+            self.t("Ce choix s’applique à cette lecture.")
+        } else {
+            self.t("Employer cette version")
+        };
+        let first = selected / PAGE * PAGE;
+        let mut html=format!("<div class='guide-underlay' aria-hidden='true'>{}</div><div class='guide-dimmer'></div><dialog class='personal-dialog glass tv-versions' open aria-label='{heading}'><h2>{heading}</h2><button class='sign-key' aria-label='{}'>{}</button><div class='personal-fields'><p>{hint}</p>",self.catalog(),self.t("Retour"),icon("back"));
+        for (i, row) in rows.iter().enumerate().skip(first).take(PAGE) {
+            let focus = if selected == i { "tv-focus" } else { "" };
+            let _ = write!(
+                html,
+                "<button class='{focus}'><span>{}</span></button>",
+                escape(row)
+            );
+        }
+        html.push_str("</div><p class='personal-error' role='alert'></p></dialog>");
+        html
+    }
+}

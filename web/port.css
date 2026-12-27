@@ -118,3 +118,8 @@ body.contrast #shade{background:#000c}
 #modal #rule-languages label.check{flex-direction:row;align-items:center;gap:.55rem}
 #modal #rule-languages input[type=checkbox]{width:1.15em;height:1.15em;accent-color:var(--cyan)}
 #rule-problem:empty{display:none}
+
+/* Transient desk feedback, without taking focus away from the video. */
+#play-feedback {position:absolute; inset:20% auto auto 50%; transform:translateX(-50%); padding:.6em 1em; background:#101115d9; border-radius:2em; max-width:90%; text-align:center; pointer-events:none}
+#play-dialog :is(#backward,#forward){touch-action:none; user-select:none; -webkit-touch-callout:none}
+#play-dialog #scrub:focus-visible {outline:var(--selection-line) solid var(--selection); outline-offset:3px}

@@ -223,6 +223,7 @@ pub struct Member {
     pub last_live: String,
     pub seen: Set,
     pub versions: Set,
+    pub tracks: crate::tracks::Choices,
 }
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -297,6 +298,7 @@ impl Member {
     }
     pub fn purge(&mut self) {
         self.library.history.clear();
+        self.tracks = Default::default();
         self.last_live.clear();
         self.seen.clear();
         self.dock.shelf = Default::default();

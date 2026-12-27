@@ -536,3 +536,24 @@ fn sort_preserves_equal_ranks_missing_dates_day_zero_and_legacy_alpha() {
     p.settings = serde_json::from_str(r#"{"alpha":true}"#).unwrap();
     assert_eq!(q.results(&c, &p), [1, 2, 3, 0]);
 }
+
+#[test]
+fn legacy_appearance_is_visible_and_reset_preserves_playback_and_dock() {
+    let mut s: Options = serde_json::from_str(
+        r#"{"theme":3,"edge":2,"skip":30,"cache":700,"color":2,"layout":1,"spacing":2}"#,
+    )
+    .unwrap();
+    assert!(s.artwork && s.shade == 0);
+    s.shade = 3;
+    s.artwork = false;
+    s.custom_themes.insert(2, 5);
+    s.custom_backdrops.insert(3, 3);
+    s.edit_plan(1).toggle("tv-2");
+    let mut s: Options = serde_json::from_slice(&serde_json::to_vec(&s).unwrap()).unwrap();
+    assert!(!s.artwork && s.shade == 3);
+    s.reset_appearance();
+    assert!(s.artwork && s.shade == 0 && s.theme == 0 && s.color == 0);
+    assert_eq!((s.layout, s.spacing), (0, 1));
+    assert!(s.custom_themes.is_empty() && s.custom_backdrops.is_empty() && s.slides.is_empty());
+    assert_eq!((s.edge, s.skip, s.cache), (2, 30, 700));
+}

@@ -6,15 +6,32 @@ pub enum Format {
 }
 impl Format {
     pub fn from_year(raw: &str) -> Self {
+        Self::resolve(raw, None)
+    }
+
+    /// Release metadata wins. A title such as “1984” is not a release year.
+    pub fn resolve(raw: &str, catalogue_year: Option<u16>) -> Self {
         let year = raw
             .split(|c: char| !c.is_ascii_digit())
             .filter(|s| s.len() == 4)
             .filter_map(|s| s.parse::<u16>().ok())
-            .find(|n| (1800..=2199).contains(n));
+            .find(|n| (1800..=2199).contains(n))
+            .or_else(|| catalogue_year.filter(|y| (1800..=2199).contains(y)));
         if year.is_some_and(|n| n < 2000) {
             Self::Vhs
         } else {
             Self::Dvd
+        }
+    }
+    pub fn sleeve(self, height: f64) -> SleeveSize {
+        let shape = self.shape(false);
+        let width = height * shape.width / shape.height;
+        let tape = self == Self::Vhs;
+        SleeveSize {
+            width,
+            spine: (width * if tape { 0.115 } else { 0.075 }).max(6.),
+            inset: if tape { 4. } else { 6. },
+            radius: (width * 0.018).max(3.),
         }
     }
     pub fn label(self) -> &'static str {
@@ -41,6 +58,12 @@ impl Format {
             },
         }
     }
+}
+pub struct SleeveSize {
+    pub width: f64,
+    pub spine: f64,
+    pub inset: f64,
+    pub radius: f64,
 }
 pub struct Shape {
     pub width: f64,
@@ -145,6 +168,18 @@ impl Inspector {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn release_formats_match_the_static_spine_and_three_dimensional_package() {
+        assert_eq!(Format::resolve("2021-01-01", Some(1990)), Format::Dvd);
+        assert_eq!(Format::resolve("0", Some(1999)), Format::Vhs);
+        assert_eq!(Format::resolve("", Some(1650)), Format::Dvd);
+        assert_eq!(Format::resolve("", None), Format::Dvd);
+        let dvd = Format::Dvd.sleeve(600.);
+        let tape = Format::Vhs.sleeve(600.);
+        assert_eq!((dvd.width, tape.width), (428., 372.));
+        assert_eq!((dvd.inset, tape.inset), (6., 4.));
+        assert!(tape.spine > dvd.spine && dvd.radius > tape.radius);
+    }
     #[test]
     fn archive_dates_and_box_dimensions() {
         assert_eq!(Format::from_year("v.1999 restaurée en 2025"), Format::Vhs);

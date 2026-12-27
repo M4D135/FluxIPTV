@@ -223,7 +223,7 @@ impl Tv {
         v!(class("SCNTransaction"),"setAnimationDuration:",f64=>duration);
         rotate(scene.object, inspect.pose);
         v!(class("SCNTransaction"), "commit");
-        v!(scene.side,"setText:",Obj=>string(if inspect.back{"VERSO"}else{"RECTO"}));
+        v!(scene.side,"setText:",Obj=>ui(if inspect.back{"VERSO"}else{"RECTO"}));
         if inspect.back && self.player.is_none() {
             scene.start();
         } else {
@@ -244,12 +244,7 @@ impl Tv {
         };
         let demo = item.url == "demo" || item.id == "demo_series";
         let info = self.metadata.clone().unwrap_or_default();
-        let year = if info.release_date.is_empty() {
-            item.title.as_str()
-        } else {
-            info.release_date.as_str()
-        };
-        let format = Format::from_year(year);
+        let format = Format::resolve(&info.release_date, item.year);
         let collector = self.desk.inspector.collector;
         let shape = format.shape(collector);
         let c = self.canvas;
@@ -262,10 +257,10 @@ impl Tv {
         let title = &item.title;
         let theme = desktop::palette(if item.kind == Kind::Movie { 12 } else { 13 });
         let front_img = texture(500., 700., |card| {
-            if demo {
+            if demo && !self.art.hide_posters {
                 demo::poster(card, &item, rect(0., 0., 500., 700.))
             } else {
-                center(lines(
+                center(literal_lines(
                     card,
                     rect(38., 80., 424., 540.),
                     title,
@@ -283,7 +278,7 @@ impl Tv {
             );
         });
         let front = material(front_img, true);
-        let cover = if !item.logo.is_empty() {
+        let cover = if !self.art.hide_posters && !item.logo.is_empty() {
             let target = image(c, rect(-2., -2., 1., 1.), NIL, true);
             self.art.show(target, &item.logo);
             target
@@ -297,7 +292,7 @@ impl Tv {
         };
         let back_img = texture(500., 700., |card| {
             panel(card, rect(0., 0., 500., 5.), theme, 1., 0.);
-            lines(card, rect(22., 20., 455., 40.), title, 28., 0.48, INK, 1);
+            literal_lines(card, rect(22., 20., 455., 40.), title, 28., 0.48, INK, 1);
             if demo {
                 let still = panel(card, rect(0., 0., 1920., 1080.), 0, 0., 0.);
                 demo::scenery(still, 0);
@@ -305,7 +300,7 @@ impl Tv {
                 v!(still,"setCenter:",Point=>Point{x:250.,y:200.});
             } else {
                 panel(card, rect(20., 72., 460., 255.), theme, 0.25, 8.);
-                center(lines(
+                center(literal_lines(
                     card,
                     rect(30., 74., 440., 250.),
                     &item.group,
@@ -315,8 +310,8 @@ impl Tv {
                     2,
                 ));
             }
-            lines(card, rect(23., 342., 454., 170.), summary, 19., 0.1, INK, 7);
-            lines(
+            literal_lines(card, rect(23., 342., 454., 170.), summary, 19., 0.1, INK, 7);
+            literal_lines(
                 card,
                 rect(23., 521., 454., 74.),
                 &info.cast,
@@ -325,7 +320,7 @@ impl Tv {
                 MUTE,
                 3,
             );
-            lines(
+            literal_lines(
                 card,
                 rect(23., 615., 454., 44.),
                 &info.director,
@@ -334,7 +329,7 @@ impl Tv {
                 INK,
                 1,
             );
-            lines(
+            literal_lines(
                 card,
                 rect(23., 655., 460., 33.),
                 &format!(
@@ -400,7 +395,7 @@ impl Tv {
             side,
         });
         self.rotate_box(false);
-        lines(c, rect(997., 186., 813., 116.), title, 48., 0.54, INK, 2);
+        literal_lines(c, rect(997., 186., 813., 116.), title, 48., 0.54, INK, 2);
         lines(
             c,
             rect(997., 317., 810., 48.),
@@ -415,7 +410,7 @@ impl Tv {
             MUTE,
             1,
         );
-        lines(c, rect(997., 385., 788., 166.), summary, 24., 0.08, INK, 5);
+        literal_lines(c, rect(997., 385., 788., 166.), summary, 24., 0.08, INK, 5);
         let fav = self.library.data.favorites.contains(&self.catalog_key());
         for (i, (tag, text, sys)) in [
             (952, "Regarder", "play.fill"),

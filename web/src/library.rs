@@ -166,7 +166,7 @@ impl App {
             &nav,
             "small",
             "version",
-            concat!("Dock IPTV ", env!("CARGO_PKG_VERSION"), " (12)"),
+            concat!("Dock IPTV ", env!("CARGO_PKG_VERSION"), " (13)"),
         );
         let (name, _, subtitle) = tabs[self.settings_tab];
         let header = styled(&root, "header", "settings-heading", "");

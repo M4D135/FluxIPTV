@@ -948,7 +948,16 @@ impl Browser {
             group
                 .into_iter()
                 .map(|i| &self.catalog.items[i].id)
-                .filter_map(|id| p.library.history.get(id).map(|book| (book.seen, id)))
+                .filter_map(|id| {
+                    let book = p.library.history.get(id)?;
+                    if let Some(target) = p.library.history.get(&item.id) {
+                        if id != &item.id && !crate::versions::same_cut(book.length, target.length)
+                        {
+                            return None;
+                        }
+                    }
+                    Some((book.seen, id))
+                })
                 .max_by_key(|(seen, _)| *seen)
                 .map(|(_, id)| id)
                 .unwrap_or(&item.id)

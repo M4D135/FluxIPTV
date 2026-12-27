@@ -616,7 +616,8 @@ impl Tv {
             if arg("--test-studio-art") || arg("--test-studio-dock") {
                 self.switch(16);
                 self.desk.section = 1;
-                self.select(202);
+                self.draw(841);
+                self.select(841);
                 self.select(2011);
                 self.select(2060);
                 self.select(2061);
@@ -654,7 +655,58 @@ impl Tv {
             if arg("--test-appearance") {
                 self.switch(16);
                 self.desk.section = 1;
-                self.draw(801)
+                self.draw(801);
+                #[cfg(target_abi = "sim")]
+                if arg("--test-appearance-scroll") {
+                    self.focus_tag(840);
+                    self.select(840);
+                    assert!(self.desk.studio.themes);
+                    self.back();
+                    assert_eq!(self.focused_tag, 840);
+                    self.focus_tag(841);
+                    self.select(841);
+                    assert!(!self.desk.studio.themes);
+                    self.back();
+                    assert_eq!(self.focused_tag, 841);
+                    for tag in [852, 856, 857, 860, 863] {
+                        self.focus_tag(tag);
+                        assert_eq!(self.focused_tag, tag);
+                        self.select(tag);
+                    }
+                    assert!(self.control(853).is_null());
+                    let s = &self.library.settings;
+                    assert_eq!(
+                        (s.skin_scope, s.shade, s.artwork, s.layout, s.spacing),
+                        (2, 3, false, 1, 2)
+                    );
+                    let button = self.control(863);
+                    let scroll = o!(button, "superview");
+                    let bounds = send!(scroll,"bounds";Rect);
+                    let r = send!(button,"frame";Rect);
+                    assert!(bounds.y > 0. && r.y >= bounds.y && r.y + r.h <= bounds.y + bounds.h);
+                    self.select(842);
+                    let s = &self.library.settings;
+                    assert_eq!(
+                        (s.skin_scope, s.shade, s.artwork, s.layout, s.spacing),
+                        (0, 0, true, 0, 1)
+                    );
+                    self.select(856);
+                    self.focus_tag(858);
+                    eprintln!("PASS Apparence défilante, thèmes, fonds, assombrissement, jaquettes, disposition et réinitialisation");
+                    if arg("--shade-strong") {
+                        self.switch(12);
+                        assert_eq!(self.layout.ink.shade.strength(), 1.);
+                        eprintln!("PASS assombrissement fort appliqué au catalogue");
+                    }
+                    if arg("--posters-off") {
+                        self.select(857);
+                        self.switch(12);
+                        assert!(self.art.hide_posters);
+                        self.select(101);
+                        assert!(self.art.hide_posters && !self.control(950).is_null());
+                        eprintln!("PASS jaquettes masquées et boîtier accessible");
+                    }
+                }
             }
             if arg("--test-settings") {
                 self.switch(16)
@@ -732,7 +784,14 @@ impl Tv {
             }
             if arg("--test-title") {
                 self.switch(12);
-                self.select(101)
+                self.select(101);
+                #[cfg(target_abi = "sim")]
+                {
+                    let width = send!(self.control(950),"bounds";Rect).w;
+                    let want = if arg("--vhs") { 1.86 } else { 2.14 } * 716. / 3.;
+                    assert!((width - want).abs() < 0.5);
+                    eprintln!("PASS boîtier de fiche largeur {width:.2}");
+                }
             }
 
             #[cfg(target_abi = "sim")]

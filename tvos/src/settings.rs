@@ -483,6 +483,169 @@ pub const COLORS: [(&str, u32); 8] = [
     ("Blanc", 0xffffff),
 ];
 impl Tv {
+    fn appearance_controls(&mut self, x: f64, w: f64) {
+        let c = self.canvas;
+        let s = &self.library.settings;
+        let chosen = [
+            s.skin_scope % 3,
+            s.shade % 4,
+            usize::from(s.artwork),
+            s.layout % 2,
+            s.spacing % 3,
+        ];
+        let swatches = [
+            (
+                705.,
+                "Le thème habille",
+                &["Dock et fenêtres", "Dock seulement", "Fenêtres"][..],
+                850,
+            ),
+            (
+                1056.,
+                "Assombrissement",
+                &["Automatique", "Léger", "Moyen", "Fort"][..],
+                853,
+            ),
+            (1237., "Afficher les jaquettes", &["Non", "Oui"][..], 857),
+            (1331., "Défilement", &["Vertical", "Horizontal"][..], 859),
+            (
+                1425.,
+                "Espacement des vignettes",
+                &["Compact", "Normal", "Large"][..],
+                861,
+            ),
+        ];
+        for (y, h, title) in [
+            (833., 140., "Fonds"),
+            (996., 158., "Image du titre"),
+            (1177., 348., "Fiches et jaquettes"),
+            (1548., 124., "Apparence par défaut"),
+        ] {
+            let card = panel(c, rect(x, y, w, h), 0, 0.36, 26.);
+            stroke(card, INK, 0.13, 1.);
+            label(card, rect(23., 10., w - 46., 44.), title, 29., 0.42, INK);
+        }
+        for ((y, title, options, first), selected) in swatches.into_iter().zip(chosen) {
+            let disabled = first == 853 && !self.library.settings.artwork;
+            label(
+                c,
+                rect(x + 23., y, w - 46., 36.),
+                title,
+                21.,
+                0.19,
+                if disabled { MUTE } else { INK },
+            );
+            let dx = ((w - 46.) / options.len() as f64).min(264.);
+            let mut left = x + 23.;
+            for (i, key) in options.iter().enumerate() {
+                let active = i == selected;
+                let tag = first + i as isize;
+                let area = rect(left, y + 38., dx - 11., 45.);
+                let chip = if disabled {
+                    panel(c, area, 0, 0., 0.)
+                } else {
+                    self.hit(area, tag, key)
+                };
+                let tint = if active { 0x3bcde5 } else { INK };
+                stroke(
+                    panel(
+                        chip,
+                        rect(0., 0., area.w, 45.),
+                        tint,
+                        if active { 0.37 } else { 0.08 },
+                        22.,
+                    ),
+                    tint,
+                    if active { 0.58 } else { 0.17 },
+                    1.,
+                );
+                let translated = language::text(key);
+                let caption = format!("{}{}", translated, if active { "   ✓" } else { "" });
+                center(literal_lines(
+                    chip,
+                    rect(5., 0., area.w - 10., 45.),
+                    &caption,
+                    20.,
+                    if active { 0.34 } else { 0.10 },
+                    INK,
+                    1,
+                ));
+                if disabled {
+                    v!(chip,"setAlpha:",f64=>0.4);
+                } else {
+                    v!(chip,"setAccessibilityLabel:",Obj=>string(&format!("{} · {}",language::text(title),translated)));
+                    if active {
+                        v!(chip,"setAccessibilityTraits:",u64=>1|1<<3);
+                    }
+                }
+                left += dx;
+            }
+        }
+        for (y, tag, caption, icon) in [
+            (
+                895.,
+                841,
+                "Essayer en plein écran",
+                "arrow.up.left.and.arrow.down.right",
+            ),
+            (1604., 842, "Apparence par défaut", "arrow.uturn.backward"),
+        ] {
+            let button = self.hit(rect(x + 23., y, 330., 54.), tag, caption);
+            if tag == 841 {
+                v!(button,"setAccessibilityLabel:",Obj=>string(&format!("{} · {}",language::text(caption),language::text("Fonds"))));
+            }
+            stroke(
+                panel(button, rect(0., 0., 330., 54.), 0, 0.27, 19.),
+                INK,
+                0.18,
+                1.,
+            );
+            panel(button, rect(0., 0., 67., 54.), 0x34bfd2, 0.42, 18.);
+            image(button, rect(21., 14., 25., 26.), symbol(icon, INK), true);
+            lines(button, rect(82., 0., 235., 54.), caption, 21., 0.09, INK, 1);
+        }
+    }
+
+    pub fn appearance_action(&mut self, tag: isize) {
+        let s = &mut self.library.current.settings;
+        match tag {
+            840 | 841 => {
+                self.desk.studio = Default::default();
+                self.desk.studio.themes = tag == 840;
+                self.desk.theme_space = 6;
+                return self.go(Panel::Studio, if tag == 840 { 2001 } else { 2000 });
+            }
+            842 => s.reset_appearance(),
+            850..=852 => s.skin_scope = (tag - 850) as usize,
+            853..=856 if s.artwork => s.shade = (tag - 853) as usize,
+            857 | 858 => s.artwork = tag == 858,
+            859 | 860 => s.layout = (tag - 859) as usize,
+            861..=863 => s.spacing = (tag - 861) as usize,
+            _ => return,
+        }
+        self.persist();
+        self.draw(tag);
+    }
+
+    pub fn reveal_appearance(&self, button: Obj) {
+        let scroll = o!(button, "superview");
+        if scroll == self.canvas || !send!(scroll,"isKindOfClass:",Obj=>class("UIScrollView");bool)
+        {
+            return;
+        }
+        let r = send!(button,"frame";Rect);
+        let bounds = send!(scroll,"bounds";Rect);
+        let size = send!(scroll,"contentSize";Point);
+        let offset = if r.y + r.h + 22. > bounds.y + bounds.h {
+            (r.y - bounds.h * 0.52).min(size.y - bounds.h)
+        } else if r.y - 50. < bounds.y {
+            (r.y - bounds.h * 0.35).max(0.)
+        } else {
+            return;
+        };
+        v!(scroll,"setContentOffset:animated:",Point=>Point{x:0.,y:offset},bool=>false);
+    }
+
     pub fn settings_section(&mut self, n: usize) {
         if n != self.desk.section {
             self.desk.section = n;
@@ -523,14 +686,15 @@ impl Tv {
             "Accueil",
             "house.fill",
         );
-        label(
+        let heading = label(
             c,
-            rect(left + 103., top + 12., 223., 40.),
+            rect(left + 105., top + 12., 220., 40.),
             "RÉGLAGES",
-            21.,
-            0.53,
+            20.,
+            0.36,
             desktop::GOLD,
         );
+        typography(heading, 1.3, 0.);
         let tint = [
             0x00e1d3, 0xbfaff9, 0xc0adff, 0xd3c0fe, 0xd3c0fe, 0x77ddff, 0x89ccff, 0x77dfff,
             0xc6deff, 0xcde3ff,
@@ -561,7 +725,10 @@ impl Tv {
                 1,
             );
         }
-        let info = format!("Dock IPTV {} · build 12", env!("CARGO_PKG_VERSION"));
+        for dy in [352., 522.] {
+            panel(c, rect(left + 31., top + dy, 265., 1.), INK, 0.16, 0.);
+        }
+        let info = format!("Dock IPTV {} · build 13", env!("CARGO_PKG_VERSION"));
         label(
             c,
             rect(left + 26., top + height - 44., 282., 32.),
@@ -652,9 +819,9 @@ impl Tv {
                 count[2],
                 count[3]
             );
-            let title = lines(
+            let title = literal_lines(
                 b,
-                rect(120., 17., width - 425., 39.),
+                rect(121., 17., width - 425., 39.),
                 name,
                 26.,
                 0.35,
@@ -842,23 +1009,37 @@ impl Tv {
             return;
         }
         if section == 1 {
+            let root = self.canvas;
+            let c = view(
+                root,
+                "UIScrollView",
+                rect(body - 12., y - 10., width + 24., top + height - y + 10.),
+            );
+            v!(c,"setContentSize:",Point=>Point{x:width+24.,y:1688.});
+            v!(c,"setShowsVerticalScrollIndicator:",bool=>false);
+            v!(c,"setContentInsetAdjustmentBehavior:",isize=>2);
+            // The UIScrollView owns the cards so the native focus engine
+            // can follow a continuous vertical column, including on tvOS HD.
+            self.canvas = c;
+            let body = 12.;
+            let y = 10.;
             let top_card = panel(c, rect(body, y, width, 190.), 0, 0.36, 26.);
             stroke(top_card, INK, 0.13, 1.);
             label(
                 top_card,
-                rect(23., 16., 610., 44.),
+                rect(23., 20., 610., 44.),
                 "Langue",
                 29.,
-                0.53,
+                0.42,
                 INK,
             );
             label(
                 top_card,
-                rect(23., 58., width - 46., 38.),
+                rect(23., 59., width - 46., 38.),
                 "La langue des menus et des messages.",
-                20.,
-                0.06,
-                MUTE,
+                21.,
+                0.04,
+                0xd7d5d9,
             );
             panel(top_card, rect(23., 108., width - 46., 1.), INK, 0.18, 0.);
             let mut dx = body + 23.;
@@ -871,15 +1052,15 @@ impl Tv {
             .enumerate()
             {
                 let selected = language::mode() == i;
-                let width = width + if selected { 18. } else { 0. };
-                let button = self.hit(rect(dx, y + 125., width, 42.), 830 + i as isize, text);
+                let width = width + if selected { 24. } else { 0. };
+                let button = self.hit(rect(dx, y + 126., width, 42.), 830 + i as isize, text);
                 let tint = if selected { 0x3bcde5 } else { INK };
                 stroke(
                     panel(
                         button,
                         rect(0., 0., width, 42.),
                         tint,
-                        if selected { 0.22 } else { 0.08 },
+                        if selected { 0.37 } else { 0.08 },
                         21.,
                     ),
                     tint,
@@ -892,7 +1073,7 @@ impl Tv {
                     rect(5., 0., width - 10., 42.),
                     title,
                     19.,
-                    if selected { 0.54 } else { 0.19 },
+                    if selected { 0.24 } else { 0.12 },
                     INK,
                     1,
                 );
@@ -906,17 +1087,17 @@ impl Tv {
             panel(surface, rect(23., 109., width - 46., 1.), INK, 0.18, 0.);
             label(
                 c,
-                rect(body + 23., y + 15., 650., 42.),
+                rect(body + 23., y + 21., 650., 42.),
                 "Couleur de la sélection",
                 29.,
-                0.53,
+                0.42,
                 INK,
             );
-            label(c,rect(body+23.,y+56.,width-46.,38.),"Le cadre de la chaîne, de la jaquette ou du bouton sélectionné, sur tous les écrans.",20.,0.06,MUTE);
+            label(c,rect(body+23.,y+58.,width-46.,38.),"Le cadre de la chaîne, de la jaquette ou du bouton sélectionné, sur tous les écrans.",21.,0.04,0xd7d5d9);
             let pitch = ((width - 46.) / 8.).min(135.);
             for (i, (name, col)) in COLORS.iter().enumerate() {
                 let b = self.hit(
-                    rect(body + 23. + i as f64 * pitch, y + 127., pitch - 10., 103.),
+                    rect(body + 23. + i as f64 * pitch, y + 128., pitch - 10., 103.),
                     820 + i as isize,
                     name,
                 );
@@ -925,21 +1106,21 @@ impl Tv {
                     rect(0., 0., pitch - 10., 103.),
                     INK,
                     if i == self.library.settings.color {
-                        0.18
+                        0.14
                     } else {
                         0.06
                     },
                     16.,
                 );
                 stroke(
-                    panel(b, rect(19., 11., pitch - 48., 44.), 0x111721, 0.92, 8.),
+                    panel(b, rect(21., 12., pitch - 52., 48.), 0, 0.58, 9.),
                     *col,
                     1.,
-                    4.,
+                    5.,
                 );
                 center(lines(
                     b,
-                    rect(0., 61., pitch - 10., 28.),
+                    rect(0., 66., pitch - 10., 28.),
                     &format!(
                         "{}{}",
                         language::text(name),
@@ -950,13 +1131,13 @@ impl Tv {
                         }
                     ),
                     18.,
-                    0.16,
+                    0.09,
                     INK,
                     1,
                 ));
             }
             let y = y + 32.;
-            let backdrop = panel(c, rect(body, y + 245., width, 200.), 0, 0.36, 26.);
+            let backdrop = panel(c, rect(body, y + 245., width, 311.), 0, 0.36, 26.);
             stroke(backdrop, INK, 0.13, 1.);
             panel(backdrop, rect(23., 109., width - 46., 1.), INK, 0.18, 0.);
             label(
@@ -964,19 +1145,19 @@ impl Tv {
                 rect(body + 23., y + 267., 650., 42.),
                 "Thème",
                 29.,
-                0.53,
+                0.42,
                 INK,
             );
             label(
                 c,
-                rect(body + 23., y + 313., width - 46., 36.),
+                rect(body + 23., y + 308., width - 46., 36.),
                 "L’apparence du dock et des fenêtres, sur tous les écrans ou écran par écran.",
-                20.,
-                0.06,
-                MUTE,
+                21.,
+                0.04,
+                0xd7d5d9,
             );
             let title = "Essayer en plein écran";
-            let preview = self.hit(rect(body + 24., y + 371., 314., 54.), 202, title);
+            let preview = self.hit(rect(body + 24., y + 374., 314., 54.), 840, title);
             panel(preview, rect(0., 0., 314., 54.), 0, 0.27, 19.);
             stroke(preview, INK, 0.18, 1.);
             panel(preview, rect(0., 0., 67., 54.), 0x34bfd2, 0.42, 18.);
@@ -995,6 +1176,9 @@ impl Tv {
                 0xffffff,
                 1,
             );
+            v!(preview,"setAccessibilityLabel:",Obj=>string(&format!("{} · {}",language::text(title),language::text("Thème"))));
+            self.appearance_controls(body, width);
+            self.canvas = root;
             return;
         }
         let s = &self.library.settings;

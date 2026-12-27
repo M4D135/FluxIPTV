@@ -45,13 +45,18 @@ impl Frames {
     pub fn show(&self, pos: f64) {
         let target = element("thumbnail");
         target.set_text_content(None);
-        if let Some((_, frame)) = self
+        if let Some((at, frame)) = self
             .0
             .iter()
             .rev()
             .filter(|(t, _)| *t <= pos + 1. && pos - t <= 10.)
             .min_by(|a, b| (pos - a.0).abs().total_cmp(&(pos - b.0).abs()))
         {
+            attr(
+                frame,
+                "aria-label",
+                &tr("Aperçu à %@").replace("%@", &elapsed(*at)),
+            );
             let _ = target.append_child(frame);
         }
         append(&target, "span", &elapsed(pos));

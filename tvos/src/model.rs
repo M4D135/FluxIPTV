@@ -225,6 +225,8 @@ pub struct Options {
     pub audio: usize,
     pub subtitles: usize,
     pub color: usize,
+    pub artwork: bool,
+    pub shade: usize,
     pub expanded: bool,
     pub search_history: Vec<String>,
     pub custom_themes: BTreeMap<usize, usize>,
@@ -279,6 +281,8 @@ impl Default for Options {
             audio: 0,
             subtitles: 0,
             color: 0,
+            artwork: true,
+            shade: 0,
             expanded: false,
             search_history: vec![],
             custom_themes: Default::default(),
@@ -288,6 +292,22 @@ impl Default for Options {
     }
 }
 impl Options {
+    /// Reset only the presentation. Keep the profile, language, playback
+    /// and network choices, history and the order and position of the Dock.
+    pub fn reset_appearance(&mut self) {
+        let defaults = Self::default();
+        self.artwork = defaults.artwork;
+        self.shade = defaults.shade;
+        self.color = defaults.color;
+        self.theme = defaults.theme;
+        self.backdrop = defaults.backdrop;
+        self.skin_scope = defaults.skin_scope;
+        self.layout = defaults.layout;
+        self.spacing = defaults.spacing;
+        self.custom_themes.clear();
+        self.custom_backdrops.clear();
+        self.slides.clear();
+    }
     pub fn ordering(&self) -> CatalogOrder {
         if self.alpha {
             CatalogOrder::Name

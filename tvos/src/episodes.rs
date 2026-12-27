@@ -112,19 +112,28 @@ impl Tv {
         let season_title = item.group.rsplit(" · ").next().unwrap_or(&item.group);
         let season = season_title.rsplit(' ').next().unwrap_or("");
         let number = 1 + k - range.start;
-        let panel_wall = panel(c, rect(0., 0., 1920., 1080.), 0x0d1118, 1., 0.);
-        if demo {
+        let posters = self.library.settings.artwork;
+        let panel_wall = panel(
+            c,
+            rect(0., 0., 1920., 1080.),
+            0x0d1118,
+            if posters { 1. } else { 0. },
+            0.,
+        );
+        if demo && posters {
             let sky = panel(panel_wall, rect(0., 0., 1920., 1080.), 0, 0., 0.);
             demo::scenery(sky, 2);
             scale(sky, 0.84);
             v!(sky,"setCenter:",Point=>Point{x:1248.,y:454.});
         }
         let bg = image(panel_wall, rect(441.6, 0., 1612.8, 907.2), NIL, false);
-        if !demo && !series.logo.is_empty() {
+        if posters && !demo && !series.logo.is_empty() {
             self.art.show(bg, &series.logo);
         }
-        self.layout.art = Some(bg);
-        self.layout.ink.update(bg, &[], true);
+        self.layout.art = posters.then_some(bg);
+        if posters {
+            self.layout.ink.update(bg, &[], true);
+        }
         reading_scrim(c);
         self.glyph(rect(42., 70., 48., 64.), 8, "Retour", "chevron.left");
         image(
@@ -246,14 +255,18 @@ impl Tv {
         } else {
             season_title.into()
         };
-        lines(
-            c,
-            rect(42., 359., 1080., 32.),
-            &format!("{}  ·  ÉPISODE {number}", name.to_uppercase()),
-            18.,
-            0.45,
-            0xd1d2d7,
-            1,
+        typography(
+            lines(
+                c,
+                rect(42., 359., 1080., 32.),
+                &format!("{}  ·  ÉPISODE {number}", name.to_uppercase()),
+                18.,
+                0.45,
+                0xd1d2d7,
+                1,
+            ),
+            1.3,
+            0.,
         );
         let own = episode_name(&item.title, number);
         literal_lines(c, rect(42., 395., 900., 44.), &own, 29., 0.38, 0xffffff, 1);
@@ -270,29 +283,7 @@ impl Tv {
         v!(synopsis, "sizeToFit");
         let text_bounds = send!(synopsis,"bounds";Rect);
         v!(synopsis,"setFrame:",Rect=>rect(limit.x,limit.y,limit.w,limit.h.min(text_bounds.h)));
-        let poster = panel(c, rect(1209., 69., 426., 605.), 0x16131e, 1., 9.);
-        sleeve_perspective(poster);
-        shadow(poster);
-        stroke(poster, INK, 0.24, 1.);
-        desktop::tile(poster, &series, rect(31., 6., 391., 594.), &mut self.art);
-        gradient(
-            poster,
-            rect(0., 0., 33., 605.),
-            &[(0x2d2d2d, 1.), (0, 0.96), (0x4f4f4f, 1.)],
-            true,
-        );
-        let spine = literal_lines(
-            poster,
-            rect(-225., 280., 479., 29.),
-            &series.title,
-            16.,
-            0.32,
-            INK,
-            1,
-        );
-        center(spine);
-        v!(spine,"setTransform:",Scale=>Scale{a:0.,b:-1.,c:1.,d:0.,tx:0.,ty:0.});
-        self.hit(rect(1209., 69., 426., 605.), 950, "Examiner le boîtier 3D");
+        self.sheet_cover(&series, "", 1422., 69., 605.);
         // SwiftUI centres a selection when possible and clamps the ends of
         // the scroll view. Keep the same spacing and show adjacent slivers.
         let season_count = self.desk.seasons.len();
@@ -306,7 +297,7 @@ impl Tv {
             .cloned()
             .collect();
         let first_season = self.desk.season_start;
-        let has_cover = |n: usize| demo && (n + 1).is_multiple_of(2);
+        let has_cover = |n: usize| posters && demo && (n + 1).is_multiple_of(2);
         // Keep nine tabs reachable. A cover and a two-digit season each
         // get their own space, without shrinking names on short tabs.
         let tab_width =
@@ -436,12 +427,12 @@ impl Tv {
             stroke(base, INK, 0.15, 1.);
             let clip = panel(base, rect(0., 0., 336., 189.), 0x232531, 1., 16.);
             v!(clip,"setClipsToBounds:",bool=>true);
-            if demo {
+            if demo && posters {
                 let still = panel(clip, rect(0., 0., 1920., 1080.), 0, 0., 0.);
                 demo::scenery(still, (index + 1 + number) % 3);
                 scale(still, 336. / 1920.);
                 v!(still,"setCenter:",Point=>Point{x:168.,y:94.5});
-            } else if !logo.is_empty() || !series.logo.is_empty() {
+            } else if posters && (!logo.is_empty() || !series.logo.is_empty()) {
                 let im = image(clip, rect(0., 0., 336., 189.), NIL, false);
                 self.art
                     .show(im, if logo.is_empty() { &series.logo } else { &logo });

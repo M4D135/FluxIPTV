@@ -159,6 +159,16 @@ impl Tv {
         let p = self.desk.cursor;
         self.buttons.iter().rev().find_map(|&(tag, b)| {
             let area = send!(b,"frame";Rect);
+            let host = o!(b, "superview");
+            let p = if host == self.canvas {
+                p
+            } else {
+                let point = send!(host,"convertPoint:fromView:",Point=>p,Obj=>self.canvas;Point);
+                if !send!(host,"pointInside:withEvent:",Point=>point,Obj=>NIL;bool) {
+                    return None;
+                }
+                point
+            };
             (p.x >= area.x && p.x <= area.x + area.w && p.y >= area.y && p.y <= area.y + area.h)
                 .then_some(tag)
         })
@@ -195,6 +205,9 @@ impl Tv {
         }
         if self.desk.screen == Panel::Connect && !matches!(tag, 293 | 316) {
             self.reveal_password(false);
+        }
+        if self.desk.screen == Panel::Settings && self.desk.section == 1 {
+            self.reveal_appearance(button);
         }
         self.focused_tag = tag;
         self.desk.zone = self.zone_for(tag);
