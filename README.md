@@ -1,6 +1,10 @@
 # Dock IPTV · Port Rust
 
-La branche locale `port/dock-iptv-parite` reprend le port initial `7c922f0` et les tests de comportement acceptés par Nanolize. La référence historique `b6b76be` reste disponible sur `fix/android-catalogue-tvos-hd`. Les paquets Rust ont leurs propres identifiants. Les profils et comptes de la version historique restent séparés.
+La branche `port/dock-iptv-parite` reprend le port initial `7c922f0` et les tests de comportement acceptés par Nanolize. La référence historique `b6b76be` reste disponible sur `fix/android-catalogue-tvos-hd`. Les paquets Rust ont leurs propres identifiants. Les profils et comptes de la version historique restent séparés.
+
+## Télécharger la version Rust
+
+[Dock IPTV Rust 0.2.12 (15)](https://flux.estrasse.fr/rust/) regroupe les sept paquets pour macOS, tvOS, Android TV, Windows, Linux et le navigateur. Les applications Apple et Android ont des identifiants distincts de la version historique. Le client Web se lance depuis le fichier HTML extrait. Les [empreintes de contrôle](deploy/rust/SHA256SUMS) permettent de vérifier les téléchargements. Le port reste en cours de validation.
 
 ## Essayer sur ordinateur
 
