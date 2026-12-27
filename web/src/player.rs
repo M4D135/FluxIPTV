@@ -1701,6 +1701,14 @@ impl App {
             status("Minuterie terminée.");
             return;
         }
+        if let Some(i) = self
+            .decoder
+            .as_ref()
+            .filter(|p| p.media.live() && p.ready && !p.stopped)
+            .map(|p| p.media.index)
+        {
+            self.watch_guide(i, t);
+        }
         if self.decoder.is_some() {
             self.sync_tray();
             if let Some(p) = self.decoder.as_mut().filter(|p| {

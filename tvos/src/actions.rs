@@ -585,6 +585,15 @@ impl Tv {
             }
             54 => self.guide_request(),
             950..=959 => self.box_action(tag),
+            970 | 971 if self.desk.screen == Panel::Detail && !self.control(tag).is_null() => {
+                if tag == 970 {
+                    self.sleeve.cast_page = self.sleeve.cast_page.saturating_sub(1);
+                } else {
+                    self.sleeve.cast_page += 1;
+                }
+                self.draw(tag);
+            }
+
             900..=944 if self.desk.screen == Panel::Episodes => self.clip_action(tag),
             55 | 56 => {
                 let idx = self.desk.clip;
@@ -711,6 +720,13 @@ impl Tv {
                 let mode = if tag == 297 { 2 } else { 1 };
                 self.desk.editing = if self.desk.editing == mode { 0 } else { mode };
                 self.draw(tag)
+            }
+            316 if self.desk.screen == Panel::Connect
+                && !self.library.child
+                && !self.fields[2].is_null() =>
+            {
+                self.reveal_password(send!(self.fields[2],"isSecureTextEntry";bool));
+                self.focus_tag(293);
             }
             311..=315 if !self.library.child => {
                 self.remember_draft();

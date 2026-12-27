@@ -193,13 +193,16 @@ impl Tv {
         if button.is_null() {
             return;
         }
+        if self.desk.screen == Panel::Connect && !matches!(tag, 293 | 316) {
+            self.reveal_password(false);
+        }
         self.focused_tag = tag;
         self.desk.zone = self.zone_for(tag);
         if (100..140).contains(&tag) {
             self.desk.remembered_tag = tag
         }
         let zone = ["Contenu", "Navigation", "Volet", "Recherche"][self.desk.zone];
-        v!(self.zone_label,"setText:",Obj=>string(zone));
+        v!(self.zone_label,"setText:",Obj=>ui(zone));
         if self.desk.screen == Panel::Home {
             self.update_home(tag)
         }

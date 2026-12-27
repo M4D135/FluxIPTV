@@ -1169,8 +1169,34 @@ impl Dock {
                     };
                     painter.add(shadow.as_shape(tile, round));
                 }
-                if (10..=14).contains(&theme) {
-                    retro::paint(&painter, tile, theme, dest, hover || active == dest);
+                if (5..=14).contains(&theme) {
+                    skins::icon(
+                        &mut self.desk.art,
+                        &painter,
+                        tile,
+                        theme,
+                        dest,
+                        active == dest,
+                        hover.then(|| chrome::selection(self.desk.home.selection)),
+                    );
+                    skins::label(
+                        &painter,
+                        label,
+                        self.desk.t(if dest == 1 { "TV" } else { NAMES[dest] }),
+                        theme,
+                        active == dest,
+                        text_size,
+                    );
+                    if active == dest {
+                        let spot = match edge {
+                            1 => tile.center_top() - egui::vec2(0., 5. * k),
+                            2 => tile.left_center() - egui::vec2(5. * k, 0.),
+                            3 => tile.right_center() + egui::vec2(5. * k, 0.),
+                            _ => label + egui::vec2(0., 15. * k * scale),
+                        };
+                        skins::indicator(&painter, spot, theme, dest, edge, tile.width());
+                    }
+                    continue;
                 } else if (15..=19).contains(&theme) {
                     let key = format!("{}-{}", PACKS[theme - 15], ICON[dest]);
                     if let Some(t) = self.desk.art.get(ctx, &key) {

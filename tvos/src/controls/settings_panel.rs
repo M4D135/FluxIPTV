@@ -13,6 +13,14 @@ fn enabled(value: bool) -> &'static str {
     }
 }
 impl Controls {
+    pub(super) fn static_overlay(&self, counting_down: bool) -> bool {
+        match self.mode {
+            3 => self.section != 6 && !(self.section == VIDEO && counting_down),
+            5 => !counting_down,
+            7 => true,
+            _ => false,
+        }
+    }
     pub(super) fn open_settings(&mut self) {
         self.mode = 3;
         self.section = VIDEO;
@@ -254,7 +262,7 @@ impl Tv {
         label(
             menu,
             rect(26., 839., 282., 32.),
-            &format!("Dock IPTV {} · build 11", env!("CARGO_PKG_VERSION")),
+            &format!("Dock IPTV {} · build 12", env!("CARGO_PKG_VERSION")),
             17.,
             0.07,
             MUTE,

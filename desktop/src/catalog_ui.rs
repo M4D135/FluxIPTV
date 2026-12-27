@@ -549,6 +549,7 @@ impl Dock {
                 || ctx.input(|k| k.key_pressed(Key::Escape));
         });
         if update {
+            self.epg.permissions_changed(&self.catalog);
             self.desk.home_index(&self.catalog);
             self.filter();
             self.save_library()

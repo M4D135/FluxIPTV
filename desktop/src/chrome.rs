@@ -642,8 +642,14 @@ impl Dock {
                 Color::WHITE.gamma_multiply(0.9),
             );
             if ui.is_rect_visible(r) {
-                self.epg
-                    .request(ui.ctx(), self.source.as_ref(), self.guide.as_ref(), item);
+                self.epg.request(
+                    ui.ctx(),
+                    self.source.as_ref(),
+                    self.guide.as_ref(),
+                    item,
+                    &self.catalog.items,
+                    &self.desk.person,
+                );
                 ui.ctx().request_repaint_after(Duration::from_secs(30));
             }
             let line = self

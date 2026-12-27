@@ -255,6 +255,42 @@ pub fn lines(parent: Obj, area: Rect, s: &str, size: f64, weight: f64, rgb: u32,
     v!(l,"setMinimumScaleFactor:",f64=>0.78);
     l
 }
+/// Provider titles and names must survive coincidental matches in en.json.
+pub fn literal_lines(
+    parent: Obj,
+    area: Rect,
+    s: &str,
+    size: f64,
+    weight: f64,
+    rgb: u32,
+    n: isize,
+) -> Obj {
+    let l = lines(parent, area, "", size, weight, rgb, n);
+    v!(l,"setText:",Obj=>string(s));
+    l
+}
+/// Apply UIKit line spacing and letter spacing while retaining the label's
+/// font, tint, and explicit line limit.
+pub fn typography(label: Obj, tracking: f64, spacing: f64) {
+    let style = o!(class("NSMutableParagraphStyle"), "new");
+    v!(style,"setLineSpacing:",f64=>spacing);
+    let attrs = o!(class("NSMutableDictionary"), "dictionary");
+    for (key, value) in [
+        ("NSParagraphStyle", style),
+        (
+            "NSKern",
+            o!(class("NSNumber"),"numberWithDouble:",f64=>tracking),
+        ),
+        ("NSFont", o!(label, "font")),
+        ("NSColor", o!(label, "textColor")),
+    ] {
+        v!(attrs,"setObject:forKey:",Obj=>value,Obj=>string(key));
+    }
+    let text = o!(o!(class("NSAttributedString"),"alloc"),"initWithString:attributes:",Obj=>o!(label,"text"),Obj=>attrs);
+    v!(label,"setAttributedText:",Obj=>text);
+    v!(text, "release");
+    v!(style, "release");
+}
 pub fn local_day(sec: i64) -> String {
     let d = o!(class("NSDate"),"dateWithTimeIntervalSince1970:",f64=>sec as f64);
     let fmt = o!(class("NSDateFormatter"), "new");

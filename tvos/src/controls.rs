@@ -78,13 +78,31 @@ impl Tv {
             && now() > self.cinema.controls.until
         {
             self.close_controls()
-        } else if matches!(self.cinema.controls.mode, 6 | 8) {
-            if self.cinema.controls.last / 60 != now() / 60 {
+        } else {
+            // Fixed panels only change on a key press. Refresh guides by the
+            // minute, active timers and decoder counters by the second.
+            let hud = &self.cinema.controls;
+            let tick = if matches!(hud.mode, 6 | 8) { 60 } else { 1 };
+            if !hud.static_overlay(self.cinema.timer.deadline.is_some())
+                && hud.last / tick != now() / tick
+            {
                 self.draw_controls();
             }
-        } else if self.cinema.controls.last != now() {
-            self.draw_controls()
         }
+    }
+    #[cfg(target_abi = "sim")]
+    pub fn check_static_overlay(&mut self) {
+        assert_eq!(self.cinema.controls.mode, 3);
+        assert!(self.cinema.controls.static_overlay(false));
+        assert!(!self.cinema.controls.static_overlay(true));
+        self.cinema.controls.last = now() - 2;
+        let old = self.cinema.controls.last;
+        self.controls_tick();
+        assert_eq!(self.cinema.controls.last, old);
+        self.control_key(1);
+        assert!(self.cinema.controls.last > old);
+        self.control_key(0);
+        eprintln!("PASS panneau stable sans reconstruction périodique, rafraîchissement par la télécommande");
     }
     /// Keep a private in-memory position even when history is disabled.
     pub fn switch_engine(&mut self) {
@@ -150,7 +168,7 @@ impl Tv {
             }
             panel(c, rect(243., 127., 11., 11.), 0xff4650, 1., 5.5);
         }
-        let title = lines(
+        let title = literal_lines(
             c,
             rect(if live { 242. } else { 142. }, 76., 1340., 48.),
             &item.title,

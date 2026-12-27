@@ -7,6 +7,25 @@ use std::collections::VecDeque;
 pub const WINDOW: i64 = 7200;
 pub const ROWS: usize = 7;
 
+impl crate::Personal {
+    /// Capture just the visibility rules for the background catalogue scan.
+    pub fn schedule_access(&self) -> Self {
+        Self {
+            child: self.child,
+            allowed: if self.child {
+                self.allowed.clone()
+            } else {
+                Default::default()
+            },
+            hidden: self.hidden.clone(),
+            ..Self::default()
+        }
+    }
+    pub fn schedule_variants(&self, source: &str, items: &[Item], channel: &Item) -> Vec<Item> {
+        dock_core::guide_variants(items, channel, |item| self.permits(source, item))
+    }
+}
+
 #[derive(Default)]
 pub struct Schedules {
     retry_at: i64,
@@ -134,6 +153,45 @@ mod tests {
             category: "Édition".into(),
             description: "Au nord".into(),
         }
+    }
+    #[test]
+    fn guide_variants_never_escape_the_selected_profile_or_change_the_stream() {
+        let channel = |id, title: &str| Item {
+            id: format!("local:live:{id}"),
+            title: title.into(),
+            url: format!("demo/{id}"),
+            group: "FR | TNT".into(),
+            kind: dock_core::Kind::Live,
+            ..Default::default()
+        };
+        let mut items = [
+            channel(1, "FR: TF1 4K"),
+            channel(2, "FR: TF1 HD"),
+            channel(3, "FR: TF1 SD"),
+            channel(4, "FR: TF1 +1"),
+        ];
+        items[2].group = "FR | Masqué".into();
+        let mut profile = crate::Personal {
+            child: true,
+            ..Default::default()
+        };
+        profile.allowed.insert(crate::item_key("source", &items[0]));
+        assert!(profile
+            .schedule_variants("source", &items, &items[0])
+            .is_empty());
+        profile
+            .allowed
+            .extend(items.iter().map(|item| crate::item_key("source", item)));
+        profile.hidden.insert(crate::digest("source/FR | Masqué"));
+        let variants = profile
+            .schedule_access()
+            .schedule_variants("source", &items, &items[0]);
+        assert_eq!(variants.len(), 1);
+        assert_eq!(variants[0].id, "local:live:2");
+        assert_eq!(items[0].url, "demo/1");
+        assert!(profile
+            .schedule_variants("other", &items, &items[0])
+            .is_empty());
     }
     #[test]
     fn cursor_observes_gaps_midnight_and_half_open_boundaries() {

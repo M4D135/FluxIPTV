@@ -502,17 +502,54 @@ pub use xtream::{
 
 /// Fetch one channel on demand instead of downloading a full XMLTV feed.
 pub fn channel_programmes(source: &Source, channel: &Item) -> Result<Vec<Programme>, String> {
+    channel_programmes_or_variants(source, channel, &[])
+}
+
+/// An empty response is distinct from an access, network or parsing error.
+/// Do not multiply requests on provider errors or change the playback item.
+pub fn channel_guide_or_variants_with(
+    source: &Source,
+    channel: &Item,
+    alternatives: &[Item],
+    mut get: impl FnMut(&str) -> Result<(String, Vec<u8>), String>,
+) -> Result<Vec<Programme>, String> {
+    let mut rows = channel_guide_with(source, channel, &mut get)?;
+    if rows.is_empty() && !alternatives.is_empty() {
+        for other in alternatives
+            .iter()
+            .filter(|it| variants::same_station(channel, it))
+            .take(2)
+        {
+            rows = channel_guide_with(source, other, &mut get)?;
+            if !rows.is_empty() {
+                break;
+            }
+        }
+    }
+    Ok(rows)
+}
+
+pub fn channel_programmes_or_variants(
+    source: &Source,
+    channel: &Item,
+    alternatives: &[Item],
+) -> Result<Vec<Programme>, String> {
     #[cfg(feature = "network")]
     {
         let client = client()?;
-        channel_guide_with(source, channel, |url| fetch(&client, url, 4 * 1024 * 1024))
+        channel_guide_or_variants_with(source, channel, alternatives, |url| {
+            fetch(&client, url, 4 * 1024 * 1024)
+        })
     }
     #[cfg(not(feature = "network"))]
     {
-        let _ = (source, channel);
+        let _ = (source, channel, alternatives);
         Err("Le transport réseau doit être fourni par l’application.".into())
     }
 }
+
+mod variants;
+pub use variants::{guide_variants, national_station};
 
 mod guide;
 pub use guide::{

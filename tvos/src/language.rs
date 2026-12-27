@@ -70,12 +70,35 @@ fn translated(s: &str) -> Cow<'_, str> {
                 .join("·"),
         );
     }
+    if let Some(value) = s.strip_prefix("Arrêt après ") {
+        if let Some(n) = value
+            .strip_suffix(" épisode(s)")
+            .or_else(|| value.strip_suffix(" ép."))
+        {
+            return Cow::Owned(format!(
+                "Stop after {n} {}",
+                if n == "1" { "episode" } else { "episodes" }
+            ));
+        }
+    }
+    if let Some(n) = s
+        .strip_prefix("Arrêter après  ‹  ")
+        .and_then(|v| v.strip_suffix("  ›  épisode(s)"))
+    {
+        return Cow::Owned(format!(
+            "Stop after  ‹  {n}  ›  {}",
+            if n == "1" { "episode" } else { "episodes" }
+        ));
+    }
     if let Some((count, noun)) = s.split_once(' ') {
         if let (Ok(n), Some(translation)) = (count.parse::<u32>(), dictionary().get(noun)) {
             let unit = match (n, noun) {
                 (1, "films") => "movie",
                 (1, "chaînes") => "channel",
                 (1, "épisodes") => "episode",
+                (1, "saisons") => "season",
+                (1, "images affichées par VLC") => "frame displayed by VLC",
+                (1, "recalages") => "resync",
                 (1, "éléments") => "item",
                 _ => translation.as_str(),
             };
@@ -84,6 +107,18 @@ fn translated(s: &str) -> Cow<'_, str> {
     }
     for (fr, en) in [
         ("Reprendre à ", "Resume at "),
+        ("Minuterie ", "Sleep timer "),
+        ("Arrêt dans ", "Stopping in "),
+        ("EN DIRECT   N° ", "LIVE   #"),
+        ("Avancer ", "Forward "),
+        ("Reculer ", "Rewind "),
+        ("Passer à ", "Switch to "),
+        ("Son VLC ", "VLC audio "),
+        ("Saison ", "Season "),
+        ("SAISON ", "SEASON "),
+        ("Épisode ", "Episode "),
+        ("ÉPISODE ", "EPISODE "),
+        ("Ouvrir ", "Open "),
         ("Réalisation    ", "Directed by    "),
         ("Réalisation : ", "Directed by "),
         ("Avec ", "With "),
@@ -105,6 +140,40 @@ pub fn caption(s: &str) -> Cow<'_, str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn studio_settings_and_player_timers_use_english() {
+        for (_, title, _) in crate::slides::ART {
+            assert_ne!(translated(title), title);
+        }
+        assert_eq!(translated("Acteurs suivants"), "Next actors");
+        assert_eq!(translated("Minuterie 1:15:17"), "Sleep timer 1:15:17");
+        assert_eq!(translated("Arrêt dans 00:25"), "Stopping in 00:25");
+        assert_eq!(
+            translated("Arrêt après 1 épisode(s)"),
+            "Stop after 1 episode"
+        );
+        assert_eq!(translated("Arrêt après 2 ép."), "Stop after 2 episodes");
+        assert_eq!(
+            translated("Arrêter après  ‹  3  ›  épisode(s)"),
+            "Stop after  ‹  3  ›  episodes"
+        );
+        assert_eq!(
+            translated("Passer à Apple AVPlayer"),
+            "Switch to Apple AVPlayer"
+        );
+        assert_eq!(
+            translated("EN DIRECT   N° 4   ·   Reculer 15 s"),
+            "LIVE   #4   ·   Rewind 15 s"
+        );
+        assert_eq!(
+            translated("24 images affichées par VLC · 0 perdues · 1 recalages"),
+            "24 frames displayed by VLC · 0 lost · 1 resync"
+        );
+        assert_eq!(
+            translated("2 saisons · Épisode 10"),
+            "2 seasons · Episode 10"
+        );
+    }
     #[test]
     fn programme_controls_and_dynamic_counts() {
         assert_eq!(

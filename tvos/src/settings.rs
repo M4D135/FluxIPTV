@@ -561,7 +561,7 @@ impl Tv {
                 1,
             );
         }
-        let info = format!("Dock IPTV {} · build 11", env!("CARGO_PKG_VERSION"));
+        let info = format!("Dock IPTV {} · build 12", env!("CARGO_PKG_VERSION"));
         label(
             c,
             rect(left + 26., top + height - 44., 282., 32.),
@@ -609,8 +609,14 @@ impl Tv {
             0xd3d3de,
             1,
         );
+        image(
+            c,
+            rect(x + w - 135., top + 50., 48., 34.),
+            symbol("rectangle.bottomthird.inset.filled", 0xcacbd0),
+            true,
+        );
         self.glyph(
-            rect(x + w - 95., top + 48., 48., 40.),
+            rect(x + w - 83., top + 48., 38., 38.),
             466,
             "Changer de zone",
             "playpause.fill",
@@ -964,18 +970,30 @@ impl Tv {
             label(
                 c,
                 rect(body + 23., y + 313., width - 46., 36.),
-                "Le thème du dock et des fenêtres, pour tous les écrans ou écran par écran.",
+                "L’apparence du dock et des fenêtres, sur tous les écrans ou écran par écran.",
                 20.,
                 0.06,
                 MUTE,
             );
-            self.line_choice(
-                rect(body + 24., y + 369., 520., 58.),
-                "Essayer en plein écran",
-                202,
-                "arrow.up.left.and.arrow.down.right",
-                desktop::TEAL,
-                false,
+            let title = "Essayer en plein écran";
+            let preview = self.hit(rect(body + 24., y + 371., 314., 54.), 202, title);
+            panel(preview, rect(0., 0., 314., 54.), 0, 0.27, 19.);
+            stroke(preview, INK, 0.18, 1.);
+            panel(preview, rect(0., 0., 67., 54.), 0x34bfd2, 0.42, 18.);
+            image(
+                preview,
+                rect(21., 14., 25., 26.),
+                symbol("arrow.up.left.and.arrow.down.right", 0xffffff),
+                true,
+            );
+            lines(
+                preview,
+                rect(82., 0., 231., 54.),
+                title,
+                21.,
+                0.09,
+                0xffffff,
+                1,
             );
             return;
         }

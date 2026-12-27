@@ -233,6 +233,8 @@ impl Art {
                 p.add(shadow.as_shape(r, radius as u8));
                 p.add(plate_mesh(r, radius, id, src));
             }
+        } else if (5..=14).contains(&theme) {
+            skins::plate(p, r, radius, theme);
         } else {
             chrome::glass(p, r, radius, theme);
         }

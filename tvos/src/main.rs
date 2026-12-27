@@ -563,6 +563,12 @@ impl Tv {
         language_choice(None);
         self.desk.screen = Panel::Connect;
         if testing() {
+            #[cfg(target_abi = "sim")]
+            if arg("--test-en-overlay") {
+                language_choice(Some(1));
+                assert!(language::english());
+                assert_eq!(language::caption("Arrêt dans 00:31"), "Stopping in 00:31");
+            }
             if arg("--test-nodock") {
                 self.library.settings.edge = 4;
             }
@@ -688,7 +694,26 @@ impl Tv {
             }
             if arg("--test-connect") {
                 self.desk.screen = Panel::Connect;
-                self.draw(291)
+                self.draw(291);
+                #[cfg(target_abi = "sim")]
+                if arg("--test-eye") {
+                    assert!(send!(self.fields[2],"isSecureTextEntry";bool));
+                    self.select(316);
+                    assert!(!send!(self.fields[2],"isSecureTextEntry";bool));
+                    assert_eq!(self.focused_tag, 293);
+                    self.select(316);
+                    assert!(send!(self.fields[2],"isSecureTextEntry";bool));
+                    self.select(316);
+                    self.focus_tag(291);
+                    assert!(send!(self.fields[2],"isSecureTextEntry";bool));
+                    self.select(312);
+                    assert!(self.control(316).is_null());
+                    self.select(311);
+                    assert!(send!(self.fields[2],"isSecureTextEntry";bool));
+                    eprintln!(
+                        "PASS bascule du mot de passe sur formulaire vide et masquage hors champ"
+                    );
+                }
             }
             if arg("--test-studio") {
                 self.switch(16);
@@ -708,6 +733,24 @@ impl Tv {
             if arg("--test-title") {
                 self.switch(12);
                 self.select(101)
+            }
+
+            #[cfg(target_abi = "sim")]
+            if arg("--test-cast-pages") {
+                self.switch(12);
+                self.select(101);
+                assert_eq!(self.sleeve.cast_page, 0);
+                assert!(self.control(970).is_null() && !self.control(971).is_null());
+                self.select(971);
+                assert_eq!((self.sleeve.cast_page, self.focused_tag), (1, 971));
+                self.select(971);
+                assert_eq!((self.sleeve.cast_page, self.focused_tag), (2, 970));
+                assert!(self.control(971).is_null());
+                self.select(970);
+                self.select(970);
+                assert_eq!((self.sleeve.cast_page, self.focused_tag), (0, 971));
+                self.select(971);
+                eprintln!("PASS distribution 21 noms, trois pages, focus aux deux extrémités");
             }
 
             if arg("--test-case") {
@@ -876,6 +919,9 @@ extern "C" fn press(_: Obj, _: Obj, set: Obj, _: Obj) {
         }
     });
 }
+extern "C" fn resign(_: Obj, _: Obj, _: Obj) {
+    with_tv(|tv| tv.reveal_password(false));
+}
 extern "C" fn connect(_: Obj, _: Obj, scene: Obj, _: Obj, _: Obj) {
     let window = o!(o!(class("UIWindow"),"alloc"),"initWithWindowScene:",Obj=>scene);
     let frame = send!(o!(scene,"coordinateSpace"),"bounds";Rect);
@@ -886,6 +932,15 @@ extern "C" fn connect(_: Obj, _: Obj, scene: Obj, _: Obj, _: Obj) {
     let mut tv = Tv::new(window, controller);
     tv.setup();
     APP.with(|app| *app.borrow_mut() = Some(tv));
+    #[cfg(target_abi = "sim")]
+    if arg("--test-connect") && arg("--test-eye") {
+        with_tv(|tv| tv.select(316));
+        resign(NIL, NIL, NIL);
+        with_tv(|tv| {
+            assert!(send!(tv.fields[2],"isSecureTextEntry";bool));
+            eprintln!("PASS masquage immédiat à la désactivation de la scène");
+        });
+    }
     #[cfg(target_abi = "sim")]
     if arg("--test-sync") && !arg("--vlc") {
         o!(class("NSTimer"),"scheduledTimerWithTimeInterval:target:selector:userInfo:repeats:",f64=>0.012,Obj=>controller,Obj=>sel("sampleMedia:\0"),Obj=>NIL,bool=>true);
@@ -902,11 +957,14 @@ fn main() {
             "NSObject",
             "DockScene",
             "UIWindowSceneDelegate",
-            &[(
-                "scene:willConnectToSession:options:",
-                connect as *const (),
-                "v@:@@@",
-            )],
+            &[
+                (
+                    "scene:willConnectToSession:options:",
+                    connect as *const (),
+                    "v@:@@@",
+                ),
+                ("sceneWillResignActive:", resign as *const (), "v@:@"),
+            ],
         );
         register(
             "UIViewController",

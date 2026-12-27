@@ -6,8 +6,9 @@ impl App {
             return Ok(());
         }
         let now = epoch() as i64;
-        let web = self.view.web.as_ref().is_some_and(|w| !w.broken.get());
-        if let Some(grid) = (self.source.is_some() && web)
+        if let Some(grid) = self
+            .source
+            .is_some()
             .then(|| Grid::new(&self.browser, now, web::midnights(now)))
             .flatten()
         {
@@ -20,8 +21,9 @@ impl App {
             self.guide_tick = now;
             self.timer_mode();
         } else {
-            if self.play.is_some() && self.source.is_some() {
-                self.stop(env)?;
+            if self.play.is_some() {
+                self.note = "Cette liste ne fournit pas de guide.".into();
+                return self.draw(env);
             }
             self.guide();
         }

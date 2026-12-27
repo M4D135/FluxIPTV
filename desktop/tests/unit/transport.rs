@@ -122,3 +122,41 @@ fn fragmented_map_requires_contiguous_packets_and_rejects_codec_switch() {
     h.push(map);
     assert!(h.window().is_none());
 }
+
+#[test]
+fn twenty_eight_hours_of_packet_clock_keep_seek_points_in_the_last_quarter_hour() {
+    // Advance the original keyframe's PCR without decoding pictures. 28 h
+    // crosses the 33-bit clock wrap. Jitter and chunks split PCR fields.
+    let sample = sample(1000, 900_000);
+    let at = sample.start(0).unwrap().packet;
+    let mut frame = *sample.packet(at).unwrap();
+    assert_eq!(Some(pid(&frame)), sample.programme.clock);
+    assert!(frame[4] >= 7 && frame[5] & 16 != 0);
+    let mut h = History::new(2048, 900_000);
+    let mut split = Splitter::default();
+    for n in 0..at {
+        split.append(sample.packet(n).unwrap(), |p| h.push(p));
+    }
+    let mut previous = 0;
+    for t in 0..=28 * 3600u64 {
+        let jitter = [0, 17, 200, 30, 50, 0][t as usize % 6];
+        let stamp = ((t * 1000 + jitter) * 90) % WRAP;
+        frame[6..10].copy_from_slice(&((stamp >> 1) as u32).to_be_bytes());
+        frame[10] = (frame[10] & 0x7f) | ((stamp & 1) as u8) << 7;
+        frame[3] = frame[3] & 0xf0 | (t as u8 & 15);
+        let boundary = (t as usize * 29) % N;
+        split.append(&frame[..boundary], |p| h.push(p));
+        split.append(&frame[boundary..], |p| h.push(p));
+        if t == 0 {
+            continue;
+        }
+        let (first, last) = h.window().unwrap();
+        assert_eq!(last, t * 1000 + jitter);
+        assert!(first >= previous && last - first <= 900_000);
+        previous = first;
+        let bookmark = h.start(last.saturating_sub(60_000)).unwrap();
+        assert!(h.packet(bookmark.packet).is_some());
+        assert!(h.packets.len() <= h.capacity && h.index.len() <= 901);
+    }
+    assert!(h.first() > 99000);
+}

@@ -407,6 +407,8 @@ impl App {
         if let Some(r) = row {
             film.add(&r.original_title)
         }
+        // Release date and explicit title years override the catalogue year.
+        film.year = film.year.or(self.list.items[i].year);
         let actors = if p.logos {
             row.map(|r| facts::people(&r.cast).map(String::from).take(6).collect())
                 .unwrap_or_default()

@@ -24,6 +24,7 @@ fn check(dir: &Path, n: usize) {
     };
     let first = Header {
         mpeg: false,
+        stale_guide: Some(false),
         volatile: false,
         source,
         guide: Some("https://guide.invalid".into()),
@@ -118,6 +119,7 @@ fn source_vault_replacement_clear_rejected_save_and_foreign_format() {
     let mut v = TestVault(None);
     let mut h = Header {
         mpeg: false,
+        stale_guide: Some(false),
         volatile: false,
         source: Source::Playlist("https://source.invalid/list".into()),
         guide: None,
@@ -189,6 +191,7 @@ fn production_import_once_then_local_reopen_without_fetch() {
         drop(list);
         let header = Header {
             mpeg: false,
+            stale_guide: Some(false),
             volatile: false,
             source,
             guide: Some("https://epg.invalid/guide".into()),
@@ -314,6 +317,7 @@ fn profile_import_and_reopen() {
     let t1 = Instant::now();
     let header = Header {
         mpeg: false,
+        stale_guide: Some(false),
         volatile: false,
         source: Source::Playlist(list),
         guide: None,
@@ -424,6 +428,7 @@ fn same_xtream_login_renews_a_full_vault_without_replacing_other_accounts() {
     let mut v = TestVault(None);
     let account = |username: &str, number: u8| Header {
         mpeg: false,
+        stale_guide: Some(false),
         volatile: false,
         source: Source::Xtream {
             server: "https://service.invalid/base/".into(),
@@ -494,6 +499,7 @@ fn volatile_playlist_never_touches_vault_or_slot() {
         ),
         mpeg: false,
         guide: None,
+        stale_guide: Some(false),
         volatile: true,
     };
     let batch = crate::import::Catalogue::fetch(
@@ -563,6 +569,7 @@ fn guide_override_and_reset_are_local_atomic_and_leave_provider_catalogue_unchan
         source: Source::Playlist(list.into()),
         guide: Some("https://guide.invalid/personal.xml".into()),
         mpeg: false,
+        stale_guide: Some(false),
         volatile: false,
         saved: 101,
     };
@@ -572,12 +579,13 @@ fn guide_override_and_reset_are_local_atomic_and_leave_provider_catalogue_unchan
     let path = slot_file(&dir, 1);
     let before = std::fs::read(&path).unwrap();
     let saved_key = vault.0.clone();
-    drop(set_guide(&dir, 1, None, &mut vault).unwrap());
+    drop(set_guide(&dir, 1, None, false, &mut vault).unwrap());
     assert_eq!(std::fs::read(&path).unwrap(), before);
     vault.0 = saved_key;
     for url in [Some("https://guide.invalid/changed.xml"), None] {
-        set_guide(&dir, 1, url.map(str::to_owned), &mut vault)
+        set_guide(&dir, 1, url.map(str::to_owned), false, &mut vault)
             .unwrap()
+            .0
             .publish()
             .unwrap();
         let data = std::fs::read(&path).unwrap();
@@ -594,8 +602,56 @@ fn guide_override_and_reset_are_local_atomic_and_leave_provider_catalogue_unchan
     let mut bad = std::fs::read(&path).unwrap();
     bad.pop();
     std::fs::write(&path, &bad).unwrap();
-    assert!(set_guide(&dir, 1, None, &mut vault).is_err());
+    assert!(set_guide(&dir, 1, None, false, &mut vault).is_err());
     assert_eq!(std::fs::read(&path).unwrap(), bad);
     assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn legacy_xmltv_override_is_never_reopened_or_refetched_after_an_offline_edit() {
+    use crate::{house::Member, import::Catalogue};
+    let dir = std::env::temp_dir().join(format!(
+        "dock-android-legacy-override-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir(&dir).unwrap();
+    let mut vault = TestVault(None);
+    let list = "#EXTM3U url-tvg=\"https://guide.invalid/original.xml\"\n#EXTINF:-1 tvg-id=\"tv\",TV\nhttps://media.invalid/tv";
+    let header = Header {
+        source: Source::Playlist(list.into()),
+        guide: Some("https://guide.invalid/old.xml".into()),
+        mpeg: false,
+        volatile: false,
+        stale_guide: None,
+        saved: 101,
+    };
+    let mut catalog = dock_core::parse_m3u(list, "").unwrap();
+    catalog.guide_url = header.guide.clone();
+    prepare(&dir, 1, &header, &catalog, &mut vault)
+        .unwrap()
+        .publish()
+        .unwrap();
+    let member = Member::default();
+    for (url, mirrored) in [(Some("https://guide.invalid/new.xml"), true), (None, false)] {
+        let (draft, stale) =
+            set_guide(&dir, 1, url.map(str::to_owned), mirrored, &mut vault).unwrap();
+        assert!(stale);
+        draft.publish().unwrap();
+        let data = Catalogue::restore(&dir, 1, &mut vault, &member).unwrap();
+        assert_eq!(data.header.saved, 101);
+        assert_eq!(data.header.guide.as_deref(), url);
+        assert!(data.browser.catalog.guide_url.is_none());
+        assert_eq!(data.browser.catalog.items[0].guide_id, "tv");
+    }
+    let source = self::header(&dir, 1, &mut vault).unwrap();
+    let refreshed = Catalogue::fetch(source, 1, &dir, &mut vault, &member).unwrap();
+    refreshed.draft.unwrap().publish().unwrap();
+    let restored = Catalogue::restore(&dir, 1, &mut vault, &member).unwrap();
+    assert_eq!(restored.header.stale_guide, Some(false));
+    assert_eq!(
+        restored.browser.catalog.guide_url.as_deref(),
+        Some("https://guide.invalid/original.xml")
+    );
     std::fs::remove_dir_all(dir).unwrap();
 }

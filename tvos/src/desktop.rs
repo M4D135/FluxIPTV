@@ -111,11 +111,11 @@ impl Tv {
             if detail { 12. } else { r.h * 0.46 },
         );
         stroke(plate, 0xffffff, 0.16, 1.3);
-        let side = if detail { 24. } else { r.h * 0.51 };
+        let side = if detail { 29. } else { r.h * 0.51 };
         image(
             b,
             rect((r.w - side) / 2., (r.h - side) / 2., side, side),
-            symbol(sys, if detail && tag == 51 { GOLD } else { INK }),
+            symbol(sys, if detail && tag == 51 { 0xffdb0d } else { INK }),
             true,
         );
         b
@@ -632,6 +632,11 @@ impl Tv {
                 continue;
             }
             let focused = button == b;
+            if self.desk.screen == Panel::Connect && (291..=295).contains(&t) {
+                // UIKit supplies the light field fill on focus.
+                v!(o!(b,"layer"),"setCornerRadius:",f64=>36.5);
+                continue;
+            }
             let is_card = (100..140).contains(&t) || (700..710).contains(&t);
             let channel = is_card && !o!(b,"viewWithTag:",isize=>-120).is_null();
             let live = channel || home;

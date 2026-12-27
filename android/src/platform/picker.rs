@@ -177,6 +177,7 @@ unsafe extern "system" fn result(
                 mpeg: false,
                 volatile,
                 guide: None,
+                stale_guide: Some(false),
                 saved: epoch(),
             };
             Catalogue::fetch(header, slot, &dir, &mut vm, &member).map(Loaded::Catalog)

@@ -749,10 +749,12 @@ fn fetch_guide(
     let full = login
         .request(&mut get, "get_simple_data_table", &[("stream_id", stream)])
         .and_then(|data| parse_xtream_guide_in(&data, Some(tz)));
-    // A rate-limited portal explicitly asks to wait. Never turn its refusal
+    // A denied or rate-limited request is final. Never turn a refusal
     // into an immediate second request for the short guide.
     if full.as_ref().is_ok_and(|list| !list.is_empty())
-        || full.as_ref().is_err_and(|e| http_status(e) == Some(429))
+        || full
+            .as_ref()
+            .is_err_and(|e| matches!(http_status(e), Some(401 | 403 | 429)))
     {
         return full;
     }

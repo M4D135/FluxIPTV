@@ -142,3 +142,38 @@ fn guide_switch_shares_live_group_without_filling_the_back_stack() {
     dock.back();
     assert_eq!(dock.desk.space, 0);
 }
+
+#[test]
+fn permission_change_rejects_pending_and_cached_variant_data_only() {
+    let catalog = Catalog {
+        items: ["TF1", "France 4", "Autre"]
+            .iter()
+            .enumerate()
+            .map(|(i, name)| Item {
+                title: name.to_string(),
+                group: "FR | France".into(),
+                id: format!("source:live:{i}"),
+                ..Default::default()
+            })
+            .collect(),
+        ..Default::default()
+    };
+    let mut s = Schedules::default();
+    let (tx, rx) = std::sync::mpsc::channel();
+    s.active.insert(catalog.items[0].id.clone(), rx);
+    for it in &catalog.items[1..] {
+        s.cache.insert(
+            it.id.clone(),
+            Schedule {
+                used: 1,
+                retry: 900,
+                rows: vec![programme(100, 300)],
+                failed: false,
+            },
+        );
+    }
+    s.permissions_changed(&catalog);
+    assert!(tx.send(Ok(vec![])).is_err());
+    assert!(s.rows(None, &catalog.items[1]).is_empty());
+    assert_eq!(s.rows(None, &catalog.items[2]).len(), 1);
+}

@@ -36,9 +36,95 @@ impl Limit {
     }
 }
 
+// A simulcast can supply its schedule only. The original catalogue item
+// remains the sole source of URLs, channel numbers and catch-up rights.
+pub struct Schedule {
+    events: Vec<Programme>,
+    variant: Option<usize>,
+}
+impl Schedule {
+    fn original(events: Vec<Programme>) -> Self {
+        Self {
+            events,
+            variant: None,
+        }
+    }
+}
+
+pub async fn read_channel(
+    source: &Source,
+    index: usize,
+    item: &Item,
+    task: &AbortController,
+) -> Result<Schedule, String> {
+    let events = provider::epg(source, item, task).await?;
+    if !events.is_empty() || task.signal().aborted() || !matches!(source, Source::Xtream { .. }) {
+        return Ok(Schedule::original(events));
+    }
+    let candidates = APP.with_borrow(|a| {
+        if a.guide_limit.blocked(now()) || !a.visible(index) || a.list.items[index].id != item.id {
+            return Vec::new();
+        }
+        dock_core::guide_variants(&a.list.items, item, |other| {
+            a.me()
+                .allows(&reference(a.alias(), other), a.alias(), &other.group)
+        })
+    });
+    for other in candidates {
+        if task.signal().aborted() {
+            break;
+        }
+        let variant = APP.with_borrow(|a| {
+            if a.guide_limit.blocked(now())
+                || !a.visible(index)
+                || a.list.items[index].id != item.id
+            {
+                return None;
+            }
+            a.list
+                .items
+                .iter()
+                .position(|row| row.id == other.id)
+                .filter(|&n| a.visible(n))
+        });
+        let Some(n) = variant else {
+            break;
+        };
+        let events = provider::epg(source, &other, task).await?;
+        if !events.is_empty() {
+            return Ok(Schedule {
+                events,
+                variant: Some(n),
+            });
+        }
+    }
+    Ok(Schedule::original(events))
+}
+
+pub fn now_next(events: &[Programme], at: i64) -> (Option<&Programme>, Option<&Programme>) {
+    let current = events.iter().find(|p| p.start <= at && at < p.end);
+    let next_start = current.map_or(at, |p| p.end);
+    let next = events.get(events.partition_point(|p| p.start < next_start));
+    (current, next)
+}
+
+fn watch_delay(events: &[Programme], ms: i64) -> i64 {
+    let (current, next) = now_next(events, ms / 1000);
+    let boundary = current.map(|p| p.end).or_else(|| next.map(|p| p.start));
+    boundary.map_or(900_000, |t| {
+        t.saturating_mul(1000)
+            .saturating_sub(ms)
+            .saturating_add(2000)
+            .clamp(30_000, 3_600_000)
+    })
+}
+
 #[derive(Default)]
 pub struct Listing {
     fetched: i64,
+    variant: Option<usize>,
+    watch_at: i64,
+    retry: i64,
     failed: bool,
     pub events: Vec<Programme>,
 }
@@ -58,11 +144,19 @@ impl Listing {
         self.failed = result.is_err();
         match result {
             Ok(events) => {
+                self.retry = 0;
+                self.watch_at = ms.saturating_add(watch_delay(&events, ms));
                 self.events = events;
                 limit.success(ms);
             }
-            Err(error) if error.contains("HTTP 429") => limit.throttle(ms),
-            Err(_) => {} // A temporary outage must not erase a good schedule.
+            Err(error) => {
+                // A temporary outage must not erase a good schedule.
+                self.retry = (self.retry * 2).clamp(120_000, 1_800_000);
+                self.watch_at = ms.saturating_add(self.retry);
+                if error.contains("HTTP 429") {
+                    limit.throttle(ms);
+                }
+            }
         }
     }
 }
@@ -78,6 +172,9 @@ pub struct Grid {
     last_wheel: i64,
     return_to: Option<usize>,
     follow_now: bool,
+    earliest: Cell<i64>,
+    cursor: Option<i64>,
+    await_focus: Cell<Option<(usize, i64)>>,
 }
 
 fn today() -> Date {
@@ -100,7 +197,9 @@ fn local_date(date: &Date) -> String {
     )
 }
 fn half_hour() -> i64 {
-    let date = today();
+    floor_clock(&today())
+}
+fn floor_clock(date: &Date) -> i64 {
     // Floor the *local* clock without constructing an ambiguous civil time
     // during the repeated hour at the end of daylight saving.
     date.get_time() as i64 / 1000
@@ -124,6 +223,21 @@ fn window_cells(events: &[Programme], start: i64) -> impl Iterator<Item = (usize
             Some((n, left - start, right - left))
         })
 }
+fn programme_matches(channel: &str, p: &Programme, words: &[&str], descriptions: bool) -> bool {
+    if words.is_empty() {
+        return true;
+    }
+    let title = fold(&p.title);
+    let mut desc = None;
+    words.iter().all(|word| {
+        title.contains(word)
+            || channel.contains(word)
+            || descriptions
+                && desc
+                    .get_or_insert_with(|| fold(&p.description))
+                    .contains(word)
+    })
+}
 fn disable(k: &str, disabled: bool) {
     let _ = element(k).toggle_attribute_with_force("disabled", disabled);
 }
@@ -145,7 +259,8 @@ impl Grid {
     }
     fn shift(&mut self, delta: i64) {
         self.follow_now = false;
-        self.start = (self.start + delta * HOUR).clamp(self.dates[0], self.dates[7] - HOUR);
+        self.cursor = None;
+        self.start = (self.start + delta * HOUR).clamp(self.earliest.get(), self.dates[7] - HOUR);
     }
 }
 
@@ -194,12 +309,17 @@ impl App {
         attr(&root, "aria-label", &tr("Guide TV"));
         let header = append(&root, "header", "");
         sign(&header, "epg-exit", "back", "Retour");
-        append(&header, "h2", &tr("Guide TV"));
-        sign(&header, "epg-search", "search", "Rechercher dans le guide");
-        sign(&header, "epg-before", "back", "Heure précédente");
-        sign(&header, "epg-now", "clock", "Maintenant");
-        sign(&header, "epg-after", "next", "Heure suivante");
-        let days = styled(&root, "div", "guide-days", "");
+        let heading = styled(&header, "div", "guide-title", "");
+        append(&heading, "h2", &tr("Guide TV"));
+        with_id(&heading, "small", "epg-heading", "");
+        if let Some(i) = selected.filter(|_| shown("play-dialog")) {
+            styled(&header, "strong", "guide-playing", self.title(i));
+        }
+        let search = sign(&header, "epg-search", "search", "Rechercher dans le guide");
+        append(&search, "span", &tr("Rechercher"));
+        let bar = styled(&root, "div", "guide-bar", "");
+        let days = styled(&bar, "div", "guide-days", "");
+        with_id(&days, "div", "epg-archives", "");
         for d in 0..7 {
             let label = match d {
                 0 => "Aujourd’hui",
@@ -208,6 +328,10 @@ impl App {
             };
             button(&days, &format!("epg-day-{d}"), label);
         }
+        let live = button(&bar, "epg-now", "Maintenant");
+        icon(&live, "live");
+        sign(&bar, "epg-before", "back", "Heure précédente");
+        sign(&bar, "epg-after", "next", "Heure suivante");
         with_id(&root, "div", "epg-hours", "").set_class_name("guide-hours");
         with_id(&root, "div", "epg-rows", "").set_class_name("guide-rows");
         let footer = append(&root, "footer", "");
@@ -218,14 +342,24 @@ impl App {
         sign(&footer, "epg-next", "next", "Suivante");
         popup("guide-grid");
         self.grid_page();
-        if let Some(i) = selected.filter(|i| self.grid.page().contains(i)) {
-            focus(&format!("epg-channel-{i}"))
+        self.focus_now(selected);
+    }
+    fn focus_now(&mut self, selected: Option<usize>) {
+        let grid = &mut self.grid;
+        let i = selected
+            .filter(|i| grid.page().contains(i))
+            .or_else(|| grid.page().first().copied());
+        if let Some(i) = i {
+            let at = now() / 1000;
+            grid.cursor = Some(at);
+            self.focus_time(i, at);
         } else {
-            focus("epg-day-0")
+            focus("epg-day-0");
         }
     }
     fn grid_page(&mut self) {
         cancel(&mut self.grid.job);
+        self.grid.await_focus.set(None);
         let grid = &self.grid;
         let total = grid.channels.len();
         let end = grid.first + grid.page().len();
@@ -288,13 +422,36 @@ impl App {
             self.load_guide(url, self.guide_file.clone());
         }
     }
-    pub fn channel_due(&self, i: usize) -> bool {
-        !self.guide_limit.blocked(now())
+    pub fn channel_listing(&self, i: usize) -> Option<&Listing> {
+        self.channel_guide
+            .get(&i)
+            .filter(|entry| entry.variant.is_none_or(|n| self.visible(n)))
+    }
+    pub fn watch_guide(&mut self, i: usize, ms: i64) {
+        if self.selected != Some(i)
+            || self.guide_task.is_some()
+            || self.reading_channel.is_some()
+            || self.guide_limit.blocked(ms)
+            || shown("guide-grid")
+            || doc().hidden()
+        {
+            return;
+        }
+        if !self.guide_error && self.guide_expires.is_some_and(|t| t <= ms) {
+            self.ensure_guide();
+        } else if self
+            .channel_listing(i)
+            .is_some_and(|entry| entry.watch_at <= ms)
             && self.guide.schedule(&self.list.items[i]).is_empty()
-            && self
-                .channel_guide
-                .get(&i)
-                .is_none_or(|entry| entry.due(now()))
+        {
+            self.load_selected_guide(true);
+        }
+    }
+    pub fn channel_due(&self, i: usize) -> bool {
+        self.reading_channel != Some(i)
+            && !self.guide_limit.blocked(now())
+            && self.guide.schedule(&self.list.items[i]).is_empty()
+            && self.channel_listing(i).is_none_or(|entry| entry.due(now()))
     }
     pub fn channel_failure(&self, i: usize) -> String {
         if self.guide_limit.blocked(now()) {
@@ -305,7 +462,7 @@ impl App {
         }
         String::new()
     }
-    pub fn cache_channel(&mut self, i: usize, result: Result<Vec<Programme>, String>) {
+    pub fn cache_channel(&mut self, i: usize, result: Result<Schedule, String>) {
         if self.channel_guide.len() >= 128 && !self.channel_guide.contains_key(&i) {
             if let Some(index) = self
                 .channel_guide
@@ -317,10 +474,12 @@ impl App {
                 self.channel_guide.remove(&index);
             }
         }
-        self.channel_guide
-            .entry(i)
-            .or_default()
-            .receive(result, &mut self.guide_limit, now());
+        let entry = self.channel_guide.entry(i).or_default();
+        let data = result.map(|listing| {
+            entry.variant = listing.variant;
+            listing.events
+        });
+        entry.receive(data, &mut self.guide_limit, now());
     }
     pub fn grid_fetch(&mut self) {
         // A clock tick can coincide with opening a page. Only the page
@@ -367,7 +526,7 @@ impl App {
                     {
                         break;
                     }
-                    let result = provider::epg(&source, &item, &task).await;
+                    let result = read_channel(&source, i, &item, &task).await;
                     update(|a| {
                         if a.grid.job.as_ref() != Some(&task)
                             || !a.visible(i)
@@ -381,6 +540,7 @@ impl App {
                         } else {
                             a.grid_track(i);
                             a.retry_state();
+                            a.archive_days();
                         }
                     });
                 }
@@ -430,7 +590,7 @@ impl App {
         self.grid.start = if self.grid.follow_now {
             half_hour()
         } else {
-            self.grid.start.max(self.grid.dates[0])
+            self.grid.start.max(self.grid.earliest.get())
         };
         if self.grid.job.is_none() {
             self.ensure_guide();
@@ -440,15 +600,80 @@ impl App {
             self.grid_fetch();
         }
     }
+    fn archive_days(&self) {
+        let grid = &self.grid;
+        let today = grid.dates[0];
+        let mut days = BTreeMap::new();
+        // Keep only dates with a playable replay on the selected page. A
+        // simulcast supplying the guide cannot add catch-up to this channel.
+        for &i in grid.page() {
+            if !self.demo() && self.list.items[i].catchup.is_none() {
+                continue;
+            }
+            let mut last_day_end = 0;
+            for p in self.programmes(i).iter().take_while(|p| p.start < today) {
+                if p.start < last_day_end
+                    || p.start < today - 90 * 86_400
+                    || p.end > now() / 1000
+                    || self.replay(i, p).is_none()
+                {
+                    continue;
+                }
+                let date = Date::new(&JsValue::from_f64(p.start as f64 * 1000.));
+                let day = midnight(&date, 0).get_time() as i64 / 1000;
+                let start = floor_clock(&date);
+                days.entry(day)
+                    .and_modify(|v: &mut i64| *v = (*v).min(start))
+                    .or_insert(start);
+                last_day_end = midnight(&date, 1).get_time() as i64 / 1000;
+            }
+        }
+        grid.earliest
+            .set(days.keys().next().copied().unwrap_or(today).min(grid.start));
+        let archives = element("epg-archives");
+        let signature = days
+            .values()
+            .map(i64::to_string)
+            .collect::<Vec<_>>()
+            .join(",");
+        let changed = archives.get_attribute("data-days").as_deref() != Some(&signature);
+        if changed {
+            attr(&archives, "data-days", &signature);
+            archives.set_text_content(None);
+        }
+        let viewed = midnight(&Date::new(&JsValue::from_f64(grid.start as f64 * 1000.)), 0)
+            .get_time() as i64
+            / 1000;
+        for (day, start) in days {
+            let id = format!("epg-history-{start}");
+            if changed {
+                button(&archives, &id, &local_time(day, true));
+            }
+            pressed(&id, day == viewed);
+        }
+        disable("epg-before", grid.start <= grid.earliest.get());
+    }
     pub fn grid_redraw(&self) {
         if !shown("guide-grid") {
             return;
         }
         let grid = &self.grid;
         for d in 0..7 {
-            pressed(&format!("epg-day-{d}"), grid.day() == d)
+            pressed(
+                &format!("epg-day-{d}"),
+                grid.start >= grid.dates[0] && grid.day() == d,
+            )
         }
-        disable("epg-before", grid.start <= grid.dates[0]);
+        self.archive_days();
+        let count = grid.channels.len();
+        text(
+            "epg-heading",
+            &format!(
+                "{} · {count} {}",
+                local_time(grid.start, true),
+                tr(if count == 1 { "chaîne" } else { "chaînes" })
+            ),
+        );
         disable("epg-after", grid.start >= grid.dates[7] - HOUR);
         let during = (0..SPAN).contains(&(now() / 1000 - grid.start));
         pressed("epg-now", during);
@@ -456,8 +681,20 @@ impl App {
         let times = element("epg-hours");
         times.set_text_content(None);
         append(&times, "strong", &tr("Chaînes"));
+        let ticks = styled(&times, "div", "guide-ticks", "");
         for k in 0..4 {
-            append(&times, "span", &local_time(grid.start + k * 1800, false));
+            append(&ticks, "span", &local_time(grid.start + k * 1800, false));
+        }
+        if during {
+            let mark = styled(&ticks, "i", "guide-now", "");
+            attr(&mark, "aria-hidden", "true");
+            let _ = mark.style().set_property(
+                "width",
+                &format!(
+                    "{}%",
+                    100. * (now() / 1000 - grid.start) as f64 / SPAN as f64
+                ),
+            );
         }
         for &i in grid.page() {
             self.grid_track(i)
@@ -473,8 +710,22 @@ impl App {
         if active.id().starts_with("epg-cell-") || active.id().starts_with("epg-channel-") {
             let caption = active.get_attribute("title").unwrap_or_default();
             if let Some(field) = doc().get_element_by_id("epg-preview") {
-                if field.text_content().as_deref() != Some(&caption) {
-                    field.set_text_content(Some(&caption));
+                if field.get_attribute("data-caption").as_deref() != Some(&caption) {
+                    field.set_text_content(None);
+                    attr(&field, "data-caption", &caption);
+                    let (label, desc) = caption.split_once('\n').unwrap_or((&caption, ""));
+                    let facts = active.get_attribute("data-facts").unwrap_or_default();
+                    let title = label
+                        .strip_prefix(&facts)
+                        .and_then(|s| s.strip_prefix(" · "))
+                        .unwrap_or(label);
+                    if !facts.is_empty() {
+                        append(&field, "small", &facts);
+                    }
+                    append(&field, "strong", title);
+                    if !desc.is_empty() {
+                        append(&field, "p", desc);
+                    }
                 }
             }
         }
@@ -493,24 +744,31 @@ impl App {
             let p = &events[n];
             let cell = button(&track, &format!("epg-cell-{i}-{n}"), "");
             attr(&cell, "data-start", &p.start.to_string());
+            attr(&cell, "data-at", &(self.grid.start + left).to_string());
+            attr(
+                &cell,
+                "data-until",
+                &(self.grid.start + left + width).to_string(),
+            );
             if held.as_deref() == Some(&p.start.to_string()) {
                 restore = cell.id();
             }
             toggle_class(&cell, "on-air", p.start <= t && t < p.end);
             let elapsed = (t - self.grid.start - left).clamp(0, width);
             cell.style().set_css_text(&format!(
-                "--done:{}%;left:{}%;width:{}%",
+                "--done:{}%;left:{}%;width:max(1px,calc({}% - 2px))",
                 elapsed as f64 * 100. / width as f64,
                 left as f64 * 100. / SPAN as f64,
                 width as f64 * 100. / SPAN as f64
             ));
             let clock = local_time(p.start, false);
-            let mut label = format!(
-                "{} · {clock} – {} · {}",
-                self.title(i),
-                local_time(p.end, false),
-                p.title
-            );
+            let mut facts = format!("{} · {clock} – {}", self.title(i), local_time(p.end, false));
+            if p.start <= t && t < p.end {
+                facts.push_str(" · ");
+                facts.push_str(&tr("En direct"));
+            }
+            attr(&cell, "data-facts", &facts);
+            let mut label = format!("{facts} · {}", p.title);
             attr(&cell, "aria-label", &label);
             if !self.me().preferences.hide_spoilers && !p.description.is_empty() {
                 label.push('\n');
@@ -537,18 +795,43 @@ impl App {
                 }),
             );
         }
-        let tick = t - self.grid.start;
-        if (0..SPAN).contains(&tick) {
-            let mark = styled(&track, "i", "guide-now", "");
-            attr(&mark, "aria-hidden", "true");
-            let _ = mark
-                .style()
-                .set_property("left", &format!("{}%", 100. * tick as f64 / SPAN as f64));
+        // An unsuccessful global XMLTV lookup redraws the grid before
+        // launching Xtream requests. Keep the requested time until that
+        // channel's events arrive, unless the viewer moved in the meantime.
+        if let Some((_, at)) = self
+            .grid
+            .await_focus
+            .get()
+            .filter(|(index, _)| *index == i && !events.is_empty())
+        {
+            self.grid.await_focus.set(None);
+            if doc()
+                .active_element()
+                .is_some_and(|el| el.id() == format!("epg-channel-{i}"))
+            {
+                self.focus_time(i, at);
+            }
         }
         if held.is_some() {
             focus(&restore);
             self.update_preview();
         }
+    }
+    fn focus_time(&self, i: usize, at: i64) {
+        let held = window_cells(self.programmes(i), self.grid.start).find(|(_, left, width)| {
+            (self.grid.start + left..self.grid.start + left + width).contains(&at)
+        });
+        if let Some((n, _, _)) = held {
+            focus(&format!("epg-cell-{i}-{n}"));
+        } else {
+            focus(&format!("epg-channel-{i}"));
+            if self.programmes(i).is_empty()
+                && (self.grid.job.is_some() || self.guide_task.is_some())
+            {
+                self.grid.await_focus.set(Some((i, at)));
+            }
+        }
+        self.update_preview();
     }
     fn turn_grid(&mut self, forward: bool) {
         let first = self.grid.first.saturating_add_signed(if forward {
@@ -592,18 +875,33 @@ impl App {
                 self.grid.shift(if id == "epg-after" { 1 } else { -1 });
                 self.grid_redraw();
             }
+            _ if id.starts_with("epg-history-") => {
+                if let Some(start) = index("epg-history-")
+                    .map(|v| v as i64)
+                    .filter(|&v| v >= self.grid.earliest.get() && v < self.grid.dates[0])
+                {
+                    self.grid.follow_now = false;
+                    self.grid.cursor = None;
+                    self.grid.start = start;
+                    self.grid_redraw();
+                }
+            }
             _ if id == "epg-now" || id.starts_with("epg-day-") => {
                 let d = index("epg-day-").unwrap_or(0);
                 if d >= 7 {
                     return;
                 }
                 self.grid.follow_now = d == 0;
+                self.grid.cursor = None;
                 self.grid.start = if d == 0 {
                     half_hour()
                 } else {
                     self.grid.dates[d]
                 };
                 self.grid_redraw();
+                if id == "epg-now" {
+                    self.focus_now(self.selected.or(self.focused));
+                }
             }
             _ if id.starts_with("epg-cell-")
                 || id.starts_with("epg-result-")
@@ -685,6 +983,15 @@ impl App {
             }
         }
     }
+    fn focus_day(&self) {
+        if let Ok(Some(active)) =
+            element("guide-grid").query_selector(".guide-days button[aria-pressed=true]")
+        {
+            focus(&active.id());
+        } else {
+            focus("epg-day-0");
+        }
+    }
     pub fn epg_key(&mut self, key: &str) -> bool {
         if key == "Escape" || key == "BrowserBack" {
             self.close_grid();
@@ -700,7 +1007,9 @@ impl App {
             return true;
         };
         let Ok(Some(row)) = active.closest(".guide-row") else {
-            if active.id().starts_with("epg-day-") && key == "ArrowDown" {
+            if (active.id().starts_with("epg-day-") || active.id().starts_with("epg-history-"))
+                && key == "ArrowDown"
+            {
                 let row = self.grid.return_to.take().unwrap_or_default();
                 if let Some(&i) = self.grid.page().get(row) {
                     focus(&format!("epg-channel-{i}"))
@@ -729,11 +1038,23 @@ impl App {
             .unwrap_or_default();
         let mut dest = at;
         let mut col = k;
+        self.grid.await_focus.set(None);
+        let read = |key| active.get_attribute(key)?.parse::<i64>().ok();
+        self.grid.cursor = if matches!(key, "ArrowUp" | "ArrowDown" | "PageUp" | "PageDown") {
+            read("data-at").zip(read("data-until")).map(|(from, to)| {
+                self.grid
+                    .cursor
+                    .filter(|t| (from..to).contains(t))
+                    .unwrap_or(from)
+            })
+        } else {
+            None
+        };
         match key {
             "PageDown" | "PageUp" => self.turn_grid(key == "PageDown"),
             "ArrowLeft" if k == 0 => {
                 self.grid.return_to = Some(at);
-                focus(&format!("epg-day-{}", self.grid.day()));
+                self.focus_day();
                 return true;
             }
             "ArrowLeft" => col -= 1,
@@ -749,7 +1070,7 @@ impl App {
                 dest = PAGE - 1
             }
             "ArrowUp" => {
-                focus(&format!("epg-day-{}", self.grid.day()));
+                self.focus_day();
                 return true;
             }
             "ArrowDown" if at + 1 < self.grid.page().len() => dest += 1,
@@ -766,6 +1087,10 @@ impl App {
             .children()
             .item(dest.min(self.grid.page().len().saturating_sub(1)) as u32)
         {
+            if let Some((i, at)) = self.grid.page().get(dest).copied().zip(self.grid.cursor) {
+                self.focus_time(i, at);
+                return true;
+            }
             let nodes = target.get_elements_by_tag_name("button");
             if let Some(el) = nodes.item((col as u32).min(nodes.length().saturating_sub(1))) {
                 focus(&el.id());
@@ -787,7 +1112,16 @@ impl App {
                 &tr("Guide partiel des chaînes consultées sur cette source."),
             );
         }
-        field(&root, "epg-query", "Programme", "search", "");
+        let query = field(&root, "epg-query", "Programme", "search", "");
+        attr(
+            &query,
+            "placeholder",
+            &tr(if self.me().preferences.hide_spoilers {
+                "Titre ou chaîne"
+            } else {
+                "Titre, chaîne ou résumé"
+            }),
+        );
         let date = today();
         let line = row(&root);
         field(&line, "epg-from", "Du", "date", &local_date(&date));
@@ -822,12 +1156,19 @@ impl App {
         let from = lo as i64 / 1000;
         let to = midnight(&Date::new(&JsValue::from_f64(hi)), 1).get_time() as i64 / 1000;
         let needle = fold(&val("epg-query"));
+        let words = needle.split_whitespace().collect::<Vec<_>>();
+        let descriptions = !self.me().preferences.hide_spoilers;
         for (i, it) in self.list.items.iter().enumerate() {
             if it.kind != Kind::Live || !self.visible(i) {
                 continue;
             }
-            for (n, p) in self.programmes(i).iter().enumerate() {
-                if p.start < to && p.end > from && fold(&p.title).contains(&needle) {
+            let rows = self.programmes(i);
+            if rows.is_empty() {
+                continue;
+            }
+            let channel = fold(self.title(i));
+            for (n, p) in rows.iter().enumerate().take_while(|(_, p)| p.start < to) {
+                if p.end > from && programme_matches(&channel, p, &words, descriptions) {
                     let b = button(
                         &root,
                         &format!("epg-result-{i}-{n}"),
@@ -921,4 +1262,68 @@ fn an_empty_guide_is_not_a_transport_failure() {
     assert!(entry.failed);
     assert!(!limit.blocked(1_801_000));
     assert!(entry.due(1_821_000));
+}
+
+#[test]
+fn programme_search_combines_fields_and_respects_hidden_synopses() {
+    let p = Programme {
+        title: "L'Été d'un jour".into(),
+        description: "À la découverte des paysages".into(),
+        ..Default::default()
+    };
+    assert!(programme_matches(
+        "horizon",
+        &p,
+        &["horizon", "ete", "paysage"],
+        true
+    ));
+    assert!(!programme_matches(
+        "horizon",
+        &p,
+        &["horizon", "ete", "paysage"],
+        false
+    ));
+    assert!(programme_matches(
+        "horizon",
+        &p,
+        &["jour", "horizon"],
+        false
+    ));
+    assert!(!programme_matches("horizon", &p, &["jour", "absent"], true));
+}
+
+#[test]
+fn watch_follows_boundaries_and_skips_overlapping_schedules() {
+    let events =
+        [(100, 300), (200, 230), (310, 450), (450, 10_500)].map(|(start, end)| Programme {
+            start,
+            end,
+            ..Default::default()
+        });
+    let (a, b) = now_next(&events, 220);
+    assert_eq!(a.unwrap().start, 100);
+    assert_eq!(b.unwrap().start, 310);
+    let (a, b) = now_next(&events, 300);
+    assert!(a.is_none());
+    assert_eq!(b.unwrap().start, 310);
+    assert_eq!(watch_delay(&events, 0), 102_000);
+    assert_eq!(watch_delay(&events, 220_000), 82_000);
+    assert_eq!(watch_delay(&events, 299_000), 30_000);
+    assert_eq!(watch_delay(&events, 450_000), 3_600_000);
+    assert_eq!(watch_delay(&events, 10_500_000), 900_000);
+}
+
+#[test]
+fn watch_backs_off_until_provider_recovers() {
+    let mut entry = Listing::default();
+    let mut limit = Limit::default();
+    let mut ms = 1_000;
+    for delay in [120, 240, 480, 960, 1800, 1800] {
+        entry.receive(Err("HTTP 503".into()), &mut limit, ms);
+        assert_eq!(entry.watch_at, ms + delay * 1000);
+        ms = entry.watch_at;
+    }
+    entry.receive(Ok(vec![]), &mut limit, ms);
+    assert_eq!(entry.retry, 0);
+    assert_eq!(entry.watch_at, ms + 900_000);
 }

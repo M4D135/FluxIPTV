@@ -1,5 +1,51 @@
 use super::*;
 use desktop::{GOLD, TEAL};
+/// Shared date, duration, format and genre chips for cinema and series.
+pub fn badge(c: Obj, x: f64, y: f64, right: f64, title: &str, icon: &str) -> Option<f64> {
+    let outlined = icon == "format";
+    let glyph = !outlined && !icon.is_empty();
+    let spacing = if glyph { 27. } else { 0. };
+    let w = (title.chars().count() as f64 * 10.1 + 34. + spacing).clamp(54., 288.);
+    if x + w > right {
+        return None;
+    }
+    let pill = panel(
+        c,
+        rect(x, y, w, 41.),
+        0xffffff,
+        if outlined { 0.0 } else { 0.12 },
+        20.5,
+    );
+    if outlined {
+        stroke(pill, 0xffffff, 0.27, 1.35);
+    }
+    if glyph {
+        image(
+            pill,
+            rect(15., 10., 21., 21.),
+            symbol(
+                icon,
+                if icon == "star.fill" {
+                    0xffdb0d
+                } else {
+                    0xffffff
+                },
+            ),
+            true,
+        );
+    }
+    center(lines(
+        pill,
+        rect(9. + spacing, 0., w - 18. - spacing, 41.),
+        title,
+        20.,
+        0.19,
+        0xffffff,
+        1,
+    ));
+    Some(x + w + 11.)
+}
+
 impl Tv {
     pub fn detail(&mut self) {
         self.layout.custom = true;
@@ -21,6 +67,18 @@ impl Tv {
             }
         } else {
             self.details_with_catalogue()
+        };
+        #[cfg(target_abi = "sim")]
+        let info = if demo && arg("--test-cast-pages") {
+            MovieInfo {
+                cast: (1..=21)
+                    .map(|i| format!("Personne {i}"))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                ..info
+            }
+        } else {
+            info
         };
         if demo {
             demo::scenery(c, self.selection);
@@ -52,7 +110,7 @@ impl Tv {
             0xd7d8df,
             1,
         );
-        lines(
+        literal_lines(
             c,
             rect(42., 132., 927., 54.),
             &item.title,
@@ -101,41 +159,10 @@ impl Tv {
             }
             let mut x = 42.;
             for (title, icon) in entries {
-                let outlined = *icon == "format";
-                let glyph = !outlined && !icon.is_empty();
-                let spacing = if glyph { 25. } else { 0. };
-                let w = (title.chars().count() as f64 * 10.6 + 32. + spacing).clamp(54., 288.);
-                if x + w > 900. {
+                let Some(next) = badge(c, x, y, 900., title, icon) else {
                     break;
-                }
-                let pill = panel(
-                    c,
-                    rect(x, y, w, 41.),
-                    0xffffff,
-                    if outlined { 0.0 } else { 0.12 },
-                    20.5,
-                );
-                if outlined {
-                    stroke(pill, INK, 0.27, 1.35);
-                }
-                if glyph {
-                    image(
-                        pill,
-                        rect(16., 11., 19., 19.),
-                        symbol(icon, if *icon == "star.fill" { 0xffdb0d } else { INK }),
-                        true,
-                    );
-                }
-                center(lines(
-                    pill,
-                    rect(9. + spacing, 0., w - 18. - spacing, 41.),
-                    title,
-                    20.,
-                    0.17,
-                    INK,
-                    1,
-                ));
-                x += w + 11.;
+                };
+                x = next;
             }
             y += 51.;
         };
@@ -199,22 +226,36 @@ impl Tv {
             "books.vertical",
         );
         panel(c, rect(42., y + 73., 679., 1.5), 0xffffff, 0.27, 0.);
-        label(c, rect(42., y + 76., 354., 37.), "SYNOPSIS", 18., 0.47, INK);
+        typography(
+            label(
+                c,
+                rect(42., y + 76., 354., 37.),
+                "SYNOPSIS",
+                18.,
+                0.42,
+                0xd5d5d5,
+            ),
+            1.3,
+            0.,
+        );
         let synopsis = if !info.description.is_empty() {
             info.description.clone()
         } else {
             self.synopsis_text()
         };
-        let l = lines(
+        let l = literal_lines(
             c,
-            rect(42., y + 109., 671., 260.),
+            rect(42., y + 109., 679., 277.),
             &synopsis,
-            25.8,
+            24.,
             0.,
-            INK,
+            0xf3f3f3,
             8,
         );
         v!(l,"setAdjustsFontSizeToFitWidth:",bool=>false);
+        if !synopsis.is_empty() {
+            typography(l, 0., 5.);
+        }
         v!(l, "sizeToFit");
         if !info.director.is_empty() {
             lines(
@@ -227,17 +268,51 @@ impl Tv {
                 1,
             );
         }
-        if !info.cast.is_empty() {
-            label(
-                c,
-                rect(42., y + 445., 450., 35.),
-                "DISTRIBUTION",
-                18.,
-                0.45,
-                INK,
+        let (page, pages, people) = cinema_info::cast_page(&info.cast, self.sleeve.cast_page);
+        self.sleeve.cast_page = page;
+        if !people.is_empty() {
+            typography(
+                label(
+                    c,
+                    rect(42., y + 445., 450., 35.),
+                    "DISTRIBUTION",
+                    18.,
+                    0.42,
+                    0xd5d5d5,
+                ),
+                1.3,
+                0.,
             );
-            for (n, name) in cinema_info::names(&info.cast).take(4).enumerate() {
-                let x = 42. + n as f64 * 165.;
+            let mut start = 42.;
+            if pages > 1 {
+                start += 66.;
+                for (x, tag, title, icon, available) in [
+                    (42., 970, "Acteurs précédents", "chevron.left", page > 0),
+                    (
+                        1830.,
+                        971,
+                        "Acteurs suivants",
+                        "chevron.right",
+                        page + 1 < pages,
+                    ),
+                ] {
+                    let area = rect(x, y + 507., 48., 64.);
+                    if available {
+                        self.glyph(area, tag, title, icon);
+                    } else {
+                        let muted = panel(c, area, 0xffffff, 0.04, 12.);
+                        stroke(muted, INK, 0.14, 1.);
+                        image(
+                            muted,
+                            rect(10., 18., 28., 28.),
+                            symbol(icon, 0x64666a),
+                            true,
+                        );
+                    }
+                }
+            }
+            for (n, name) in people.into_iter().enumerate() {
+                let x = start + n as f64 * 166.;
                 let initials = name
                     .split_whitespace()
                     .take(2)
@@ -258,11 +333,30 @@ impl Tv {
                     v!(o!(photo,"layer"),"setCornerRadius:",f64=>39.);
                     self.art.show(photo, link);
                 }
-                lines(c, rect(x, y + 564., 158., 34.), name, 18., 0.26, INK, 1);
+                let credit = literal_lines(
+                    c,
+                    rect(x, y + 565., 148., 48.),
+                    name,
+                    18.,
+                    0.26,
+                    0xffffff,
+                    2,
+                );
+                v!(credit, "sizeToFit");
             }
         }
+        // An unavailable arrow never captures focus at a page boundary.
+        if matches!(self.focused_tag, 970 | 971) && self.control(self.focused_tag).is_null() {
+            self.focus = self.control(if pages <= 1 {
+                50
+            } else if page == 0 {
+                971
+            } else {
+                970
+            });
+        }
         if !self.inline_video() {
-            let poster = panel(c, rect(1054., 65., 502., 710.), 0x0d1017, 1., 13.);
+            let poster = panel(c, rect(1051., 65., 502., 716.), 0x0d1017, 1., 13.);
             sleeve_perspective(poster);
             shadow(poster);
             stroke(poster, 0xffffff, 0.26, 1.);
@@ -272,17 +366,17 @@ impl Tv {
                 if item.kind == Kind::Live {
                     rect(8., 212., 486., 280.)
                 } else {
-                    rect(30., 6., 465., 697.)
+                    rect(33., 6., 464., 703.)
                 },
                 &mut self.art,
             );
             gradient(
                 poster,
-                rect(0., 0., 37., 710.),
-                &[(0xffffff, 0.20), (0, 0.9), (0xffffff, 0.19), (0, 0.69)],
+                rect(0., 0., 37., 716.),
+                &[(0x2d2d2d, 1.), (0, 0.96), (0x4f4f4f, 1.)],
                 true,
             );
-            let side = lines(
+            let side = literal_lines(
                 poster,
                 rect(-249., 341., 530., 25.),
                 &item.title,
@@ -294,7 +388,7 @@ impl Tv {
             center(side);
             v!(side,"setTransform:",Scale=>Scale{a:0.,b:-1.,c:1.,d:0.,tx:0.,ty:0.});
             if item.kind != Kind::Live {
-                self.hit(rect(1054., 65., 502., 710.), 950, "Examiner le boîtier 3D");
+                self.hit(rect(1051., 65., 502., 716.), 950, "Examiner le boîtier 3D");
             }
         }
         let note = lines(c, rect(150., 996., 1620., 50.), "", 21., 0.04, 0xcacdd3, 1);

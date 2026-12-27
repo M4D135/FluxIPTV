@@ -9,6 +9,7 @@ pub struct Sleeve {
     lookup: Option<Receiver<Update>>,
     cancelled: Arc<AtomicBool>,
     wait: Option<Instant>,
+    pub cast_page: usize,
     pub faces: std::collections::BTreeMap<String, String>,
     countdown: Option<Instant>,
     interacted: bool,
@@ -142,7 +143,7 @@ impl Tv {
         image(
             plate,
             rect(12., 20., 24., 24.),
-            symbol("play.rectangle", MUTE),
+            symbol("play.rectangle", 0x767a80),
             true,
         );
         lines(
@@ -155,10 +156,10 @@ impl Tv {
             },
             19.,
             0.18,
-            MUTE,
+            0x767a80,
             1,
         );
-        282.
+        286.
     }
     pub fn inline_video(&mut self) -> bool {
         if !self.sleeve.show {

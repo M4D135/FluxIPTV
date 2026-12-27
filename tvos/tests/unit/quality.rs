@@ -255,3 +255,18 @@ fn enhancement_is_limited_to_small_sdr_sources_and_respects_the_device() {
     assert!(!codec(b"hevc", 2));
     assert!(!codec(b"vp09", 0));
 }
+
+#[test]
+fn vod_resume_uses_stream_negotiation_and_preserves_live_and_software_policy() {
+    assert_eq!(
+        Decoder::opening(true, false, false, 5.),
+        Decoder::AvcodecAuto
+    );
+    assert_eq!(Decoder::opening(true, false, false, 0.), Decoder::Native);
+    assert_eq!(
+        Decoder::opening(true, false, false, f64::NAN),
+        Decoder::Native
+    );
+    assert_eq!(Decoder::opening(true, false, true, 5.), Decoder::Native);
+    assert_eq!(Decoder::opening(false, false, false, 5.), Decoder::Software);
+}

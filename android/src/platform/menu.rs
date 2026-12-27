@@ -1020,7 +1020,7 @@ impl App {
             }
             Page::About => {
                 m.head(
-                    "Dock IPTV Rust 0.2.8",
+                    "Dock IPTV Rust 0.2.9",
                     "Décodeur VLC pour ARM sous LGPL. Notices dans assets/licences.",
                 );
                 for s in [
@@ -1220,8 +1220,6 @@ impl App {
                             username: user.to_string(),
                             password: raw.into(),
                         },
-                        None,
-                        false,
                     );
                 }
                 self.note = "Identifiants invalides.".into();
@@ -1245,7 +1243,7 @@ impl App {
                 return Ok(());
             }
             Field::Guide => {
-                if let Some(src) = self.source.clone() {
+                if self.source.is_some() {
                     let url = if raw.trim().is_empty() {
                         None
                     } else if remote(raw.trim()) && raw.len() < 32000 {
@@ -1257,19 +1255,18 @@ impl App {
                     if self.house.current.child || url == self.guide_url {
                         return Ok(());
                     }
-                    // Older snapshots stored the override in place of the
-                    // provider value. Only a refresh can recover that value.
-                    if self.guide_url.is_some() && self.guide_url == self.root().catalog.guide_url {
-                        return self.add_source(env, (*src).clone(), url, true);
-                    }
+                    // Changing an EPG address never starts a catalogue import.
+                    let mirrored =
+                        self.guide_url.is_some() && self.guide_url == self.root().catalog.guide_url;
                     if let Some(slot) = self.house.slot {
                         let dir = self.dir.clone();
                         let mut vm = env.get_java_vm()?;
                         self.loading = "Enregistrement du guide XMLTV…";
                         self.waiting = worker(move || {
-                            let draft = cache::set_guide(&dir, slot, url.clone(), &mut vm)
-                                .map_err(|_| "Le guide précédent est conservé.")?;
-                            Ok(Loaded::GuideSetting(slot, url, draft))
+                            let (draft, stale) =
+                                cache::set_guide(&dir, slot, url.clone(), mirrored, &mut vm)
+                                    .map_err(|_| "Le guide précédent est conservé.")?;
+                            Ok(Loaded::GuideSetting(slot, url, draft, stale))
                         });
                         self.timer_mode();
                     }

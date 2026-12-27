@@ -47,26 +47,7 @@ impl Trailer {
         clips: bool,
     ) {
         self.cancel_search();
-        let mut film = Film {
-            series: item.kind == Kind::Series,
-            ..Default::default()
-        };
-        film.add(&item.title);
-        let mut actors = vec![];
-        if let Some(m) = metadata {
-            film.add(&m.original_title);
-            film.year = film.year.or_else(|| m.release_date.get(..4)?.parse().ok());
-            film.tmdb = m.tmdb_id;
-            actors = facts::people(&m.cast).take(6).map(String::from).collect();
-        }
-        let query = online::Query {
-            film,
-            actors,
-            lang: if home.english { "en" } else { "fr" },
-            metadata: !clips,
-            clips,
-            tmdb: home.tmdb,
-        };
+        let query = lookup_query(item, metadata, home.english, clips, home.tmdb);
         self.cancel = Arc::default();
         let stop = self.cancel.clone();
         self.message.clear();
@@ -385,5 +366,109 @@ mod tests {
         assert!(f
             .match_store(&result(2021, "video.apple.com.invalid"))
             .is_none());
+    }
+}
+
+fn lookup_query(
+    item: &Item,
+    metadata: Option<&MovieInfo>,
+    english: bool,
+    clips: bool,
+    tmdb: bool,
+) -> online::Query {
+    let mut film = Film {
+        series: item.kind == Kind::Series,
+        ..Default::default()
+    };
+    film.add(&item.title);
+    let mut actors = vec![];
+    if let Some(m) = metadata {
+        film.add(&m.original_title);
+        film.year = film.year.or_else(|| m.release_date.get(..4)?.parse().ok());
+        film.tmdb = m.tmdb_id;
+        actors = facts::people(&m.cast).take(6).map(String::from).collect();
+    }
+    film.year = film.year.or(item.year);
+    online::Query {
+        film,
+        actors,
+        lang: if english { "en" } else { "fr" },
+        metadata: !clips,
+        clips,
+        tmdb,
+    }
+}
+
+/// Explicit integration check with public titles, never the active catalogue,
+/// user-provided keys, video URLs or the viewer's credentials.
+pub(super) fn verify_public_metadata() -> Result<(), String> {
+    let mut matched = Vec::new();
+    for year in [2001, 2005] {
+        let it = Item {
+            title: "The Office".into(),
+            year: Some(year),
+            kind: Kind::Series,
+            ..Default::default()
+        };
+        let mut q = lookup_query(&it, None, year == 2005, false, false);
+        q.actors.push(
+            if year == 2005 {
+                "Steve Carell"
+            } else {
+                "Ricky Gervais"
+            }
+            .into(),
+        );
+        let reply = online::run(q, Arc::default())?;
+        let episodes = &reply.extra.episodes;
+        let has_summary = episodes.values().any(|e| !e.summary.is_empty());
+        eprintln!(
+            "Série {year} · {} épisodes illustrés · {} portraits · résumé d’épisode {} · fiche {}",
+            episodes.len(),
+            reply.extra.credits.len(),
+            has_summary,
+            !reply.info.description.is_empty()
+        );
+        if episodes.is_empty() || (year == 2001 && has_summary) {
+            return Err("Vérification des épisodes incomplète.".into());
+        }
+        matched.push(
+            episodes
+                .values()
+                .map(|e| e.image.clone())
+                .collect::<std::collections::BTreeSet<_>>(),
+        );
+    }
+    if !matched[0].is_disjoint(&matched[1]) {
+        return Err("Épisodes confondus entre deux homonymes.".into());
+    }
+    eprintln!("PASS · deux séries homonymes distinctes");
+    Ok(())
+}
+
+#[cfg(test)]
+mod lookup_tests {
+    use super::*;
+    #[test]
+    fn public_identity_disambiguates_year_without_exporting_a_source() {
+        let mut it = Item {
+            title: "The Office".into(),
+            kind: Kind::Series,
+            year: Some(2005),
+            url: "https://private.invalid/path".into(),
+            ..Default::default()
+        };
+        let query = lookup_query(&it, None, false, false, false);
+        assert!(query.film.series && !query.tmdb && !query.clips);
+        assert_eq!(query.film.names, ["The Office"]);
+        let options = serde_json::json!([{"show":{"id":1,"name":"The Office","premiered":"2001-01-01"}},{"show":{"id":2,"name":"The Office","premiered":"2005-01-01"}}]);
+        assert_eq!(query.film.match_tvmaze(&options), Some(2));
+        it.year = None;
+        assert_eq!(
+            lookup_query(&it, None, true, false, false)
+                .film
+                .match_tvmaze(&options),
+            None
+        );
     }
 }

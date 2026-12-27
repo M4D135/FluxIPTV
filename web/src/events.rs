@@ -936,6 +936,18 @@ pub fn start() {
     listen(&doc(), "input", |e| {
         let Some(node) = target(&e) else { return };
         let id = node.id();
+        if id == "epg-query" {
+            let term = val("epg-query");
+            defer(
+                move || {
+                    if doc().get_element_by_id("epg-query").is_some() && term == val("epg-query") {
+                        if_idle(|a| a.refresh_query());
+                    }
+                },
+                180,
+            );
+            return;
+        }
         if id == "channel-find" {
             if_idle(|a| a.channel_page(Some(0)));
             return;

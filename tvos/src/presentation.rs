@@ -188,11 +188,11 @@ impl Tv {
         if home {
             gradient(c, bounds, &[(0, 0.65), (0, 0.14), (0, 0.59)], false);
         } else if self.desk.screen == Panel::Settings {
-            let shade = glass(
+            let shade = chrome(
                 c,
                 bounds,
                 0x080305,
-                if is_hd() { 0.66 } else { 0.33 },
+                if is_hd() { 0.66 } else { 0.34 },
                 0.,
                 !is_hd(),
             );

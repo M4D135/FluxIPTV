@@ -871,7 +871,7 @@ pub fn programmes(
                 .get(desk.zap_cursor)
                 .and_then(|i| cat.items.get(*i))
             {
-                epg.request(ctx, source, guide, item);
+                epg.request(ctx, source, guide, item, &cat.items, &desk.person);
                 let schedule = epg.rows(guide, item);
                 let upcoming = &schedule[schedule.partition_point(|p| p.end <= now)..];
                 if upcoming.is_empty() {

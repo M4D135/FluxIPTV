@@ -41,6 +41,21 @@ fn deadline(now: i64, rows: &[Programme]) -> i64 {
     })
 }
 impl Schedules {
+    /// A change of viewing rights invalidates an in-flight reply too. Keep
+    /// guide settings, provider cooldown and unrelated channel caches intact.
+    pub fn permissions_changed(&mut self, catalog: &Catalog) {
+        self.selected = None;
+        self.player_cursor = None;
+        for it in &catalog.items {
+            if (self.active.contains_key(&it.id) || self.cache.contains_key(&it.id))
+                && dock_core::national_station(it).is_some()
+            {
+                self.active.remove(&it.id);
+                self.cache.remove(&it.id);
+            }
+        }
+    }
+
     pub fn rows<'a>(&'a self, xml: Option<&'a Guide>, it: &Item) -> &'a [Programme] {
         let list = xml.map(|g| g.schedule(it)).unwrap_or_default();
         if !list.is_empty() {
@@ -68,6 +83,8 @@ impl Schedules {
         source: Option<&Source>,
         xml: Option<&Guide>,
         it: &Item,
+        items: &[Item],
+        person: &personal::Person,
     ) {
         let Some(src @ Source::Xtream { .. }) = source else {
             return;
@@ -86,11 +103,18 @@ impl Schedules {
         {
             return;
         }
+        if !person.permits(it) {
+            return;
+        }
+        let alternatives =
+            dock_core::guide_variants(items, it, |candidate| person.permits(candidate));
         let src = src.clone();
         let item = it.clone();
         self.active.insert(
             it.id.clone(),
-            task(ctx, move || dock_core::channel_programmes(&src, &item)),
+            task(ctx, move || {
+                dock_core::channel_programmes_or_variants(&src, &item, &alternatives)
+            }),
         );
     }
 
@@ -255,8 +279,14 @@ impl Dock {
             .or_else(|| self.selected.and_then(|i| self.catalog.items.get(i)));
         if let Some(it) = current.filter(|it| it.kind == Kind::Live && self.desk.person.permits(it))
         {
-            self.epg
-                .request(ctx, self.source.as_ref(), self.guide.as_ref(), it);
+            self.epg.request(
+                ctx,
+                self.source.as_ref(),
+                self.guide.as_ref(),
+                it,
+                &self.catalog.items,
+                &self.desk.person,
+            );
         }
     }
 }

@@ -42,7 +42,7 @@ impl Tv {
         {
             return;
         }
-        let Some(source @ Source::Xtream { .. }) = self.source.as_ref() else {
+        let Some(Source::Xtream { .. }) = self.source.as_ref() else {
             return;
         };
         let ids = self.cinema.channels.ids();
@@ -54,18 +54,8 @@ impl Tv {
                     && !self.guide.fresh(id, &self.catalog.items[id], now())
             });
         if let Some(id) = candidate {
-            let item = self.catalog.items[id].clone();
-            let source = source.clone();
             self.cinema.controls.attempted.insert(id);
-            self.cinema.guide_task = Some((
-                id,
-                task(
-                    move || match dock_core::channel_programmes(&source, &item) {
-                        Ok(rows) => Reply::Channel(rows),
-                        Err(error) => Reply::Guide(Err(error)),
-                    },
-                ),
-            ));
+            self.cinema.guide_task = Some((id, self.request_schedule(id, false)));
         }
     }
     pub(super) fn player_guide_tick(&mut self) {
@@ -238,7 +228,7 @@ impl Tv {
             })
         );
         lines(c, rect(145., 91., 640., 32.), &subtitle, 18., 0.1, MUTE, 1);
-        center(lines(
+        center(literal_lines(
             c,
             rect(780., 54., 512., 60.),
             &self.catalog.items[self.selection].title,
@@ -247,11 +237,7 @@ impl Tv {
             TEAL,
             1,
         ));
-        let zones = if language::english() {
-            "Play/Pause    ·    Grid / Dates"
-        } else {
-            "Lecture/pause    ·    Grille / Dates"
-        };
+        let zones = "Lecture/pause    ·    Grille / Dates";
         center(lines(
             c,
             rect(1290., 54., 388., 60.),

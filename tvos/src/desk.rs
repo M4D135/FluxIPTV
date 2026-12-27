@@ -428,22 +428,38 @@ impl Tv {
         self.guide_task_for(self.selection)
     }
     pub fn guide_task_for(&self, id: usize) -> Receiver<Reply> {
-        let url = self
-            .guide_override
-            .clone()
-            .or_else(|| self.catalog.guide_url.clone());
-        let custom = self.guide_override.is_some();
-        let source = self.source.clone();
-        let item = self.catalog.items[id].clone();
+        self.request_schedule(id, true)
+    }
+    /// Background rows must not download the full XMLTV document. The
+    /// current channel gets that fallback once, after the provider's table.
+    pub fn request_schedule(&self, id: usize, allow_xml: bool) -> Receiver<Reply> {
+        let url = if allow_xml {
+            self.guide_override
+                .clone()
+                .or_else(|| self.catalog.guide_url.clone())
+        } else {
+            None
+        };
+        let xtream = match self.source.as_ref() {
+            Some(source @ Source::Xtream { .. }) if self.guide_override.is_none() => Some((
+                source.clone(),
+                self.source_id.clone(),
+                self.catalog.clone(),
+                self.library.schedule_access(),
+            )),
+            _ => None,
+        };
         let english = language::english();
         task(move || {
-            if !custom {
-                if let Some(src @ Source::Xtream { .. }) = source {
-                    match dock_core::channel_programmes(&src, &item) {
-                        Ok(rows) if !rows.is_empty() => return Reply::Channel(rows),
-                        Err(error) if epg::asks_to_wait(&error) => return Reply::Guide(Err(error)),
-                        _ => {}
+            if let Some((source, source_id, catalog, access)) = xtream {
+                let item = &catalog.items[id];
+                let alternatives = access.schedule_variants(&source_id, &catalog.items, item);
+                match dock_core::channel_programmes_or_variants(&source, item, &alternatives) {
+                    Ok(rows) if !rows.is_empty() || !allow_xml => return Reply::Channel(rows),
+                    Err(error) if !allow_xml || epg::asks_to_wait(&error) => {
+                        return Reply::Guide(Err(error))
                     }
+                    _ => {}
                 }
             }
             Reply::Guide(

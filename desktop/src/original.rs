@@ -161,17 +161,151 @@ fn safe_title(title: &str, source: &Source) -> bool {
         && !title.contains(username)
         && !title.contains(password)
 }
+/// Diagnostics deliberately export only a public channel name, fixed
+/// technical labels and an ordinal. No provider text is used for labels.
+fn variant_label(item: &Item, name: &str, position: usize) -> String {
+    let source = format!("{} {}", item.title, item.group).to_ascii_uppercase();
+    let words: Vec<_> = source.split(|c: char| !c.is_alphanumeric()).collect();
+    let mut label = format!("{name} #{position:02}");
+    for group in [
+        &["UHD", "4K", "FHD", "HD", "SD"][..],
+        &["HEVC", "H265", "H264", "RAW"],
+        &["VIP", "PREMIUM", "TNT", "BACKUP", "SECOURS"],
+    ] {
+        if let Some(tag) = group.iter().find(|t| words.contains(t)) {
+            label.push(' ');
+            label.push_str(tag);
+        }
+    }
+    label
+}
+
+fn verify_variants(
+    source: &Source,
+    catalog: &Catalog,
+    mut fetch: impl FnMut(&Source, &Item) -> Result<Vec<Programme>, String>,
+    time: impl Fn() -> i64,
+) -> Result<(Catalog, Guide), String> {
+    let mut result = Catalog::default();
+    let mut guide = Guide::default();
+    let mut active = 0;
+    let mut errors = 0;
+    // Interleave channels and put the previously probed pair first.
+    let mut lanes = ["TF1", "France 4"].map(|name| {
+        let first = station(catalog, name);
+        let mut seen = std::collections::HashSet::new();
+        let mut items: Vec<_> = catalog
+            .items
+            .iter()
+            .filter(|it| dock_core::national_station(it) == Some(name) && seen.insert(&it.id))
+            .collect();
+        items.sort_by_key(|it| first.is_none_or(|f| f.id != it.id));
+        eprintln!("{name} · {} variantes distinctes reconnues", items.len());
+        (name, items)
+    });
+    let mut guide_keys: Vec<&str> = Vec::new();
+    'attempts: for slot in 0..24 {
+        for (name, items) in &mut lanes {
+            let Some(&it) = items.get(slot) else {
+                continue;
+            };
+            let label = variant_label(it, name, slot + 1);
+            let key = if it.guide_id.trim().is_empty() {
+                0
+            } else {
+                if !guide_keys.contains(&it.guide_id.as_str()) {
+                    guide_keys.push(&it.guide_id);
+                }
+                guide_keys.iter().position(|k| *k == it.guide_id).unwrap() + 1
+            };
+            let mut rows = match fetch(source, it) {
+                Ok(list) => list,
+                Err(e)
+                    if e.contains("HTTP 429")
+                        || e.contains("HTTP 401")
+                        || e.contains("HTTP 403") =>
+                {
+                    errors += 1;
+                    eprintln!("{label} · arrêt après refus du serveur");
+                    break 'attempts;
+                }
+                Err(_) => {
+                    errors += 1;
+                    eprintln!("{label} · erreur de consultation");
+                    if errors >= 3 {
+                        break 'attempts;
+                    }
+                    continue;
+                }
+            };
+            let received = rows.len();
+            rows.retain(|p| safe_title(&p.title, source));
+            for row in &mut rows {
+                row.category.clear();
+                row.description.clear();
+            }
+            let item = Item {
+                id: format!("guide-{}", result.items.len()),
+                title: label.clone(),
+                guide_id: label.clone(),
+                group: "France".into(),
+                ..Default::default()
+            };
+            guide.schedules.insert(label.clone(), rows);
+            let current = if let Some(p) = guide.current(&item, time()) {
+                active += 1;
+                let stamp = |t| {
+                    chrono::DateTime::from_timestamp(t, 0)
+                        .map(|d| d.with_timezone(&chrono::Local).format("%Hh%M").to_string())
+                        .unwrap_or_default()
+                };
+                let next = guide
+                    .schedule(&item)
+                    .iter()
+                    .any(|entry| entry.start >= p.end);
+                format!(
+                    "{}–{} · suite {}",
+                    stamp(p.start),
+                    stamp(p.end),
+                    if next { "disponible" } else { "absente" }
+                )
+            } else {
+                "aucune en cours".to_owned()
+            };
+            eprintln!("{label} · guide {key} · {received} émissions · {current}");
+            result.items.push(item);
+        }
+    }
+    if result.items.is_empty() {
+        return Err("Aucune variante vérifiable.".into());
+    }
+    eprintln!(
+        "Résultat · {active} variantes avec émission en cours sur {} réponses · {errors} erreurs",
+        result.items.len()
+    );
+    Ok((result, guide))
+}
+
 pub(super) fn verify() -> Result<(Catalog, Guide), String> {
     let source = connect()?;
     eprintln!("Lecture des chaînes en direct…");
     let catalog = dock_core::live_catalog(&source)?;
     eprintln!("Catalogue TV reçu. Vérification du guide à la demande.");
-    verify_guide(
-        &source,
-        &catalog,
-        now() as i64,
-        dock_core::channel_programmes,
-    )
+    if std::env::args().nth(3).as_deref() == Some("--variants") {
+        return verify_variants(
+            &source,
+            &catalog,
+            |src, channel| {
+                std::thread::sleep(std::time::Duration::from_millis(450));
+                dock_core::channel_programmes(src, channel)
+            },
+            || now() as i64,
+        );
+    }
+    verify_guide(&source, &catalog, now() as i64, |source, item| {
+        let options = dock_core::guide_variants(&catalog.items, item, |_| true);
+        dock_core::channel_programmes_or_variants(source, item, &options)
+    })
 }
 
 fn verify_guide(
@@ -277,6 +411,61 @@ mod tests {
             "FR | France 2 HEVC"
         );
         assert!(station(&catalog, "France 3").is_none());
+    }
+
+    #[test]
+    fn variant_report_hides_account_keys_and_checks_each_distinct_stream_once() {
+        let source = Source::Xtream {
+            server: "https://private.invalid".into(),
+            username: "private-login".into(),
+            password: "private-pass".into(),
+        };
+        let channel = |id: &str, title: &str| Item {
+            title: title.into(),
+            id: format!("private:live:{id}"),
+            group: "FR | France HEVC VIP".into(),
+            url: "https://private.invalid/video".into(),
+            logo: "private-logo".into(),
+            guide_id: "private-guide".into(),
+            ..Default::default()
+        };
+        let catalog = Catalog {
+            items: vec![
+                channel("1", "TF1 HD"),
+                channel("1", "TF1 HD"),
+                channel("2", "France 4"),
+                channel("3", "TF1 Séries Films"),
+                channel("4", "TF1 +1"),
+            ],
+            guide_url: None,
+        };
+        let mut calls = 0;
+        let (channels, guide) = verify_variants(
+            &source,
+            &catalog,
+            |_, it| {
+                calls += 1;
+                if it.title == "France 4" {
+                    return Ok(vec![]);
+                }
+                Ok(vec![Programme {
+                    start: 1,
+                    end: 3,
+                    title: "Journal".into(),
+                    description: "private-text".into(),
+                    ..Default::default()
+                }])
+            },
+            || 2,
+        )
+        .unwrap();
+        assert_eq!(calls, 2);
+        assert_eq!(channels.items.len(), 2);
+        assert!(guide.current(&channels.items[0], 2).is_some());
+        assert!(guide.current(&channels.items[1], 2).is_none());
+        assert!(!serde_json::to_string(&(channels, guide))
+            .unwrap()
+            .contains("private"));
     }
 
     #[test]

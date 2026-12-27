@@ -26,6 +26,52 @@ pub(super) fn calendar_day<T: TimeZone>(zone: &T, start: i64, offset: i64) -> Op
         })
         .map(|d| d.timestamp())
 }
+// Calendar boundaries are local. Archive retention is measured backwards
+// from the actual instant and belongs only to the selected stream.
+fn archive_days<T: TimeZone>(
+    zone: &T,
+    now: i64,
+    channel: &Item,
+    rows: &[Programme],
+) -> BTreeSet<i64> {
+    let mut offsets = BTreeSet::new();
+    let Some(days) = channel
+        .catchup
+        .as_ref()
+        .map(|c| i64::from(c.days.min(90)))
+        .filter(|d| *d > 0)
+    else {
+        return offsets;
+    };
+    let Some(current) = zone.timestamp_opt(now, 0).single() else {
+        return offsets;
+    };
+    let last = current.date_naive();
+    let earliest = now.saturating_sub(days * 86400);
+    let from = rows.partition_point(|p| p.start < earliest);
+    for row in rows[from..].iter().take_while(|r| r.start < now) {
+        if !(1..=86400).contains(&row.end.saturating_sub(row.start)) {
+            continue;
+        }
+        for stamp in [row.start, row.end - 1] {
+            if let Some(t) = zone.timestamp_opt(stamp, 0).single() {
+                let d = (t.date_naive() - last).num_days();
+                if (-days..0).contains(&d) {
+                    offsets.insert(d);
+                }
+            }
+        }
+    }
+    offsets
+}
+
+fn day_window(now: i64, day: i64, selected: i64, start: i64) -> Option<i64> {
+    if day == 0 {
+        return None;
+    }
+    calendar_day(&Local, start, day - selected).or(Some(slot(now)))
+}
+
 pub(super) fn matches(p: &Programme, q: &str) -> bool {
     q.is_empty()
         || [&p.title, &p.description, &p.category]
@@ -274,18 +320,35 @@ impl Dock {
         ui.scope_builder(egui::UiBuilder::new().max_rect(content), |ui| {
             ui.set_clip_rect(content.intersect(ui.clip_rect()));
             ui.spacing_mut().item_spacing = Vec2::splat(6. * u);
-            let mut days = BTreeSet::from([0]);
+            let mut days = BTreeSet::from([0, today]);
+            if let Some(item) = channels
+                .get(self.desk.cursor)
+                .or_else(|| channels.first())
+                .and_then(|i| self.catalog.items.get(*i))
+            {
+                days.extend(archive_days(
+                    &Local,
+                    now,
+                    item,
+                    self.epg.rows(self.guide.as_ref(), item),
+                ));
+            }
+            let earliest = calendar_day(
+                &Local,
+                slot(now),
+                days.first().copied().unwrap_or(0).min(-7),
+            )
+            .unwrap_or(slot(now) - 7 * 86400);
+            let latest = calendar_day(&Local, slot(now), 7).unwrap_or(slot(now) + 7 * 86400);
             for &i in channels
                 .iter()
                 .skip(self.desk.cursor.saturating_sub(6))
                 .take(20)
             {
-                for prog in self
-                    .epg
-                    .rows(self.guide.as_ref(), &self.catalog.items[i])
+                let rows = self.epg.rows(self.guide.as_ref(), &self.catalog.items[i]);
+                for prog in rows[rows.partition_point(|p| p.start < now)..]
                     .iter()
-                    .filter(|p| p.end > now)
-                    .take(100)
+                    .take(64)
                 {
                     let d = day(prog.start);
                     if (1..=6).contains(&d) {
@@ -293,25 +356,51 @@ impl Dock {
                     }
                 }
             }
+            if !days.iter().any(|d| *d > 0)
+                && (self.guide.is_some() || matches!(self.source, Some(Source::Xtream { .. })))
+            {
+                days.insert(1);
+            }
             ui.horizontal(|ui| {
                 ui.set_height(38. * u);
                 ui.spacing_mut().button_padding = vec2(12., 6.) * u;
-                for d in days {
-                    if ui
-                        .add(
-                            egui::Button::new(
-                                RichText::new(caption(d)).font(chrome::bold(18. * u)),
-                            )
-                            .corner_radius(22. * u)
-                            .selected(today == d),
-                        )
-                        .clicked()
-                    {
-                        start = calendar_day(&Local, start, d - today).unwrap_or(start);
-                        self.epg.start = Some(start);
-                        selection = None;
-                    }
-                }
+                let reserve = if self.epg.search { 375. } else { 147. };
+                let room = (ui.available_width() - reserve * u).max(85. * u);
+                ui.allocate_ui(vec2(room, 38. * u), |ui| {
+                    egui::ScrollArea::horizontal()
+                        .id_salt("guide-dates")
+                        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+                        .max_width(room)
+                        .max_height(38. * u)
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                let old = ui.ctx().data(|data| {
+                                    data.get_temp::<(i64, i64)>(ui.id().with("active-day"))
+                                });
+                                let state = (today, days.first().copied().unwrap_or(0));
+                                for d in days {
+                                    let date = ui.add(
+                                        egui::Button::new(
+                                            RichText::new(caption(d)).font(chrome::bold(18. * u)),
+                                        )
+                                        .corner_radius(22. * u)
+                                        .selected(today == d),
+                                    );
+                                    if d == today && old != Some(state) {
+                                        date.scroll_to_me(Some(egui::Align::Center));
+                                        ui.ctx().data_mut(|data| {
+                                            data.insert_temp(ui.id().with("active-day"), state)
+                                        });
+                                    }
+                                    if date.clicked() {
+                                        self.epg.start = day_window(now, d, today, start);
+                                        start = self.epg.start.unwrap_or_else(|| slot(now));
+                                        selection = None;
+                                    }
+                                }
+                            });
+                        });
+                });
                 if self.epg.search {
                     let response = ui.add(
                         egui::TextEdit::singleline(&mut self.desk.guide_search)
@@ -348,10 +437,7 @@ impl Dock {
                             self.epg.start = if delta == 0 {
                                 None
                             } else {
-                                Some(
-                                    (start + delta)
-                                        .clamp(slot(now) - 7 * 86400, slot(now) + 7 * 86400),
-                                )
+                                Some((start + delta).clamp(earliest, latest))
                             };
                             start = self.epg.start.unwrap_or_else(|| slot(now));
                             selection = None;
@@ -416,8 +502,7 @@ impl Dock {
                     let (delta, next) = horizontal(&visible, left, dx, now);
                     left = next;
                     if delta != 0 {
-                        let page =
-                            (start + delta).clamp(slot(now) - 7 * 86400, slot(now) + 7 * 86400);
+                        let page = (start + delta).clamp(earliest, latest);
                         if page != start {
                             start = page;
                             let visible = cells(rows, &item.title, &query, start);
@@ -481,8 +566,14 @@ impl Dock {
                 for n in range {
                     let index = list[n];
                     let it = &self.catalog.items[index];
-                    self.epg
-                        .request(&ctx, self.source.as_ref(), self.guide.as_ref(), it);
+                    self.epg.request(
+                        &ctx,
+                        self.source.as_ref(),
+                        self.guide.as_ref(),
+                        it,
+                        &self.catalog.items,
+                        &self.desk.person,
+                    );
                     let (r, _) = ui.allocate_exact_size(
                         vec2(ui.available_width(), 63. * u),
                         egui::Sense::hover(),
@@ -543,9 +634,12 @@ impl Dock {
                         let b = (right - start) as f32 / SPAN as f32;
                         let cell = Rect::from_min_max(
                             egui::pos2(x0 + a * width, r.top()),
-                            egui::pos2(x0 + b * width - 2. * u, r.bottom()),
+                            egui::pos2(
+                                x0 + b * width - (2. * u).min((b - a) * width * 0.2),
+                                r.bottom(),
+                            ),
                         );
-                        if cell.width() < 3. * u {
+                        if cell.width() <= 0. {
                             continue;
                         }
                         found = true;
@@ -601,8 +695,15 @@ impl Dock {
                                 Color::WHITE,
                             );
                         }
-                        let r =
-                            ui.interact(cell, ui.id().with((index, left)), egui::Sense::click());
+                        let r = ui
+                            .interact(cell, ui.id().with((index, left)), egui::Sense::click())
+                            .on_hover_ui(|ui| {
+                                ui.strong(&prog.title);
+                                ui.label(format!("{} – {}", clock(prog.start), clock(prog.end)));
+                                if !prog.description.is_empty() {
+                                    ui.label(&prog.description);
+                                }
+                            });
                         if r.clicked()
                             || r.hovered() && ctx.input(|i| i.pointer.delta() != Vec2::ZERO)
                         {
@@ -705,6 +806,33 @@ impl Dock {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn archive_days_obey_requested_channel_and_actual_elapsed_time() {
+        let zone = chrono::FixedOffset::east_opt(19800).unwrap();
+        let now = zone
+            .with_ymd_and_hms(2026, 1, 1, 12, 0, 0)
+            .unwrap()
+            .timestamp();
+        let mut channel = Item::default();
+        let rows = [-50, -47, -26, -5].map(|h| Programme {
+            start: now + h * 3600,
+            end: now + h * 3600 + 600,
+            ..Default::default()
+        });
+        assert!(archive_days(&zone, now, &channel, &rows).is_empty());
+        channel.catchup = Some(dock_core::Catchup {
+            days: 2,
+            ..Default::default()
+        });
+        assert_eq!(
+            archive_days(&zone, now, &channel, &rows),
+            BTreeSet::from([-2, -1])
+        );
+        channel.catchup.as_mut().unwrap().days = 1;
+        assert!(archive_days(&zone, now, &channel, &rows).is_empty());
+        assert_eq!(day_window(now, 0, -1, now - 48000), None);
+    }
+
     #[test]
     fn short_bulletin_does_not_hide_the_rest_of_a_film() {
         let show = |start, end, title: &str| Programme {

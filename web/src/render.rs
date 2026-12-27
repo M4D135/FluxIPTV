@@ -156,6 +156,7 @@ impl App {
         cancel(&mut self.lookup_task);
         cancel(&mut self.detail_task);
         self.selected = None;
+        self.reading_channel = None;
         self.season.clear();
         self.guide_day.clear();
         self.detail_note.clear();
@@ -461,7 +462,7 @@ impl App {
                 self.play_selected(false);
                 self.ensure_guide();
                 if self.guide_task.is_none() {
-                    self.load_selected_guide();
+                    self.load_selected_guide(false);
                 }
             }
             Kind::Series => {
@@ -583,8 +584,14 @@ impl App {
             }
         }
         let it = &self.list.items[i];
-        if info.release_date.is_empty() {
-            info.release_date = it.year.map(|y| y.to_string()).unwrap_or_default();
+        if info.release_date.is_empty() && it.year.is_some() {
+            // Keep the same date precedence as the optional online lookup.
+            let supplied = |s: &str| dock_core::discovery::title(s).and_then(|(_, y)| y);
+            info.release_date = supplied(self.title(i))
+                .or_else(|| supplied(&info.original_title))
+                .or(it.year)
+                .map(|y| y.to_string())
+                .unwrap_or_default();
         }
         if info.rating.is_none() {
             info.rating = it.rating_milli.map(|n| n as f32 / 1000.);
@@ -715,7 +722,10 @@ impl App {
     }
     // A configured XMLTV schedule has priority. Ask the channel endpoint
     // only after it becomes clear the selected channel is missing.
-    fn load_selected_guide(&mut self) {
+    pub fn load_selected_guide(&mut self, renew: bool) {
+        if self.reading_channel.is_some() {
+            return;
+        }
         let Some(i) = self
             .selected
             .filter(|&i| self.visible(i) && self.list.items[i].kind == Kind::Live)
@@ -726,10 +736,7 @@ impl App {
         else {
             return;
         };
-        let Some(c) = self.detail_task.clone() else {
-            return;
-        };
-        if !self.channel_due(i) {
+        if !renew && !self.channel_due(i) {
             self.detail_note = if self.programmes(i).is_empty() {
                 self.channel_failure(i)
             } else {
@@ -738,13 +745,18 @@ impl App {
             return;
         }
         let it = self.list.items[i].clone();
-        self.detail_note = tr("Guide en cours…");
+        let c = self.detail_task.get_or_insert_with(ctrl).clone();
+        self.reading_channel = Some(i);
+        if !renew {
+            self.detail_note = tr("Guide en cours…");
+        }
         spawn_local(async move {
-            let data = provider::epg(&source, &it, &c).await;
+            let data = epg::read_channel(&source, i, &it, &c).await;
             update(|a| {
                 if a.selected != Some(i) || a.detail_task.as_ref() != Some(&c) {
                     return;
                 }
+                a.reading_channel = None;
                 a.cache_channel(i, data);
                 a.detail_note = a.channel_failure(i);
                 a.draw_detail();
@@ -824,7 +836,7 @@ impl App {
                     a.grid_redraw();
                     a.grid_fetch();
                 } else {
-                    a.load_selected_guide();
+                    a.load_selected_guide(false);
                 }
                 a.refresh_query();
                 a.draw_detail()
@@ -836,8 +848,7 @@ impl App {
         if !xml.is_empty() {
             return xml;
         }
-        self.channel_guide
-            .get(&i)
+        self.channel_listing(i)
             .map(|listing| listing.events.as_slice())
             .unwrap_or_default()
     }

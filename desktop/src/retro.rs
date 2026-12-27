@@ -70,21 +70,22 @@ pub fn paint(p: &egui::Painter, r: Rect, theme: usize, icon: usize, on: bool) {
     let palette = colors(theme, icon, on);
     let scale = p.ctx().pixels_per_point();
     let unit = ((r.width() / 16. * scale).floor().max(1.)) / scale;
-    let origin = r.center() - Vec2::splat(unit * 8.);
+    let mut origin = r.center() - Vec2::splat(unit * 8.);
     if on {
-        let border = if theme == 14 {
-            palette[3]
-        } else if theme == 12 {
-            Color::WHITE
-        } else {
-            Color::DARK_GRAY
+        let fill = match theme {
+            10 => Color::from_gray(220),
+            11 => Color::from_gray(143),
+            13 => Color::BLACK,
+            14 => Color::from_rgb(64, 255, 107),
+            _ => Color::TRANSPARENT,
         };
-        p.rect_stroke(
-            r.expand(unit),
-            0,
-            egui::Stroke::new(unit, border),
-            egui::StrokeKind::Inside,
-        );
+        p.rect_filled(r, 0, fill);
+        if theme == 10 || theme == 11 {
+            skins::bevel(p, r, (unit * 0.55).max(1.), true, theme == 10);
+        }
+        if theme == 10 {
+            origin += Vec2::splat(unit);
+        }
     }
     for (n, row) in cells.as_bytes().chunks_exact(16).enumerate() {
         let mut start = 0;

@@ -664,6 +664,7 @@ impl Tv {
                 for _ in 0..7 {
                     self.control_key(1);
                 }
+                self.check_static_overlay();
                 eprintln!(
                     "PASS sept rubriques du lecteur et changement du saut en cours de lecture"
                 );

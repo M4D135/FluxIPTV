@@ -28,6 +28,10 @@ pub trait Vault {
 pub struct Header {
     pub source: Source,
     pub guide: Option<String>,
+    // Legacy snapshots could store the manual URL in the provider slot too.
+    // Once changed, do not resurrect that old address on the next cold start.
+    #[serde(default)]
+    pub stale_guide: Option<bool>,
     pub saved: u64,
     #[serde(default)]
     pub mpeg: bool,
@@ -260,9 +264,14 @@ pub fn set_guide(
     dir: &Path,
     slot: u8,
     url: Option<String>,
+    mirrored: bool,
     vault: &mut impl Vault,
-) -> io::Result<Prepared> {
+) -> io::Result<(Prepared, bool)> {
     let (mut header, mut body) = read(dir, slot, vault)?;
+    let stale = header
+        .stale_guide
+        .unwrap_or(mirrored && header.guide.is_some());
+    header.stale_guide = Some(stale);
     header.guide = url;
     prepare_snapshot(dir, slot, &header, vault, |writer| {
         if io::copy(&mut body, writer)? == 0 || !body.end {
@@ -270,6 +279,7 @@ pub fn set_guide(
         }
         Ok(())
     })
+    .map(|pending| (pending, stale))
 }
 
 fn prepare_snapshot(
@@ -367,7 +377,10 @@ pub fn header(dir: &Path, slot: u8, vault: &mut impl Vault) -> io::Result<Header
 pub fn restore(dir: &Path, slot: u8, vault: &mut impl Vault) -> io::Result<(Header, Catalog)> {
     let (header, reader) = read(dir, slot, vault)?;
     let mut raw = BufReader::new(MultiGzDecoder::new(reader)).take(MAX_RAW);
-    let catalog = records::read(&mut raw)?;
+    let mut catalog = records::read(&mut raw)?;
+    if header.stale_guide == Some(true) {
+        catalog.guide_url = None;
+    }
     if raw.limit() == 0
         || catalog.items.is_empty()
         || !raw.into_inner().into_inner().into_inner().end

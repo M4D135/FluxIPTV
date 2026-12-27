@@ -135,7 +135,7 @@ pub(super) fn day(stamp: i64) -> i64 {
 pub(super) fn guide_time(stamp: i64) -> (String, String) {
     programme_time(stamp, false)
 }
-fn programme_time(stamp: i64, english: bool) -> (String, String) {
+pub(super) fn programme_time(stamp: i64, english: bool) -> (String, String) {
     let Some(t) = local(stamp) else {
         return ("—".into(), "—".into());
     };

@@ -23,26 +23,17 @@ impl App {
         self.timer_mode();
         Ok(())
     }
-    pub(super) fn add_source(
-        &mut self,
-        env: &mut JNIEnv,
-        source: Source,
-        custom_guide: Option<String>,
-        replace: bool,
-    ) -> Result<()> {
+    pub(super) fn add_source(&mut self, env: &mut JNIEnv, source: Source) -> Result<()> {
         if self.house.current.child {
             return Ok(());
         }
         let active = self.house.slot;
         let mut header = Header {
             source,
-            guide: custom_guide,
-            mpeg: if replace {
-                self.mpeg
-            } else {
-                self.options.mpeg
-            },
-            volatile: !replace && self.options.volatile,
+            guide: None,
+            stale_guide: Some(false),
+            mpeg: self.options.mpeg,
+            volatile: self.options.volatile,
             saved: epoch(),
         };
         let dir = self.dir.clone();
@@ -52,8 +43,6 @@ impl App {
         self.waiting = worker(move || {
             let slot = if header.volatile {
                 0
-            } else if replace {
-                active.ok_or("Source indisponible.")?
             } else {
                 cache::incoming(&dir, active, &mut header, &mut vm)?
             };
@@ -68,14 +57,14 @@ impl App {
         }
         let raw = raw.trim().trim_start_matches('\u{feff}');
         if raw.starts_with("#EXTM3U") && raw.len() <= 16 * 1024 * 1024 {
-            return self.add_source(env, Source::Playlist(raw.into()), None, false);
+            return self.add_source(env, Source::Playlist(raw.into()));
         }
         match (raw.len() <= 32000)
             .then(|| Source::parse(raw).ok())
             .flatten()
         {
             Some(source) if !matches!(&source,Source::Playlist(s) if !remote(s)) => {
-                self.add_source(env, source, None, false)
+                self.add_source(env, source)
             }
             _ => {
                 self.note =
@@ -176,6 +165,13 @@ impl App {
             .cloned();
         let english = crate::locale::english(self.house.current.settings.language);
         let manual = self.guide_url.is_some();
+        let alternatives = crate::epg::alternatives(
+            &source,
+            &channel,
+            &self.root().catalog.items,
+            &self.house.current,
+            &self.scope,
+        );
         worker(move || {
             let client = if matches!(&*source, Source::Xtream { .. }) {
                 network::Http::api(&source, 4 * 1024 * 1024).ok()
@@ -185,6 +181,7 @@ impl App {
             crate::epg::read(
                 &source,
                 &channel,
+                &alternatives,
                 crate::epg::Xml {
                     manual,
                     url: url.as_deref(),
@@ -429,7 +426,6 @@ impl App {
                 self.images.cancel();
                 self.art.clear();
                 self.art_order.clear();
-                self.mpeg = header.mpeg;
                 self.source = Some(std::sync::Arc::new(header.source));
                 self.scope = next;
                 self.clear_guide();
@@ -482,14 +478,20 @@ impl App {
                             .into();
                 }
             }
-            Loaded::GuideSetting(slot, url, draft) => {
+            Loaded::GuideSetting(slot, url, draft, stale) => {
                 if self.house.slot != Some(slot) || draft.publish().is_err() {
                     self.note = "Le guide précédent est conservé.".into();
                 } else {
                     self.clear_guide();
                     self.guide_url = url;
+                    if stale {
+                        let root = self.parent.as_mut().unwrap_or(&mut self.browser);
+                        root.catalog.guide_url = None;
+                    }
                     self.note = if self.guide_url.is_some() {
                         "Guide XMLTV enregistré pour cette source."
+                    } else if stale {
+                        "Lien retiré. Actualisez la source pour retrouver le guide du fournisseur."
                     } else {
                         "Guide du fournisseur rétabli."
                     }

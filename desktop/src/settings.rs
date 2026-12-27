@@ -622,7 +622,7 @@ impl Dock {
                             let cyan=Color::from_rgb(83,211,242);
                             p.rect(r,17.*u,Color::WHITE.gamma_multiply(if selected||resp.hovered(){0.15}else{0.06}),egui::Stroke::new(1.,if selected{cyan}else{Color::WHITE.gamma_multiply(0.11)}),egui::StrokeKind::Inside);
                             let sample=egui::Rect::from_min_size(r.min+egui::vec2(13.,12.)*u,egui::vec2(164.,68.)*u);
-                            studio::dock_sample(&mut self.desk.art,p,sample,n,3,1);
+                            studio::dock_sample(&mut self.desk.art,p,sample,n,3,1,h);
                             if selected{
                                 p.text(r.right_top()+egui::vec2(-21.,25.)*u,egui::Align2::CENTER_CENTER,"✓",chrome::bold(23.*u),cyan);
                             }
@@ -1453,6 +1453,7 @@ impl Dock {
             ))
             .clicked()
         {
+            self.epg.permissions_changed(&self.catalog);
             self.desk.person.hidden.clear();
             self.desk.person.hidden_groups.clear();
             self.desk.person.groups_by_source.clear();

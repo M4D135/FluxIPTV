@@ -62,30 +62,43 @@ impl App {
         let root = element("play-programme");
         let t = now() / 1000;
         let events = live.map(|i| self.programmes(i)).unwrap_or_default();
-        let current = events.iter().position(|p| p.start <= t && t < p.end);
-        let Some(n) = current else {
-            root.set_hidden(true);
-            root.set_text_content(None);
+        let (current, next) = epg::now_next(events, t);
+        if current.is_none() && next.is_none() {
+            if !root.hidden() || root.has_child_nodes() {
+                root.set_hidden(true);
+                root.set_text_content(None);
+            }
             return;
-        };
-        let item = &events[n];
-        let next = events.get(n + 1);
-        let label = format!(
-            "{} – {}",
-            local_time(item.start, false),
-            local_time(item.end, false)
-        );
-        let after = next
-            .map(|p| format!("{} · {}", local_time(p.start, false), p.title))
+        }
+        let label = current
+            .map(|p| {
+                format!(
+                    "{} – {}",
+                    local_time(p.start, false),
+                    local_time(p.end, false)
+                )
+            })
             .unwrap_or_default();
-        let summary = format!("{label}{}{after}", item.title);
+        let after = next
+            .map(|p| {
+                format!(
+                    "{} : {} · {}",
+                    tr("À suivre"),
+                    p.title,
+                    local_time(p.start, false)
+                )
+            })
+            .unwrap_or_default();
+        let summary = format!("{}{label}{after}", current.map_or("", |p| p.title.as_str()));
         if !root.hidden() && root.text_content().as_deref() == Some(&summary) {
             return;
         }
         root.set_hidden(false);
         root.set_text_content(None);
-        append(&root, "span", &label);
-        append(&root, "strong", &item.title);
+        if let Some(p) = current {
+            append(&root, "strong", &p.title);
+            append(&root, "span", &label);
+        }
         if !after.is_empty() {
             append(&root, "small", &after);
         }

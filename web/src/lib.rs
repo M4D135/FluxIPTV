@@ -364,6 +364,7 @@ struct App {
     loading: Option<AbortController>,
     detail_task: Option<AbortController>,
     guide_task: Option<AbortController>,
+    reading_channel: Option<usize>,
     follow_task: Option<AbortController>,
     guide: Guide,
     channel_guide: HashMap<usize, epg::Listing>,

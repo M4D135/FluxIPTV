@@ -112,6 +112,41 @@ impl Tv {
                 guide_url: None,
             }
         };
+        if xtream {
+            let mut probe = catalog.items[..3].to_vec();
+            for (item, title) in probe
+                .iter_mut()
+                .zip(["FR: TF1 4K", "FR: TF1 HD", "FR: TF1 +1"])
+            {
+                item.title = title.into();
+                item.group = "FR | TNT".into();
+            }
+            let original = &probe[0];
+            let allowed =
+                self.library
+                    .schedule_access()
+                    .schedule_variants(&s.id(), &probe, original);
+            assert_eq!(allowed.len(), 1);
+            let mut calls = 0;
+            let response=dock_core::channel_guide_or_variants_with(&s,original,&allowed,|url|{
+                calls+=1;
+                let data=if url.contains("stream_id=101"){
+                    json!({"epg_listings":[]})
+                } else {
+                    assert!(url.contains("stream_id=102"));
+                    json!({"epg_listings":[{"title":"Émission HD","start_timestamp":t-600,"stop_timestamp":t+600}]})
+                };
+                Ok((url.into(),serde_json::to_vec(&data).unwrap()))
+            }).unwrap();
+            assert_eq!(calls, 3);
+            assert_eq!(response.len(), 1);
+            assert_eq!(response[0].title, "Émission HD");
+            assert_eq!(original.url, catalog.items[0].url);
+            assert_eq!(original.id, catalog.items[0].id);
+            eprintln!(
+                "PASS guide absent sur la variante 4K, grille HD, identifiant et flux 4K inchangés"
+            );
+        }
         let mut schedules = epg::Schedules::default();
         let mut guide = String::from("<tv>");
         for (i, item) in catalog.items.iter_mut().enumerate() {

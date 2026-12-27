@@ -391,7 +391,11 @@ impl Tv {
                 (2175, "Dans l’ordre", !plan.shuffle),
                 (2176, "Au hasard", plan.shuffle),
                 (2177, "Fondu", !plan.cut),
-                (2178, "Direct", plan.cut),
+                (
+                    2178,
+                    if language::english() { "Cut" } else { "Direct" },
+                    plan.cut,
+                ),
             ] {
                 self.studio_chip(tag, rect(x, 920., 229., 61.), text, on);
                 x += 243.;

@@ -135,7 +135,7 @@ impl Tv {
         if self.guide_override.is_some() || testing() || self.guide.resting(t) {
             return;
         }
-        let Some(source @ Source::Xtream { .. }) = self.source.as_ref() else {
+        let Some(Source::Xtream { .. }) = self.source.as_ref() else {
             return;
         };
         let candidate = self
@@ -150,18 +150,8 @@ impl Tv {
                     && !self.guide.fresh(id, &self.catalog.items[id], t)
             });
         if let Some(id) = candidate {
-            let source = source.clone();
-            let item = self.catalog.items[id].clone();
             self.grid.attempted.insert(id);
-            self.grid.loading = Some((
-                id,
-                task(
-                    move || match dock_core::channel_programmes(&source, &item) {
-                        Ok(rows) => Reply::Channel(rows),
-                        Err(error) => Reply::Guide(Err(error)),
-                    },
-                ),
-            ));
+            self.grid.loading = Some((id, self.request_schedule(id, false)));
         }
     }
     pub fn restore_guide_origin(&mut self) {

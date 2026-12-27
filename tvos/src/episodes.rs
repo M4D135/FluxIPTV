@@ -133,14 +133,18 @@ impl Tv {
             symbol("square.3.layers.3d", 0xc5afff),
             true,
         );
-        label(c, rect(157., 76., 643., 53.), "SÉRIE", 18., 0.46, INK);
-        lines(
+        typography(
+            label(c, rect(157., 76., 643., 53.), "SÉRIE", 18., 0.44, 0xd5d5d5),
+            1.3,
+            0.,
+        );
+        literal_lines(
             c,
             rect(42., 141., 1104., 83.),
             &series.title,
             52.,
-            0.52,
-            INK,
+            0.42,
+            0xffffff,
             1,
         );
         let mut x = 42.;
@@ -165,23 +169,17 @@ impl Tv {
                 format!("{} épisodes", self.episodes.len()),
             ]
         };
-        for title in chips {
-            let w = (title.chars().count() as f64 * 11.4 + 37.).min(344.);
-            if x + w >= 1150. {
+        for (index, title) in chips.into_iter().enumerate() {
+            let icon = match (demo, index) {
+                (true, 0) => "calendar",
+                (true, 1) => "clock",
+                (true, 2..=5) => "format",
+                _ => "",
+            };
+            let Some(next) = detail::badge(c, x, 226., 1150., &title, icon) else {
                 break;
-            }
-            let badge = panel(c, rect(x, 226., w, 42.), 0xffffff, 0.09, 21.);
-            stroke(badge, INK, 0.25, 1.3);
-            center(lines(
-                badge,
-                rect(6., 0., w - 12., 42.),
-                &title,
-                19.,
-                0.30,
-                INK,
-                1,
-            ));
-            x += w + 12.;
+            };
+            x = next;
         }
         self.glyph(
             rect(42., 278., 64., 64.),
@@ -216,26 +214,16 @@ impl Tv {
             ),
             (26, "text.alignleft", "Description complète"),
             (23, "books.vertical", "Favoris, listes et dock"),
-            (
-                57,
-                if self.library.settings.autoplay {
-                    "forward.end.fill"
-                } else {
-                    "forward.end"
-                },
-                "Enchaîner les épisodes",
-            ),
-            (53, "gearshape", "Lecteur"),
         ]
         .into_iter()
         .enumerate()
         {
-            self.glyph(rect(220. + i as f64 * 61., 278., 51., 64.), tag, name, sys);
+            self.glyph(rect(215. + i as f64 * 60., 278., 48., 64.), tag, name, sys);
         }
         let resume = self.library.data.resume(&item_key(&self.source_id, &item));
         if resume > 0 {
             self.line_choice(
-                rect(611., 283., 320., 52.),
+                rect(455., 283., 320., 52.),
                 "Depuis le début",
                 52,
                 "backward.end.fill",
@@ -244,7 +232,7 @@ impl Tv {
             );
             lines(
                 c,
-                rect(950., 278., 213., 61.),
+                rect(791., 278., 213., 61.),
                 &duration(resume / 1000),
                 22.,
                 0.29,
@@ -268,8 +256,8 @@ impl Tv {
             1,
         );
         let own = episode_name(&item.title, number);
-        lines(c, rect(42., 395., 900., 44.), &own, 29., 0.46, INK, 1);
-        let synopsis = lines(
+        literal_lines(c, rect(42., 395., 900., 44.), &own, 29., 0.38, 0xffffff, 1);
+        let synopsis = literal_lines(
             c,
             rect(42., 445., 1080., 133.),
             &item.description,
@@ -282,18 +270,18 @@ impl Tv {
         v!(synopsis, "sizeToFit");
         let text_bounds = send!(synopsis,"bounds";Rect);
         v!(synopsis,"setFrame:",Rect=>rect(limit.x,limit.y,limit.w,limit.h.min(text_bounds.h)));
-        let poster = panel(c, rect(1211., 69., 428., 600.), 0x16131e, 1., 9.);
+        let poster = panel(c, rect(1209., 69., 426., 605.), 0x16131e, 1., 9.);
         sleeve_perspective(poster);
         shadow(poster);
         stroke(poster, INK, 0.24, 1.);
-        desktop::tile(poster, &series, rect(31., 6., 393., 589.), &mut self.art);
+        desktop::tile(poster, &series, rect(31., 6., 391., 594.), &mut self.art);
         gradient(
             poster,
-            rect(0., 0., 34., 600.),
-            &[(0xffffff, 0.23), (0, 0.88), (0xffffff, 0.11)],
+            rect(0., 0., 33., 605.),
+            &[(0x2d2d2d, 1.), (0, 0.96), (0x4f4f4f, 1.)],
             true,
         );
-        let spine = lines(
+        let spine = literal_lines(
             poster,
             rect(-225., 280., 479., 29.),
             &series.title,
@@ -304,7 +292,7 @@ impl Tv {
         );
         center(spine);
         v!(spine,"setTransform:",Scale=>Scale{a:0.,b:-1.,c:1.,d:0.,tx:0.,ty:0.});
-        self.hit(rect(1211., 69., 428., 600.), 950, "Examiner le boîtier 3D");
+        self.hit(rect(1209., 69., 426., 605.), 950, "Examiner le boîtier 3D");
         // SwiftUI centres a selection when possible and clamps the ends of
         // the scroll view. Keep the same spacing and show adjacent slivers.
         let season_count = self.desk.seasons.len();
@@ -322,7 +310,7 @@ impl Tv {
         // Keep nine tabs reachable. A cover and a two-digit season each
         // get their own space, without shrinking names on short tabs.
         let tab_width =
-            |n: usize| 169. + if has_cover(n) { 31. } else { 0. } + if n >= 9 { 12. } else { 0. };
+            |n: usize| 174. + if has_cover(n) { 35. } else { 0. } + if n >= 9 { 12. } else { 0. };
         let run: f64 = (first_season..first_season + tabs.len())
             .map(|n| tab_width(n) + 10.)
             .sum();

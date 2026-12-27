@@ -2,6 +2,7 @@
 //! single channel must never tie up the player or trigger a catalogue refresh.
 pub mod archive;
 pub mod grid;
+pub mod native;
 use dock_core::{Guide, Item, Kind, Programme, Source};
 use std::{
     collections::VecDeque,
@@ -27,9 +28,22 @@ pub struct Xml<'a> {
     pub url: Option<&'a str>,
     pub english: bool,
 }
+pub fn alternatives(
+    source: &Source,
+    channel: &Item,
+    items: &[Item],
+    member: &crate::house::Member,
+    scope: &str,
+) -> Vec<Item> {
+    if !matches!(source, Source::Xtream { .. }) {
+        return Vec::new();
+    }
+    dock_core::guide_variants(items, channel, |it| member.visible(it, scope))
+}
 pub fn read(
     source: &Source,
     channel: &Item,
+    alternatives: &[Item],
     offer: Xml<'_>,
     now: i64,
     mut get_api: impl FnMut(&str) -> Result<(String, Vec<u8>), String>,
@@ -43,7 +57,8 @@ pub fn read(
             .map_err(|_| "Guide XMLTV indisponible.".into())
     };
     let mut api = || -> Result<Vec<Programme>, String> {
-        let rows = dock_core::channel_guide_with(source, channel, &mut get_api)?;
+        let rows =
+            dock_core::channel_guide_or_variants_with(source, channel, alternatives, &mut get_api)?;
         let recent = i64::from(channel.catchup.as_ref().map_or(0, |v| v.days.min(90))) * 86400;
         if !rows
             .iter()

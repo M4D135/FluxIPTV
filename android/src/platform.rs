@@ -15,6 +15,7 @@ use std::collections::BTreeSet;
 use zeroize::Zeroizing;
 mod art;
 mod menu;
+mod native;
 mod player;
 use super::{network, remote};
 mod preview;
@@ -91,6 +92,7 @@ struct View {
     floating: vlc::Surfaces,
     density: f32,
     web: Option<web::Surface>,
+    native: native::Panel,
 }
 
 impl View {
@@ -245,6 +247,7 @@ impl View {
             hud,
             density,
             web,
+            native: Default::default(),
             floating,
             surfaces: vlc::Surfaces {
                 texture: false,
@@ -447,7 +450,7 @@ enum Loaded {
     Catalog(Catalogue),
     Episodes(Browser),
     Programme(crate::epg::Download),
-    GuideSetting(u8, Option<String>, cache::Prepared),
+    GuideSetting(u8, Option<String>, cache::Prepared, bool),
     Movie(
         String,
         dock_core::MovieInfo,
@@ -517,7 +520,6 @@ struct App {
     picker: bool,
     format: usize,
     options: cache::SourceOptions,
-    mpeg: bool,
 }
 fn epoch() -> u64 {
     SystemTime::now()
@@ -592,7 +594,6 @@ impl App {
             picker: false,
             format: 0,
             options: Default::default(),
-            mpeg: false,
         };
         app.home();
         app
@@ -697,8 +698,8 @@ impl App {
         if self.inactive {
             return Ok(());
         }
-        if self.grid.is_some() && self.view.web.as_ref().is_none_or(|w| w.broken.get()) {
-            self.grid = None;
+        if self.grid.is_none() {
+            self.view.native.hide(env, &self.view.surfaces.root)?;
         }
         self.preview_focus(env)?;
         self.artwork(env)?;
@@ -727,6 +728,29 @@ impl App {
         let mut lines: [String; WIDTH] = Default::default();
         let mut selected = None;
         lines[0] = format!("Dock IPTV    /    {}", member.name);
+        if let Some(grid) = self.grid.as_ref() {
+            if self.web_draw(env, &lines, None)? {
+                return Ok(());
+            }
+            let guide = crate::epg::native::GuideView {
+                grid,
+                browser: &self.browser,
+                cache: &self.guide,
+                member,
+                now: epoch() as i64,
+                label: web::programme_time,
+                note: &self.note,
+            };
+            if v.native.render(env, v, guide).is_ok() {
+                return Ok(());
+            }
+            // A vendor widget failure must not tear down the current decoder.
+            env.exception_clear()?;
+            self.grid = None;
+            self.note = "Affichage du guide indisponible.".into();
+            self.timer_mode();
+            return self.draw(env);
+        }
         if self.blocked {
             lines[3] = "Profils illisibles. Les données existantes sont conservées.".into();
             lines[9] = "Retour   Fermer".into();
@@ -898,12 +922,6 @@ impl App {
         }
         if self.web_draw(env, &lines, selected)? {
             return Ok(());
-        }
-        if self.grid.take().is_some() {
-            // Renderer died while opening. The native fallback must also
-            // release guide input capture.
-            self.timer_mode();
-            return self.draw(env);
         }
         for (i, s) in lines.iter().enumerate() {
             v.line(env, i, s, selected == Some(i), &member.settings, overlay)?;

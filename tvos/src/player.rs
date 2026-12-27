@@ -238,7 +238,7 @@ impl Player {
                 v!(o!(decoder,"audio"),"setMuted:",bool=>false);
                 decoder
             } else {
-                vlc_decoder(host, url, settings, hd, live, &mut transport)
+                vlc_decoder(host, url, settings, hd, live, resume, &mut transport)
             };
             overlay = label(
                 video,
@@ -1104,6 +1104,7 @@ fn vlc_decoder(
     settings: &Options,
     hd: bool,
     live: bool,
+    resume: f64,
     transport: &mut Option<Transport>,
 ) -> Obj {
     let decoder = o!(class("VLCMediaPlayer"), "new");
@@ -1114,9 +1115,17 @@ fn vlc_decoder(
             *transport = None;
             o!(class("VLCMedia"),"mediaWithURL:",Obj=>url)
         });
-    configure(decoder, host, media, settings, hd, live)
+    configure(decoder, host, media, settings, hd, live, resume)
 }
-fn configure(decoder: Obj, host: Obj, media: Obj, settings: &Options, hd: bool, live: bool) -> Obj {
+fn configure(
+    decoder: Obj,
+    host: Obj,
+    media: Obj,
+    settings: &Options,
+    hd: bool,
+    live: bool,
+    resume: f64,
+) -> Obj {
     #[cfg(target_abi = "sim")]
     if crate::arg("--test-sync")
         || crate::arg("--test-transport")
@@ -1127,7 +1136,7 @@ fn configure(decoder: Obj, host: Obj, media: Obj, settings: &Options, hd: bool, 
         v!(media,"addOption:",Obj=>string(":aout=dummy"));
     }
     v!(media,"addOption:",Obj=>string(&format!(":network-caching={}",settings.cache)));
-    let policy = Decoder::select(settings.hardware, hd, live);
+    let policy = Decoder::opening(settings.hardware, hd, live, resume);
     for option in policy.options() {
         v!(media,"addOption:",Obj=>string(option));
     }
@@ -1135,7 +1144,7 @@ fn configure(decoder: Obj, host: Obj, media: Obj, settings: &Options, hd: bool, 
     if crate::arg("--test-video") {
         eprintln!("POLITIQUE VLC {policy:?}");
     }
-    if hd && !live {
+    if !live && (hd || policy == Decoder::AvcodecAuto) {
         for option in [":drop-late-frames", ":skip-frames"] {
             v!(media,"addOption:",Obj=>string(option));
         }
@@ -1235,7 +1244,7 @@ impl Preview {
             if live {
                 transport = Transport::start(&route, url, settings);
             }
-            let decoder = vlc_decoder(surface, url, settings, false, live, &mut transport);
+            let decoder = vlc_decoder(surface, url, settings, false, live, 0., &mut transport);
             v!(o!(decoder,"audio"),"setMuted:",bool=>muted);
             (decoder, surface)
         } else {
@@ -1441,7 +1450,7 @@ impl Player {
         let drawer = view(host, "UIView", send!(host,"bounds";Rect));
         v!(host,"sendSubviewToBack:",Obj=>drawer);
         retire(self.decoder);
-        self.decoder = configure(replacement, drawer, media, s, self.hd, true);
+        self.decoder = configure(replacement, drawer, media, s, self.hd, true, 0.);
         #[cfg(target_abi = "sim")]
         if crate::arg("--test-transport") {
             eprintln!("LECTEUR nouvelle sortie, position visée {target:?}");

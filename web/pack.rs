@@ -100,7 +100,14 @@ fn main() -> io::Result<()> {
         }
         styles.push('}');
     }
+    // Android also consumes style.css. Keep its fixed timeline intact and
+    // package the interactive browser grid here, in the same cascade order.
     let mut css = include_str!("style.css").to_owned();
+    let guide = css.find(".desktop-guide[open]").expect("guide styles");
+    let end = css
+        .find("/* The picture of the player of the device")
+        .expect("device styles");
+    css.replace_range(guide..end, include_str!("guide.css"));
     let mut assets = fs::read_dir("assets")?
         .filter_map(|p| p.ok().map(|p| p.path()))
         .collect::<Vec<_>>();

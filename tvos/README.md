@@ -1,8 +1,18 @@
 # Dock IPTV Rust pour tvOS
 
-Version de travail 0.2.8, build 11, pour tvOS 17 ou supérieur.
+Version de travail 0.2.9, build 12, pour tvOS 17 ou supérieur.
 
 Le code applicatif et l’outil d’assemblage sont en Rust. UIKit, SceneKit, AVKit, AVFoundation, Security et le décodeur tiers VLCKit sont appelés avec leur ABI native arm64. La version d’essai utilise son propre identifiant `com.m4d135.FluxIPTV.RustTV`. Elle ne lit pas le trousseau de la version historique.
+
+## Changements de la 0.2.9
+
+**Guide TV.** Si une chaîne Xtream n’a aucun programme, le catalogue et le lecteur peuvent consulter jusqu’à deux variantes de cette chaîne autorisées pour le profil. Le client prépare cette recherche en arrière-plan. Le direct et le replay gardent les identifiants de la chaîne choisie. Un guide XMLTV personnalisé reste prioritaire.
+
+**Lecture.** Lors d’une reprise de film ou d’épisode avec VLC sur Apple TV 4K, le lecteur laisse avcodec choisir le décodage matériel si ce réglage est activé. Les vidéos démarrées depuis le début et le direct conservent leur priorité de décodage. La minuterie active et les compteurs restent actualisés pendant la lecture. Les panneaux fixes des réglages et des épisodes se redessinent à la commande.
+
+**Films et séries.** Les flèches de la distribution donnent accès à dix noms par page. À la dernière page, le focus rejoint la flèche précédente. Les titres, les noms et le synopsis gardent la langue du catalogue. Les commandes de lecture et les 26 fonds du Studio suivent la langue de l’interface. Le moteur vidéo et l’enchaînement automatique des épisodes restent accessibles dans Réglages, puis Vidéo, ainsi que pendant la lecture.
+
+**Ajouter une source.** Le bouton en forme d’œil affiche ou masque le mot de passe Xtream. Quitter cette commande et le champ associé, changer de type de source ou passer l’application en arrière-plan réactive le masquage.
 
 ## Changements de la 0.2.8
 

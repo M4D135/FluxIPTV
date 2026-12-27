@@ -565,3 +565,66 @@ fn preview_ignores_live_input_without_disabling_normal_navigation() {
     dock.raw_input_hook(&ctx, &mut input);
     assert!(input.events.is_empty() && input.dropped_files.is_empty());
 }
+
+#[test]
+fn all_dock_themes_keep_the_six_labels_and_real_cells_on_every_edge() {
+    let ctx = Context::default();
+    let mut dock = sample_home();
+    dock.go(2);
+    dock.desk.home.hide_bar = false;
+    dock.desk.home.themes.clear();
+    dock.desk.person.still = true;
+    dock.desk.home.theme_target = 0;
+    for (w, h) in [(1440., 900.), (1024., 720.)] {
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(w, h));
+        for theme in 0..desk::THEMES.len() {
+            dock.desk.home.theme = theme;
+            for edge in 0..4 {
+                dock.desk.home.edge = edge;
+                let output = ctx.run(
+                    egui::RawInput {
+                        screen_rect: Some(screen),
+                        ..Default::default()
+                    },
+                    |ctx| dock.draw_dock(ctx),
+                );
+                let labels: Vec<_> = output
+                    .shapes
+                    .iter()
+                    .filter_map(|s| match &s.shape {
+                        egui::Shape::Text(t) => {
+                            let rect = egui::Rect::from_min_size(t.pos, t.galley.size());
+                            assert!(
+                                screen.contains(rect.center()),
+                                "offscreen {theme}/{edge}: {rect:?}"
+                            );
+                            Some((t.galley.text().to_uppercase(), rect))
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                for name in ["TV", "FILMS", "SÉRIES", "RECHERCHE", "FAVORIS", "RÉGLAGES"] {
+                    assert!(
+                        labels.iter().any(|(s, _)| s == name),
+                        "missing {name} for {theme}/{edge}"
+                    );
+                }
+                let rect = labels[0].1;
+                assert!(
+                    match edge {
+                        0 => rect.center().y > h * 0.8,
+                        1 => rect.center().y < h * 0.2,
+                        2 => rect.center().x < w * 0.2,
+                        _ => rect.center().x > w * 0.8,
+                    },
+                    "invalid edge {theme}/{edge} {rect:?}"
+                );
+                for prim in ctx.tessellate(output.shapes, output.pixels_per_point) {
+                    if let egui::epaint::Primitive::Mesh(mesh) = prim.primitive {
+                        assert!(mesh.is_valid() && mesh.vertices.iter().all(|v| v.pos.is_finite()));
+                    }
+                }
+            }
+        }
+    }
+}

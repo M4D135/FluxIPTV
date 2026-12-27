@@ -152,7 +152,7 @@ pub fn poster(host: Obj, item: &Item, r: Rect) {
         card,
         rect(
             2.,
-            r.h * if live { 0.715 } else { 0.737 },
+            r.h * if live { 0.715 } else { 0.730 },
             r.w - 4.,
             r.h * 0.145,
         ),
@@ -162,14 +162,14 @@ pub fn poster(host: Obj, item: &Item, r: Rect) {
         } else {
             r.w * (34. / 480.)
         },
-        0.64,
+        0.44,
         0xffffff,
         1,
     );
     center(title);
     let foot = label(
         card,
-        rect(2., r.h * 0.865, r.w - 4., r.h * 0.086),
+        rect(2., r.h * 0.875, r.w - 4., r.h * 0.086),
         if live {
             "CHAÎNE LOCALE"
         } else if item.kind == Kind::Series {

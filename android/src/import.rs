@@ -40,7 +40,7 @@ impl Catalogue {
         })
     }
     pub fn fetch(
-        header: Header,
+        mut header: Header,
         slot: u8,
         dir: &Path,
         vault: &mut impl Vault,
@@ -63,6 +63,7 @@ impl Catalogue {
         }
         // Preserve the playlist's original guide. The source-specific override
         // lives in the header and can be removed entirely offline.
+        header.stale_guide = Some(false);
         let mut batch = Self::index(header, slot, catalog, member)?;
         if batch.header.volatile {
             batch.stored = false;

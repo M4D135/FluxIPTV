@@ -33,6 +33,25 @@ pub fn names(cast: &str) -> impl Iterator<Item = &str> {
         .filter(move |s| !s.is_empty() && seen.insert(*s))
 }
 
+/// The original 1,836-point strip reserves two 48-point controls and
+/// 18-point gaps around 148-point portrait cards.
+const CAST_CAPACITY: usize = (1836 - 96 - 2 * 18) / (148 + 18);
+
+pub fn cast_page(cast: &str, requested: usize) -> (usize, usize, Vec<&str>) {
+    let names = names(cast).collect::<Vec<_>>();
+    let pages = names.len().div_ceil(CAST_CAPACITY).max(1);
+    let current = requested.min(pages - 1);
+    (
+        current,
+        pages,
+        names
+            .into_iter()
+            .skip(current * CAST_CAPACITY)
+            .take(CAST_CAPACITY)
+            .collect(),
+    )
+}
+
 /// The title sheet keeps the release date. The selection banner uses its year.
 pub fn year(value: &str) -> &str {
     let date = field(value);
@@ -392,6 +411,18 @@ pub fn lookup(
 mod tests {
     use super::*;
     use serde_json::json;
+    #[test]
+    fn cast_uses_full_sheet_and_resets_after_metadata_changes() {
+        assert_eq!(cast_page("0", 2), (0, 1, vec![]));
+        let names = "A, B, B, C, D / E, F, G, H, I, J";
+        let first = cast_page(names, 1);
+        assert_eq!((first.0, first.1, first.2.len()), (0, 1, 10));
+        assert_eq!(
+            cast_page(&format!("{names}; K | L"), usize::MAX),
+            (1, 2, vec!["K", "L"])
+        );
+        assert_eq!(cast_page("Camille", 1), (0, 1, vec!["Camille"]));
+    }
     #[test]
     fn extended_results_preserve_provider_and_accept_only_direct_clips() {
         let mut info = MovieInfo {

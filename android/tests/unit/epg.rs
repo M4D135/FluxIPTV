@@ -73,6 +73,7 @@ https://media.invalid/live.ts"#;
     let data = read(
         &source,
         channel,
+        &[],
         Xml {
             manual: false,
             url: catalog.guide_url.as_deref(),
@@ -174,6 +175,7 @@ fn xtream_full_to_short_guide_and_timezone_correct_replay() {
     let data = read(
         &src,
         tv,
+        &[],
         Xml {
             manual: false,
             url: None,
@@ -202,6 +204,7 @@ fn xtream_full_to_short_guide_and_timezone_correct_replay() {
     let limited = read(
         &src,
         tv,
+        &[],
         Xml {
             manual: false,
             url: Some("https://media.invalid/tv.xml"),
@@ -254,6 +257,7 @@ fn xtream_full_to_short_guide_and_timezone_correct_replay() {
     let data = read(
         &src,
         tv,
+        &[],
         Xml {
             manual: false,
             url: Some("https://media.invalid/tv.xml"),
@@ -287,6 +291,7 @@ fn explicit_xmltv_precedes_xtream_and_overlaps_do_not_label_the_past_as_next() {
     let data = read(
         &source,
         &tv,
+        &[],
         Xml {
             manual: true,
             url: Some("https://media.invalid/override.xml"),
@@ -408,6 +413,16 @@ fn historical_multi_channel_guide_navigation_clips_rows_and_selects_replay() {
         }),
         "EPG-Multichaines",
     );
+    let tiles = check_native(&grid, &b, &g, now, "Natif-Grille");
+    let active = tiles.iter().find(|t| t.focused).unwrap();
+    assert!(active.label.contains("Le grand voyage"));
+    assert!(!tiles
+        .iter()
+        .any(|t| t.label == "hors grille" || t.label == "Océan"));
+    let point = |r: [f32; 4]| ((r[0] + r[2]) / 2., (r[1] + r[3]) / 2.);
+    let (x, y) = point(active.rect);
+    assert_eq!(grid.touch(&b, &g, now, x, y, (1600., false)), Some(23));
+    assert_eq!(grid.focus, Focus::Row(1));
     assert_eq!(html.matches("class='guide-row'").count(), 9);
     assert!(
         html.contains("Le grand voyage")
@@ -503,7 +518,7 @@ fn partial_manual_xmltv_in_english_keeps_other_channels_and_non_replay_timezone(
     assert_eq!(channel.schedule_zone(), "Europe/Paris");
     let raw = br#"<tv><programme channel="City" start="20261227190000 +0000" stop="20261227211500 +0100"><title lang="fr">La ville</title><title lang="en">City lights</title><desc lang="en">News &amp; culture &lt;live&gt;</desc></programme></tv>"#;
     let (mut docs, mut calls) = (0, 0);
-    let response=read(&src,channel,Xml{english:true,manual:true,url:Some("https://guide.invalid/guide")},now,
+    let response=read(&src,channel,&[],Xml{english:true,manual:true,url:Some("https://guide.invalid/guide")},now,
         |url| {
             assert!(url.contains("stream_id=1"));
             calls+=1;
@@ -689,4 +704,176 @@ fn live_sheet_confirmation_rechecks_source_access_replay_window_and_dynamic_url(
         .url
         .is_empty());
     assert_eq!(browser.selected, 0);
+}
+
+fn check_native(
+    grid: &grid::Grid,
+    b: &Browser,
+    g: &Cache,
+    now: i64,
+    name: &str,
+) -> Vec<native::Tile> {
+    let mut member = Member::new("Maison", false);
+    member.settings.language = 2;
+    let ui = native::GuideView {
+        grid,
+        browser: b,
+        cache: g,
+        member: &member,
+        now,
+        note: "",
+        label: |stamp, _| {
+            let date = chrono::DateTime::from_timestamp(stamp + 3600, 0).unwrap();
+            let day = [
+                "Dimanche", "Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi",
+            ][chrono::Datelike::weekday(&date).num_days_from_sunday() as usize];
+            (format!("{day} {}", date.format("%d/%m")), paris(stamp).1)
+        },
+    };
+    for width in [960, 1280, 1600, 1920, 3840] {
+        let height = width * 9 / 16;
+        let tiles = ui.layout(width as f32);
+        assert!(tiles.len() <= 224);
+        assert!(tiles.iter().filter(|t| t.focused).count() <= 1);
+        for tile in &tiles {
+            let [x, y, w, h] = tile.pixels(width, height);
+            assert!(x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= width && y + h <= height);
+            let [l, t, r, b] = tile.rect;
+            assert!(l >= 0. && t >= 0. && l < r && t < b && r <= 1. && b <= 1.);
+            assert!(!tile.label.contains("://") && !tile.label.contains("request="));
+        }
+    }
+    let tiles = ui.layout(1600.);
+    if let Some(dir) = std::env::var_os("DOCK_ANDROID_SCREENS") {
+        let model=tiles.iter().map(|t|serde_json::json!({
+            "rect":t.pixels(1600,900),"label":t.label,"color":t.foreground,"focus":t.focused,
+            "background":t.bg,"center":t.center,"lines":t.lines,"size":t.size
+        })).collect::<Vec<_>>();
+        let path = std::path::Path::new(&dir).join(format!("{name}.json"));
+        std::fs::write(path, serde_json::to_vec(&model).unwrap()).unwrap();
+    }
+    tiles
+}
+
+#[test]
+fn webview_loss_keeps_live_guide_programme_cursor_and_expiry_checks() {
+    let (source, browser, cache, now) = live_archive_fixture();
+    let mut grid = grid::Grid::new(
+        &browser,
+        now,
+        std::array::from_fn(|i| ts("2026-12-27T00:00:00+01:00") + 86400 * i as i64),
+    )
+    .unwrap();
+    let playing = browser.current().unwrap();
+    grid.slot = 1;
+    grid.details(&browser, &cache, playing, now, false);
+    let empty = check_native(&grid, &browser, &Cache::default(), now, "Natif-Chargement");
+    assert!(empty.iter().any(|t| t.label == "Chargement…"));
+    grid.archive
+        .as_mut()
+        .unwrap()
+        .refresh(&source, &cache, now, false)
+        .unwrap();
+    let direct = check_native(&grid, &browser, &cache, now, "Natif-Direct");
+    assert!(direct
+        .iter()
+        .any(|t| t.focused && t.label.contains("Émission")));
+    assert_eq!(
+        grid.touch(&browser, &cache, now, 0.5, 0.19, (1600., false)),
+        Some(23)
+    );
+    let replay = check_native(&grid, &browser, &cache, now, "Natif-Replay");
+    assert!(replay
+        .iter()
+        .any(|t| t.focused && t.label.contains("Journal")));
+    assert!(replay.iter().any(|t| t.label.contains("Voir le replay")));
+    assert_eq!(
+        grid.touch(&browser, &cache, now, 0.2, 0.81, (1600., false)),
+        Some(23)
+    );
+    let channel = grid.item(&browser, grid.slot).unwrap();
+    let detail = grid.archive.as_mut().unwrap();
+    let profile = Member::new("Maison", false);
+    assert!(detail
+        .confirm(&source, channel, playing, &profile, "demo", now + 15)
+        .unwrap()
+        .url
+        .ends_with(&format!("request={}", now + 15)));
+    assert!(detail
+        .confirm(&source, channel, playing, &profile, "demo", now + 86400)
+        .is_err());
+    assert_eq!(browser.selected, 0);
+}
+
+#[test]
+fn empty_xtream_grid_only_borrows_a_permitted_schedule_never_the_stream() {
+    let source =
+        Source::parse("https://media.invalid/get.php?username=test&password=test").unwrap();
+    let catalog=dock_core::load_with(&source,|url|{
+        let body=if !url.contains("&action="){
+            r#"{"user_info":{"auth":1},"server_info":{"timezone":"Europe/Paris"}}"#
+        }else if url.contains("action=get_live_categories"){
+            r#"[{"category_id":"1","category_name":"FR | France"}]"#
+        }else if url.contains("action=get_live_streams"){
+            r#"[{"stream_id":42,"category_id":"1","name":"TF1 UHD","tv_archive":1,"tv_archive_duration":2},{"stream_id":43,"category_id":"1","name":"TF1 HD"},{"stream_id":44,"category_id":"1","name":"TF1 SD"},{"stream_id":45,"category_id":"1","name":"TF1 +1"}]"#
+        }else{"[]"};
+        Ok((url.into(),body.as_bytes().into()))
+    }).unwrap();
+    let ch = &catalog.items[0];
+    let mut member = Member::new("Jeunesse", true);
+    let permitted = |member: &Member| alternatives(&source, ch, &catalog.items, member, "demo");
+    assert!(permitted(&member).is_empty());
+    member.allowed.insert(ch.id.clone());
+    member.allowed.insert(catalog.items[2].id.clone());
+    member.allowed.insert(catalog.items[3].id.clone());
+    let choices = permitted(&member);
+    assert_eq!(choices.len(), 1);
+    assert_eq!(choices[0].id, catalog.items[2].id);
+    assert!(alternatives(
+        &Source::Playlist("".into()),
+        ch,
+        &catalog.items,
+        &member,
+        "demo"
+    )
+    .is_empty());
+    let now = ts("2026-12-27T21:15:00+01:00");
+    let mut requests = vec![];
+    let download=read(&source,ch,&choices,Xml{manual:false,english:false,url:None},now,
+        |url|{
+            if url.contains("stream_id=42"){
+                requests.push(42);
+                return Ok((url.into(),br#"{"epg_listings":[]}"#.to_vec()));
+            }
+            assert!(url.contains("stream_id=44"));
+            requests.push(44);
+            Ok((url.into(),br#"{"epg_listings":[{"title":"Journal du soir","start":"2026-12-27 20:00:00","end":"2026-12-27 21:00:00"},{"title":"Concert","start":"2026-12-27 21:00:00","end":"2026-12-27 22:00:00"}]}"#.to_vec()))
+        },|_|panic!()).unwrap();
+    assert_eq!(requests, [42, 42, 44]);
+    assert_eq!(download.id, ch.id);
+    let mut cache = Cache::default();
+    cache.remember(download, now);
+    assert!(cache.rows(&choices[0], now, false).is_none());
+    let guide = programmes(cache.rows(ch, now, true).unwrap(), &source, ch, now);
+    assert_eq!(guide.current().unwrap().url, ch.url);
+    assert!(guide.catalog.items[0].url.ends_with("/42.ts"));
+    let mut calls = 0;
+    let limited = read(
+        &source,
+        ch,
+        &choices,
+        Xml {
+            manual: false,
+            english: false,
+            url: None,
+        },
+        now,
+        |_| {
+            calls += 1;
+            Err("HTTP 429".into())
+        },
+        |_| panic!(),
+    );
+    assert!(limited.is_err_and(|e| throttled(&e)));
+    assert_eq!(calls, 1);
 }

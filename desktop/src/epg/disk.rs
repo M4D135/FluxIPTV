@@ -27,7 +27,12 @@ fn restore(
         let Some(mut item) = saved.remove(&it.id) else {
             continue;
         };
-        if item.title != it.title || item.guide_id != it.guide_id || item.zone != it.schedule_zone()
+        // The permitted simulcasts are profile-specific and may change
+        // between sessions. A source-wide snapshot cannot validate them.
+        if dock_core::national_station(it).is_some()
+            || item.title != it.title
+            || item.guide_id != it.guide_id
+            || item.zone != it.schedule_zone()
         {
             continue;
         }
@@ -43,7 +48,10 @@ fn restore(
 fn snapshot(catalog: &Catalog, rows: &HashMap<String, Schedule>) -> Snapshot {
     let mut list = Vec::new();
     for it in catalog.items.iter().filter(|it| it.kind == Kind::Live) {
-        if let Some(row) = rows.get(&it.id).filter(|s| !s.failed) {
+        if let Some(row) = rows
+            .get(&it.id)
+            .filter(|s| !s.failed && dock_core::national_station(it).is_none())
+        {
             list.push((it, row));
         }
     }

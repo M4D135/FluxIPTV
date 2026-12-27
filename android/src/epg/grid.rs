@@ -174,6 +174,34 @@ impl Grid {
         }
     }
 
+    pub fn inset(width: f32) -> f32 {
+        let width = width.max(320.);
+        ((0.03 * width).max((width - 1650.) / 2.) + (width * 0.017).clamp(12., 32.) + 1.) / width
+    }
+    /// Touch targets and the fallback renderer use the same day positions.
+    pub fn day_edges(&self, viewport: (f32, bool)) -> [f32; 7] {
+        let (width, english) = viewport;
+        let width = width.max(320.);
+        let inset = Self::inset(width);
+        let mut end = inset;
+        let edges: [f32; 7] = std::array::from_fn(|day| {
+            let weekday =
+                ((self.days[day] + 12 * HOUR).div_euclid(86400) + 4).rem_euclid(7) as usize;
+            let label = match (day, english) {
+                (0, false) => 5.0,
+                (0, true) => 2.9,
+                (1, false) => 3.0,
+                (1, true) => 4.4,
+                (_, false) => [4.55, 2.4, 2.5, 4., 2.3, 4., 3.3][weekday],
+                (_, true) => [3.4, 3.55, 3.85, 5.25, 4.2, 2.8, 4.1][weekday],
+            };
+            end += (label + 2.35) * 0.0112 + 5. / width;
+            end
+        });
+        let scale = ((1. - 2. * inset) / (end - inset)).min(1.);
+        edges.map(|x| inset + (x - inset) * scale)
+    }
+
     /// The local WebView has no scripts or input. Mirror the dialog's
     /// min(94vw,1650px) width, padding and 18% channel column in CSS pixels.
     pub fn touch(
@@ -188,14 +216,11 @@ impl Grid {
         if let Some(detail) = &mut self.archive {
             return detail.touch(x, y);
         }
-        let (width, english) = viewport;
-        let inset = (0.03 * width).max((width - 1650.) / 2.) + (width * 0.017).clamp(12., 32.) + 1.;
-        let left = inset / width;
+        let left = Self::inset(viewport.0);
         let right = 1. - left;
         if !(left..=right).contains(&x) || !(0.05..=0.95).contains(&y) {
             return None;
         }
-        let em = 0.0112;
         if y < 0.121 {
             let n = if x < left + 0.038 {
                 0
@@ -215,27 +240,12 @@ impl Grid {
             return Some(23);
         }
         if (0.132..0.185).contains(&y) {
-            // Advance widths in em for the localized day labels. Include
-            // the gap between adjacent buttons in their touch targets.
-            let mut end = left;
-            for day in 0..7 {
-                let weekday =
-                    ((self.days[day] + 12 * HOUR).div_euclid(86400) + 4).rem_euclid(7) as usize;
-                let label = match (day, english) {
-                    (0, false) => 5.0,
-                    (0, true) => 2.9,
-                    (1, false) => 3.0,
-                    (1, true) => 4.4,
-                    (_, false) => [4.55, 2.4, 2.5, 4., 2.3, 4., 3.3][weekday],
-                    (_, true) => [3.4, 3.55, 3.85, 5.25, 4.2, 2.8, 4.1][weekday],
-                };
-                end += (label + 2.35) * em + 5. / width;
-                if x < end {
-                    self.focus = Focus::Day(day);
-                    return Some(23);
-                }
-            }
-            return None;
+            let day = self
+                .day_edges(viewport)
+                .into_iter()
+                .position(|end| x < end)?;
+            self.focus = Focus::Day(day);
+            return Some(23);
         }
         let x = 0.048 + (x - left) * 0.904 / (right - left);
         if y > 0.88 {

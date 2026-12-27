@@ -26,6 +26,7 @@ mod retro;
 mod series;
 mod session;
 mod settings;
+mod skins;
 mod storage;
 mod studio;
 mod trailer;
@@ -324,14 +325,29 @@ impl Dock {
         }
         if !cfg!(test) && transient {
             if std::env::args().nth(1).as_deref() == Some("--preview") {
-                if let Some(mode @ ("studio" | "fonds")) = std::env::args().nth(4).as_deref() {
-                    d.studio.demo(&d.desk.home, mode == "studio");
+                if let Some(mode @ ("studio" | "studio-en" | "fonds" | "fonds-en")) =
+                    std::env::args().nth(4).as_deref()
+                {
+                    d.desk.home.english = mode.ends_with("-en");
+                    d.studio.demo(&d.desk.home, mode.starts_with("studio"));
                 }
                 if std::env::args().nth(4).as_deref() == Some("remote") {
                     d.desk.home.remote = true;
                 }
                 d.desk.preview_path = std::env::args_os().nth(2).map(PathBuf::from);
                 d.desk.person.still = !d.studio.open;
+                if let Some((theme, edge)) = std::env::args()
+                    .nth(4)
+                    .and_then(|mode| {
+                        let (t, e) = mode.strip_prefix("theme-")?.split_once('-')?;
+                        Some((t.parse::<usize>().ok()?, e.parse::<usize>().ok()?))
+                    })
+                    .filter(|(t, e)| *t < desk::THEMES.len() && *e < 4)
+                {
+                    d.desk.home.theme = theme;
+                    d.desk.home.edge = edge;
+                    d.desk.home.hide_bar = false;
+                }
                 d.desk.settings = match std::env::args().nth(4).as_deref() {
                     Some("live-settings") => 9,
                     Some("versions") => 11,
@@ -409,7 +425,7 @@ impl Dock {
             self.notice = e.into();
             return;
         }
-        self.epg.selected = None;
+        self.epg.permissions_changed(&self.catalog);
         self.desk.guide_url.clear();
         self.release = Default::default();
         self.lib = self.profiles.library().clone();
@@ -2432,6 +2448,13 @@ impl eframe::App for Dock {
     }
 }
 fn main() -> eframe::Result {
+    if std::env::args().nth(1).as_deref() == Some("--verify-public-metadata") {
+        if let Err(message) = trailer::verify_public_metadata() {
+            eprintln!("{message}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
     if std::env::args().nth(1).as_deref() == Some("--verify-tracks") {
         if let Err(message) = multitrack::fixture().and_then(|u| multitrack::verify(&u)) {
             eprintln!("{message}");

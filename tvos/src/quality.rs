@@ -249,7 +249,7 @@ impl PictureWatch {
 }
 
 /// Prefer avcodec's stream-specific negotiation on the HD for on-demand
-/// titles. The 4K and live TV keep VLCKit's native decoder priority.
+/// titles. Fresh 4K starts and live TV keep VLCKit's native decoder priority.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Decoder {
     Native,
@@ -265,6 +265,12 @@ impl Decoder {
         } else {
             Self::Native
         }
+    }
+    /// A resumed VOD starts away from a keyframe. Let avcodec negotiate
+    /// hardware per stream before rendering, as on the HD. Live and fresh
+    /// 4K openings keep their normal native path.
+    pub fn opening(hardware: bool, hd: bool, live: bool, resume: f64) -> Self {
+        Self::select(hardware, hd || resume.is_finite() && resume > 0., live)
     }
     pub fn options(self) -> &'static [&'static str] {
         match self {

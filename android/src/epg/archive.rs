@@ -84,6 +84,9 @@ impl Archive {
             return Some(4);
         }
         let list = self.list.as_mut()?;
+        if (0.06..0.35).contains(&x) && (0.78..0.872).contains(&y) {
+            return Some(23);
+        }
         if !(0.37..0.94).contains(&x) || !(0.156..0.875).contains(&y) {
             return None;
         }

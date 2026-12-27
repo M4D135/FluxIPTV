@@ -567,6 +567,25 @@ pub(super) fn description(themes: bool, n: usize) -> &'static str {
         }
     }
 }
+// A few catalogue translations have a different meaning in the Studio.
+fn text(en: bool, value: &str) -> &str {
+    if !en {
+        return value;
+    }
+    match value {
+        "Rétro" => "Retro",
+        "Bureau vert" => "Green desktop",
+        "Biseaux" => "Bevels",
+        "Les images que vous choisissez." => "Pictures you choose.",
+        "Les illustrations de chaque écran défilent automatiquement." => {
+            "Each screen cycles through its artwork automatically."
+        }
+        "Le fond uni garde la couleur de l’écran." => {
+            "A solid backdrop keeps the screen colour."
+        }
+        _ => desk::translated(true, value),
+    }
+}
 pub(super) fn dock_sample(
     art: &mut art::Art,
     p: &egui::Painter,
@@ -574,11 +593,12 @@ pub(super) fn dock_sample(
     n: usize,
     count: usize,
     selected: usize,
+    home: &Home,
 ) {
     let h = r.height();
-    let pixel = (10..=14).contains(&n);
+    let skinned = (5..=14).contains(&n);
     art.dock_plate(p, r, h * 28. / 90., n);
-    let dark = matches!(n, 10 | 11);
+
     // FluxDockMetrics.regular has a nine point inset and four point gaps.
     let advance = r.width() / (78. * count as f32 + 14.);
     for j in 0..count {
@@ -588,8 +608,16 @@ pub(super) fn dock_sample(
         );
         let tile = Rect::from_center_size(center, Vec2::splat(h * 50. / 90.));
         let dest = j + 1;
-        if pixel {
-            retro::paint(p, tile, n, dest, dest == selected)
+        if skinned {
+            skins::icon(
+                art,
+                p,
+                tile,
+                n,
+                dest,
+                dest == selected,
+                (dest == selected).then(|| chrome::selection(home.selection)),
+            )
         } else if n >= 15 {
             let key = format!("{}-{}", desk::PACKS[n - 15], desk::ICON[dest]);
             if let Some(t) = art.get(p.ctx(), &key) {
@@ -599,7 +627,7 @@ pub(super) fn dock_sample(
             chrome::tile(
                 p,
                 tile,
-                if pixel { 1 } else { (h * 0.15) as u8 },
+                (h * 0.15) as u8,
                 chrome::color(dest),
                 dest == selected,
                 n,
@@ -617,18 +645,13 @@ pub(super) fn dock_sample(
             }
         }
         let label = if j == 0 { "TV" } else { NAMES[dest] };
-        p.text(
+        skins::label(
+            p,
             pos2(center.x, r.bottom() - h * 0.17),
-            Align2::CENTER_CENTER,
-            label,
-            chrome::bold(h * 11. / 90.),
-            if dark {
-                Color::BLACK
-            } else if n == 14 {
-                MINT
-            } else {
-                Color::WHITE
-            },
+            text(home.english, label),
+            n,
+            dest == selected,
+            h * 11. / 90.,
         );
     }
 }
@@ -677,6 +700,7 @@ impl Dock {
         self.desk.art.poll(ctx);
         let studio = &mut self.studio;
         let home = &mut self.desk.home;
+        let en = home.english;
         let art = &mut self.desk.art;
         let region = ctx.screen_rect();
         let k = (region.width() / 1440.).min(region.height() / 900.);
@@ -830,6 +854,7 @@ impl Dock {
                         if target == 2 { 0 } else { theme },
                         6,
                         selected,
+                        home,
                     );
                     if (10..=14).contains(&window) {
                         p.rect_filled(panel, 0, Color::from_gray(32));
@@ -846,14 +871,14 @@ impl Dock {
                     p.text(
                         panel.min + vec2(12., 18.) * s,
                         Align2::LEFT_CENTER,
-                        "Fenêtres",
+                        text(en, "Fenêtres"),
                         chrome::bold(12. * s),
                         Color::WHITE,
                     );
                     p.text(
                         panel.min + vec2(12., 36.) * s,
                         Align2::LEFT_CENTER,
-                        "Colonne, panneaux, fiches, réglages",
+                        text(en, "Colonne, panneaux, fiches, réglages"),
                         FontId::proportional(10. * s),
                         Color::LIGHT_GRAY,
                     );
@@ -882,7 +907,7 @@ impl Dock {
                     p.text(
                         point(x, y),
                         Align2::LEFT_CENTER,
-                        t,
+                        text(en, t),
                         chrome::bold(size * k),
                         c,
                     )
@@ -934,13 +959,23 @@ impl Dock {
                         StrokeKind::Inside,
                     );
                     let ink = if done { Color::BLACK } else { Color::WHITE };
-                    let g = p.layout_no_wrap(t.into(), chrome::bold(16.5 * k), ink);
+                    let g = p.layout_no_wrap(text(en, t).into(), chrome::bold(16.5 * k), ink);
                     let symbol = if icon != usize::MAX {
                         art.symbol(ctx, icon)
                     } else {
                         None
                     };
                     let shift = if symbol.is_some() { 13. * k } else { 0. };
+                    let room = (r.width() - 2. * shift - 14. * k).max(1.);
+                    let g = if g.size().x > room {
+                        p.layout_no_wrap(
+                            text(en, t).into(),
+                            chrome::bold(16.5 * k * room / g.size().x),
+                            ink,
+                        )
+                    } else {
+                        g
+                    };
                     let anchor = r.center() + vec2(shift, 0.) - g.size() * 0.5;
                     if let Some((id, size)) = symbol {
                         let tile = Rect::from_center_size(
@@ -1076,12 +1111,12 @@ impl Dock {
                 p.text(
                     point(70., 246.),
                     Align2::LEFT_CENTER,
-                    detail,
+                    text(en, detail),
                     FontId::proportional(20. * k),
                     Color::WHITE.gamma_multiply(0.84),
                 );
                 let family_label = match line {
-                    Line::Themes(_) => format!("Docks · {}", family(theme)),
+                    Line::Themes(_) => format!("Docks · {}", text(en, family(theme))),
                     Line::Art | Line::Order => "Fonds dessinés".to_owned(),
                     _ => String::new(),
                 };
@@ -1100,26 +1135,27 @@ impl Dock {
                     p.text(
                         tag.center(),
                         Align2::CENTER_CENTER,
-                        "Inclus",
+                        text(en, "Inclus"),
                         chrome::bold(15. * k),
                         Color::WHITE,
                     );
                     left += 74.;
                 }
+                let scoped = |s: &str| text(en, s).replace("%@", text(en, scope_label));
                 let action = match line {
-                    Line::Themes(_) if theme == kept => format!("Gardé pour {scope_label}"),
-                    Line::Themes(_) => format!("OK le garde pour {scope_label}"),
+                    Line::Themes(_) if theme == kept => scoped("Gardé pour %@"),
+                    Line::Themes(_) => scoped("OK le garde pour %@"),
                     Line::Mode if col == 2 && plan.images.is_empty() => {
                         "Choisissez d’abord des images".into()
                     }
                     Line::Art if base >= 2 && plan.images.contains(&scene) => {
                         "OK la retire du diaporama".into()
                     }
-                    Line::Art if base >= 2 => format!("OK l’ajoute au diaporama de {scope_label}"),
-                    Line::Art => format!("OK la garde pour {scope_label}"),
+                    Line::Art if base >= 2 => scoped("OK l’ajoute au diaporama de %@"),
+                    Line::Art => scoped("OK la garde pour %@"),
                     Line::Order if studio.moving => "← → la déplacent, OK la pose".into(),
                     Line::Order => "OK puis ← → pour la déplacer".into(),
-                    Line::Mode | Line::Playback => format!("OK le choisit pour {scope_label}"),
+                    Line::Mode | Line::Playback => scoped("OK le choisit pour %@"),
                     _ => String::new(),
                 };
                 label(left, 279., &action, 16., accent);
@@ -1131,7 +1167,7 @@ impl Dock {
                     let y = 445. + 214. * (row - start) as f32;
                     let title = match kind {
                         Line::Themes(f) => FAMILIES[f].0.into(),
-                        Line::Mode => format!("Fond de {scope_label}"),
+                        Line::Mode => scoped("Fond de %@"),
                         Line::Art => "Fonds dessinés".into(),
                         Line::Order => "Ordre du diaporama".into(),
                         Line::Playback => "Diaporama".into(),
@@ -1269,6 +1305,7 @@ impl Dock {
                                 idx,
                                 4,
                                 selected,
+                                home,
                             );
                         }
                         // SwiftUI StudioGloss ends its highlight at 55% of the card.
@@ -1332,8 +1369,9 @@ impl Dock {
                                 1 => "La couleur seule".into(),
                                 _ if plan.images.is_empty() => "Aucune pour l’instant".into(),
                                 _ => format!(
-                                    "{} image{}",
+                                    "{} {}{}",
                                     plan.images.len(),
+                                    if en { "picture" } else { "image" },
                                     if plan.images.len() > 1 { "s" } else { "" }
                                 ),
                             },
@@ -1341,7 +1379,7 @@ impl Dock {
                             _ => description(themes, idx).into(),
                         };
                         let g = p.layout(
-                            sub,
+                            text(en, &sub).into(),
                             FontId::proportional(15. * k),
                             Color::WHITE.gamma_multiply(0.66),
                             243. * k,
@@ -1370,7 +1408,13 @@ impl Dock {
                     if key == "← →" && !studio.moving {
                         continue;
                     }
-                    x = draw_hint(&p, pos2(x, point(0., 853.).y), k, key, t);
+                    x = draw_hint(
+                        &p,
+                        pos2(x, point(0., 853.).y),
+                        k,
+                        text(en, key),
+                        text(en, t),
+                    );
                 }
             });
         if let Some((row, c)) = hovered {
@@ -1391,6 +1435,20 @@ impl Dock {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn english_studio_uses_localised_scope_action_and_skin_text() {
+        assert_eq!(text(true, "Rétro"), "Retro");
+        assert_eq!(text(true, "Tous les écrans"), "All screens");
+        assert_eq!(
+            text(true, "OK le garde pour %@").replace("%@", text(true, "tous les écrans")),
+            "OK keeps it for all screens"
+        );
+        for (i, &subtitle) in SUBTITLES.iter().enumerate() {
+            assert_ne!(text(true, subtitle), subtitle, "theme {i}");
+            assert_eq!(text(false, subtitle), subtitle);
+        }
+    }
+
     #[test]
     fn hovering_tabs_waits_for_confirmation_but_arrows_switch_immediately() {
         let mut h = Home::default();
