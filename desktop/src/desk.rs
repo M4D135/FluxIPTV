@@ -4,6 +4,37 @@ use egui::{Align2, Rect, Sense};
 use personal::{Home, Person, Shelf};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::LazyLock;
+// Scale the hit boxes along with the icons. When the strip fills the
+// window, reduce the expansion uniformly so neighbouring icons stay clear.
+pub(crate) fn classic_slots(
+    width: f32,
+    icon: f32,
+    count: usize,
+    room: f32,
+    zoom: usize,
+    lens: Option<f32>,
+) -> Vec<(f32, f32)> {
+    let boost = [0.0, 0.36, 0.558, 0.756, 0.9][zoom.min(4)];
+    let weights: Vec<_> = (0..count)
+        .map(|i| {
+            lens.map_or(0., |v| {
+                let distance = (i as f32 - v).abs().min(2.2);
+                0.5 + 0.5 * (distance * std::f32::consts::PI / 2.2).cos()
+            })
+        })
+        .collect();
+    let delta = 1.42 * icon * boost;
+    let desired = delta * weights.iter().sum::<f32>();
+    let ratio = if desired > 0. {
+        ((room - width * count as f32) / desired).clamp(0., 1.)
+    } else {
+        0.
+    };
+    weights
+        .into_iter()
+        .map(|w| (width + delta * w * ratio, 1. + boost * w * ratio))
+        .collect()
+}
 pub const NAMES: [&str; 10] = [
     "Accueil",
     "Télévision",
@@ -871,15 +902,48 @@ impl Dock {
             ui.with_layout(layout, |ui| {
                 ui.spacing_mut().item_spacing = Vec2::ZERO;
                 if !liquid {
-                    let length = width * (count + extra) as f32;
-                    let start = ((avail - length) * 0.5).max(0.);
-                    ui.add_space(start);
+                    let start = ((avail - width * (count + extra) as f32) * 0.5).max(0.);
+                    let origin = ui.cursor().min;
+                    let moved = ui.input(|i| i.pointer.hover_pos()) != self.desk.last_pointer;
+                    self.desk.last_pointer = ui.input(|i| i.pointer.hover_pos());
+                    let pointer = self.desk.last_pointer.and_then(|pt| {
+                        let d = pt - origin;
+                        let (along, across) = if vertical { (d.y, d.x) } else { (d.x, d.y) };
+                        (across >= 0.
+                            && across <= size
+                            && along >= start - 0.5 * width
+                            && along
+                                <= start
+                                    + width * count as f32
+                                    + if extra == 0 { 0.5 * width } else { 0. })
+                        .then(|| {
+                            ((along - start) / width - 0.5)
+                                .clamp(0., count.saturating_sub(1) as f32)
+                        })
+                    });
+                    let lens = self.desk.lens_preview.or(pointer).or_else(|| {
+                        (self.desk.bar && self.desk.keys).then_some(self.desk.focus as f32)
+                    });
+                    let len = (if hero { 96. * k } else { 50. * k }).min(width * 0.94);
+                    let sizes = classic_slots(
+                        width,
+                        len,
+                        count,
+                        avail - 24. - extra as f32 * width,
+                        self.desk.home.zoom,
+                        lens,
+                    );
+                    let length = sizes.iter().map(|s| s.0).sum::<f32>() + width * extra as f32;
+                    ui.add_space(((avail - length) * 0.5).max(0.));
                     let top = ui.cursor().min;
-                    let region = if vertical {
-                        Rect::from_min_size(top, egui::vec2(size, length))
-                    } else {
-                        Rect::from_min_size(top, egui::vec2(length, size))
-                    };
+                    let region = Rect::from_min_size(
+                        top,
+                        if vertical {
+                            Vec2::new(size, length)
+                        } else {
+                            Vec2::new(length, size)
+                        },
+                    );
                     if theme != 0 {
                         chrome::glass(
                             ui.painter(),
@@ -888,26 +952,14 @@ impl Dock {
                             theme,
                         )
                     }
-                    let moved = ui.input(|i| i.pointer.hover_pos()) != self.desk.last_pointer;
-                    self.desk.last_pointer = ui.input(|i| i.pointer.hover_pos());
-                    let pointer = self
-                        .desk
-                        .last_pointer
-                        .filter(|p| region.contains(*p))
-                        .map(|p| {
-                            let offset = if vertical { p.y - top.y } else { p.x - top.x };
-                            (offset / width - 0.5).clamp(0., count.saturating_sub(1) as f32)
-                        });
-                    let lens = self.desk.lens_preview.or(pointer).or_else(|| {
-                        (self.desk.bar && self.desk.keys).then_some(self.desk.focus as f32)
-                    });
                     let mut slots = vec![];
                     for (i, dest) in self.desk.home.order.iter().copied().enumerate() {
+                        let (span, scale) = sizes[i];
                         let (r, resp) = ui.allocate_exact_size(
                             if vertical {
-                                Vec2::new(size, width)
+                                Vec2::new(size, span)
                             } else {
-                                Vec2::new(width, size)
+                                Vec2::new(span, size)
                             },
                             Sense::click_and_drag(),
                         );
@@ -938,16 +990,8 @@ impl Dock {
                             .get(&dest)
                             .map(|[r, g, b]| Color::from_rgb(*r, *g, *b))
                             .unwrap_or_else(|| chrome::color(dest));
-                        let boost = [0.0, 0.36, 0.558, 0.756, 0.9][self.desk.home.zoom.min(4)];
-                        let scale = 1.
-                            + boost
-                                * lens.map_or(0., |v| {
-                                    let distance = (i as f32 - v).abs().min(2.2);
-                                    0.5 + 0.5 * (distance * std::f32::consts::PI / 2.2).cos()
-                                });
-                        let len = if hero { 96. * k } else { 50. * k };
                         let offset = if hero {
-                            (23. + (scale - 1.) * 47.) * k
+                            (23. + (scale - 1.) * 96.) * k
                         } else {
                             (9. + (scale - 1.) * 25.) * k
                         };
@@ -955,7 +999,9 @@ impl Dock {
                             r.center() - egui::vec2(0., offset),
                             Vec2::splat(len * scale),
                         );
-                        let painter = ui.painter().with_clip_rect(ctx.screen_rect());
+                        // with_clip_rect would intersect with the panel and cut off the loupe.
+                        let mut painter = ui.painter().clone();
+                        painter.set_clip_rect(ctx.screen_rect());
                         let round = if matches!(theme, 10..=14) {
                             3
                         } else {

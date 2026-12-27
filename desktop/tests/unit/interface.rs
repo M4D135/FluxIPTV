@@ -444,3 +444,24 @@ fn folder_picture_and_nested_members_round_trip_without_access_details() {
     assert_eq!(folders[1].parent, folders[0].title);
     assert_eq!(folders[1].items, [d.catalog.items[0].id.clone()]);
 }
+#[test]
+fn dock_magnification_stays_centered_and_never_overlaps() {
+    for room in [600., 620., 900., 1440.] {
+        for i in 0..=50 {
+            let at = i as f32 / 10.;
+            let slots = desk::classic_slots(100., 85., 6, room, 4, Some(at));
+            let reverse = desk::classic_slots(100., 85., 6, room, 4, Some(5. - at));
+            assert!(slots.iter().map(|s| s.0).sum::<f32>() <= room + 0.01);
+            for ((width, scale), other) in slots.iter().zip(reverse.iter().rev()) {
+                assert!(*width >= 85. * scale);
+                assert!((width - other.0).abs() < 0.01);
+            }
+        }
+    }
+    assert_eq!(
+        desk::classic_slots(148., 96., 6, 1440., 2, None),
+        vec![(148., 1.); 6]
+    );
+    let sizes = desk::classic_slots(148., 96., 6, 1440., 2, Some(2.));
+    assert!(sizes[2].1 > 1.55 && sizes[2].1 > sizes[1].1 && sizes[1].1 > sizes[0].1);
+}
