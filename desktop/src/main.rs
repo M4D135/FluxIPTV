@@ -1830,6 +1830,7 @@ impl Dock {
             s.sync()
         }
         let visible = options
+            || self.desk.preview_play
             || idle < 3
             || s.error
             || s.paused
@@ -2084,8 +2085,22 @@ impl eframe::App for Dock {
         self.poll(ctx);
         if let Some(path) = &self.desk.preview_path {
             if !self.catalog.items.is_empty() && !self.desk.preview_sent {
-                let start = self.desk.stay.get_or_insert_with(Instant::now);
-                if start.elapsed().as_millis() > 2000 {
+                // Loading time varies independently of mouse activity. Only
+                // capture playback once the app has presented a decoded frame.
+                let elapsed = self
+                    .desk
+                    .preview_started
+                    .get_or_insert_with(Instant::now)
+                    .elapsed();
+                let ready = !self.desk.preview_play
+                    || self.session.as_ref().is_some_and(|s| {
+                        s.texture.is_some() && !s.error && (s.live() || s.duration > 0)
+                    });
+                if !ready && elapsed > Duration::from_secs(20) {
+                    eprintln!("Capture annulée, le lecteur n’a pas présenté d’image exploitable.");
+                    std::process::exit(1);
+                }
+                if ready && elapsed >= Duration::from_secs(2) {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default()));
                     self.desk.preview_sent = true
                 }
@@ -2094,13 +2109,18 @@ impl eframe::App for Dock {
             for e in ctx.input(|i| i.events.clone()) {
                 if let egui::Event::Screenshot { image, .. } = e {
                     let pixels: Vec<_> = image.pixels.iter().flat_map(|p| p.to_array()).collect();
-                    let _ = image::save_buffer(
+                    if image::save_buffer(
                         path,
                         &pixels,
                         image.width() as u32,
                         image.height() as u32,
                         image::ColorType::Rgba8,
-                    );
+                    )
+                    .is_err()
+                    {
+                        eprintln!("Échec de l’écriture de la capture.");
+                        std::process::exit(1);
+                    }
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
             }

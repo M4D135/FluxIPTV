@@ -213,6 +213,7 @@ pub struct Desk {
     pub zap_cursor: usize,
     pub preview_path: Option<PathBuf>,
     pub preview_sent: bool,
+    pub preview_started: Option<Instant>,
     pub preview_space: usize,
     pub preview_detail: bool,
     pub sleeve: case::Inspector,
