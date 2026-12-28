@@ -208,6 +208,28 @@ rustc --edition 2021 --test src/quality.rs -o ../build/tvos/quality
 
 La mire silencieuse vérifie le rendu vidéo et la navigation. Elle ne permet pas de mesurer la synchro son/image, le décodage 4K ni les performances du boîtier Chambre. Les sources réelles, les pistes multilingues et les commandes de la télécommande physique restent à tester. Les noms et les numéros de chaîne dépendent des données du catalogue. En l’absence d’un numéro du fournisseur, le direct indique le rang dans la sélection active. Les rangées de saisons suivent l’ordre des épisodes transmis par le fournisseur. Les captures originales et Rust présentent des écarts. La série dispose de commandes supplémentaires et de rangées paginées. Le lecteur AVKit conserve ses commandes système et le lecteur VLC utilise un bandeau commun. La grille du guide est paginée. Les profils, les listes et les dialogues de réglage secondaires utilisent une présentation simplifiée. La traduction anglaise est partielle. Les réponses en ligne restent à vérifier auprès des services réels. La lecture des pages YouTube n’est pas intégrée. L’ancrage des éléments, les effets de focus et les gestes tactiles diffèrent selon les vues. Les parcours du banc Swift ne sont pas tous transposés. Ce prototype ne garantit pas la parité avec l’ancienne interface et ses intégrations.
 
+## Vérifier les pertes sur Apple TV
+
+Pour les traces numériques du banc physique, exécuter depuis `tvos` les commandes suivantes. Le contrôle fonctionne hors ligne. Il ne lance aucune lecture et n’accède à aucun compte.
+
+```sh
+mkdir -p ../build/tvos
+rustc --edition 2021 --test checks/zero_loss.rs -o ../build/tvos/test-zero-loss
+../build/tvos/test-zero-loss
+rustc --edition 2021 checks/zero_loss.rs -o ../build/tvos/zero-loss
+../build/tvos/zero-loss /chemin/essai-1.log /chemin/essai-2.log
+```
+
+Utiliser un fichier par démarrage, au format `AB event=…` du banc, avec `mode=vlc`. La mire sonore dure 22 s et la VOD 35 s. Les tests intégrés au fichier Rust illustrent les champs attendus. Un simple `PASS lecture` du simulateur ne suffit pas.
+
+Le contrôle compare les compteurs cumulés de VLC à ceux de tvOS, sans les additionner. Il affiche le premier relevé autour de 1 s de position média et les derniers relevés disponibles. Le banc interroge la couche vidéo près de la fin de la lecture. Il ne mesure pas directement la sortie HDMI.
+
+| Code de sortie | Interprétation |
+|---|---|
+| 0 | Aucune perte signalée sur tous les passages fournis. |
+| 1 | Au moins un passage comporte des images perdues, sautées ou endommagées, ou des blocs audio perdus. |
+| 2 | Au moins un passage est inexploitable, par exemple un essai court, un compteur remis à zéro ou une mesure de rendu absente. |
+
 ## Vérifier la cadence et les pistes
 
 Les enregistrements de la mire locale peuvent être comparés au fichier de référence avec AVFoundation sur Mac. Les séquences enregistrées doivent montrer le compteur incrusté de la mire. La reconnaissance par luminance perd en fiabilité avec un filtre accentué, des contrôles superposés ou un recadrage.
