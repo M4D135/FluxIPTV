@@ -1,8 +1,16 @@
 # Dock Player pour tvOS
 
-Version de travail 0.2.21, build 24, pour tvOS 17 ou supérieur.
+Version de travail 0.2.22, build 25, pour tvOS 17 ou supérieur.
 
 Le code applicatif et l’outil d’assemblage sont en Rust. UIKit, SceneKit, AVKit, AVFoundation, Security et le décodeur tiers VLCKit sont appelés avec leur ABI native arm64. La version d’essai utilise son propre identifiant `com.m4d135.FluxIPTV.RustTV`. Elle ne lit pas le trousseau de la version historique.
+
+## Changements de la 0.2.22
+
+Au lancement à froid sur Apple TV 4K avec le décodage matériel activé, le lecteur profite de la mise en place de la vidéo pour analyser les paquets MPEG-TS déjà en mémoire. Le flux doit contenir un seul programme HEVC progressif à 50 images/s et une piste AAC, avec une avance vidéo de 740 ms à 8 ms près sur l’horloge du transport. Le lecteur avance alors de 40 ms les références d’horloge PCR sur la copie envoyée à VLC. Il conserve les horodatages audio et vidéo, les données enregistrées en mémoire pour le différé et la vitesse de lecture.
+
+Le lecteur laisse passer le flux tel quel si le début est trop court ou ambigu. En cas de rupture de continuité vidéo, de changement de table ou de paquet invalide détecté, il abandonne la correction pour ce lecteur. Le différé, le zapping à chaud, les vidéos à la demande et l’Apple TV HD gardent leur fonctionnement précédent.
+
+Sur les flux ainsi reconnus, si le décodeur confirme du 1080p50 sur un écran à 50 Hz, le lecteur compare brièvement l’horloge de VLC aux rafraîchissements de l’écran. Un saut supplémentaire et deux mesures cohérentes peuvent déclencher un unique recalage de 5 à 13 ms dans les cinq premières secondes. Il remplace la correction fixe de la 0.2.21 pour ces flux. Le réglage audio revient à zéro au premier contrôle après 500 ms, ou plus tôt en cas de pause. Un réglage manuel est prioritaire. Les compteurs de VLC et de tvOS restent indépendants et incluent les premières images.
 
 ## Changements de la 0.2.21
 

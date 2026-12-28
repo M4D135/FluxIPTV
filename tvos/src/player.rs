@@ -16,6 +16,7 @@ use std::time::Instant;
 
 mod cadence;
 mod margin;
+mod refresh;
 mod render;
 
 #[repr(C)]
@@ -621,6 +622,9 @@ impl Player {
                 v!(output,"setAutoresizingMask:",usize=>2 | 16);
                 v!(self.decoder,"setDrawable:",Obj=>output);
                 self.pending_surface = None;
+                if let Some(transport) = &mut self.transport {
+                    transport.start_reader();
+                }
                 self.started = Instant::now();
                 v!(self.decoder, "play");
             } else if now >= u64::from(self.timeout.clamp(5, 90)) * 1000 {
@@ -734,6 +738,7 @@ impl Player {
                     ms,
                     playing && self.filter_guard.is_some(),
                     live_margin,
+                    self.transport.as_ref().is_some_and(Transport::aligned),
                 );
             if render_pressure
                 || self.filter_guard.as_mut().is_some_and(|g| {
@@ -1371,7 +1376,13 @@ fn vlc_decoder(
     let decoder = o!(class("VLCMediaPlayer"), "new");
     let media = transport
         .as_mut()
-        .and_then(|v| v.media(decoder, None))
+        .and_then(|v| {
+            v.media(
+                decoder,
+                None,
+                host.is_none() && live && !hd && settings.hardware,
+            )
+        })
         .unwrap_or_else(|| {
             *transport = None;
             o!(class("VLCMedia"),"mediaWithURL:",Obj=>url)
@@ -1821,7 +1832,7 @@ impl Player {
             let Some(media) = self
                 .transport
                 .as_mut()
-                .and_then(|t| t.media(replacement, Some(sec)))
+                .and_then(|t| t.media(replacement, Some(sec), false))
             else {
                 v!(replacement, "release");
                 return;

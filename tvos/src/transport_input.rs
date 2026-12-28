@@ -1,6 +1,7 @@
 //! One ephemeral network task per live MPEG-TS channel. Changing position
 //! replaces only the reader and VLC decoder, never opens a second connection.
 use super::*;
+use dock_tv::pcr::PcrBias;
 use dock_tv::transport::{Cursor, Reserve};
 use std::collections::HashMap;
 use std::sync::{
@@ -83,11 +84,13 @@ fn spool() -> (Option<std::fs::File>, u64) {
     (file, cap)
 }
 struct Input {
+    aligned: Arc<AtomicBool>,
+    start: Option<std::sync::mpsc::Sender<()>>,
     reader: Obj,
     stopped: Arc<AtomicBool>,
 }
 impl Input {
-    fn open(owner: Arc<Shared>, mut cursor: Cursor) -> Option<Self> {
+    fn open(owner: Arc<Shared>, mut cursor: Cursor, cold: bool) -> Option<Self> {
         let mut reader = NIL;
         let mut writer = NIL;
         unsafe {
@@ -97,26 +100,60 @@ impl Input {
             return None;
         }
         let stopped = Arc::new(AtomicBool::new(false));
+        let aligned = Arc::new(AtomicBool::new(false));
+        let active = aligned.clone();
         let abort = stopped.clone();
         let writer = writer as usize;
+        let (start, ready) = std::sync::mpsc::channel();
         std::thread::spawn(move || unsafe {
             let pool = objc_autoreleasePoolPush();
             let stream = writer as Obj;
-            let mut chunk = vec![0; 64 * 1024];
+            // The cold path already defers playback until the view is
+            // attached. Let the reserve fill in that interval. Never wait
+            // for extra network bytes or lock the reserve on the UI thread.
+            let mut bias = if cold && ready.recv().is_ok() {
+                let mut prefix = vec![0; 188 * 4096];
+                let size = owner
+                    .store
+                    .lock()
+                    .unwrap()
+                    .read(&mut Cursor::first(), &mut prefix)
+                    .unwrap_or(0);
+                PcrBias::opening(&prefix[..size], true, 40)
+            } else {
+                None
+            };
+            active.store(bias.is_some(), Ordering::Release);
+            let mut chunk = vec![0; 188 * 348];
+            let mut held = 0;
             if CFWriteStreamOpen(stream) {
                 'pump: while !abort.load(Ordering::Acquire) {
                     let store = owner.store.lock().unwrap();
-                    let Ok(count) = store.read(&mut cursor, &mut chunk) else {
+                    let Ok(count) = store.read(&mut cursor, &mut chunk[held..]) else {
                         break;
                     };
-                    if count == 0 {
-                        if store.done {
-                            break;
-                        }
+                    if count == 0 && !store.done {
                         drop(owner.wake.wait_timeout(store, Duration::from_millis(100)));
                         continue;
                     }
+                    let end = store.done && count == 0;
                     drop(store);
+                    let available = held + count;
+                    let count = if let Some(clock) = bias.as_mut().filter(|_| !end) {
+                        let mut packets = chunk[..available].chunks_exact_mut(188);
+                        for packet in &mut packets {
+                            clock.packet(packet.try_into().unwrap());
+                        }
+                        if !clock.active() {
+                            active.store(false, Ordering::Release);
+                            bias = None;
+                            available
+                        } else {
+                            available - packets.into_remainder().len()
+                        }
+                    } else {
+                        available
+                    };
                     let mut pos = 0;
                     while pos < count && !abort.load(Ordering::Acquire) {
                         let n = CFWriteStreamWrite(
@@ -129,13 +166,25 @@ impl Input {
                         }
                         pos += n as usize;
                     }
+                    if end {
+                        break;
+                    }
+                    held = available - count;
+                    if held > 0 {
+                        chunk.copy_within(count..available, 0);
+                    }
                 }
             }
             CFWriteStreamClose(stream);
             CFRelease(stream);
             objc_autoreleasePoolPop(pool);
         });
-        Some(Self { reader, stopped })
+        Some(Self {
+            reader,
+            aligned,
+            stopped,
+            start: cold.then_some(start),
+        })
     }
 }
 impl Drop for Input {
@@ -255,13 +304,25 @@ impl Transport {
             url: raw.to_owned(),
         })
     }
-    pub fn media(&mut self, decoder: Obj, target: Option<f64>) -> Option<Obj> {
+    pub fn aligned(&self) -> bool {
+        self.input
+            .as_ref()
+            .is_some_and(|i| i.aligned.load(Ordering::Acquire))
+    }
+
+    pub fn start_reader(&mut self) {
+        if let Some(start) = self.input.as_mut().and_then(|i| i.start.take()) {
+            let _ = start.send(());
+        }
+    }
+
+    pub fn media(&mut self, decoder: Obj, target: Option<f64>, cold: bool) -> Option<Obj> {
         let cursor = match target {
             Some(time) => self.shared.store.lock().unwrap().cursor(time)?,
             None => Cursor::first(),
         };
         let start = cursor.time;
-        let input = Input::open(self.shared.clone(), cursor)?;
+        let input = Input::open(self.shared.clone(), cursor, cold && target.is_none())?;
         let media = o!(
             o!(o!(class("VLCMedia"),"alloc"),"initWithStream:",Obj=>input.reader),
             "autorelease"

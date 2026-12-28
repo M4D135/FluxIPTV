@@ -273,7 +273,7 @@ impl Tv {
         label(
             menu,
             rect(26., 839., 282., 32.),
-            &format!("Dock Player {} · build 24", env!("CARGO_PKG_VERSION")),
+            &format!("Dock Player {} · build 25", env!("CARGO_PKG_VERSION")),
             17.,
             0.07,
             MUTE,

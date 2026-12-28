@@ -722,6 +722,8 @@ impl LiveMargin {
 /// bounded opportunity to reschedule video, then restore its zero trim.
 #[derive(Default)]
 pub struct LivePhase {
+    last: Option<(u64, u64, u64, u32)>,
+    trim_us: Option<isize>,
     baseline: Option<(u64, u64)>,
     restore: Option<u64>,
     tried: bool,
@@ -732,6 +734,44 @@ impl LivePhase {
 
     pub fn rebase(&mut self) {
         self.baseline = None;
+        self.last = None;
+    }
+
+    pub fn trim_us(&self) -> isize {
+        self.trim_us.unwrap_or(Self::TRIM_US)
+    }
+
+    /// Compare only fresh measurements from the same 50 Hz cadence. The
+    /// boot clock can jump while VLC hands timing over to audio. Never act
+    /// on a single phase estimate, on stale totals or on healthy playback.
+    pub fn forecast(&mut self, now: u64, frames: u64, drops: u64, phase_us: u32) -> bool {
+        if self.tried
+            || !(2150..=5000).contains(&now)
+            || frames < 50
+            || drops > frames
+            || !(7_000..=17_000).contains(&phase_us)
+        {
+            self.last = None;
+            return false;
+        }
+        let Some((at, before, missed, phase)) = self.last.replace((now, frames, drops, phase_us))
+        else {
+            return false;
+        };
+        let span = frames.saturating_sub(before);
+        let loss = drops.saturating_sub(missed);
+        if !(350..=1200).contains(&now.saturating_sub(at))
+            || !(14..=70).contains(&span)
+            || !(1..=span).contains(&loss)
+            || phase.abs_diff(phase_us) > 800
+        {
+            return false;
+        }
+        // Move the deadline across the next refresh boundary once.
+        self.trim_us = Some((21_000 - phase_us).clamp(5_000, 13_000) as isize);
+        self.tried = true;
+        self.restore = Some(now.saturating_add(500));
+        true
     }
 
     pub fn observe(&mut self, now: u64, frames: u64, drops: u64) -> bool {
@@ -761,7 +801,7 @@ impl LivePhase {
 
     pub fn restore_due(&mut self, now: u64, enabled: bool) -> bool {
         if !enabled {
-            self.baseline = None;
+            self.rebase();
         }
         if self.restore.is_some_and(|end| !enabled || now >= end) {
             self.restore = None;

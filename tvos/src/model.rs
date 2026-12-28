@@ -10,6 +10,7 @@ pub mod epg;
 pub mod epg_cursor;
 pub mod language;
 pub mod live;
+pub mod pcr;
 pub mod quality;
 pub mod selection_ink;
 pub mod sleep;

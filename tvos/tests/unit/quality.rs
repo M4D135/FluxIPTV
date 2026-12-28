@@ -676,3 +676,56 @@ fn phase_correction_rebases_after_interrupt_invalid_totals_or_reset() {
     assert!(!p.observe(5000, 300, 30));
     assert!(p.observe(6000, 350, 34));
 }
+
+#[test]
+fn measured_phase_waits_for_a_fresh_miss_then_restores_once() {
+    let mut p = LivePhase::default();
+    assert!(!p.forecast(2500, 75, 3, 7500));
+    assert!(!p.forecast(3000, 100, 3, 7510));
+    assert!(p.forecast(3500, 125, 4, 7530));
+    assert_eq!(p.trim_us(), 13000);
+    assert!(!p.restore_due(3999, true));
+    assert!(p.restore_due(4000, true));
+    assert!(!p.forecast(4500, 175, 9, 7520));
+    assert!(!p.observe(5000, 200, 15));
+}
+
+#[test]
+fn measured_phase_rejects_clock_jumps_and_stale_or_invalid_counters() {
+    for (at, frames, lost, phase) in [
+        (3100, 104, 7, 12000),
+        (3900, 120, 10, 10000),
+        (3000, 9, 1, 10000),
+        (3000, 100, 2, 10000),
+        (3000, 100, 44, 10000),
+        (3000, 100, 101, 10000),
+        (3000, 100, 4, 2500),
+        (3000, 100, 4, 19200),
+    ] {
+        let mut p = LivePhase::default();
+        assert!(!p.forecast(2500, 75, 3, 10000));
+        assert!(!p.forecast(at, frames, lost, phase));
+        assert!(!p.restore_due(5500, true));
+    }
+}
+
+#[test]
+fn measured_phase_is_bounded_and_interrupted_on_pause() {
+    let mut p = LivePhase::default();
+    assert!(!p.forecast(2100, 50, 1, 10500));
+    assert!(!p.forecast(2500, 75, 2, 10500));
+    assert!(!p.restore_due(2540, false));
+    assert!(!p.forecast(3000, 100, 3, 10500));
+    assert!(p.forecast(4000, 150, 6, 10400));
+    assert_eq!(p.trim_us(), 10600);
+    assert!(p.restore_due(4001, false));
+    assert!(!p.restore_due(5000, true));
+}
+
+#[test]
+fn measured_phase_never_retimes_late_in_playback() {
+    let mut p = LivePhase::default();
+    assert!(!p.forecast(4500, 175, 1, 16700));
+    assert!(!p.forecast(5001, 200, 7, 16500));
+    assert!(!p.restore_due(5900, true));
+}

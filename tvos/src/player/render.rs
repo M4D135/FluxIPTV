@@ -47,6 +47,7 @@ pub(super) struct Output {
     margin: super::margin::Margin,
     matched: Option<bool>,
     phase: LivePhase,
+    refresh: super::refresh::Refresh,
     pending: Option<Receiver<(u64, u64)>>,
     next: u64,
     pressure: DecodePressure,
@@ -61,6 +62,7 @@ impl Output {
         self.next = 0;
         self.layer_id = 0;
         self.phase = LivePhase::default();
+        self.refresh = Default::default();
         self.matched = None;
         self.margin = Default::default();
         self.pressure = DecodePressure::default();
@@ -100,8 +102,14 @@ impl Output {
         text
     }
 
-    // Inspect a starting live layer on the existing UI tick. Poll metrics
-    // asynchronously at most twice a second once the format is known.
+    pub(super) fn refresh_due(&self, link: Obj, now: u64) -> bool {
+        self.refresh.0 == link
+            && (2150..=3600).contains(&now)
+            && (now >= self.next || self.pending.is_some())
+    }
+
+    // Poll asynchronously. During the handoff to the audio clock we take
+    // two phase readings 400 ms apart instead of waiting for two UI ticks.
     pub(super) fn poll(
         &mut self,
         decoder: Obj,
@@ -109,13 +117,17 @@ impl Output {
         position: u64,
         filtering: bool,
         live: bool,
+        aligned: bool,
     ) -> bool {
         // Restoration cannot depend on a metrics callback or a live layer.
         if self.phase.restore_due(now, live)
-            && send!(decoder,"currentAudioPlaybackDelay";isize) == LivePhase::TRIM_US
+            && send!(decoder,"currentAudioPlaybackDelay";isize) == self.phase.trim_us()
         {
             v!(decoder,"setCurrentAudioPlaybackDelay:",isize=>0);
         }
+        let phase =
+            self.refresh
+                .sample(decoder, now, aligned && live && self.matched == Some(true));
         if !filtering {
             self.watch.interrupt();
         }
@@ -183,14 +195,29 @@ impl Output {
         if !adjust || !self.margin.active() {
             self.phase.rebase();
         } else if send!(decoder,"currentAudioPlaybackDelay";isize) == 0
-            && sample.is_some_and(|(frames, drops)| self.phase.observe(now, frames, drops))
+            && sample.is_some_and(|(frames, drops)| {
+                // A fixed delay can shift a good phase into the late window.
+                if aligned {
+                    phase.is_some_and(|us| self.phase.forecast(now, frames, drops, us))
+                } else {
+                    self.phase.observe(now, frames, drops)
+                }
+            })
         {
-            v!(decoder,"setCurrentAudioPlaybackDelay:",isize=>LivePhase::TRIM_US);
+            v!(decoder,"setCurrentAudioPlaybackDelay:",isize=>self.phase.trim_us());
         }
         if !due || (live && self.matched.is_none() && now < 2000) {
             return disable;
         }
-        self.next = now.saturating_add(if adjust { 500 } else { 1000 });
+        self.next = if adjust && aligned && now < 3600 {
+            if now < 2150 {
+                (now + 500).min(2150)
+            } else {
+                now + 400
+            }
+        } else {
+            now.saturating_add(if adjust { 500 } else { 1000 })
+        };
         let (tx, rx) = channel();
         let reply = RcBlock::new(move |metrics: Obj| {
             let frames = send!(metrics,"totalNumberOfFrames";isize);
