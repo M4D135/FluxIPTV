@@ -640,7 +640,17 @@ impl App {
         }
         self.set_timer(active);
     }
+    fn starting_vlc(&self) -> bool {
+        self.player.as_ref().is_some_and(|v| !v.active)
+            && self.play.as_ref().is_some_and(|p| !p.paused && !p.ready)
+    }
     fn set_timer(&self, active: bool) {
+        // Pick up Playing and the first track's cadence promptly. Return to
+        // the usual low-frequency sampling as soon as setup is done.
+        if active && self.starting_vlc() {
+            let delay = Duration::from_millis(100);
+            return self.program_timer(delay, delay);
+        }
         let delay = Duration::from_nanos(crate::import::poll_nanos(
             active,
             self.waiting.is_some() || self.opening,
@@ -1023,7 +1033,11 @@ impl App {
             self.timer_mode();
         }
         if self.play.is_some() {
+            let starting = self.starting_vlc();
             self.play_tick(env)?;
+            if starting != self.starting_vlc() {
+                self.timer_mode();
+            }
         } else if self.preview.timed() && self.preview_tick(env).is_err() {
             env.exception_clear()?;
             self.abort_preview(env)?;

@@ -272,6 +272,18 @@ impl Play {
         self.show_until = now + Duration::from_secs(3);
         Some(self.position)
     }
+    // A live input may report a stale, nonzero PCR even as the video is
+    // playing normally. A completed frame counts as progress in that case.
+    pub fn rendered(
+        &mut self,
+        previous: Option<dock_playback::Sample>,
+        s: dock_playback::Sample,
+        now: Instant,
+    ) {
+        if s.live && s.playing && !self.paused && s.frames > previous.map_or(0, |p| p.frames) {
+            self.changed = now;
+        }
+    }
     pub fn pulse(&mut self, playing: bool, position: i32, duration: i32, now: Instant) -> Pulse {
         if self.paused {
             self.changed = now;
@@ -811,7 +823,7 @@ impl VideoProgress {
             || s.frames < last.frames
             || s.audio < last.audio
             || s.lost < last.lost
-            || s.position.abs_diff(last.position) > 3000
+            || (!s.live && s.position.abs_diff(last.position) > 3000)
         {
             self.since = None;
             self.stable = None;

@@ -53,6 +53,20 @@ static AVC: u8 = 3;
 static LAST: u8 = 4;
 static MARGIN: u8 = 5;
 static LOCKED: u8 = 6;
+static RESUMED: u8 = 8;
+
+// The producer and the metrics poll are on different threads. Coalesce
+// outstanding requests on this layer only, without retaining its pictures.
+const RETAIN_ATOMIC: usize = 0x301;
+pub(super) fn take_resumed(layer: Obj) -> bool {
+    unsafe {
+        if objc_getAssociatedObject(layer, &RESUMED).is_null() {
+            return false;
+        }
+        objc_setAssociatedObject(layer, &RESUMED, NIL, RETAIN_ATOMIC);
+        true
+    }
+}
 
 #[repr(C)]
 #[derive(Default)]
@@ -108,18 +122,17 @@ unsafe fn presentation(sample: Obj, margin_us: i64) -> Obj {
 // until the next distinct frame prevents recycling of its pixel buffer.
 extern "C" fn enqueue(layer: Obj, cmd: Obj, sample: Obj) {
     unsafe {
+        let hd = !objc_getAssociatedObject(layer, &HD).is_null();
         let start = objc_getAssociatedObject(layer, &WHEN);
         let first = objc_getAssociatedObject(layer, &FIRST);
         let paced = !objc_getAssociatedObject(layer, &MARGIN).is_null();
-        let queued_hevc = paced && objc_getAssociatedObject(layer, &AVC).is_null();
+        let avc = !objc_getAssociatedObject(layer, &AVC).is_null();
         let mut copy = NIL;
         if paced || start.is_null() || !first.is_null() {
             let time = CACurrentMediaTime();
             let image = CMSampleBufferGetImageBuffer(sample);
             let plain = CMSampleBufferGetSampleAttachmentsArray(sample, 0).is_null();
             let pts = CMSampleBufferGetPresentationTimeStamp(sample);
-            let hd = !objc_getAssociatedObject(layer, &HD).is_null();
-            let avc = !objc_getAssociatedObject(layer, &AVC).is_null();
             let hevc = !avc && !hd;
             let valid = plain
                 && (!(avc || paced) || (pts.epoch == 0 && o!(layer, "controlTimebase").is_null()))
@@ -137,7 +150,7 @@ extern "C" fn enqueue(layer: Obj, cmd: Obj, sample: Obj) {
             if start.is_null() {
                 let timestamp = o!(class("NSNumber"),"numberWithDouble:",f64=>time);
                 objc_setAssociatedObject(layer, &WHEN, timestamp, 1);
-                if valid && (avc || !hd || queued) {
+                if valid && (paced || avc || !hd || queued) {
                     objc_setAssociatedObject(layer, &FIRST, sample, 1);
                 }
             } else if !first.is_null() {
@@ -163,19 +176,45 @@ extern "C" fn enqueue(layer: Obj, cmd: Obj, sample: Obj) {
                             original.seconds() - time,
                         )
                 } else if hd {
-                    queued
-                        && dock_tv::quality::pending_redraw(
-                            same,
-                            age,
-                            delta,
-                            original.seconds() - time,
-                        )
+                    // A 50p movie may immediately resubmit frame zero
+                    // before even one refresh has elapsed.
+                    (paced && dock_tv::quality::opening_redraw(same, age, delta))
+                        || queued
+                            && dock_tv::quality::pending_redraw(
+                                same,
+                                age,
+                                delta,
+                                original.seconds() - time,
+                            )
                 } else {
                     dock_tv::quality::opening_redraw(same, age, delta)
                         || dock_tv::quality::live_redraw(same, delta, original.seconds() - time)
                 };
                 if duplicate {
                     return;
+                }
+                if avc
+                    && hd
+                    && paced
+                    && valid
+                    && !same
+                    && (0.8..1.2).contains(&(pts.seconds() - send!(start,"doubleValue";f64)))
+                    && objc_getAssociatedObject(layer, &LOCKED).is_null()
+                {
+                    let extra = dock_tv::quality::avc_handoff_extra_us(
+                        pts.seconds(),
+                        time,
+                        super::refresh::reference(),
+                        delta,
+                    );
+                    if extra > 0 {
+                        let shift = o!(class("NSNumber"),"numberWithLongLong:",i64=>extra);
+                        objc_setAssociatedObject(layer, &LOCKED, shift, 1);
+                    }
+                }
+                if hevc && paced && valid && dock_tv::quality::hevc_resumed(same, age, delta) {
+                    let yes = o!(class("NSNumber"),"numberWithBool:",bool=>true);
+                    objc_setAssociatedObject(layer, &RESUMED, yes, RETAIN_ATOMIC);
                 }
                 handoff = hevc
                     && paced
@@ -204,7 +243,14 @@ extern "C" fn enqueue(layer: Obj, cmd: Obj, sample: Obj) {
                     } else {
                         pts.seconds() - send!(start,"doubleValue";f64)
                     };
-                    dock_tv::quality::avc_margin_us(age)
+                    if hd {
+                        dock_tv::quality::avc_locked_margin_us(
+                            age,
+                            send!(locked,"longLongValue";i64),
+                        )
+                    } else {
+                        dock_tv::quality::avc_4k_margin_us(age)
+                    }
                 } else {
                     let previous = send!(locked,"longLongValue";i64);
                     let target = dock_tv::quality::refresh_margin_us(
@@ -234,8 +280,15 @@ extern "C" fn enqueue(layer: Obj, cmd: Obj, sample: Obj) {
                 }
             }
         }
-        if queued_hevc {
-            if !copy.is_null() && feed::submit(layer, cmd, copy) {
+        if paced && (hd || !avc) {
+            let timing = if avc && start.is_null() {
+                feed::Timing::Immediate
+            } else if avc {
+                feed::Timing::Avc
+            } else {
+                feed::Timing::Hevc
+            };
+            if !copy.is_null() && feed::submit(layer, cmd, copy, timing) {
                 return;
             }
             // Preserve ordering on invalid timing, attachments and fallback.
@@ -256,7 +309,7 @@ extern "C" fn enqueue(layer: Obj, cmd: Obj, sample: Obj) {
 
 extern "C" fn flush(layer: Obj, cmd: Obj) {
     unsafe {
-        if paced(layer) && objc_getAssociatedObject(layer, &AVC).is_null() {
+        if paced(layer) {
             feed::drain();
         }
         let clear: unsafe extern "C" fn(Obj, Obj) =
@@ -284,15 +337,14 @@ extern "C" fn added(host: Obj, cmd: Obj, child: Obj) {
     }
     crate::with_tv(|tv| {
         let Some(p) = tv.player.as_mut() else { return };
-        let Some(transport) = p.transport.as_ref() else {
+        if p.software || o!(p.decoder, "drawable") != host {
             return;
-        };
-        let avc = transport.avc();
-        if !p.live
-            || p.software
-            || !(avc || p.hd || Transport::aligned(transport))
-            || o!(p.decoder, "drawable") != host
-        {
+        }
+        let avc = p.transport.as_ref().is_some_and(Transport::avc);
+        let aligned = p.transport.as_ref().is_some_and(Transport::aligned);
+        let movie =
+            p.movie_50 && !p.live && p.delay_us == 0 && o!(layer, "controlTimebase").is_null();
+        if !(movie || p.live && p.transport.is_some() && (avc || p.hd || aligned)) {
             return;
         }
         // Only this fresh, unmodified instance. Never replace a method
@@ -303,17 +355,16 @@ extern "C" fn added(host: Obj, cmd: Obj, child: Obj) {
                 && class_getInstanceSize(base) == class_getInstanceSize(kind)
                 && object_getClass(layer) == base
             {
-                if p.hd || avc {
-                    objc_setAssociatedObject(
-                        layer,
-                        if avc { &AVC } else { &HD },
-                        o!(class("NSNumber"),"numberWithBool:",bool=>true),
-                        1,
-                    );
+                let yes = o!(class("NSNumber"),"numberWithBool:",bool=>true);
+                if p.hd {
+                    objc_setAssociatedObject(layer, &HD, yes, 1);
                 }
-                let timed = (p.hd && avc) || (!p.hd && !avc && transport.aligned());
+                if avc {
+                    objc_setAssociatedObject(layer, &AVC, yes, 1);
+                }
+                let timed = movie || avc || (!p.hd && aligned);
                 if timed && p.delay_us == 0 && o!(layer, "controlTimebase").is_null() {
-                    if !avc {
+                    if !avc || p.hd {
                         p.rendering.prime_refresh();
                     }
                     objc_setAssociatedObject(

@@ -1,8 +1,28 @@
 # Dock Player pour tvOS
 
-Version de travail 0.2.26, build 29, pour tvOS 17 ou supérieur.
+Version de travail 0.2.27, build 30, pour tvOS 17 ou supérieur.
 
 Le code applicatif et l’outil d’assemblage sont en Rust. UIKit, SceneKit, AVKit, AVFoundation, Security et le décodeur tiers VLCKit sont appelés avec leur ABI native arm64. La version d’essai utilise son propre identifiant `com.m4d135.FluxIPTV.RustTV`. Elle ne lit pas le trousseau de la version historique.
+
+## Changements de la 0.2.27
+
+Lors d’une ouverture à froid, le lecteur vérifie la disponibilité de la surface et du son toutes les 85 ms avec le rappel de reprise existant. Il revient au rythme normal de l’interface après le démarrage. La vérification de la fenêtre, la pause et la négociation du mode d’affichage restent actives.
+
+Au début du direct, VLC peut publier une date absolue avant de passer au temps de lecture. Pendant les cinq premières secondes, le lecteur ignore les dates qui dépassent de plus de cinq secondes le temps écoulé. La première date valide sert de référence au différé. Tant que le nombre d’images rendues progresse, une position figée ne suffit plus à provoquer une reconnexion.
+
+Sur le direct MPEG-TS H.264 25 images/s, un indicateur d’accès aléatoire peut précéder une image qui dépend de références absentes. Le lecteur examine au plus les trois premiers Mio reçus. Si la première image dépend de ces références, il recherche le premier accès autonome avec les en-têtes SPS et PPS suivis d’une image IDR. Il vérifie les tables, les compteurs de continuité et la chronologie. Cette optimisation vise les attentes de 1,2 à 2,5 s. Quand cet accès est déjà en réserve à l’ouverture, le son et l’image démarrent ensemble à cet endroit. La partie initiale sans image indépendante reste dans le différé. Les dates et les octets du flux sont conservés. En cas de doute, la lecture commence au premier octet. La détection vérifie la structure des en-têtes et laisse leur décodage à VLC.
+
+Sur Apple TV HD à 50 Hz, les remises H.264 cadencées passent par la même file série bornée que le HEVC sur 4K. La première image part immédiatement. La file peut attendre au plus un rafraîchissement pour les images suivantes déjà en avance. Si VLC soumet plusieurs fois le même tampon avant sa présentation, le lecteur regroupe les rappels dont la date avance de 2 ms au maximum. Il conserve chaque image distincte, le décalage audio choisi et les compteurs de VLC et de tvOS.
+
+Au passage d’une image fixe à une suite d’images AVC sur Apple TV HD, le lecteur mesure le rafraîchissement si la première date arrive à moins de 3 ms de sa limite. Il décale alors le début de la séquence vers le milieu d’un intervalle et restitue cette marge progressivement.
+
+Sur Apple TV HD à 50 Hz, le calage sur le rafraîchissement s’applique aussi aux films MP4 H.264 1080p50 ouverts au début, avec une seule piste audio, sans piste de texte ni fichier annexe. Il utilise les informations de la négociation du mode d’affichage. Il faut que le décodage matériel soit actif, sans filtre ni décalage audio personnalisé. En l’absence de ces informations ou si les critères ne sont pas remplis, le lecteur conserve la sortie habituelle de VLC.
+
+Sur Apple TV 4K à 50 Hz, le direct AVC démarre avec une marge de présentation de 76 ms. Après 1,2 s, le lecteur restitue 1 ms par image de 40 ms jusqu’à revenir à zéro. Une reconnexion avec un nouveau décodeur matériel bénéficie de la même protection sans rejouer l’attente du démarrage à froid.
+
+En HEVC, le lecteur peut attendre jusqu’à 640 ms les données d’un début de segment identifié. Il termine l’analyse dès que les en-têtes sont exploitables. Lors d’une rupture des dates vidéo précédée de deux paquets audio PES, il examine au plus 64 paquets TS. Pour recaler les deux pistes ensemble, il exige des compteurs continus, la séquence AAC attendue et deux mesures concordantes du saut. Sinon le flux garde ses dates. Cette correction ne peut récupérer aucune donnée absente.
+
+À la reprise du HEVC 50p après un écart de présentation d’au moins 300 ms, une nouvelle image peut réactiver la mesure du rafraîchissement pendant deux secondes. La correction suit la cadence par pas d’au plus 1 ms, sans déplacer l’horloge audio. Les compteurs du décodeur et de la couche vidéo restent indépendants. Une absence de pertes dans VLC peut coïncider avec des sauts à l’affichage ou une attente de données.
 
 ## Changements de la 0.2.26
 

@@ -23,14 +23,14 @@ fn valid(b: bool) -> Option<()> {
     b.then_some(())
 }
 
-struct Packet<'a> {
-    id: u16,
-    body: &'a [u8],
-    start: bool,
-    clock: Option<u64>,
-    flags: u8,
+pub(crate) struct Packet<'a> {
+    pub(crate) id: u16,
+    pub(crate) body: &'a [u8],
+    pub(crate) start: bool,
+    pub(crate) clock: Option<u64>,
+    pub(crate) flags: u8,
 }
-fn unpack(p: &[u8]) -> Option<Packet<'_>> {
+pub(crate) fn unpack(p: &[u8]) -> Option<Packet<'_>> {
     parse(p, false)
 }
 fn parse(p: &[u8], segmented: bool) -> Option<Packet<'_>> {
@@ -57,7 +57,7 @@ fn parse(p: &[u8], segmented: bool) -> Option<Packet<'_>> {
 
 // Only a complete single-packet, single-section table. No guesses for
 // fragmented PSI, conditional access, extra tracks or changing versions.
-fn table<'a>(p: &Packet<'a>, kind: u8) -> Option<&'a [u8]> {
+pub(crate) fn table<'a>(p: &Packet<'a>, kind: u8) -> Option<&'a [u8]> {
     valid(p.start && p.body.first() == Some(&0))?;
     let b = &p.body[1..];
     valid(
@@ -84,7 +84,7 @@ fn descriptors(b: &[u8]) -> Option<&[u8]> {
     }
     b.get(2 + len..)
 }
-fn tracks(t: &[u8], pmt: u16) -> Option<(u16, u16)> {
+pub(crate) fn tracks(t: &[u8], pmt: u16, codec: u8) -> Option<(u16, u16)> {
     let clock = pid(t.get(8..10)?);
     let mut b = descriptors(&t[10..])?;
     let (mut video, mut audio) = (None, None);
@@ -92,7 +92,7 @@ fn tracks(t: &[u8], pmt: u16) -> Option<(u16, u16)> {
         let id = pid(b.get(1..3)?);
         valid((32..8191).contains(&id) && id != pmt)?;
         match b[0] {
-            0x24 if video.is_none() => video = Some(id),
+            kind if kind == codec && video.is_none() => video = Some(id),
             0x0f if audio.is_none() => audio = Some(id),
             _ => return None,
         }
@@ -130,7 +130,7 @@ fn progressive(b: &[u8]) -> bool {
     }
     false
 }
-fn pts(b: &[u8]) -> Option<(u64, &[u8])> {
+pub(crate) fn pts(b: &[u8]) -> Option<(u64, &[u8])> {
     pes(b, false)
 }
 fn pes(b: &[u8], audio: bool) -> Option<(u64, &[u8])> {
@@ -158,7 +158,7 @@ fn pes(b: &[u8], audio: bool) -> Option<(u64, &[u8])> {
     Some((timestamp(t), b.get(9 + b[8] as usize..)?))
 }
 
-fn timestamp(t: &[u8]) -> u64 {
+pub(crate) fn timestamp(t: &[u8]) -> u64 {
     (u64::from(t[0] & 14) << 29)
         | (u64::from(word(&t[1..]) >> 1) << 15)
         | u64::from(word(&t[3..]) >> 1)
@@ -253,7 +253,7 @@ impl PcrBias {
             } else if Some(p.id) == table_id {
                 let t = table(&p, 2)?;
                 valid(t[3..5] == pat?[8..10] && pmt.is_none_or(|old| old == t))?;
-                let ids = tracks(t, p.id)?;
+                let ids = tracks(t, p.id, 0x24)?;
                 video = Some(ids.0);
                 audio = Some(ids.1);
                 pmt = Some(t);
@@ -328,7 +328,8 @@ impl PcrBias {
     }
 
     /// Return the complete prefix to write. The caller retains any partial
-    /// packet. Allocate scratch space only when an anchor has to be inserted.
+    /// packet or unconfirmed audio-first splice (under 64 packets) and
+    /// passes it through unchanged at EOF.
     pub fn rewrite<'a>(
         &mut self,
         data: &'a mut [u8],
@@ -338,6 +339,14 @@ impl PcrBias {
         let mut copied = 0;
         let mut pos = 0;
         while pos + 188 <= data.len() && self.active {
+            if data[pos + 1] & 64 != 0
+                && pid(&data[pos + 1..]) == self.audio
+                && self.epochs.as_mut().is_some_and(|timeline| {
+                    timeline.hold_audio(&data[pos..], self.video, self.audio, self.shift)
+                })
+            {
+                break;
+            }
             self.packet((&mut data[pos..pos + 188]).try_into().unwrap());
             if let Some(tick) = self.epochs.as_mut().and_then(|e| e.fill.take()) {
                 // Adaptation only. CC repeats the previous payload packet.

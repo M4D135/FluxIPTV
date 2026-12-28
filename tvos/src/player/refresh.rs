@@ -1,4 +1,4 @@
-//! A short-lived refresh reference for the start of 50 Hz live playback.
+//! A short-lived refresh reference at 50 Hz startup and after an underrun.
 //! No pixel buffers or callbacks on the VLC rendering thread.
 use super::Transport;
 use crate::apple::*;
@@ -21,7 +21,7 @@ extern "C" {
 }
 
 #[derive(Default)]
-pub(super) struct Refresh(pub(super) Obj);
+pub(super) struct Refresh(pub(super) Obj, u64);
 
 // Consume the first metrics replies promptly, without running a full UI
 // tick or touching audio on the VLC render thread. A detached link cannot
@@ -59,6 +59,11 @@ extern "C" fn refresh(_: Obj, _: Obj, link: Obj) {
 }
 
 impl Refresh {
+    pub(super) fn resample(&mut self, now: u64) {
+        self.1 = now.saturating_add(2000);
+        self.start();
+    }
+
     pub(super) fn start(&mut self) {
         if self.0.is_null() {
             static INSTALL: Once = Once::new();
@@ -84,6 +89,11 @@ impl Refresh {
             return None;
         }
         if now > 5000 {
+            // After startup only the host timestamp is needed. Leave
+            // the decoder and its audio clock alone.
+            if enabled && now < self.1 {
+                return None;
+            }
             if !self.0.is_null() {
                 *self = Self::default();
             }

@@ -37,41 +37,49 @@ impl Shared {
     fn opening_clock(&self, abort: &AtomicBool, sbr: &mut bool) -> Option<PcrBias> {
         // The second AAC PES may start after the first 8192 packets.
         // Look only at bytes already in the DVR. The video probe retains
-        // its own 8192-packet cutoff and its original deadline.
+        // its own 8192-packet cutoff. No wait blocks the UIKit thread.
         let mut prefix = vec![0; 188 * 16_384];
         let mut cursor = Cursor::first();
         let mut size = 0;
         let mut started = None;
+        let mut audio_clock = None;
+        let mut next_probe = 0;
         while !abort.load(Ordering::Acquire) {
             let store = self.store.lock().unwrap();
             let count = store.read(&mut cursor, &mut prefix[size..]).ok()?;
-            if count == 0 {
-                if store.done {
-                    return None;
-                }
-                let wait = match started {
-                    None => Duration::from_millis(100),
-                    Some(at) => {
-                        PcrBias::probe_budget(size).checked_sub(std::time::Instant::elapsed(&at))?
-                    }
-                };
+            size += count;
+            let done = store.done || size == prefix.len();
+            if size > 0 {
+                started.get_or_insert_with(std::time::Instant::now);
+            }
+            let wait = started.map_or(Duration::from_millis(100), |at| {
+                PcrBias::live_probe_budget(&prefix[..size]).saturating_sub(at.elapsed())
+            });
+            let last = done || wait.is_zero();
+            if !last && count == 0 {
                 drop(self.wake.wait_timeout(store, wait));
                 continue;
             }
             drop(store);
-            let at = started.get_or_insert_with(std::time::Instant::now);
-            size += count;
-            match PcrBias::probe(&prefix[..size]) {
-                Opening::Ready(clock) => {
-                    *sbr = clock.he_aac_48k(&prefix[..size]);
-                    *self.continuation.lock().unwrap() =
-                        Continuation::from_opening(&clock, &prefix[..size]);
-                    return Some(clock);
-                }
-                Opening::Rejected => return None,
-                Opening::Incomplete if at.elapsed() >= PcrBias::probe_budget(size) => return None,
-                Opening::Incomplete => (),
+            // Do not repeatedly rescan the entire prefix on tiny reads.
+            if !last && size < next_probe {
+                continue;
             }
+            next_probe = size + 32 * 1024;
+            if audio_clock.is_none() {
+                match PcrBias::probe(&prefix[..size]) {
+                    Opening::Ready(clock) => audio_clock = Some(clock),
+                    Opening::Incomplete if !last => continue,
+                    _ => return None,
+                }
+            }
+            let clock = audio_clock.as_ref()?;
+            *sbr = clock.he_aac_48k(&prefix[..size]);
+            if !last && !*sbr && clock.needs_more_audio(&prefix[..size]) {
+                continue;
+            }
+            *self.continuation.lock().unwrap() = Continuation::from_opening(clock, &prefix[..size]);
+            return audio_clock;
         }
         None
     }
@@ -190,7 +198,7 @@ fn spool() -> (Option<std::fs::File>, u64) {
 }
 struct Input {
     aligned: Arc<AtomicBool>,
-    start: Option<std::sync::mpsc::Sender<()>>,
+    start: Option<std::sync::mpsc::Sender<Option<Cursor>>>,
     audio: Option<std::sync::mpsc::Receiver<bool>>,
     deadline: Option<std::time::Instant>,
     pending_media: Obj,
@@ -212,19 +220,23 @@ impl Input {
         let active = aligned.clone();
         let abort = stopped.clone();
         let writer = writer as usize;
+        let probe = cold && !crate::is_hd();
         let (start, ready) = std::sync::mpsc::channel();
         let (hint, audio) = std::sync::mpsc::channel();
         std::thread::spawn(move || unsafe {
             let pool = objc_autoreleasePoolPush();
             let stream = writer as Obj;
             let mut sbr = false;
-            let mut bias = if cold && ready.recv().is_ok() {
-                owner.opening_clock(&abort, &mut sbr)
-            } else {
-                None
-            };
-            active.store(bias.is_some(), Ordering::Release);
+            let mut bias = None;
             if cold {
+                match ready.recv() {
+                    Ok(Some(entry)) => cursor = entry,
+                    Ok(None) if probe => bias = owner.opening_clock(&abort, &mut sbr),
+                    _ => {}
+                }
+            }
+            active.store(bias.is_some(), Ordering::Release);
+            if probe {
                 let _ = hint.send(sbr);
             }
             let mut chunk = vec![0; 188 * 348];
@@ -286,7 +298,7 @@ impl Input {
             aligned,
             stopped,
             start: cold.then_some(start),
-            audio: cold.then_some(audio),
+            audio: probe.then_some(audio),
             deadline: None,
             pending_media: NIL,
         })
@@ -424,7 +436,20 @@ impl Transport {
 
     pub fn start_reader(&mut self) {
         if let Some(start) = self.input.as_mut().and_then(|i| i.start.take()) {
-            let _ = start.send(());
+            // A random-access flag alone is insufficient for AVC. Only
+            // use an independently decodable entry already in the DVR.
+            // Contention or an ambiguous prefix keeps byte zero. Audio
+            // and video share the same cursor and retain their TS dates.
+            let entry = self
+                .shared
+                .store
+                .try_lock()
+                .ok()
+                .and_then(|s| s.avc_entry());
+            if let Some(point) = &entry {
+                self.start = point.time;
+            }
+            let _ = start.send(entry);
         }
     }
 
@@ -432,6 +457,7 @@ impl Transport {
     // UIKit. A missing probe, slow network or unrecognised format leaves
     // the decoder defaults intact. Only cold live inputs have a receiver.
     pub fn prepare_reader(&mut self, decoder: Obj) -> bool {
+        self.start_reader();
         let Some(input) = self.input.as_mut() else {
             return true;
         };
@@ -440,7 +466,7 @@ impl Transport {
         };
         let until = input
             .deadline
-            .get_or_insert_with(|| std::time::Instant::now() + PcrBias::probe_budget(188 * 8192));
+            .get_or_insert_with(|| std::time::Instant::now() + Duration::from_millis(800));
         match audio.try_recv() {
             Err(std::sync::mpsc::TryRecvError::Empty) if std::time::Instant::now() < *until => {
                 return false;

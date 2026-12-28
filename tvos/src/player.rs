@@ -158,6 +158,7 @@ pub struct Player {
     decode_guard: Option<FilterGuard>,
     pending_surface: Option<Obj>,
     cadence: Option<cadence::Cadence>,
+    movie_50: bool,
     rendering: render::Output,
     primed_audio: bool,
     pub software: bool,
@@ -190,6 +191,30 @@ fn vlc_time(time: Obj, duration_ms: u64) -> Option<u64> {
         return None;
     }
     dock_tv::quality::vlc_millis(send!(value,"longLongValue";i64), duration_ms)
+}
+
+// Inspect only the existing display-mode preparse. Unknown formats,
+// additional tracks and subtitle attachments stay on VLC's default path.
+fn movie_track_50(media: Obj) -> bool {
+    if send!(media,"parsedStatus";u32) != 6 {
+        return false;
+    }
+    let tracks = o!(media, "videoTracks");
+    if send!(tracks,"count";usize) != 1
+        || send!(o!(media,"audioTracks"),"count";usize) != 1
+        || send!(o!(media,"textTracks"),"count";usize) != 0
+        || send!(o!(media,"slaves"),"count";usize) != 0
+    {
+        return false;
+    }
+    let track = o!(tracks, "firstObject");
+    let video = o!(track, "video");
+    let den = send!(video,"frameRateDenominator";u32);
+    send!(track,"codec";u32).to_le_bytes() == *b"h264"
+        && send!(video,"width";u32) == 1920
+        && send!(video,"height";u32) == 1080
+        && den != 0
+        && den.checked_mul(50) == Some(send!(video,"frameRate";u32))
 }
 
 impl Player {
@@ -264,7 +289,14 @@ impl Player {
                 && settings.hardware
                 && transport.is_some()
                 && app_age < dock_tv::quality::COLD_LAUNCH;
-            let host = if cold_hd {
+            // A warm hardware reconnect can also replay the first AVC
+            // still. Give it the guarded layer without the cold-start wait.
+            let warm_live = existing.is_none()
+                && live
+                && settings.hardware
+                && transport.is_some()
+                && app_age >= dock_tv::quality::COLD_LAUNCH;
+            let host = if cold_hd || warm_live {
                 opening::surface(video, frame)
             } else {
                 view(video, "UIView", frame)
@@ -516,6 +548,18 @@ impl Player {
             filter_suspended: false,
             software: vlc && !settings.hardware,
             pending_surface,
+            movie_50: hd
+                && vlc
+                && settings.hardware
+                && !live
+                && item.kind == Kind::Movie
+                && cadence.is_some()
+                && resume == 0.
+                && !resume_paused
+                && reference_length.is_none()
+                && profile.audio_delay_us == 0
+                && !profile.vivid
+                && rust_string(o!(url, "pathExtension")).eq_ignore_ascii_case("mp4"),
             cadence,
             rendering: Default::default(),
             primed_audio,
@@ -620,6 +664,7 @@ impl Player {
             return Status::Closed;
         }
         let now = self.elapsed();
+        let previous_shown = self.shown;
         if let Some(host) = self.pending_surface {
             if send!(self.modal,"isBeingDismissed";bool) {
                 return Status::Active;
@@ -627,11 +672,15 @@ impl Player {
             if self.cadence.as_mut().is_some_and(cadence::Cadence::waiting) || self.paused {
                 return Status::Active;
             }
-            // Probe already downloaded bytes during the last cold-start
-            // tick. The display and playback still wait for the real host.
-            if app_age + std::time::Duration::from_millis(450) >= dock_tv::quality::COLD_LAUNCH {
+            // Start the 4K HEVC probe before the surface is ready. Keep
+            // collecting AVC until attachment, without delaying playback.
+            if !self.hd
+                && app_age + std::time::Duration::from_millis(450) >= dock_tv::quality::COLD_LAUNCH
+            {
                 if let Some(t) = &mut self.transport {
-                    t.start_reader();
+                    if !t.avc() {
+                        t.start_reader();
+                    }
                 }
             }
             // As in the original player, attach VLC to a fresh drawable only
@@ -650,11 +699,14 @@ impl Player {
                 {
                     return Status::Active;
                 }
-                // On HD the opening surface already belongs to the modal.
+                if self.movie_50 {
+                    self.movie_50 = self.delay_us == 0 && movie_track_50(o!(self.decoder, "media"));
+                }
+                // On HD the live opening surface already belongs to the modal.
                 // Keep downloading on the same connection while UIKit attaches it.
                 let output = if self.hd && self.live {
                     host
-                } else if self.live && self.transport.is_some() && !self.software {
+                } else if self.movie_50 || self.live && self.transport.is_some() && !self.software {
                     opening::surface(host, bounds)
                 } else {
                     view(host, "UIView", bounds)
@@ -716,7 +768,14 @@ impl Player {
             let ms = clock.unwrap_or((self.position * 1000.) as u64);
             let guarded = self.resume == 0.
                 && dock_tv::quality::vlc_clock_guard(self.hd, self.vlc, self.live, self.software);
-            let display_ms = if guarded {
+            // Do not move the DVR cursor back during a transient clock
+            // correction. Health checks still see the raw decoder time.
+            let display_ms = if self.live {
+                let elapsed = dock_tv::quality::opening_live_time(clock, now);
+                self.vlc_clock
+                    .observe(elapsed, stats.shown, stats.audio, now, state == 2)
+                    .unwrap_or(0)
+            } else if guarded {
                 self.vlc_clock
                     .observe(clock, stats.shown, stats.audio, now, state == 2)
                     .unwrap_or(ms)
@@ -741,7 +800,8 @@ impl Player {
                 }
             }
             if let Some(transport) = self.transport.as_mut() {
-                self.position = transport.update(self.position, playing, &mut self.window);
+                let dated = playing && self.vlc_clock.position().is_some();
+                self.position = transport.update(self.position, dated, &mut self.window);
                 if playing && transport.pause_when_ready {
                     v!(self.decoder, "pause");
                     transport.pause_when_ready = false;
@@ -990,10 +1050,15 @@ impl Player {
         }
         if self.ready {
             self.requested_seek.observe(self.position, now);
-            if self
-                .monitor
-                .frozen(now, self.position, self.paused, self.stall)
-            {
+            // A stationary live timestamp alone cannot justify throwing
+            // away a decoder that is still presenting new pictures.
+            let video_progress = self.live && self.vlc && self.shown > previous_shown;
+            if self.monitor.frozen(
+                now,
+                self.position,
+                self.paused || video_progress,
+                self.stall,
+            ) {
                 return Status::Failed;
             }
             if self.last_save.elapsed().as_secs() == 0 || self.initialised != [true; 2] {
@@ -1117,8 +1182,11 @@ impl Player {
     pub fn wants_pause(&self) -> bool {
         self.paused || self.resume_paused
     }
-    pub fn resuming(&self) -> bool {
-        self.resume > 0.
+    // Reuse the short, coalesced resume callback while waiting for the
+    // surface or the live audio probe. The regular 500 ms UI timer can
+    // otherwise overshoot both deadlines by an entire polling interval.
+    pub fn needs_start_tick(&self) -> bool {
+        self.resume > 0. || (self.pending_surface.is_some() && !self.paused)
     }
     pub fn presenting(&self) -> bool {
         self.ready && self.resume == 0.
@@ -1411,7 +1479,7 @@ fn vlc_decoder(
     transport: &mut Option<Transport>,
 ) -> Obj {
     let decoder = o!(class("VLCMediaPlayer"), "new");
-    let cold = host.is_none() && live && !hd && settings.hardware;
+    let cold = host.is_none() && live && settings.hardware;
     let media = transport
         .as_mut()
         .and_then(|v| v.media(decoder, None, cold))
@@ -1419,7 +1487,7 @@ fn vlc_decoder(
             *transport = None;
             o!(class("VLCMedia"),"mediaWithURL:",Obj=>url)
         });
-    if cold && transport.is_some() {
+    if cold && !hd && transport.is_some() {
         // libvlc snapshots input options on setMedia. The PCR worker
         // supplies the audio hint before prepare_reader binds this media.
         return decoder;

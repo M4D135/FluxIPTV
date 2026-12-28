@@ -367,6 +367,150 @@ fn segmented_clock_requires_a_complete_marked_restart() {
     }
 }
 
+// Synthetic 24 kHz ADTS payloads split across transport packets.
+fn splice_aac(time: u64, cc: u8, frames: usize, chunk: usize) -> Vec<Ts> {
+    let mut pes = vec![0, 0, 1, 192];
+    pes.extend_from_slice(&((8 + frames * 352) as u16).to_be_bytes());
+    pes.extend_from_slice(&[128, 128, 5]);
+    pes.extend_from_slice(&date(32, time));
+    for i in 0..frames {
+        let mut frame = [i as u8; 352];
+        frame[..7].copy_from_slice(&[255, 241, 0x58, 0x80, 44, 31, 252]);
+        pes.extend_from_slice(&frame);
+    }
+    pes.chunks(chunk)
+        .enumerate()
+        .map(|(i, bytes)| {
+            let mut ts = packet(0x4ab, (cc + i as u8) & 15);
+            ts[3] |= 32;
+            ts[4] = 183 - bytes.len() as u8;
+            ts[5] = if i == 0 { 64 } else { 0 };
+            if i != 0 {
+                ts[1] &= !64;
+            }
+            ts[188 - bytes.len()..].copy_from_slice(bytes);
+            ts
+        })
+        .collect()
+}
+
+fn splice_video(mut ts: Ts, cc: u8, decoded: u64, shown: u64) -> Ts {
+    ts[3] = 48 | cc;
+    ts[5] = 16;
+    set_clock(&mut ts, decoded.wrapping_sub(63_000) & MASK);
+    ts[21..26].copy_from_slice(&date(48, shown));
+    ts[26..31].copy_from_slice(&date(16, decoded));
+    ts
+}
+
+fn before_audio_splice(old: Vec<Ts>) -> PcrBias {
+    let src = segment();
+    let Opening::Ready(mut clock) = PcrBias::probe(src.as_flattened()) else {
+        panic!()
+    };
+    for mut ts in src.iter().copied() {
+        clock.packet(&mut ts);
+    }
+    for i in 16..336 {
+        if i == 290 {
+            for mut ts in sbr_pes(492_750, 1) {
+                clock.packet(&mut ts);
+            }
+        }
+        let shown = match i {
+            333 => 606_600,
+            334 => 603_000,
+            335 => 604_800,
+            _ => (i + 2) * STEP,
+        };
+        let mut ts = splice_video(src[3], (i & 15) as u8, i * STEP, shown);
+        clock.packet(&mut ts);
+    }
+    for mut ts in old {
+        clock.packet(&mut ts);
+    }
+    assert!(clock.active());
+    clock
+}
+
+fn audio_splice() -> Vec<Ts> {
+    let mut data = splice_aac(1_402_830, 11, 8, 182);
+    data.extend(splice_aac(1_433_610, 11, 8, 182));
+    let video = segment()[3];
+    data.push(splice_video(video, 0, 1_468_830, 1_476_030));
+    data.push(splice_video(video, 1, 1_470_630, 1_472_430));
+    data
+}
+
+#[test]
+fn two_audio_pes_wait_for_a_common_video_jump_without_losing_payload_or_phase() {
+    let mut clock = before_audio_splice(splice_aac(523_530, 3, 4, 182));
+    let source = audio_splice();
+    let mut data = source.clone();
+    let mut scratch = vec![];
+    for end in (188..33 * 188).step_by(188).chain([33 * 188 - 1]) {
+        let (n, out) = clock.rewrite(&mut data.as_flattened_mut()[..end], &mut scratch);
+        assert_eq!((n, out.len()), (0, 0));
+        assert!(clock.active());
+        assert_eq!(data, source);
+    }
+    let (n, out) = clock.rewrite(data.as_flattened_mut(), &mut scratch);
+    assert_eq!((n, out.len()), (34 * 188, 34 * 188));
+    assert!(clock.active());
+    let mut expected = source;
+    // The common 35,970-tick offset preserves both AAC/video differences.
+    // First audio advances 15,270 ticks (4 frames minus 1 ms).
+    expected[0][15..20].copy_from_slice(&date(32, 1_438_800));
+    expected[16][15..20].copy_from_slice(&date(32, 1_469_580));
+    expected[32] = splice_video(expected[32], 0, 1_504_800, 1_512_000);
+    expected[33] = splice_video(expected[33], 1, 1_506_600, 1_508_400);
+    set_clock(&mut expected[32], 1_446_300);
+    set_clock(&mut expected[33], 1_448_100);
+    assert_eq!(out, expected.as_flattened());
+}
+
+#[test]
+fn audio_first_splice_refuses_incomplete_or_conflicting_evidence_before_writing() {
+    let check = |old, mut data: Vec<Ts>| {
+        let mut clock = before_audio_splice(old);
+        let before = data.clone();
+        let mut scratch = vec![];
+        let (n, out) = clock.rewrite(data.as_flattened_mut(), &mut scratch);
+        assert!(!clock.active());
+        assert_eq!(n, before.len() * 188);
+        assert_eq!(out, before.as_flattened());
+    };
+    let old = splice_aac(523_530, 3, 4, 182);
+    for (i, byte, xor) in [
+        (0, 3, 1),
+        (3, 3, 1),
+        (16, 3, 1),
+        (32, 3, 1), // CC
+        (0, 20, 1),
+        (16, 22, 4),
+        (16, 11, 1), // ADTS or PES length
+        (16, 18, 8),
+        (0, 18, 8), // AAC PTS
+        (32, 5, 64),
+        (32, 9, 1),
+        (32, 25, 2),
+        (32, 29, 2), // flags, PCR, PTS, DTS
+        (4, 2, 1),
+        (18, 5, 128), // foreign PID or restart
+    ] {
+        let mut data = audio_splice();
+        data[i][byte] ^= xor;
+        check(old.clone(), data);
+    }
+    let mut invalid = old.clone();
+    invalid[0][20] ^= 1;
+    check(invalid, audio_splice());
+    check(splice_aac(523_531, 3, 4, 182), audio_splice());
+    let mut slow = splice_aac(1_402_830, 11, 8, 32);
+    slow.truncate(64);
+    check(old, slow);
+}
+
 #[test]
 fn forward_splice_needs_random_access_and_matching_clocks() {
     let source = segment();
@@ -669,4 +813,28 @@ fn sbr_evidence_can_cross_timed_pes_but_never_a_gap() {
     assert!(profile.he_aac_48k(v.as_flattened()));
     v[22][3] ^= 1;
     assert!(!profile.he_aac_48k(v.as_flattened()));
+}
+
+#[test]
+fn segmented_audio_retries_within_one_deadline_and_requires_a_complete_pes() {
+    use std::time::Duration;
+    let mut packets = segment();
+    packets.pop();
+    let data = packets.as_flattened();
+    assert_eq!(PcrBias::live_probe_budget(data), Duration::from_millis(640));
+    assert_eq!(
+        PcrBias::live_probe_budget(&data[188..]),
+        Duration::from_millis(80)
+    );
+    let Opening::Ready(profile) = PcrBias::probe(data) else {
+        panic!()
+    };
+    assert!(profile.needs_more_audio(data));
+    packets.extend(sbr_pes(1260, 0));
+    assert!(profile.needs_more_audio(packets.as_flattened()));
+    packets.extend(sbr_pes(1260 + 6 * 3840, 2));
+    assert!(profile.he_aac_48k(packets.as_flattened()));
+    assert!(!profile.needs_more_audio(packets.as_flattened()));
+    packets.last_mut().unwrap()[3] ^= 1;
+    assert!(!profile.needs_more_audio(packets.as_flattened()));
 }

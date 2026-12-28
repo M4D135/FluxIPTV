@@ -7,6 +7,7 @@ use crate::{
 };
 use dock_core::Kind;
 mod descriptor;
+mod display;
 use crate::network::relay::Relay;
 use descriptor::Descriptor;
 use dock_playback::Sample;
@@ -282,6 +283,10 @@ pub struct Player {
     out: GlobalRef,
     focus: Option<(GlobalRef, GlobalRef)>,
     dimensions: (i32, i32),
+    cadence: Option<crate::cadence::Cadence>,
+    speed: u32,
+    delays: [i32; 2],
+    pub audio_and_stream_losses: Option<(u32, u32)>,
     pub active: bool,
     pub pending_tracks: [u8; 2],
     pub texture: bool,
@@ -321,6 +326,10 @@ impl Player {
             out: env.new_global_ref(out)?,
             focus: None,
             dimensions: (0, 0),
+            cadence: display::cadence(env, views),
+            speed: 100,
+            delays: [0; 2],
+            audio_and_stream_losses: None,
             active: false,
             pending_tracks: [5; 2],
             texture: views.texture,
@@ -427,7 +436,10 @@ impl Player {
             &[hardware.into(), force.into()],
         )?;
         let prefs = &m.settings;
-        let cache = (prefs.cache + u32::from(play.retries) * 1000).min(10000);
+        let cache = prefs
+            .cache
+            .saturating_add(u32::from(play.retries) * 1000)
+            .min(10000);
         let mode = if self.descriptor.is_some() {
             "file"
         } else {
@@ -497,21 +509,33 @@ impl Player {
         if w > 0 && h > 0 && (w, h) != self.dimensions {
             self.dimensions = (w, h);
             env.call_method(&self.out, "setWindowSize", "(II)V", &[w.into(), h.into()])?;
+            if let Some(cadence) = &mut self.cadence {
+                cadence.refresh();
+            }
         }
         Ok(())
     }
     pub fn settings(&mut self, env: &mut JNIEnv, m: &Member) -> Result<()> {
         let s = &m.settings;
-        for (method, delay) in [
-            ("setAudioDelay", m.library.delay_ms),
-            ("setSpuDelay", s.subtitle_delay),
-        ] {
-            env.call_method(
-                &self.player,
-                method,
-                "(J)Z",
-                &[(i64::from(delay) * 1000).into()],
-            )?;
+        // Do not reconfigure a fresh media clock at its default speed and
+        // offsets, nor touch it again on a volume or aspect ratio change.
+        let delays = [m.library.delay_ms, s.subtitle_delay];
+        for (i, method) in ["setAudioDelay", "setSpuDelay"].into_iter().enumerate() {
+            let delay = delays[i];
+            if self.delays[i] == delay && (self.active || delay == 0) {
+                continue;
+            }
+            if env
+                .call_method(
+                    &self.player,
+                    method,
+                    "(J)Z",
+                    &[(i64::from(delay) * 1000).into()],
+                )?
+                .z()?
+            {
+                self.delays[i] = delay;
+            }
         }
         env.call_method(
             &self.player,
@@ -524,12 +548,19 @@ impl Player {
             })
             .into()],
         )?;
-        env.call_method(
-            &self.player,
-            "setRate",
-            "(F)V",
-            &[(s.speed.clamp(50, 200) as f32 / 100.).into()],
-        )?;
+        let speed = s.speed.clamp(50, 200);
+        if self.speed != speed || (!self.active && speed != 100) {
+            env.call_method(
+                &self.player,
+                "setRate",
+                "(F)V",
+                &[(speed as f32 / 100.).into()],
+            )?;
+            self.speed = speed;
+            if let Some(cadence) = &mut self.cadence {
+                cadence.refresh();
+            }
+        }
         let aspect = match s.zoom {
             2 => JObject::from(env.new_string("16:9")?),
             3 => JObject::from(env.new_string("4:3")?),
@@ -556,7 +587,7 @@ impl Player {
             .i()?
             > 0)
     }
-    pub fn sample(&self, env: &mut JNIEnv, clock: u64, live: bool) -> Result<(Sample, i32)> {
+    pub fn sample(&mut self, env: &mut JNIEnv, clock: u64, live: bool) -> Result<(Sample, i32)> {
         let state = env
             .call_method(&self.player, "getPlayerState", "()I", &[])?
             .i()?;
@@ -582,6 +613,7 @@ impl Player {
             playing: state == 3,
             seekable,
         };
+        self.audio_and_stream_losses = None;
         if let Some(media) = &self.media {
             let stats = env
                 .call_method(
@@ -595,6 +627,11 @@ impl Player {
                 sample.frames = env.get_field(&stats, "displayedPictures", "I")?.i()?.max(0) as u64;
                 sample.lost = env.get_field(&stats, "lostPictures", "I")?.i()?.max(0) as u64;
                 sample.audio = env.get_field(&stats, "playedAbuffers", "I")?.i()?.max(0) as u64;
+                let lost = env.get_field(&stats, "lostAbuffers", "I")?.i()?;
+                let breaks = env.get_field(&stats, "demuxDiscontinuity", "I")?.i()?;
+                if lost >= 0 && breaks >= 0 {
+                    self.audio_and_stream_losses = Some((lost as u32, breaks as u32));
+                }
             }
         }
         Ok((sample, state))

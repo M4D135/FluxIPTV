@@ -127,6 +127,17 @@ fn next_episode_without_wrap_and_follow_updates() {
     assert_eq!(adjacent(&b, &ep[0], false, Kind::Episode, true), Some(1));
 }
 #[test]
+fn automatic_live_retry_retains_a_working_decoder_once_only() {
+    use super::Engine::*;
+    assert!(Auto.automatic_retry(1, true, true, false) == Auto);
+    assert!(Auto.automatic_retry(2, true, true, false) == Software);
+    assert!(Auto.automatic_retry(1, true, false, false) == Software);
+    assert!(Software.automatic_retry(2, true, false, false) == Android);
+    assert!(Auto.automatic_retry(1, false, true, false) == Software);
+    assert!(Software.automatic_retry(2, false, true, true) == Software);
+}
+
+#[test]
 fn seek_protects_progress_from_spurious_clock_and_retries_once() {
     let now = Instant::now();
     let mut landing = Landing::default();

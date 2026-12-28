@@ -441,6 +441,14 @@ impl VlcClock {
     }
 }
 
+/// During startup VLC can briefly publish a host timestamp (hours)
+/// before switching to elapsed media time. Never use that value as
+/// the origin of a new time-shift reader. Promoted previews may have
+/// an arbitrary offset, so stop filtering after the opening window.
+pub fn opening_live_time(raw: Option<u64>, elapsed: u64) -> Option<u64> {
+    raw.filter(|&ms| elapsed >= 5_000 || ms <= elapsed + 5_000)
+}
+
 pub fn vlc_clock_guard(hd: bool, vlc: bool, live: bool, software: bool) -> bool {
     hd && vlc && !live && !software
 }
@@ -842,7 +850,12 @@ pub fn avc_redraw(same: bool, age: f64, elapsed: f64, delta: f64, lead: f64) -> 
     if !same || !(0.0..AVC_HANDOFF).contains(&age) || !(0.0..=age).contains(&elapsed) {
         return false;
     }
-    let pending = delta.abs() < 0.0001 && (0.001..0.8).contains(&lead) && lead + delta > 0.001;
+    // While an opening still is pending, VLC can advance its deadline
+    // slightly on each redraw. Compare to the original retained image.
+    // Never merge another image, a new scheduled hold or an expired date.
+    let refined = elapsed >= 0.020 && (-0.002..=0.).contains(&delta);
+    let pending =
+        (delta.abs() < 0.0001 || refined) && (0.001..1.).contains(&lead) && lead + delta > 0.001;
     if pending || age >= 1.2 {
         return pending;
     }
@@ -874,6 +887,13 @@ pub fn live_redraw(same: bool, delta: f64, lead: f64) -> bool {
     let pending = delta.abs() < 0.0001 && (0.001..2.0).contains(&lead) && current > 0.001;
     let immediate = (-0.010..=0.).contains(&current) && (0.020..10.).contains(&delta);
     pending || immediate
+}
+
+/// A live clock can acquire a different phase after an underrun. Request
+/// another short display-link sample on the first new picture, never on a
+/// repeated still or on an ordinary 50 Hz interval.
+pub fn hevc_resumed(same: bool, age: f64, delta: f64) -> bool {
+    !same && age.is_finite() && age >= 3. && delta.is_finite() && delta >= 0.300
 }
 
 /// Align a scheduled picture to halfway between two refreshes. Only the
@@ -926,6 +946,51 @@ pub fn avc_margin_us(age: f64) -> i64 {
     // Return the extra refresh before handoff, at 1 ms per 25p picture.
     let startup = (0.8 - age).clamp(0., 0.8);
     56_000 + ((startup - returning) * 25_000.).round() as i64
+}
+
+/// After a long opening still the first real 25p deadline can coincide
+/// with a 50 Hz refresh. Only move deadlines away from that boundary.
+/// The change fits in the preceding gap and is released at 1 ms/frame.
+pub fn avc_handoff_extra_us(pts: f64, now: f64, refresh: f64, gap: f64) -> i64 {
+    if !(0.3..1.5).contains(&gap)
+        || !(-0.040..0.1).contains(&(pts - now))
+        || refresh <= 0.
+        || !(0.0..0.080).contains(&(now - refresh))
+    {
+        return 0;
+    }
+    let phase =
+        (((pts - refresh) * 1e6).round() as i64 + 56_000 + 10_000).rem_euclid(20_000) - 10_000;
+    if phase.abs() < 3_000 {
+        10_000 - phase
+    } else {
+        0
+    }
+}
+
+pub fn avc_locked_margin_us(age: f64, extra: i64) -> i64 {
+    let returning = (age - 2.64).clamp(0., 0.52);
+    avc_margin_us(age) + (extra - (returning * 25_000.).round() as i64).max(0)
+}
+
+/// On 4K a scheduled AVC picture may arrive a refresh late at audio
+/// takeover. Return the entire margin afterwards, without a clock step.
+pub fn avc_4k_margin_us(age: f64) -> i64 {
+    // A cold callback arrived 35.4 ms late. Reserve two display
+    // intervals for that picture before giving the margin back.
+    76_000 - ((age - 1.2).clamp(0., 3.04) * 25_000.).round() as i64
+}
+
+/// At 50 Hz allow two refreshes plus the HD layer's ~12 ms handoff.
+/// Taper the wait instead of introducing a step when VLC changes clocks.
+/// Never hold more than one refresh, or wait on a long rebuffer date.
+pub fn avc_submit_wait_us(pts: f64, now: f64) -> u64 {
+    let lead = ((pts - now) * 1_000_000.).round() as i64;
+    if (52_000..=92_000).contains(&lead) {
+        (lead - 52_000).min(92_000 - lead) as u64
+    } else {
+        0
+    }
 }
 
 /// With 50 Hz presentation timed 10 ms after a refresh, hand over the

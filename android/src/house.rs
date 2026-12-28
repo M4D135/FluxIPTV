@@ -36,6 +36,18 @@ impl Engine {
         )
     }
 
+    pub fn automatic_retry(self, attempt: u8, live: bool, rendered: bool, relay: bool) -> Self {
+        // After a working live decoder, give the larger network cache one
+        // chance before forcing software decoding on a low-power TV box.
+        if live && !relay && self == Self::Auto && attempt == 1 && rendered {
+            Self::Auto
+        } else if attempt == 1 || relay || (live && self == Self::Auto) {
+            Self::Software
+        } else {
+            Self::Android
+        }
+    }
+
     pub fn next(self) -> Self {
         match self {
             Self::Auto => Self::Hardware,

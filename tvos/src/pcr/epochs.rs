@@ -49,10 +49,49 @@ impl Counter {
     }
 }
 
+// Keep one complete AAC PES as evidence of its duration. Malformed or
+// oversized payloads only disqualify an unmarked, audio-first splice.
+#[derive(Default)]
+struct AudioPes {
+    pts: u64,
+    size: usize,
+    data: Vec<u8>,
+}
+
+impl AudioPes {
+    fn push(&mut self, p: &Packet<'_>) -> Option<()> {
+        let payload = if p.start {
+            let (time, data) = pes(p.body, true)?;
+            valid(p.body[7] == 128 && p.body[8] == 5)?;
+            self.size = usize::from(word(&p.body[4..])).checked_sub(8)?;
+            valid((1..=4096).contains(&self.size))?;
+            self.pts = time;
+            self.data.clear();
+            data
+        } else {
+            p.body
+        };
+        valid(!payload.is_empty() && self.data.len() + payload.len() <= self.size)?;
+        self.data.extend_from_slice(payload);
+        Some(())
+    }
+
+    fn frames(&self, channels: &mut Option<u8>) -> Option<u64> {
+        valid(self.data.len() == self.size)?;
+        Some(aac::adts(&self.data, channels)?.0)
+    }
+}
+
+enum Splice {
+    More,
+    Offset(u64),
+}
+
 #[derive(Default)]
 pub(super) struct Timeline {
     video: Counter,
     audio: Counter,
+    last_audio: AudioPes,
     offset: u64,
     audio_offset: u64,
     next: Option<u64>,
@@ -64,6 +103,71 @@ pub(super) struct Timeline {
 }
 
 impl Timeline {
+    // Two new AAC PES can precede the first picture at a forward clock
+    // change. Inspect the untouched suffix first. Never commit just audio.
+    fn audio_first(&self, data: &[u8], video: u16, audio: u16, advance: u64) -> Option<Splice> {
+        const LIMIT: usize = 64;
+        const FRAME: u64 = 3840; // 1024 samples at 24 kHz, in 90 kHz ticks
+        let next = self.next?;
+        valid(!self.pending_audio && self.tables == 0 && self.audio_offset == self.offset)?;
+        let first = unpack(data.get(..188)?)?;
+        let (time, _) = pes(first.body, true)?;
+        let ahead = (time + self.offset).wrapping_sub(next) & MASK;
+        valid(ahead > 90_000 && ahead <= 900_000)?;
+        valid(self.latest == Some((next + STEP) & MASK))?;
+        valid(self.last_pcr == Some((next + advance).wrapping_sub(STEP + PRE_ROLL) & MASK))?;
+        let mut channels = None;
+        valid(self.last_audio.frames(&mut channels)? == 4)?;
+        let mut cc = self.audio.expected?;
+        let mut pes = AudioPes::default();
+        let mut count = 0;
+        for ts in data.chunks_exact(188).take(LIMIT) {
+            let p = unpack(ts)?;
+            if p.id == video {
+                valid(count == 2 && pes.frames(&mut channels)? == 8)?;
+                valid(p.start && p.flags == 16 && self.video.expected == Some(ts[3] & 15))?;
+                let (shown, _) = pts(p.body)?;
+                let decoded = dts(p.body)?;
+                valid(p.clock == Some(decoded.wrapping_sub(PRE_ROLL) & MASK))?;
+                valid(shown == (decoded + 4 * STEP) & MASK)?;
+                let jump = (decoded + self.offset).wrapping_sub(next) & MASK;
+                valid((90_000..=900_000).contains(&jump))?;
+                // Both tracks must independently give the same missing
+                // duration within the muxer's millisecond rounding.
+                let phase = jump % STEP;
+                valid(phase.min(STEP - phase) <= 90)?;
+                valid(distance(time, (self.last_audio.pts + 4 * FRAME + jump) & MASK) <= 90)?;
+                valid((decoded.wrapping_sub(time) & MASK) <= 90_000)?;
+                valid((decoded.wrapping_sub(pes.pts) & MASK) <= 90_000)?;
+                return Some(Splice::Offset(next.wrapping_sub(decoded) & MASK));
+            }
+            valid(p.id == audio && ts[3] & 15 == cc && !p.body.is_empty())?;
+            cc = (cc + 1) & 15;
+            valid(p.flags == if p.start { 64 } else { 0 })?;
+            if p.start {
+                valid(count < 2 && (count == 0 || pes.frames(&mut channels)? == 8))?;
+                count += 1;
+            }
+            pes.push(&p)?;
+            if p.start && count == 2 {
+                valid(distance(pes.pts, (time + 8 * FRAME) & MASK) <= 90)?;
+            }
+        }
+        (data.len() < LIMIT * 188).then_some(Splice::More)
+    }
+
+    pub(super) fn hold_audio(&mut self, data: &[u8], video: u16, audio: u16, advance: u64) -> bool {
+        match self.audio_first(data, video, audio, advance) {
+            Some(Splice::More) => return true,
+            Some(Splice::Offset(delta)) => {
+                self.offset = delta;
+                self.audio_offset = delta;
+            }
+            None => {}
+        }
+        false
+    }
+
     fn video(&mut self, p: &Packet<'_>, pts: u64, restart: bool) -> Option<()> {
         let dts = dts(p.body)?;
         let key = p.flags & 64 != 0
@@ -173,6 +277,9 @@ impl Timeline {
             (&mut self.audio, self.audio_offset)
         };
         let cc = counter.next(bytes[3] & 15, restart)?;
+        if !picture && self.last_audio.push(&p).is_none() {
+            self.last_audio = AudioPes::default();
+        }
         let clock = p.clock;
         let start = p.start;
         // No writes before validation. Only the two media PIDs change.

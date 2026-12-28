@@ -258,7 +258,8 @@ impl App {
         self.sample = None;
         self.recent_zap = None;
         self.digits = Digits::default();
-        if let Some(player) = self.player.take() {
+        if let Some(mut player) = self.player.take() {
+            player.display_rate(env, &self.view.surfaces, 0, false);
             self.closing = player.close(env);
             vlc::safe(&self.dir);
         } else if !self.suspended {
@@ -446,10 +447,16 @@ impl App {
             detail
         };
         let diagnostics = if m.settings.diagnose {
-            match self.sample{
-       Some(s)=>format!("\nVLC   •   {} images   ·   {} perdues   ·   {} blocs audio   ·   {} recalages",s.frames,s.lost,s.audio,self.watch.resyncs),
-       None=>"\nLecteur Android   •   Compteurs vidéo indisponibles".into()
-    }
+            match (
+                self.player.as_ref().and_then(|v| v.audio_and_stream_losses),
+                self.sample,
+            ) {
+                (Some((lost, breaks)), Some(s)) => {
+                    format!("\nVLC   •   {} images   ·   {} perdues   ·   {} blocs audio   ·   {} perdus   ·   {} ruptures   ·   {} recalages", s.frames, s.lost, s.audio, lost, breaks, self.watch.resyncs)
+                }
+                _ if self.player.is_some() => "\nVLC   •   Compteurs indisponibles".into(),
+                _ => "\nLecteur Android   •   Compteurs vidéo indisponibles".into(),
+            }
         } else {
             String::new()
         };
@@ -653,19 +660,18 @@ impl App {
     }
     fn retry(&mut self, env: &mut JNIEnv) -> Result<()> {
         let attempt = self.play.as_ref().map_or(0, |p| p.retries);
+        let rendered = self.sample.is_some_and(|s| s.frames > 0);
         self.release(env)?;
         if let Some(p) = &mut self.play {
             if !self.alternatives.is_empty() {
                 p.item.url = self.alternatives.remove(0);
             } else if self.house.current.settings.engine == Engine::Auto {
-                self.engine = if attempt == 1
-                    || (self.house.current.settings.relay && network::relay::candidate(&p.item))
-                    || (p.item.kind == Kind::Live && self.engine == Engine::Auto)
-                {
-                    Engine::Software
-                } else {
-                    Engine::Android
-                };
+                self.engine = self.engine.automatic_retry(
+                    attempt,
+                    p.item.kind == Kind::Live,
+                    rendered,
+                    self.house.current.settings.relay && network::relay::candidate(&p.item),
+                );
             }
             self.note = format!("Reprise {attempt} sur 2   •   {}", self.engine.name());
         }
@@ -698,7 +704,13 @@ impl App {
             return Ok(());
         }
         if self.opening {
+            let attempt = self.play.as_ref().map(|p| p.retries);
             self.open(env)?;
+            // The permit/relay worker can take seconds. Do not rebuild an
+            // unchanged HUD and touch all native views every 50 ms.
+            if self.opening && attempt == self.play.as_ref().map(|p| p.retries) {
+                return Ok(());
+            }
             self.timer_mode();
             return self.draw(env);
         }
@@ -724,6 +736,15 @@ impl App {
                 player.settings(env, &self.house.current)?;
                 vlc::safe(&self.dir);
             }
+            // Preserve the hint during short buffering gaps.
+            if sample.playing || state == 4 || p.paused {
+                player.display_rate(
+                    env,
+                    &self.view.surfaces,
+                    sample.clock,
+                    sample.playing && !p.paused,
+                );
+            }
             if sample.playing && !live && player.pending_tracks != [0; 2] {
                 player.restore_tracks(
                     env,
@@ -733,6 +754,7 @@ impl App {
                 );
             }
             p.dvr = live && sample.seekable && sample.duration > 1000;
+            p.rendered(self.sample, sample, now);
             self.sample = Some(sample);
             if !p.paused && self.house.current.settings.auto_sync {
                 action = self.watch.read(sample);
@@ -827,7 +849,7 @@ impl App {
             p.last_save = now;
             self.save();
         }
-        if self.menu.is_empty() && self.grid.is_none() {
+        if self.menu.is_empty() && self.grid.is_none() && !self.starting_vlc() {
             self.hud(env)?;
         }
         Ok(())

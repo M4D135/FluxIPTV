@@ -1,4 +1,6 @@
 use super::*;
+#[path = "avc_entry.rs"]
+mod avc_entry;
 fn file() -> File {
     let p = std::env::temp_dir().join(format!(
         "tvos-ring-{}-{:?}",

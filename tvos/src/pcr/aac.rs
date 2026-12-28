@@ -3,14 +3,29 @@
 use super::*;
 
 impl PcrBias {
+    /// A marked segment may trickle in before the first full video and
+    /// audio PES arrive. Use a single absolute deadline from byte zero.
+    pub fn live_probe_budget(prefix: &[u8]) -> std::time::Duration {
+        if prefix.get(..188).is_some_and(epochs::opening) {
+            std::time::Duration::from_millis(640)
+        } else {
+            Self::probe_budget(prefix.len())
+        }
+    }
+
+    /// Missing bytes can be retried. Invalid evidence is always final.
+    pub fn needs_more_audio(&self, prefix: &[u8]) -> bool {
+        self.epochs.is_some() && probe(self, prefix) == Some(false)
+    }
+
     /// Only the initial, already validated transport snapshot may prime
     /// libavcodec. Never infer an output rate from ADTS alone.
     pub fn he_aac_48k(&self, prefix: &[u8]) -> bool {
-        probe(self, prefix).is_some()
+        probe(self, prefix) == Some(true)
     }
 }
 
-fn probe(profile: &PcrBias, bytes: &[u8]) -> Option<()> {
+fn probe(profile: &PcrBias, bytes: &[u8]) -> Option<bool> {
     let mut pts = None;
     let mut expected = None;
     let mut payload = Vec::new();
@@ -52,10 +67,10 @@ fn probe(profile: &PcrBias, bytes: &[u8]) -> Option<()> {
             payload.extend_from_slice(audio);
         }
     }
-    valid(extensions >= 6)
+    Some(extensions >= 6)
 }
 
-fn adts(mut bytes: &[u8], channels: &mut Option<u8>) -> Option<(u64, usize)> {
+pub(super) fn adts(mut bytes: &[u8], channels: &mut Option<u8>) -> Option<(u64, usize)> {
     let mut count = 0;
     let mut extensions = 0;
     while !bytes.is_empty() {

@@ -193,6 +193,52 @@ fn guide_starts_at_live_and_only_opens_available_replay() {
     );
 }
 #[test]
+fn live_clock_can_stay_positive_and_static_while_video_progresses() {
+    let start = Instant::now();
+    let mut p = Play::new(demo().items.remove(1), 0, start);
+    p.timeout = 5;
+    let mut previous = None;
+    for second in 0..=15 {
+        let s = dock_playback::Sample {
+            clock: second * 1000,
+            playing: true,
+            live: true,
+            frames: second.min(10) * 50,
+            audio: second * 40,
+            position: 15000,
+            lost: 0,
+            duration: 0,
+            seekable: false,
+        };
+        let now = start + Duration::from_secs(second);
+        p.rendered(previous, s, now);
+        let pulse = p.pulse(true, 15000, 0, now);
+        assert_eq!(matches!(pulse, Pulse::Retry), second == 15);
+        previous = Some(s);
+    }
+}
+
+#[test]
+fn live_clock_discontinuities_do_not_hide_a_video_stall() {
+    let mut progress = VideoProgress::default();
+    let mut retries = 0;
+    for n in 0..=16 {
+        let s = dock_playback::Sample {
+            clock: n * 500,
+            playing: true,
+            live: true,
+            frames: 80,
+            audio: n * 15,
+            position: (n % 2) * 9000,
+            lost: 0,
+            duration: 0,
+            seekable: false,
+        };
+        assert_eq!(progress.observe(s, true, &mut retries), n == 16);
+    }
+}
+
+#[test]
 fn live_video_without_first_frame_detects_only_video_and_preserves_radios() {
     use dock_playback::Sample;
     let sample = |tick: u64| Sample {

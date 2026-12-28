@@ -4,6 +4,8 @@
 use crate::live::Range;
 use std::{collections::VecDeque, fs::File, os::unix::fs::FileExt};
 
+mod avc;
+
 /// A live server can deliver more than 20 seconds in a single burst.
 /// The network idle deadline must outlast the buffered interval. The
 /// player's startup and frozen-picture watchdogs keep their own budgets.
@@ -48,6 +50,7 @@ struct Index {
     elapsed: f64,
     points: VecDeque<Cursor>,
     index_size: usize,
+    opening: avc::Opening,
 }
 fn pid(bytes: &[u8]) -> u16 {
     u16::from_be_bytes([bytes[0] & 31, bytes[1]])
@@ -60,7 +63,10 @@ impl Index {
         while i < limit && i + PACKET <= data.len() {
             let bytes = &data[i..];
             if bytes[0] == 0x47 && (bytes.len() == PACKET || bytes[PACKET] == 0x47) {
-                self.packet(&bytes[..PACKET], offset + i as u64);
+                let at = offset + i as u64;
+                let packet = &bytes[..PACKET];
+                self.packet(packet, at);
+                self.opening.observe(packet, at, self.elapsed);
                 i += PACKET;
             } else {
                 i += 1;
@@ -70,6 +76,10 @@ impl Index {
     }
 
     fn reset_points(&mut self) {
+        // An entry verified before a programme/PCR change is stale.
+        if self.opening.entry().is_some() {
+            self.opening = avc::Opening::default();
+        }
         self.points.clear();
         self.index_size = 0;
         self.last_clock = None;
@@ -241,6 +251,15 @@ pub struct Reserve {
 impl Reserve {
     pub fn avc(&self) -> bool {
         self.index.avc
+    }
+
+    /// A separate cold-start cursor. Never substitute a nearby DVR point.
+    pub fn avc_entry(&self) -> Option<Cursor> {
+        self.index
+            .opening
+            .entry()
+            .filter(|c| self.avc() && self.floor == 0 && c.time <= self.index.elapsed)
+            .cloned()
     }
 
     pub fn new(file: Option<File>, capacity_mib: u64, unlimited: bool) -> Self {

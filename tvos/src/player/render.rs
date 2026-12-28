@@ -199,6 +199,9 @@ impl Output {
         // A second correction would also move the audio master.
         let adjust = live && self.matched == Some(true);
         let paced = adjust && super::opening::paced(layer);
+        if paced && aligned && super::opening::take_resumed(layer) {
+            self.refresh.resample(now);
+        }
         self.margin.update(layer, sample, adjust && !paced);
         if !adjust || paced || !self.margin.active() {
             self.phase.rebase();

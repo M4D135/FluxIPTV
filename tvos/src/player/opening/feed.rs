@@ -48,10 +48,17 @@ impl Timebase {
     }
 }
 
+pub(super) enum Timing {
+    Immediate,
+    Avc,
+    Hevc,
+}
+
 struct Picture {
     layer: Obj,
     cmd: Obj,
     sample: Obj,
+    timing: Timing,
 }
 
 // Only the retained display layer, selector and immutable timing copy cross
@@ -89,7 +96,12 @@ fn start() -> Option<Feeder> {
                 match job {
                     Task::Enqueue(picture) => unsafe {
                         let pts = CMSampleBufferGetPresentationTimeStamp(picture.sample).seconds();
-                        let wait = dock_tv::quality::hevc_submit_wait_us(pts, CACurrentMediaTime());
+                        let now = CACurrentMediaTime();
+                        let wait = match picture.timing {
+                            Timing::Immediate => 0,
+                            Timing::Avc => dock_tv::quality::avc_submit_wait_us(pts, now),
+                            Timing::Hevc => dock_tv::quality::hevc_submit_wait_us(pts, now),
+                        };
                         if wait > 0 {
                             timebase.wait(wait);
                         }
@@ -116,7 +128,7 @@ fn start() -> Option<Feeder> {
 }
 
 /// Transfers ownership of the timing copy only when the send succeeds.
-pub(super) fn submit(layer: Obj, cmd: Obj, sample: Obj) -> bool {
+pub(super) fn submit(layer: Obj, cmd: Obj, sample: Obj, timing: Timing) -> bool {
     let Some(feeder) = FEEDER.get_or_init(start) else {
         return false;
     };
@@ -127,6 +139,7 @@ pub(super) fn submit(layer: Obj, cmd: Obj, sample: Obj) -> bool {
         layer: o!(layer, "retain"),
         cmd,
         sample,
+        timing,
     };
     if let Err(std::sync::mpsc::SendError(Task::Enqueue(mut failed))) =
         feeder.sender.send(Task::Enqueue(picture))

@@ -7,6 +7,8 @@ mod browse_grid;
 #[cfg(any(test, target_os = "android"))]
 mod cache;
 #[cfg(any(test, target_os = "android"))]
+mod cadence;
+#[cfg(any(test, target_os = "android"))]
 mod dock;
 #[cfg(any(test, target_os = "android"))]
 mod epg;

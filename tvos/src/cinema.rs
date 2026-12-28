@@ -32,10 +32,10 @@ pub extern "C" fn resume_tick(_: Obj, _: Obj, _: Obj) {
         tv.cinema.resume_tick = false;
         if tv.cinema.waiting {
             tv.open_route();
-        } else if tv.player.as_ref().is_some_and(Player::resuming) {
+        } else if tv.player.as_ref().is_some_and(Player::needs_start_tick) {
             tv.playback_tick();
         }
-        if tv.cinema.waiting || tv.player.as_ref().is_some_and(Player::resuming) {
+        if tv.cinema.waiting || tv.player.as_ref().is_some_and(Player::needs_start_tick) {
             tv.schedule_resume();
         }
     })
@@ -245,7 +245,7 @@ impl Tv {
             );
             if self.player.is_some() {
                 self.cinema.controls = Default::default();
-                if resume > 0. {
+                if self.player.as_ref().is_some_and(Player::needs_start_tick) {
                     self.schedule_resume();
                 }
                 if live {

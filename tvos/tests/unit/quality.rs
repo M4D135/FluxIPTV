@@ -952,3 +952,134 @@ fn avc_first_submit_keeps_one_refresh_without_shifting_the_handoff() {
     assert_eq!(avc_margin_us(1.2), 56_000);
     assert_eq!(avc_margin_us(3.0), 20_000);
 }
+
+#[test]
+fn avc_worker_limits_wait_to_one_refresh_and_preserves_late_submissions() {
+    let wait = |lead: i64| avc_submit_wait_us(4_000.0 + lead as f64 / 1e6, 4_000.);
+    for lead in [-200_000, -1, 0, 25_500, 51_999, 52_000, 92_000, 780_000] {
+        assert_eq!(wait(lead), 0);
+    }
+    assert_eq!(wait(55_000), 3_000);
+    assert_eq!(wait(72_000), 20_000);
+    for lead in 52_000..=92_000 {
+        assert!(lead - wait(lead) as i64 >= 52_000);
+        assert!(wait(lead) <= 20_000);
+        assert!(wait(lead).abs_diff(wait(lead - 1)) <= 1);
+    }
+    assert_eq!(avc_submit_wait_us(f64::NAN, 1.), 0);
+    assert_eq!(avc_submit_wait_us(2., f64::INFINITY), 0);
+}
+
+#[test]
+fn avc_4k_handoff_recovers_the_observed_late_frame_then_returns_to_zero() {
+    assert!(avc_4k_margin_us(0.84) - 35_365 >= 40_000);
+    assert_eq!(avc_4k_margin_us(1.2), 76_000);
+    for n in 0..110 {
+        let age = n as f64 / 25.;
+        assert!((0..=1_000).contains(&(avc_4k_margin_us(age) - avc_4k_margin_us(age + 0.04))));
+    }
+    assert_eq!(avc_4k_margin_us(4.24), 0);
+    assert_eq!(avc_4k_margin_us(60.), 0);
+}
+
+#[test]
+fn hevc_rechecks_refresh_after_an_underrun_only_on_the_new_picture() {
+    for gap in [0.300, 0.77, 3.10, 6.35] {
+        assert!(hevc_resumed(false, 17., gap));
+        assert!(!hevc_resumed(true, 17., gap));
+        assert!(!hevc_resumed(false, 1.8, gap));
+    }
+    for gap in [f64::NAN, f64::INFINITY, -0.5, 0.02, 0.147, 0.299] {
+        assert!(!hevc_resumed(false, 17., gap));
+    }
+    // A +3 ms phase after starvation should return to +10 ms
+    // without advancing or holding a whole frame.
+    let mut margin = 28_597;
+    let target = refresh_margin_us(17.034403, 17.011, 17.).unwrap();
+    for _ in 0..7 {
+        let next = follow_refresh_us(margin, target);
+        assert!((next - margin).abs() <= 1000);
+        margin = next;
+    }
+    assert_eq!(margin, 35_597);
+}
+
+#[test]
+fn live_opening_does_not_anchor_the_dvr_to_the_host_clock() {
+    let mut clock = VlcClock::default();
+    let mut origin = None;
+    for (now, raw, expected) in [
+        (150, 27_230_755, None),
+        (400, 780, Some(0)),
+        (1400, 1780, Some(1000)),
+        (21400, 21780, Some(21000)),
+    ] {
+        let media = opening_live_time(Some(raw), now);
+        let date = clock.observe(media, now / 40, now / 20, now, true);
+        let elapsed = date.map(|d| d.saturating_sub(*origin.get_or_insert(d)));
+        assert_eq!(elapsed, expected);
+    }
+    assert_eq!(opening_live_time(None, 800), None);
+    assert_eq!(opening_live_time(Some(5000), 0), Some(5000));
+    assert_eq!(opening_live_time(Some(60_000), 5000), Some(60_000));
+}
+
+#[test]
+fn avc_retimes_only_a_display_boundary_after_the_opening_still() {
+    let extra = avc_handoff_extra_us(2.284958 - 0.056, 2.241207, 2.222798, 0.834564);
+    assert_eq!(extra, 7840);
+    for gap in [0.040, 0.120, 0.299, 2., f64::NAN] {
+        assert_eq!(avc_handoff_extra_us(2.228958, 2.241207, 2.222798, gap), 0);
+    }
+    for stamp in [0., 1.5, 2.3, f64::NAN] {
+        assert_eq!(avc_handoff_extra_us(2.228958, 2.241207, stamp, 0.834564), 0);
+    }
+    for phase in -10_000..10_000i64 {
+        let pts = 2.004 + phase as f64 / 1e6;
+        let delta = avc_handoff_extra_us(pts, 2.010, 2., 0.8);
+        if phase.abs() < 3000 {
+            assert_eq!(phase + delta, 10000);
+        } else {
+            assert_eq!(delta, 0);
+        }
+    }
+    for n in 20..100 {
+        let a = n as f64 / 25.;
+        assert!((0..=1000)
+            .contains(&(avc_locked_margin_us(a, 12999) - avc_locked_margin_us(a + 0.04, 12999))));
+    }
+    assert_eq!(avc_locked_margin_us(4., 12999), 20_000);
+}
+
+#[test]
+fn avc_coalesces_only_same_pending_picture_as_vlc_refines_its_date() {
+    // At 50 Hz the same retained still was re-submitted eight times
+    // before its presentation. Its deadline advanced by 1.741 ms.
+    for (time, date) in [
+        (2.224156, 3.130625),
+        (2.479485, 3.130440),
+        (2.569241, 3.130176),
+        (2.657484, 3.129916),
+        (2.746672, 3.129654),
+        (2.833099, 3.129399),
+        (2.918574, 3.129149),
+        (3.010233, 3.128884),
+    ] {
+        let age = time - 2.090075;
+        let elapsed = time - 2.140072;
+        let lead = 3.130625 - 0.076 - time;
+        let delta = date - 3.130625;
+        assert!(avc_redraw(true, age, elapsed, delta, lead));
+        assert!(!avc_redraw(false, age, elapsed, delta, lead));
+        assert!(!avc_redraw(true, age, elapsed, 0.04 + delta, lead));
+    }
+    assert!(avc_redraw(true, 1.26, 0.086, -0.000246, 0.011));
+    for (delta, lead) in [
+        (-0.0021, 0.7),
+        (0.001, 0.7),
+        (-0.001, 0.0015),
+        (-0.001, 1.5),
+    ] {
+        assert!(!avc_redraw(true, 0.8, 0.36, delta, lead));
+    }
+}
