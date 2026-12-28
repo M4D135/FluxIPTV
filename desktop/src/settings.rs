@@ -1,4 +1,5 @@
 use super::*;
+mod sources;
 use desk::{NAMES, THEMES};
 use personal::ParentLock;
 
@@ -112,6 +113,13 @@ impl Dock {
             }
         });
     }
+    pub(super) fn settings_glass(&self, ui:&Ui, slot: egui::layers::ShapeIdx, rect:egui::Rect, radius:f32) {
+        if !self.desk.person.contrast && (self.desk.home.theme_target == 1 || self.desk.theme() <= 1) {
+            if let Some(glass) = self.liquid.as_ref() {
+                glass.behind(ui.painter(),slot,rect,radius);
+            }
+        }
+    }
     pub fn settings(&mut self, ui: &mut Ui) {
         let u = chrome::unit(ui.ctx().screen_rect().size());
         let panels = [
@@ -130,12 +138,41 @@ impl Dock {
         if child {
             self.desk.settings = 0;
         }
-        let h = ui.available_height();
+        use crate::type_line::Line;
+        use egui::{vec2, Align2, FontId, Rect, Stroke, StrokeKind, TextStyle};
+        // PlaybackSettingsView.inlineBody uses both television units and Desk.pt.
+        let pt = 1.35 * u;
+        let screen = ui.ctx().screen_rect();
+        let safe = self.desk.catalog_bounds.unwrap_or(screen);
+        let mut bounds = ui.available_rect_before_wrap().intersect(safe);
+        bounds.min.x = bounds.min.x.max(safe.left() + 28. * u + 24. * pt);
+        bounds.max.x = bounds.max.x.min(safe.right() - 28. * u - 24. * pt);
+        bounds.min.y = bounds.min.y.max(safe.top() + 24. * u);
+        bounds.max.y = bounds.max.y.min(screen.bottom() - 20. * u);
+        if bounds.width() < 450. * u || bounds.height() < 190. * u {
+            return;
+        }
+        let ui = &mut ui.new_child(egui::UiBuilder::new().max_rect(bounds));
+        ui.set_clip_rect(ui.clip_rect().intersect(bounds));
+        let tint = |n| match n {
+            4 => Color::from_rgb(99, 230, 226),
+            1 | 7 | 2 | 8 => Color::from_rgb(201, 186, 255),
+            0 | 9 | 10 => Color::from_rgb(100, 210, 255),
+            _ => Color::from_rgb(173, 209, 245),
+        };
+        let draw_icon = |p: &egui::Painter, tex: Option<(egui::TextureId, Vec2)>, at, side: f32, ink| {
+            if let Some((id, sz)) = tex {
+                let fit = sz * (side / sz.max_elem());
+                p.image(id, Rect::from_center_size(at, fit), Rect::from_min_size(egui::Pos2::ZERO, Vec2::splat(1.)), ink);
+            }
+        };
+        let mut moved = false;
         if !child && !ui.ctx().wants_keyboard_input() && !self.desk.bar {
             let delta = ui.input(|s| {
                 s.key_pressed(Key::ArrowDown) as isize - s.key_pressed(Key::ArrowUp) as isize
             });
             if delta != 0 {
+                moved = true;
                 let index = panels
                     .iter()
                     .position(|(id, _, _)| *id == self.desk.settings)
@@ -145,42 +182,65 @@ impl Dock {
             }
         }
         let mut persist = false;
-        ui.horizontal_top(|ui|{
-            ui.add_space(43.*u);
-            ui.allocate_ui_with_layout(egui::vec2(306.*u,h),egui::Layout::top_down(egui::Align::Min),|ui|{
-                ui.set_width(306.*u);ui.add_space(13.*u);ui.spacing_mut().item_spacing=Vec2::splat(7.*u);
-                ui.horizontal(|ui|{
-                    if self.nav_icon(ui,7,"Retour",37.*u){self.back()}
-                    if self.nav_icon(ui,0,"Accueil",37.*u){self.go(0)}
-                    ui.label(RichText::new("RÉGLAGES").font(chrome::bold(21.*u)).color(Color::from_rgb(255,195,99)).extra_letter_spacing(1.));
-                });
-                ui.add_space(17.*u);
-                egui::ScrollArea::vertical().id_salt("setting_sidebar").max_height((h-144.*u).max(100.)).show(ui,|ui|{
-                    for (n,title,icon) in panels{
-                        if child&&n!=0{continue}
-                        if matches!(n,1|0|3){let y=ui.next_widget_position().y-3.*u;let x=ui.next_widget_position().x;ui.painter().line_segment([egui::pos2(x+18.*u,y),egui::pos2(x+286.*u,y)],egui::Stroke::new(1.,Color::WHITE.gamma_multiply(0.39)));}
-                        let (r,resp)=ui.allocate_exact_size(egui::vec2(291.*u,51.*u),egui::Sense::click());
-                        let p=ui.painter();
-                        if resp.hovered()||self.desk.settings==n{p.rect_filled(r,13.*u,Color::from_rgb(198,180,255).gamma_multiply(0.15));}
-                        let glyph=egui::Rect::from_center_size(r.left_center()+egui::vec2(27.*u,0.),Vec2::splat(31.*u));
-                        let color=match n{0|9|10=>Color::from_rgb(103,201,240),4=>MINT,_=>Color::from_rgb(198,180,255)};
-                        p.rect_filled(glyph,6,color.gamma_multiply(0.25));
-                        if let Some(t)=self.desk.art.symbol(ui.ctx(),icon){art::paint(p,glyph.shrink(5.*u),t,false)}
-                        p.text(r.left_center()+egui::vec2(53.*u,0.),egui::Align2::LEFT_CENTER,self.desk.t(title),if self.desk.settings==n{chrome::bold(20.*u)}else{egui::FontId::proportional(20.*u)},Color::WHITE);
-                        if self.desk.settings==n {
-                            if let Some(t)=self.desk.art.symbol(ui.ctx(),10){
-                                art::paint(p,egui::Rect::from_center_size(r.right_center()-egui::vec2(17.*u,0.),Vec2::splat(14.*u)),t,false)
-                            }
-                        }
-                        if resp.clicked(){self.desk.settings=n;}
-                    }
-                });
-                ui.add_space((ui.available_height()-31.*u).max(0.));
-                ui.label(RichText::new(concat!("Dock Player ",env!("CARGO_PKG_VERSION"))).size(18.*u).color(Color::LIGHT_GRAY));
+        let content_spacing = ui.spacing().item_spacing.x;
+        ui.spacing_mut().item_spacing.x = 18. * pt;
+        ui.horizontal_top(|ui| {
+            let (_, column) = ui.allocate_space(vec2(330. * u, bounds.height()));
+            let nav = column.shrink(13. * u);
+            let mut side = ui.new_child(egui::UiBuilder::new().max_rect(nav).layout(egui::Layout::top_down(egui::Align::Min)));
+            side.set_clip_rect(nav.intersect(ui.clip_rect()));
+            side.spacing_mut().item_spacing = vec2(8. * u, 12. * pt);
+            side.add_space(1.);
+            side.horizontal(|ui| {
+                if self.nav_icon(ui, 7, self.desk.t("Retour"), 28. * pt) { self.back() }
+                if self.nav_icon(ui, 0, self.desk.t("Accueil"), 28. * pt) { self.go(0) }
+                Line {size: (21. * u).max(11.), weight: 0.3, tracking: 1.5}.paint(
+                    ui.painter(), ui.available_rect_before_wrap().left_center(),
+                    Align2::LEFT_CENTER, &self.desk.t("Réglages").to_uppercase(),
+                    Color::from_rgb(255, 195, 99), ui.available_width(),
+                );
             });
-            if self.desk.space!=6{return}
-            ui.add_space(22.*u);
-            ui.vertical(|ui|{
+            if self.desk.space != 6 { return }
+            let footer = Line {size: (18. * u).max(10.), weight: 0., tracking: 0.};
+            let version = format!("Dock Player {} · build {}", env!("CARGO_PKG_VERSION"), release::BUILD);
+            let footer_rect = footer.paint(side.painter(), nav.left_bottom() + vec2(10., -2.) * pt,
+                Align2::LEFT_BOTTOM, &version, Color::from_white_alpha(173), nav.width() - 20. * pt);
+            let height = (footer_rect.top() - 12. * pt - side.next_widget_position().y).max(1.);
+            egui::ScrollArea::vertical().id_salt("setting_sidebar").max_height(height).show(&mut side, |ui| {
+                ui.spacing_mut().item_spacing.y = 5. * pt;
+                ui.add_space(4. * pt);
+                for (n, title, icon) in panels {
+                    if child && n != 0 { continue }
+                    let selected = self.desk.settings == n;
+                    let ink = tint(n);
+                    let (cell, response) = ui.allocate_exact_size(vec2(ui.available_width(), 51.4 * u), egui::Sense::click());
+                    let row = cell.shrink2(vec2(5. * pt, 0.));
+                    let p = ui.painter();
+                    if !child && matches!(n, 1 | 0 | 3) {
+                        let sep = row.shrink2(vec2(12. * u, 0.)).translate(vec2(0., -3. * pt));
+                        p.line_segment([sep.left_top(), sep.right_top()], Stroke::new(1., Color::from_white_alpha(110)));
+                    }
+                    if selected || response.hovered() {
+                        p.rect_filled(row, 13. * u, ink.gamma_multiply(if selected { 0.15 } else { 0.08 }));
+                    }
+                    let center = row.left_center() + vec2(24. * u, 0.);
+                    p.rect_filled(Rect::from_center_size(center, Vec2::splat(31. * u)), 8. * u,
+                        ink.gamma_multiply(if selected { 0.22 } else { 0.11 }));
+                    draw_icon(p, self.desk.art.symbol(ui.ctx(), icon), center, 21. * u, ink);
+                    let label = self.desk.t(title);
+                    Line {size: (20. * u).max(11.), weight: if selected { 0.4 } else { 0. }, tracking: 0.}.paint(
+                        p, row.left_center() + vec2(48. * u, 0.), Align2::LEFT_CENTER,
+                        label, Color::WHITE, row.width() - if selected { 77. * u } else { 60. * u });
+                    if selected {
+                        draw_icon(p, self.desk.art.symbol(ui.ctx(), 10), row.right_center() - vec2(17. * u, 0.), 14. * u, ink);
+                        if moved { response.scroll_to_me(None); }
+                    }
+                    if response.on_hover_text(label).clicked() { self.desk.settings = n; }
+                }
+                ui.add_space(4. * pt);
+            });
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.x = content_spacing;
                 let n=self.desk.settings;
                 let (_,title,icon)=panels.iter().find(|t|t.0==n).copied().unwrap_or((3,if n==5{"Famille"}else{"Sauvegarde"},29));
                 let sub=match n{
@@ -190,17 +250,37 @@ impl Dock {
                     9=>"Compromis entre zapping et stabilité.",10=>"Pistes du média en cours et volume.",11=>"État du lecteur, sans adresse ni mot de passe.",3=>"Historique de lecture et confidentialité.",
                     _=>"Profils, listes, progression et sauvegardes."
                 };
-                let (r,_)=ui.allocate_exact_size(egui::vec2(ui.available_width().max(1.),120.*u),egui::Sense::hover());
-                let p=ui.painter();
-                chrome::gradient(p,r,Color::from_rgb(134,117,166).gamma_multiply(0.14),Color::from_rgb(105,96,132).gamma_multiply(0.05),true);
-                p.line_segment([r.left_bottom(),r.right_bottom()],egui::Stroke::new(1.,Color::from_white_alpha(110)));
-                let glyph=egui::Rect::from_center_size(r.left_center()+egui::vec2(68.*u,7.*u),Vec2::splat(67.*u));
-                let tint=Color::from_rgb(198,180,255);p.rect(glyph,17.*u,tint.gamma_multiply(0.13),egui::Stroke::new(1.,tint.gamma_multiply(0.36)),egui::StrokeKind::Inside);
-                if let Some(t)=self.desk.art.symbol(ui.ctx(),icon){art::paint(p,glyph.shrink(15.*u),t,false)}
-                p.text(r.left_top()+egui::vec2(121.,27.)*u,egui::Align2::LEFT_TOP,self.desk.t(title),chrome::bold(39.*u),Color::WHITE);
-                p.text(r.left_top()+egui::vec2(121.,78.)*u,egui::Align2::LEFT_TOP,self.desk.t(sub),egui::FontId::proportional(22.*u),Color::LIGHT_GRAY);
-                let hints=egui::Rect::from_center_size(r.right_center()+egui::vec2(-122.,7.)*u,egui::vec2(142.,43.)*u);
-                let mut hint_ui=ui.new_child(egui::UiBuilder::new().max_rect(hints));
+                let ink = tint(n);
+                let width = ui.available_width().max(1.);
+                let text_width = (width - 130. * pt - 142. * u).max(1.);
+                let subtitle = ui.painter().layout(self.desk.t(sub).into(), FontId::proportional((22. * u).max(12.)),
+                    Color::from_white_alpha(209), text_width);
+                let title_height = 49. * u;
+                let lines = title_height + 3. * pt + subtitle.size().y;
+                let height = 30. * pt + lines.max(50. * pt);
+                let (r, _) = ui.allocate_exact_size(vec2(width, height), egui::Sense::hover());
+                let p = ui.painter();
+                // The tint fades across the rounded top of this page, not the page contents.
+                let radius = (27. * pt) as u8;
+                let top = egui::CornerRadius { nw: radius, ne: radius, ..Default::default() };
+                let mut mesh = egui::Mesh::default();
+                let mut shapes = egui::epaint::Tessellator::new(ui.ctx().pixels_per_point(), Default::default(), [1, 1], Vec::new());
+                shapes.tessellate_rect(&egui::epaint::RectShape::filled(r, top, ink), &mut mesh);
+                for v in &mut mesh.vertices {
+                    v.color = v.color.gamma_multiply(0.12 * ((r.right() - v.pos.x) / width).clamp(0., 1.));
+                }
+                p.add(mesh);
+                p.line_segment([r.left_bottom(), r.right_bottom()], Stroke::new(1., Color::from_white_alpha(110)));
+                let center = r.left_center() + vec2(51., 5.) * pt;
+                let tile = Rect::from_center_size(center, Vec2::splat(50. * pt));
+                p.rect(tile, 13. * pt, ink.gamma_multiply(0.13), Stroke::new(1., ink.gamma_multiply(0.36)), StrokeKind::Inside);
+                draw_icon(p, self.desk.art.symbol(ui.ctx(), icon), center, 37. * u, ink);
+                let start = center + vec2(39. * pt, -lines * 0.5);
+                Line {size: 42. * u, weight: 0.4, tracking: 0.}.paint(
+                    p, start + vec2(0., title_height * 0.5), Align2::LEFT_CENTER, self.desk.t(title), Color::WHITE, text_width);
+                p.galley(start + vec2(0., title_height + 3. * pt), subtitle, Color::WHITE);
+                let hints = Rect::from_center_size(r.right_center() + vec2(-26. * pt - 71. * u, 5. * pt), vec2(142., 43.) * u);
+                let mut hint_ui = ui.new_child(egui::UiBuilder::new().max_rect(hints));
                 Self::layout_menu(&mut hint_ui,u,|ui|{
                         ui.label(desk::translated(self.desk.home.english,"Tab · Passer au dock"));
                         ui.label(desk::translated(self.desk.home.english,"↑ ↓ · Changer de rubrique"));
@@ -210,9 +290,22 @@ impl Dock {
                             ui.close_menu();
                         }
                 });
+                // Native controls on the remaining pages follow the desk scale as well.
+                if !matches!(n, 1 | 4) {
+                    let style = ui.style_mut();
+                    for kind in [TextStyle::Body, TextStyle::Button] {
+                        style.text_styles.insert(kind, FontId::proportional((21. * u).max(14.)));
+                    }
+                    style.text_styles.insert(TextStyle::Heading, chrome::bold((28. * u).max(18.)));
+                    style.text_styles.insert(TextStyle::Small, FontId::proportional((18. * u).max(12.)));
+                }
                 if !self.notice.is_empty(){ui.horizontal_wrapped(|ui|{ui.colored_label(MINT,&self.notice);if ui.small_button("×").clicked(){self.notice.clear()}});}
                 egui::ScrollArea::vertical().id_salt(("settings",n)).show(ui,|ui|{
                     ui.set_width(ui.available_width().max(120.));
+                    if n == 4 && !child {
+                        self.sources(ui);
+                        return;
+                    }
                     if n==1&&!child{
                         ui.horizontal_top(|ui|{
                             ui.add_space(34.*u);
@@ -226,7 +319,8 @@ impl Dock {
                     }
                     let panel=egui::Frame::NONE.inner_margin((23.*u) as i8).outer_margin(10).corner_radius(17.).fill(Color::from_black_alpha(95)).stroke(egui::Stroke::new(1.,Color::from_white_alpha(40)));
                     let before=(self.desk.home.grid,self.desk.person.still,self.desk.person.contrast);
-                    panel.show(ui,|ui|{
+                    let slot=ui.painter().add(egui::Shape::Noop);
+                    let surface=panel.show(ui,|ui|{
                         ui.set_width(ui.available_width());
                         if child{self.preferences(ui);return}
                         match n{
@@ -238,7 +332,6 @@ impl Dock {
                                 if ui.button(desk::translated(self.desk.home.english,"Historique")).clicked(){self.go(9)}
                                 if ui.button(desk::translated(self.desk.home.english,"À reprendre")).clicked(){self.go(8)}
                             });ui.separator();self.shelves(ui)},
-                            4=>self.sources(ui),
                             5=>self.family(ui),
                             6=>self.transfer(ui),
                             7=>{
@@ -303,6 +396,7 @@ impl Dock {
                             }
                         }
                     });
+                    self.settings_glass(ui,slot,surface.response.rect.shrink(10.),17.);
                     persist|=before!=(self.desk.home.grid,self.desk.person.still,self.desk.person.contrast);
                 });
             });
@@ -923,135 +1017,20 @@ impl Dock {
             self.save_library()
         }
     }
-    fn sources(&mut self, ui: &mut Ui) {
-        if self.desk.store.is_some() || self.import.is_some() {
-            ui.spinner();
-            return;
-        }
-        if ui
-            .button(desk::translated(self.desk.home.english, "Nouvelle source"))
-            .clicked()
-        {
-            self.loading_form = true;
-            self.desk.name.clear();
-            self.desk.remember = false;
-            self.desk.updating = None;
-        }
-        if self.desk.transient {
-            return;
-        }
-        #[cfg(target_os = "macos")]
-        self.original_source_button(ui);
-        for src in self.desk.home.sources.clone() {
-            ui.horizontal_wrapped(|ui| {
-                ui.label(format!("{} · {} titres", src.name, src.titles));
-                if ui
-                    .button(desk::translated(self.desk.home.english, "Ouvrir"))
-                    .clicked()
-                {
-                    self.saved_source(ui.ctx(), src.id.clone())
-                }
-                let mut startup = self.desk.home.startup == src.id;
-                if ui
-                    .checkbox(
-                        &mut startup,
-                        desk::translated(self.desk.home.english, "Au démarrage"),
-                    )
-                    .changed()
-                {
-                    self.desk.home.startup = if startup {
-                        src.id.clone()
-                    } else {
-                        String::new()
-                    };
-                    self.desk.changed = true
-                }
-                if ui
-                    .button(desk::translated(self.desk.home.english, "Modifier"))
-                    .clicked()
-                {
-                    match storage::edit(&src.id) {
-                        Ok(source) => {
-                            self.desk.name = src.name.clone();
-                            self.desk.updating = Some(src.id.clone());
-                            self.desk.remember = true;
-                            match source {
-                                Source::Playlist(p) => {
-                                    self.xtream = false;
-                                    self.address = p;
-                                }
-                                Source::Xtream {
-                                    server,
-                                    username,
-                                    password,
-                                } => {
-                                    self.xtream = true;
-                                    self.address = server;
-                                    self.user = username;
-                                    self.password = password;
-                                }
-                            }
-                            self.loading_form = true;
-                        }
-                        Err(e) => self.notice = e,
-                    }
-                }
-                let confirm = self.desk.pending_delete.as_deref() == Some(&src.id);
-                if ui
-                    .button(if confirm {
-                        "Confirmer l’oubli"
-                    } else {
-                        "Oublier"
-                    })
-                    .clicked()
-                {
-                    if !confirm {
-                        self.desk.pending_delete = Some(src.id.clone());
-                        return;
-                    }
-                    if let Err(e) = storage::forget(&src.id) {
-                        self.notice = e;
-                        return;
-                    }
-                    self.desk.home.sources.retain(|s| s.id != src.id);
-                    if self.desk.home.startup == src.id {
-                        self.desk.home.startup.clear();
-                    }
-                    if self.source.as_ref().is_some_and(|s| s.id() == src.id) {
-                        self.source = None;
-                        self.desk.person.active_source.clear();
-                        self.desk.transfer = Default::default();
-                        self.catalog = Catalog::default();
-                        self.guide = None;
-                        self.epg = Default::default();
-                        self.schedule = None;
-                        self.desk.index(&self.catalog);
-                        self.go(0);
-                    }
-                    self.desk.pending_delete = None;
-                    self.save_library();
-                }
-            });
-        }
-        ui.separator();
-        ui.heading(desk::translated(self.desk.home.english, "Guide XMLTV"));
-        ui.add(
+    fn source_guide(&mut self, ui: &mut Ui) {
+        ui.label(RichText::new(self.desk.t("Guide XMLTV")).font(chrome::bold(18.)));
+        let hint=RichText::new(self.desk.t("URL XMLTV ou fichier local")).color(MUTED);
+        let text=ui.add(
             egui::TextEdit::singleline(&mut self.desk.guide_url)
-                .password(true)
-                .hint_text(desk::translated(
-                    self.desk.home.english,
-                    "URL XMLTV ou fichier local",
-                )),
+                .desired_width(f32::INFINITY).margin(egui::Margin::symmetric(10,7)).hint_text(hint),
         );
-        if ui
-            .button(desk::translated(
-                self.desk.home.english,
-                "Charger pour cette session",
-            ))
-            .clicked()
-        {
+        let valid=!self.desk.guide_url.trim().is_empty();
+        let load = egui::Button::new(RichText::new(self.desk.t("Charger pour cette session")).font(chrome::bold(14.)).color(Color::from_rgb(103,226,252)))
+            .min_size(egui::vec2(80.,33.)).corner_radius(16.).fill(Color::from_rgba_unmultiplied(64,156,194,61));
+        if ui.add_enabled(valid,load).clicked()
+            || (valid && text.lost_focus() && ui.input(|i|i.key_pressed(Key::Enter))) {
             let url = std::mem::take(&mut self.desk.guide_url);
-            self.epg.manual = Some(url);
+            self.epg.manual = Some(url.trim().to_owned());
             self.reload_xml(ui.ctx());
         }
         if self.epg.manual.is_some()

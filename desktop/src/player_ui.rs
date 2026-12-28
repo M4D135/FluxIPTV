@@ -932,6 +932,7 @@ pub fn transport(
             continue;
         }
         let (fr, english) = match id {
+            9 if !live => ("Épisodes (E)", "Episodes (E)"),
             9 => ("Liste des chaînes", "Channels"),
             91 => ("Guide TV", "TV guide"),
             38 if live => ("Chaîne précédente", "Previous channel"),

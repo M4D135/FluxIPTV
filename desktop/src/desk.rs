@@ -190,6 +190,7 @@ pub struct Desk {
     pub category: usize,
     pub last_pointer: Option<egui::Pos2>,
     pub hovered_dock: Option<(usize, usize)>,
+    pub catalog_bounds: Option<Rect>,
     pub lens_preview: Option<f32>,
     pub person: Person,
     pub art: Art,
@@ -230,6 +231,7 @@ pub struct Desk {
     pub zap_cursor: usize,
     pub preview_path: Option<PathBuf>,
     pub preview_sent: bool,
+    pub preview_waiting_wall: bool,
     pub preview_started: Option<Instant>,
     pub preview_space: usize,
     pub preview_detail: bool,
@@ -469,11 +471,12 @@ impl Dock {
         if self.loading_form {
             self.loading_form = false;
             self.import = None;
-            self.password.clear();
-            self.address.clear();
-            self.user.clear();
+            self.draft = Default::default();
+            self.desk.name.clear();
+            self.desk.remember = false;
+            self.notice.clear();
             self.desk.updating = None;
-            if self.source.is_none() {
+            if self.source.is_none() && self.desk.space != 6 {
                 self.go(0)
             }
             return;
@@ -540,6 +543,7 @@ impl Dock {
         }
     }
     pub fn wallpaper(&mut self, ctx: &Context) {
+        self.desk.preview_waiting_wall = false;
         self.desk.art.wall.visible = false;
         self.desk.art.poll(ctx);
         let space = if self.desk.space == 7 {
@@ -629,7 +633,12 @@ impl Dock {
         } else {
             self.desk.wall_selection = None;
         }
-        if let Some(t) = self.desk.art.get(ctx, &key) {
+        let texture = self.desk.art.get(ctx, &key);
+        // A 4K scene can take longer than the snapshot delay to decode. Signal
+        // only a requested settings picture, never a solid or high-contrast wall.
+        self.desk.preview_waiting_wall =
+            space == 6 && self.desk.preview_path.is_some() && texture.is_none();
+        if let Some(t) = texture {
             let viewport = region;
             if has_art && self.selected.is_none() {
                 if let Some(wall) = self.desk.art.backdrop(ctx, &key, self.desk.home.shade) {
@@ -978,6 +987,7 @@ impl Dock {
         };
         let active = self.desk.space;
         let edge = if active == 0 { 0 } else { self.desk.home.edge };
+        self.desk.catalog_bounds = None;
         if active != 0 && self.desk.home.hide_bar {
             self.desk.hovered_dock = None;
             return;
@@ -1030,11 +1040,12 @@ impl Dock {
         let font = (18. * u).max(if hero { 15.5 * k } else { 11. * k });
         let label_gap = if hero { 11. } else { 5. } * k;
         let drop = (label_gap + 1.2 * font) * 0.5;
+        let zoom = magnification(hero, self.desk.home.zoom);
         let m = Magnifier::new(
             total,
             cell,
             space,
-            magnification(hero, self.desk.home.zoom),
+            zoom,
             2.2 * (cell + space),
             &breaks,
             gap,
@@ -1050,6 +1061,39 @@ impl Dock {
                 _ => screen.bottom() - 108.4 * u,
             }
         };
+        let lift = if vertical {
+            37. * k
+        } else if edge == 1 {
+            height / 2. - drop
+        } else {
+            height / 2. + drop
+        };
+        let cross_at = |scale: f32| {
+            baseline + (scale - 1.) * lift * if matches!(edge, 1 | 2) { 1. } else { -1. }
+        };
+        if !hero && total > 0 {
+            // Reserve the peak footprint even at rest. Hover must not reflow
+            // the catalogue or move its scroll position under the pointer.
+            let peak = if self.desk.person.still { 1. } else { zoom };
+            let reach = if vertical {
+                37. * k
+            } else if edge == 1 {
+                height / 2. + drop
+            } else {
+                height / 2. - drop
+            };
+            // Include the raised focus face and padded shortcut hit targets.
+            let extent = peak * reach.max(0.63 * len) + 6. * u;
+            let center = cross_at(peak);
+            let mut bounds = screen;
+            match edge {
+                1 => bounds.min.y = center + extent,
+                2 => bounds.min.x = center + extent,
+                3 => bounds.max.x = center - extent,
+                _ => bounds.max.y = center - extent,
+            }
+            self.desk.catalog_bounds = Some(bounds);
+        }
         let at = |along, cross| {
             if vertical {
                 egui::pos2(cross, screen.top() + origin + along)
@@ -1131,16 +1175,7 @@ impl Dock {
             for i in 0..total {
                 let scale = layout.scales[i];
                 let along = m.center(i) + layout.offsets[i];
-                let lift = if vertical {
-                    37. * k
-                } else if edge == 1 {
-                    height / 2. - drop
-                } else {
-                    height / 2. + drop
-                };
-                let cross =
-                    baseline + (scale - 1.) * lift * if matches!(edge, 1 | 2) { 1. } else { -1. };
-                let mid = at(along, cross)
+                let mid = at(along, cross_at(scale))
                     - if vertical {
                         egui::vec2(0., drop * scale)
                     } else {

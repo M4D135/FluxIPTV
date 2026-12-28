@@ -1,4 +1,4 @@
-//! Render just the Dock's footprint, after the room and before the icons.
+//! Sample the backdrop behind a glass surface before painting its content.
 //! All sampling stays on the GPU. The material moves with the background
 //! even over live video, art, or a changing wallpaper.
 use super::*;
@@ -34,10 +34,10 @@ void main(){
                          (q.x>q.y?vec2(1,0):vec2(0,1)));
     // A broad, soft centre and a sharper curved lip. As the lip turns,
     // compress and refract the picture underneath towards its centre.
-    float band=max(2.0,small*0.28);
+    float band=clamp(small*0.28,2.0,max(2.0,radius*0.75));
     float edge=1.0-smoothstep(0.0,band,inner);
     vec2 source=uv-(normal*edge*edge*band*0.65+p*0.018)/size;
-    vec2 d=vec2(max(1.0,small*0.053))/size;
+    vec2 d=vec2(clamp(small*0.053,1.0,8.0))/size;
     float lod=clamp(log2(small*0.095),0.0,4.0);
     vec3 col=textureLod(scene,source,lod).rgb*0.40;
     col+=(textureLod(scene,source+d,lod).rgb+textureLod(scene,source-d,lod).rgb+
@@ -65,36 +65,7 @@ impl Glass {
         // Resources are owned by one main window. An older GL implementation
         // can still draw the translucent material via the normal egui path.
         unsafe {
-            let prefix = if gl.version().is_embedded {
-                "#version 300 es\nprecision highp float;\n"
-            } else {
-                "#version 150\n"
-            };
-            let program = gl.create_program().ok()?;
-            for (kind, src) in [
-                (glow::VERTEX_SHADER, VERTEX),
-                (glow::FRAGMENT_SHADER, FRAGMENT),
-            ] {
-                let Ok(shader) = gl.create_shader(kind) else {
-                    gl.delete_program(program);
-                    return None;
-                };
-                gl.shader_source(shader, &format!("{prefix}{src}"));
-                gl.compile_shader(shader);
-                if !gl.get_shader_compile_status(shader) {
-                    eprintln!("Verre du dock : {}", gl.get_shader_info_log(shader));
-                    gl.delete_shader(shader);
-                    gl.delete_program(program);
-                    return None;
-                }
-                gl.attach_shader(program, shader);
-                gl.delete_shader(shader);
-            }
-            gl.link_program(program);
-            if !gl.get_program_link_status(program) {
-                gl.delete_program(program);
-                return None;
-            }
+            let program = program(gl, VERTEX, FRAGMENT)?;
             let Ok(vao) = gl.create_vertex_array() else {
                 gl.delete_program(program);
                 return None;
@@ -137,9 +108,30 @@ impl Glass {
             );
             return;
         };
+        p.add(Self::surface_shape(program, vao, backdrop, r, radius));
+    }
+
+    // Reserve a position in the paint list first. A card's final height depends
+    // on wrapping, language and the selected action (e.g. confirm removal).
+    pub(super) fn behind(&self, p: &Painter, slot: egui::layers::ShapeIdx, r: Rect, radius: f32) {
+        if p.is_visible() && p.clip_rect().intersects(r) && p.ctx().screen_rect().contains_rect(r) {
+            p.set(
+                slot,
+                Self::surface_shape(self.program, self.vao, self.backdrop, r, radius),
+            );
+        }
+    }
+
+    fn surface_shape(
+        program: glow::Program,
+        vao: glow::VertexArray,
+        backdrop: glow::Texture,
+        r: Rect,
+        radius: f32,
+    ) -> egui::Shape {
         // egui sets the callback viewport and scissor and restores its own
         // pipeline afterwards. No GL calls are issued on worker threads.
-        p.add(egui::PaintCallback {
+        egui::Shape::Callback(egui::PaintCallback {
             rect: r,
             callback: Arc::new(CallbackFn::new(move |info, painter| {
                 let gl = painter.gl();
@@ -183,6 +175,42 @@ impl Glass {
                     gl.bind_vertex_array(None);
                 }
             })),
-        });
+        })
+    }
+}
+
+pub fn program(gl: &glow::Context, vertex: &str, fragment: &str) -> Option<glow::Program> {
+    unsafe {
+        let prefix = if gl.version().is_embedded {
+            "#version 300 es\nprecision highp float;\n"
+        } else {
+            "#version 150\n"
+        };
+        let program = gl.create_program().ok()?;
+        for (kind, src) in [
+            (glow::VERTEX_SHADER, vertex),
+            (glow::FRAGMENT_SHADER, fragment),
+        ] {
+            let Ok(shader) = gl.create_shader(kind) else {
+                gl.delete_program(program);
+                return None;
+            };
+            gl.shader_source(shader, &format!("{prefix}{src}"));
+            gl.compile_shader(shader);
+            if !gl.get_shader_compile_status(shader) {
+                eprintln!("Shader Dock Player {}", gl.get_shader_info_log(shader));
+                gl.delete_shader(shader);
+                gl.delete_program(program);
+                return None;
+            }
+            gl.attach_shader(program, shader);
+            gl.delete_shader(shader);
+        }
+        gl.link_program(program);
+        if !gl.get_program_link_status(program) {
+            gl.delete_program(program);
+            return None;
+        }
+        Some(program)
     }
 }

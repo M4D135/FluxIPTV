@@ -6,6 +6,7 @@ on:
     paths:
       - .github/workflows/rust-distribution.yml
       - deploy/rust/SHA256SUMS-desktop
+      - deploy/rust/windows-update.json
 
 permissions:
   contents: read
@@ -27,7 +28,7 @@ jobs:
         shell: bash
     env:
       PACKAGE: ${{ matrix.package }}
-      RELEASE: https://flux.estrasse.fr/telechargements/rust-0.2.14
+      RELEASE: https://flux.estrasse.fr/telechargements/rust-0.2.15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -96,7 +97,10 @@ jobs:
             xvfb-run -a -s '-screen 0 1600x1000x24' "$APP" --preview "dock-$theme.png" 2 "theme-$theme-0"
             test -s "dock-$theme.png"
           done
-          test -s dock.png && test -s fiche.png
+          xvfb-run -a -s '-screen 0 1600x1000x24' "$APP" --preview contraste.png 0 contrast
+          xvfb-run -a -s '-screen 0 1600x1000x24' "$APP" --preview couleurs.png 0 spectrum
+          xvfb-run -a -s '-screen 0 1600x1000x24' "$APP" --preview sources.png 6 sources
+          test -s dock.png && test -s fiche.png && test -s contraste.png && test -s sources.png
           if cmp -s dock-0.png dock-4.png; then
             echo "La plaque de verre est absente"
             exit 1
@@ -109,5 +113,202 @@ jobs:
             dock.png
             dock-*.png
             fiche.png
+            contraste.png
+            couleurs.png
+            sources.png
           if-no-files-found: error
           retention-days: 7
+
+      - name: Vérifier les icônes de l’exécutable distribué
+        if: runner.os == 'Windows'
+        run: |
+          rustc --edition 2021 -D warnings desktop/windows/verify_icon.rs -o test/check-icons.exe
+          test/check-icons.exe "$APP"
+
+      # Historical code is confined to this hosted, disposable Windows test.
+      # Only a push changing the signed release triggers a migration.
+      - name: Lire le manifeste précédent
+        if: runner.os == 'Windows' && github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.before }}
+          path: _before
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /deploy/rust/windows-update.json
+      - name: Détecter un nouveau paquet de transition
+        if: runner.os == 'Windows' && github.event_name == 'push'
+        run: |
+          file=deploy/rust/windows-update.json
+          if test -f "$file" && ! cmp -s "_before/$file" "$file"; then
+            echo "TEST_MIGRATION=1" >> "$GITHUB_ENV"
+          fi
+      - name: Charger le client de mise à jour 0.9.92 du même dépôt
+        if: env.TEST_MIGRATION == '1'
+        uses: actions/checkout@v4
+        with:
+          ref: 3c03916abb32bacf9412aae585f4f9cd7a4d7680
+          path: _old
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /ports/desktop/windows-update.cjs
+            /ports/desktop/update/main.go
+            /ports/desktop/update/go.mod
+            /web/version.json
+            /FluxIPTVMac/Info.plist
+      - uses: actions/setup-go@v5
+        if: env.TEST_MIGRATION == '1'
+        with:
+          go-version: '1.25.x'
+          cache: false
+      - uses: actions/setup-node@v4
+        if: env.TEST_MIGRATION == '1'
+        with:
+          node-version: '24'
+      - name: Installer la transition signée dans un dossier Windows jetable
+        if: env.TEST_MIGRATION == '1'
+        shell: node {0}
+        env:
+          MIGRATION_HOST: ${{ runner.environment }}
+        run: |
+          const assert = require("node:assert/strict");
+          const fs = require("node:fs");
+          const path = require("node:path");
+          const { execFileSync: run } = require("node:child_process");
+          const { setTimeout: wait } = require("node:timers/promises");
+          const { createHash } = require("node:crypto");
+          const hash = data => createHash("sha256").update(data).digest("hex");
+          const site = "https://flux.estrasse.fr/";
+          const agent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 DockIPTV/0.9.92 Chrome/154.0.0.0 Electron/45.5.0 Safari/537.36";
+          const headers = {origin:"flux://app", "user-agent":agent};
+          const request = (name, options = {}) => fetch(site + name, {
+            redirect:"error", credentials:"omit", cache:"no-store", headers,
+            signal:AbortSignal.timeout(15000), ...options
+          });
+
+          // Run the original updater from a disposable copy of Node. Its own PID and
+          // execPath must point at this disposable installation for the helper's swap.
+          async function install() {
+            const target = path.dirname(process.execPath);
+            const root = path.dirname(target);
+            assert.equal(process.execPath, path.join(root,"Ancienne version","Dock IPTV.exe"));
+            process.resourcesPath = path.join(target,"resources");
+            const expected = require(path.join(root,"windows-version.json"));
+            const manifest = require(path.join(root,"windows-update.json"));
+            const { install } = require(path.join(root,"windows-update.cjs"));
+            const events = new Set();
+            const reason = await install({
+              app: {
+                getPath(name) { assert.equal(name,"userData"); return process.env.APPDATA; },
+                quit() {
+                  for (const stage of ["downloading","verifying","installing"]) assert(events.has(stage));
+                  process.exit(0);
+                }
+              },
+              fetch: async (url, opts) => {
+                assert.equal(opts.redirect, "error");
+                const json = url === site+"windows-update.json";
+                const file = "telechargements/"+expected.version+"/FLUX-Windows-x64.zip";
+                assert(json || url === site + file);
+                const response = await request(json ? "windows-update.json" : file, opts);
+                assert.equal(response.status, 200);
+                if (json) assert.deepEqual(await response.clone().json(), manifest);
+                return response;
+              },
+              expected, signal:new AbortController().signal, canRestart:() => true,
+              notify: event => events.add(event.state)
+            });
+            throw Error("Installation interrompue (" + reason + ")");
+          }
+
+          async function check() {
+            const version = require(path.resolve("deploy/rust/windows-version.json"));
+            const manifest = require(path.resolve("deploy/rust/windows-update.json"));
+            assert.equal(version.version,manifest.version);
+            assert.equal(version.build,manifest.build);
+            // A push can reach Actions just before the new files reach the site.
+            const available = async () => {
+              const v = await request("version.json");
+              assert.equal(v.status,200);
+              assert(["*","flux://app"].includes(v.headers.get("access-control-allow-origin")));
+              assert.deepEqual(await v.json(),version);
+              assert.deepEqual(await (await request("windows-update.json")).json(),manifest);
+            };
+            for (let i=0;;i++) {
+              try { await available(); break; }
+              catch (e) { if (i===29) throw e; await wait(5000); }
+            }
+            const old = path.resolve("_old");
+            const ref = "3c03916abb32bacf9412aae585f4f9cd7a4d7680";
+            const blob = file => run("git",["show",ref+":"+file],{cwd:old});
+            const exe = "Dock IPTV.exe";
+            const root = fs.mkdtempSync(path.join(process.env.RUNNER_TEMP,"Dock migration "));
+            const target = path.join(root,"Ancienne version");
+            const resources = path.join(target,"resources");
+            const profile = path.join(root,"Profil temporaire");
+            const binary = path.join(target,exe);
+            const helper = path.join(resources,"DockUpdate.exe");
+            const env = {APPDATA:profile,LOCALAPPDATA:profile,USERPROFILE:profile,TEMP:root,TMP:root,
+              DOCK_TEST_EXE:binary, MIGRATION_HOST:process.env.MIGRATION_HOST};
+            for (const key of ["SystemRoot","windir","ComSpec","ProgramFiles","ProgramFiles(x86)","ProgramW6432","PATH","PATHEXT"])
+              if (process.env[key]) env[key]=process.env[key];
+            const options = {cwd:target, env, windowsHide:true, stdio:"inherit"};
+            function closeTestApp() {
+              // The historical helper really starts the replacement with no arguments.
+              // Only the exact process inside this unique temporary directory may stop.
+              run("powershell.exe",["-NoProfile","-NonInteractive","-Command",
+                "Get-Process -Name 'Dock IPTV' -ErrorAction SilentlyContinue | ForEach-Object { if ($_.Path -eq $env:DOCK_TEST_EXE) { $_.Kill(); $_.WaitForExit(10000) | Out-Null } }; exit 0"
+              ],options);
+            }
+            try {
+              for (const p of [resources,profile,path.join(root,"web"),path.join(root,"go")])
+                fs.mkdirSync(p,{recursive:true});
+              const oldVersion = blob("web/version.json");
+              assert.equal(JSON.parse(oldVersion).version,"0.9.92");
+              assert.equal(JSON.parse(oldVersion).build,136);
+              const key = blob("FluxIPTVMac/Info.plist").toString().match(/<key>SUPublicEDKey<\/key>\s*<string>([^<]+)<\/string>/)[1];
+              assert.equal(Buffer.from(key,"base64").length,32);
+              fs.writeFileSync(path.join(root,"windows-key.json"),JSON.stringify(key));
+              fs.writeFileSync(path.join(root,"web/version.json"),oldVersion);
+              for(const name of ["windows-version.json","windows-update.json"])
+                fs.copyFileSync(path.resolve("deploy/rust",name),path.join(root,name));
+              for (const [file,digest] of [
+                ["windows-update.cjs","c7418c4c6cd7fd64f55ef7c22f50da650e1c212171ad0e7c0fbecda4f927f08b"],
+                ["update/main.go","4efb71eb5aee31f3a49dd92bedd1da6d02da1931eaf3eab0fa76cdf824234bca"],
+                ["update/go.mod","ffc850602f0604df7240567f964da43ed5ddcab0297e3c5922f68b1cd89505c3"]
+              ]) {
+                const bytes=blob("ports/desktop/"+file);
+                assert.equal(hash(bytes),digest);
+                fs.writeFileSync(path.join(root,file.replace("update/","go/")),bytes);
+              }
+              run("go",["build","-trimpath","-buildvcs=false","-ldflags=-s -w -H=windowsgui","-o",helper,"."],{
+                cwd:path.join(root,"go"),stdio:"inherit",
+                env:{...process.env,CGO_ENABLED:"0",GOOS:"windows",GOARCH:"amd64",GOTOOLCHAIN:"local",GOWORK:"off",GOPROXY:"off"}
+              });
+              const guard=[path.join(target,"personnel.m3u"),path.join(profile,"history")];
+              for (const p of guard) fs.writeFileSync(p,"conservé");
+              fs.copyFileSync(process.execPath,binary);
+              fs.writeFileSync(path.join(resources,"app.asar"),"0.9.92");
+              run(binary,[__filename,"install"],{...options,timeout:240000});
+              for (let i=0;fs.readdirSync(root).some(name=>name.startsWith(".dock-update-"));i++) {
+                if (i===300) throw Error("Fin du remplacement non confirmée");
+                await wait(200);
+              }
+              closeTestApp();
+              assert.equal(hash(fs.readFileSync(binary)),hash(fs.readFileSync(path.resolve("test/Dock-IPTV-Windows-x64.exe"))));
+              run(path.resolve("test/check-icons.exe"),[binary,helper],{...options,timeout:15000});
+              run(helper,["--verify"],{...options,timeout:15000});
+              run(binary,["--verify-playback"],{...options,timeout:60000});
+              for (const p of guard) assert.equal(fs.readFileSync(p,"utf8"),"conservé");
+              console.log("Migration signée 0.9.92 vers Dock Player, aide, lecture VLC et témoins validés.");
+            } finally {
+              if (fs.existsSync(binary)) closeTestApp();
+              fs.rmSync(root,{recursive:true,maxRetries:10,retryDelay:300});
+            }
+          }
+
+          assert.equal(process.platform,"win32");
+          assert.equal(process.arch,"x64");
+          assert.equal(process.env.MIGRATION_HOST,"github-hosted");
+          (process.argv[2]==="install" ? install() : check()).catch(e=>{ console.error(e.message); process.exit(1); });

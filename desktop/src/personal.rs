@@ -288,6 +288,7 @@ pub struct Home {
     pub preview_delay: u32,
     pub sources: Vec<SavedSource>,
     pub startup: String,
+    pub list_refresh: crate::source_refresh::Interval,
     pub guide_override: bool,
     pub english: bool,
     pub device_language: bool,
@@ -306,6 +307,17 @@ pub struct SavedSource {
     pub provider: bool,
 }
 impl Home {
+    pub fn stored(&mut self, s: &Source, name: &str, count: usize, updating: bool) {
+        if updating {
+            let id = s.id();
+            if let Some(record) = self.sources.iter_mut().find(|r| r.id == id) {
+                record.titles = count;
+            }
+        } else {
+            self.remember(s, name, count);
+        }
+    }
+
     pub fn remember(&mut self, s: &Source, name: &str, count: usize) {
         let id = s.id();
         let fallback = format!("Source {}", self.sources.len() + 1);

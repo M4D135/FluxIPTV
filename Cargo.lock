@@ -579,9 +579,10 @@ dependencies = [
 
 [[package]]
 name = "dock-iptv"
-version = "0.2.14"
+version = "0.2.15"
 dependencies = [
  "block2",
+ "bytemuck",
  "chrono",
  "dock-core",
  "dock-iptv-sdk",

@@ -21,9 +21,9 @@ La branche `port/dock-iptv-parite` reprend le port initial `7c922f0` et les test
 
 | Système | Version Rust | Lecture locale |
 |---|---|---|
-| macOS sur puce Apple | 0.2.14 (17) | VLCKit inclus |
-| Windows x64 | 0.2.14 (17) | Installer VLC 3 en 64 bits |
-| Linux x64 | 0.2.14 (17) | Utiliser le paquet Debian avec ses dépendances ou installer libVLC 3 et ses modules |
+| macOS sur puce Apple | 0.2.15 (18) | VLCKit inclus |
+| Windows x64 | 0.2.15 (18) | Installer VLC 3 en 64 bits |
+| Linux x64 | 0.2.15 (18) | Utiliser le paquet Debian avec ses dépendances ou installer libVLC 3 et ses modules |
 | Android TV | 0.2.15 (18) | [Installer l’APK signé](https://flux.estrasse.fr/tv) puis choisir le fichier avec le sélecteur système |
 | Apple TV | 0.2.28 (31) | L’IPA publique doit être signée avec un profil compatible. Les fichiers d’un NAS sont accessibles par lien direct |
 | Navigateur | 0.2.13 (16) | Extraire l’archive et ouvrir le fichier HTML |
@@ -70,6 +70,13 @@ Sur la fiche d’un film, cliquer sur le boîtier ou appuyer sur R le retourne. 
 - Le visuel des boîtiers tient en entier sur la face DVD ou VHS. Une vidéo au verso conserve son propre cadrage. L’option de masquage des images s’applique aussi aux épisodes.
 - Sur Apple TV, les quatre présentations du catalogue et les légendes sont réglables à la télécommande. Sur Android TV, l’aperçu en direct et son délai sont réglables séparément. Les fonds du Studio utilisent les images d’origine.
 - Sur le Web, les raccourcis des favoris et des pistes, l’aide des fiches et les indications du différé ont été rétablis.
+
+## Bureau 0.2.15
+
+- Les [instructions de migration Windows](deploy/README.md) décrivent la sauvegarde et le passage de la version 0.9.x à Dock Player. Installer VLC 3 en 64 bits. [Télécharger le ZIP Windows](https://flux.estrasse.fr/windows).
+- Dans **Réglages → Sources**, la fiche de la liste active donne les compteurs du catalogue. On peut modifier la fréquence, actualiser la liste, la choisir au démarrage ou annuler une suppression. Le cache reste disponible quand une mise à jour automatique échoue. La saisie du serveur, de la liste et du nom d’utilisateur reste visible. Seul le mot de passe dispose d’un bouton de masquage.
+- Pendant la lecture d’une série, utiliser le bouton de liste, E ou la flèche vers le haut pour choisir une saison et un épisode. Échap ferme le bandeau. Sur Windows et Linux, une bande-annonce YouTube demandée par un adulte s’ouvre dans le navigateur par défaut.
+- Le verre et le contraste des lettres sont calculés sur la carte graphique. Pour vérifier le contraste sur seize gris et trois rendus typographiques, lancer `dock-iptv --preview contraste.png 0 contrast`. La variante `dock-iptv --preview couleurs.png 0 spectrum` ajoute 288 fonds colorés. Chaque lettre choisit du noir ou du blanc à partir de cinq échantillons. Ce test utilise la sortie réelle du moteur et exige un rapport minimal de 4,5 sur la partie pleine des lettres. La comparaison aux captures Swift se fait séparément, sans masquer les pixels différents.
 
 ## Bureau 0.2.10
 

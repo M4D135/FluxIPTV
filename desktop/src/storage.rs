@@ -128,7 +128,21 @@ pub fn save(s: &Source, c: &Catalog) -> Result<(), String> {
     }
     std::fs::rename(pending, file).map_err(|_| INVALID.into())
 }
-fn cached(id: &str) -> Result<(Source, Option<Catalog>), String> {
+// A list refresh leaves the vault and the offline guide untouched.
+pub fn update(s: &Source, c: &Catalog) -> Result<(), String> {
+    let id = s.id();
+    let file = location(&id)?;
+    let (_, key) = unlock(&id)?;
+    let bytes = seal(c, &id, &key)?;
+    if c.items.is_empty() || bytes.len() as u64 > LIMIT {
+        return Err(INVALID.into());
+    }
+    replace(&file, &bytes).map_err(|_| INVALID)?;
+    let _ = std::fs::remove_file(file.with_extension("pending"));
+    Ok(())
+}
+type Cached = (Catalog, u64);
+fn cached(id: &str) -> Result<(Source, Option<Cached>), String> {
     let file = location(id)?;
     let (source, key) = unlock(id)?;
     if source.id() != id {
@@ -136,16 +150,21 @@ fn cached(id: &str) -> Result<(Source, Option<Catalog>), String> {
     }
     // If the process ended between keychain update and rename, only the
     // pending file authenticates with the current key.
-    let cached = [file.with_extension("pending"), file]
+    let pending = file.with_extension("pending");
+    let cached = [file, pending]
         .into_iter()
         .find_map(|path| {
             let mut bytes = Vec::new();
-            std::fs::File::open(path)
-                .ok()?
-                .take(LIMIT)
-                .read_to_end(&mut bytes)
-                .ok()?;
-            open(bytes, id, &key).ok().filter(|c| !c.items.is_empty())
+            let file = std::fs::File::open(path).ok()?;
+            let modified = file
+                .metadata()
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_secs());
+            file.take(LIMIT).read_to_end(&mut bytes).ok()?;
+            let cat = open(bytes, id, &key).ok().filter(|c| !c.items.is_empty())?;
+            Some((cat, modified))
         });
     Ok((source, cached))
 }
@@ -153,16 +172,17 @@ pub fn offline(id: &str) -> Result<(Source, Catalog), String> {
     let (s, c) = cached(id)?;
     Ok((
         s,
-        c.ok_or("Catalogue hors ligne indisponible. Actualisez la source puis réessayez.")?,
+        c.ok_or("Catalogue hors ligne indisponible. Actualisez la source puis réessayez.")?
+            .0,
     ))
 }
-pub fn load(id: &str) -> Result<(Source, Catalog), String> {
+pub fn load(id: &str) -> Result<(Source, Catalog, Option<u64>), String> {
     let (s, c) = cached(id)?;
     let cat = match c {
-        Some(c) => c,
+        Some((c, date)) => return Ok((s, c, Some(date))),
         None => crate::media::selected(&s).unwrap_or_else(|| dock_core::load(&s))?,
     };
-    Ok((s, cat))
+    Ok((s, cat, None))
 }
 // A guide can be discarded independently of the offline catalogue. The
 // record uses the same vault key with a distinct authenticated purpose.

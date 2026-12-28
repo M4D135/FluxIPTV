@@ -2,6 +2,7 @@
 use super::*;
 use egui::{pos2, vec2, Align2, FontId, Rect, Sense, Stroke, StrokeKind};
 use std::ops::Range;
+pub(super) mod banner;
 
 #[derive(Default)]
 pub(super) struct Browser {
@@ -126,13 +127,16 @@ fn progress(p: &egui::Painter, r: Rect, t: f32, color: Color) {
 }
 impl Dock {
     pub(super) fn episode(&mut self, ctx: &Context, n: usize) {
-        let Some(i) = self.selected else { return };
-        if !self.desk.person.permits(&self.catalog.items[i]) {
-            return;
+        if let Some(item) = self.choose_episode(n) {
+            self.play(ctx, item);
         }
-        let Some(ep) = self.episodes.get(n) else {
-            return;
-        };
+    }
+    pub(super) fn choose_episode(&mut self, n: usize) -> Option<Item> {
+        let show = self.catalog.items.get(self.selected?)?;
+        if show.kind != Kind::Series || !self.desk.person.permits(show) {
+            return None;
+        }
+        let ep = self.episodes.get(n)?;
         self.series.set(n);
         if let Some(range) = self.series.groups.get(self.series.season) {
             let label = season_name(ep).strip_prefix("Saison ").unwrap_or("0");
@@ -145,10 +149,10 @@ impl Dock {
         self.desk
             .person
             .last_episode
-            .insert(self.catalog.items[i].id.clone(), ep.id.clone());
+            .insert(show.id.clone(), ep.id.clone());
         self.desk.changed = true;
         self.playing_episode = Some(n);
-        self.play(ctx, ep.clone());
+        Some(ep.clone())
     }
     pub(super) fn series_page(&mut self, ui: &mut Ui, i: usize) {
         let ctx = ui.ctx().clone();
@@ -946,6 +950,124 @@ mod tests {
             })
             .collect()
     }
+    #[test]
+    fn clicking_the_current_episode_closes_the_rail_without_restarting_it() {
+        let ctx = Context::default();
+        let mut d = Dock::new(&ctx);
+        d.desk.home.hide_artwork = true;
+        d.desk.flyout = banner::ID;
+        let episodes = episodes();
+        let eps = &episodes[..5];
+        let mut picker = Browser::for_playback(eps, 1, &d.lib);
+        let mut frame = |events| {
+            ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(1024., 576.))),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    let next = picker.banner(
+                        ctx,
+                        &mut d.desk,
+                        &mut d.lib,
+                        eps,
+                        &Item::default(),
+                        (1, 15000, 30000),
+                    );
+                    assert_eq!(next, None);
+                },
+            )
+        };
+        frame(vec![]);
+        let pos = frame(vec![])
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text().contains("Secret 1") => {
+                    Some(t.pos + vec2(40., -40.))
+                }
+                _ => None,
+            })
+            .expect("playing episode");
+        let click = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        frame(vec![egui::Event::PointerMoved(pos), click(true)]);
+        frame(vec![click(false)]);
+        assert_eq!(d.desk.flyout, 0);
+    }
+
+    #[test]
+    fn playback_rail_centres_current_episode_and_resumes_other_season() {
+        let ctx = Context::default();
+        let mut d = Dock::new(&ctx);
+        d.desk.flyout = banner::ID;
+        d.desk.home.hide_artwork = true;
+        d.desk.person.spoiler = true;
+        let eps = episodes();
+        let show = Item::default();
+        d.lib.record(&eps[3].id, 12000, 30000, 1);
+        let mut picker = Browser::for_playback(&eps, 15, &d.lib);
+        let mut frame = |key: Option<Key>| {
+            let mut next = None;
+            let output = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(1024., 576.))),
+                    events: key
+                        .into_iter()
+                        .map(|key| egui::Event::Key {
+                            key,
+                            physical_key: None,
+                            pressed: true,
+                            repeat: false,
+                            modifiers: Default::default(),
+                        })
+                        .collect(),
+                    ..Default::default()
+                },
+                |ctx| {
+                    next = picker.banner(
+                        ctx,
+                        &mut d.desk,
+                        &mut d.lib,
+                        &eps,
+                        &show,
+                        (15, 15000, 30000),
+                    )
+                },
+            );
+            let labels: Vec<_> = output
+                .shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Text(t) if s.clip_rect.contains(t.pos) => {
+                        Some(t.galley.text().to_owned())
+                    }
+                    _ => None,
+                })
+                .collect();
+            (next, labels)
+        };
+        frame(None);
+        let (_, playing) = frame(None);
+        assert!(
+            playing.iter().any(|t| t.contains("Secret 15")),
+            "{playing:?}"
+        );
+        assert!(playing.iter().any(|t| t.contains("En lecture")));
+        assert!(!playing.iter().any(|t| t.contains("Secret 14")));
+        assert_eq!(frame(Some(Key::ArrowUp)).0, None);
+        let (_, season) = frame(Some(Key::ArrowLeft));
+        assert!(season.iter().any(|t| t.contains("40 %")), "{season:?}");
+        assert_eq!(frame(Some(Key::ArrowDown)).0, None);
+        assert_eq!(frame(Some(Key::Enter)).0, Some((3, 12000)));
+        assert_eq!(d.desk.flyout, 0);
+    }
+
     #[test]
     fn cursor_survives_provider_insertions_and_specials() {
         let mut episodes = episodes();

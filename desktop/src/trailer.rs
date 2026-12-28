@@ -10,6 +10,8 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
 };
+#[cfg(any(windows, test))]
+mod browser;
 #[cfg(target_os = "macos")]
 mod embed;
 mod online;
@@ -21,7 +23,10 @@ pub struct Trailer {
     surface: Option<embed::Surface>,
     #[cfg(target_os = "macos")]
     opened: Option<Instant>,
+    #[cfg(target_os = "macos")]
     requested: Option<String>,
+    #[cfg(windows)]
+    fallback: Option<browser::Link>,
     cancel: Arc<AtomicBool>,
     pub message: String,
     pub stream: Option<String>,
@@ -47,6 +52,10 @@ impl Trailer {
         clips: bool,
     ) {
         self.cancel_search();
+        #[cfg(windows)]
+        {
+            self.fallback = None;
+        }
         let query = lookup_query(item, metadata, home.english, clips, home.tmdb);
         self.cancel = Arc::default();
         let stop = self.cancel.clone();
@@ -71,6 +80,37 @@ impl Trailer {
                     .cloned()
             })
     }
+    fn youtube(&mut self, id: String, child: bool, _english: bool) {
+        if youtube_allowed(child) && dock_core::discovery::video_id(&id) {
+            self.message.clear();
+            #[cfg(target_os = "macos")]
+            {
+                self.requested = Some(id);
+            }
+            #[cfg(windows)]
+            if let Some(link) = browser::Link::youtube(&id) {
+                self.open_browser(link, _english);
+            }
+        }
+    }
+
+    #[cfg(windows)]
+    fn open_browser(&mut self, link: browser::Link, english: bool) {
+        if link.open() {
+            self.session = None;
+            self.fallback = None;
+            self.message.clear();
+        } else {
+            self.fallback = Some(link);
+            self.message = if english {
+                "Could not open the default browser."
+            } else {
+                "Impossible d’ouvrir le navigateur par défaut."
+            }
+            .into();
+        }
+    }
+
     pub fn control(
         &mut self,
         ui: &mut Ui,
@@ -83,7 +123,9 @@ impl Trailer {
         let en = desk.home.english;
         let t = |fr: &'static str, eng: &'static str| if en { eng } else { fr };
         let playing = self.session.is_some();
-        let route = self.route(metadata);
+        let route = self.route(metadata).filter(|route| {
+            matches!(route, Route::Stream(_)) || youtube_allowed(desk.person.child)
+        });
         let busy = self.lookup.is_some();
         let search =
             !desk.home.no_trailer_search && !desk.person.child && !item.id.starts_with("demo-");
@@ -92,6 +134,11 @@ impl Trailer {
             t("Revoir la jaquette", "Back to cover")
         } else if busy {
             t("Annuler", "Cancel")
+        } else if cfg!(windows) && matches!(&route, Some(Route::Youtube(_))) {
+            t(
+                "Voir la bande-annonce sur YouTube",
+                "Watch trailer on YouTube",
+            )
         } else if route.is_some() {
             t("Bande-annonce", "Trailer")
         } else if enabled {
@@ -113,10 +160,21 @@ impl Trailer {
                         desk.sleeve.show_back();
                         self.start(ui.ctx(), item, url, lib, desk.home.cache)
                     }
-                    Route::Youtube(id) => self.requested = Some(id),
+                    Route::Youtube(id) => self.youtube(id, desk.person.child, en),
                 }
             } else {
                 self.start_search(ui.ctx(), item, metadata, &desk.home, true)
+            }
+        }
+        #[cfg(windows)]
+        if !desk.person.child
+            && self.fallback.is_some()
+            && ui
+                .button(t("Ouvrir dans le navigateur", "Open in browser"))
+                .clicked()
+        {
+            if let Some(link) = self.fallback.take() {
+                self.open_browser(link, en);
             }
         }
         if busy {
@@ -160,16 +218,17 @@ impl Trailer {
                 }
             });
         }
+        let mut youtube = None;
         if let Some(Route::Youtube(id)) = metadata
             .and_then(|m| m.trailer.as_deref())
             .and_then(dock_core::discovery::route)
         {
-            if cfg!(target_os = "macos")
+            if youtube_allowed(child)
                 && ui
                     .button(t("Bande-annonce du fournisseur", "Provider trailer"))
                     .clicked()
             {
-                self.requested = Some(id);
+                youtube = Some(id);
             }
         }
         for clip in &self.extra.clips {
@@ -184,8 +243,8 @@ impl Trailer {
             );
             match &clip.route {
                 Route::Youtube(id) => {
-                    if cfg!(target_os = "macos") && ui.button(name).clicked() {
-                        self.requested = Some(id.clone());
+                    if youtube_allowed(child) && ui.button(name).clicked() {
+                        youtube = Some(id.clone());
                     }
                 }
                 Route::Stream(url) => {
@@ -195,10 +254,17 @@ impl Trailer {
                         && self.stream.as_ref() != Some(url)
                     {
                         self.session = None;
+                        #[cfg(windows)]
+                        {
+                            self.fallback = None;
+                        }
                         self.stream = Some(url.clone());
                     }
                 }
             }
+        }
+        if let Some(id) = youtube {
+            self.youtube(id, child, home.english);
         }
         if !self.message.is_empty() {
             ui.label(&self.message);
@@ -265,7 +331,16 @@ impl Trailer {
         if let Some(s) = self.session.as_mut() {
             let ended = s.update(ctx, library);
             if s.error {
-                self.message = "Impossible de lire la bande-annonce.".into();
+                #[cfg(windows)]
+                {
+                    self.fallback = browser::Link::after_error(&s.item.url, &self.extra);
+                }
+                self.message = if english {
+                    "Could not play the trailer."
+                } else {
+                    "Impossible de lire la bande-annonce."
+                }
+                .into();
             }
             if ended || s.error {
                 self.session = None;
@@ -274,6 +349,12 @@ impl Trailer {
     }
     pub fn start(&mut self, ctx: &Context, item: &Item, url: String, lib: &Library, cache: u32) {
         self.message.clear();
+        #[cfg(windows)]
+        {
+            self.fallback = None;
+        }
+        #[cfg(windows)]
+        let fallback = browser::Link::after_error(&url, &self.extra);
         let clip = Item {
             id: format!("trailer-{}", item.id),
             title: format!("Bande-annonce · {}", item.title),
@@ -283,12 +364,26 @@ impl Trailer {
         };
         match Session::new(ctx, clip, lib, 0, cache) {
             Ok(session) => self.session = Some(session),
-            Err(e) => self.message = e,
+            Err(e) => {
+                self.message = e;
+                #[cfg(windows)]
+                {
+                    self.fallback = fallback;
+                }
+            }
         }
     }
 }
+
+fn youtube_allowed(child: bool) -> bool {
+    cfg!(target_os = "macos") || cfg!(windows) && !child
+}
+
 fn supported(route: &Route) -> bool {
-    matches!(route, Route::Stream(_)) || cfg!(target_os = "macos")
+    match route {
+        Route::Stream(_) => true,
+        Route::Youtube(id) => youtube_allowed(false) && dock_core::discovery::video_id(id),
+    }
 }
 pub(super) fn fill_episodes(items: &mut [Item], extra: &facts::Extra) {
     for item in items {
@@ -318,6 +413,59 @@ pub(super) fn fill_episodes(items: &mut [Item], extra: &facts::Extra) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn direct_video_keeps_priority_over_an_external_trailer() {
+        let mut trailer = Trailer::default();
+        trailer.stream = Some("https://media.invalid/trailer.mp4".into());
+        let info = MovieInfo {
+            trailer: Some("https://youtu.be/abc123DEF_0".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            trailer.route(Some(&info)),
+            Some(Route::Stream("https://media.invalid/trailer.mp4".into()))
+        );
+        assert!(trailer.session.is_none());
+    }
+
+    #[cfg(any(windows, target_os = "macos"))]
+    #[test]
+    fn provider_and_search_youtube_results_survive_until_the_user_clicks() {
+        let mut trailer = Trailer::default();
+        let clip = Route::Youtube("abc123DEF_0".into());
+        let provider = MovieInfo {
+            trailer: Some("https://youtu.be/abc123DEF_0?t=4".into()),
+            ..Default::default()
+        };
+        assert_eq!(trailer.route(Some(&provider)), Some(clip.clone()));
+        let mut found = online::ResultSet::default();
+        for route in [Route::Youtube("malformed".into()), clip.clone()] {
+            found.extra.clips.push(dock_core::discovery::Clip {
+                source: "TMDB",
+                speech: Default::default(),
+                route,
+            });
+        }
+        let (send, receive) = channel();
+        assert!(send.send(Ok(found)).is_ok());
+        trailer.lookup = Some(receive);
+        trailer.poll(
+            &Context::default(),
+            &Library::default(),
+            &mut None,
+            &mut [],
+            false,
+            "",
+        );
+        assert_eq!(trailer.route(None), Some(clip));
+        assert_eq!(trailer.extra.clips.len(), 1);
+        assert!(
+            trailer.message.is_empty() && trailer.session.is_none() && trailer.stream.is_none()
+        );
+        #[cfg(windows)]
+        assert!(!youtube_allowed(true));
+    }
+
     #[test]
     fn delayed_answer_cannot_attach_to_next_movie() {
         let mut app = Dock::default();

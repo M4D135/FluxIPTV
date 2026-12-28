@@ -1,10 +1,11 @@
 [package]
 name = "dock-iptv"
-version = "0.2.14"
+version = "0.2.15"
 edition = "2021"
 publish = false
 
 [dependencies]
+bytemuck = "1"
 dock-core = {path="../core"}
 dock-playback = {path="../playback"}
 eframe = {version="0.31.1", default-features=false, features=["glow","default_fonts","x11","wayland"]}
@@ -19,6 +20,7 @@ dock-iptv-sdk={path=".."}
 reqwest={version="0.12",default-features=false,features=["blocking","gzip","rustls-tls"]}
 tokio={version="1",features=["rt","time","sync","net"]}
 ring="0.17"
+raw-window-handle="0.6.2"
 flate2="1"
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework="3"
@@ -26,6 +28,5 @@ block2="0.5.1"
 objc2-app-kit={version="0.2.2",default-features=false,features=["std","NSBitmapImageRep","NSImage","NSImageRep","NSFontDescriptor","NSWorkspace","NSRunningApplication","block2"]}
 objc2-foundation={version="0.2.2", features=["NSGeometry","NSData"]}
 objc2="0.5.3"
-raw-window-handle="0.6.2"
 [target.'cfg(windows)'.dependencies]
-windows-sys = {version = "0.61.2", features = ["Win32_Security_Credentials", "Win32_Foundation"]}
+windows-sys = {version = "0.61.2", features = ["Win32_Security_Credentials", "Win32_Foundation","Win32_UI_WindowsAndMessaging","Win32_Graphics_Gdi","Win32_UI_Shell"]}

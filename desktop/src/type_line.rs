@@ -58,6 +58,7 @@ mod apple {
             leading: *mut f64,
         ) -> f64;
         fn CTLineCreateTruncatedLine(line: Ref, width: f64, kind: u32, token: Ref) -> Ref;
+        fn CTLineGetOffsetForStringIndex(line: Ref, index: isize, secondary: *mut f64) -> f64;
         fn CTLineDraw(line: Ref, ctx: Ref);
     }
     #[link(name = "CoreGraphics", kind = "framework")]
@@ -94,6 +95,7 @@ mod apple {
     #[derive(Clone)]
     struct Run {
         texture: egui::TextureHandle,
+        spans: std::sync::Arc<[f32]>,
         size: Vec2,
     }
     type Cache = VecDeque<(egui::Id, Run)>;
@@ -129,15 +131,17 @@ mod apple {
             if text.is_empty() || text.len() > 4096 || text.contains(['\n', '\r']) {
                 return None;
             }
-            let (image, size) = render(text, line, scale, width.min(4096. / scale))?;
+            let (image, size, spans) = render(text, line, scale, width.min(4096. / scale))?;
             Run {
                 texture: ctx.load_texture("system label", image, egui::TextureOptions::LINEAR),
+                spans,
                 size,
             }
         };
         let rect = align.anchor_size(at, run.size);
         let min = (rect.min.to_vec2() * scale).round().to_pos2() / scale - Vec2::splat(2. / scale);
         let dst = Rect::from_min_size(min, run.texture.size_vec2() / scale);
+        ink::register(ctx, run.texture.id(), run.spans.clone());
         p.image(
             run.texture.id(),
             dst,
@@ -153,7 +157,12 @@ mod apple {
         });
         Some(rect)
     }
-    fn render(text: &str, line: Line, scale: f32, width: f32) -> Option<(egui::ColorImage, Vec2)> {
+    fn render(
+        text: &str,
+        line: Line,
+        scale: f32,
+        width: f32,
+    ) -> Option<(egui::ColorImage, Vec2, std::sync::Arc<[f32]>)> {
         let s = scale as f64;
         // Eframe paints on the main AppKit thread. All attributed strings
         // live through line creation. The context borrows the alpha plane
@@ -199,6 +208,22 @@ mod apple {
                 return None;
             }
             let (tw, th) = (pw + 4, ph + 4);
+            // Real Core Text advances preserve kerning, ligatures and RTL runs.
+            let mut offsets = vec![0, tw];
+            let mut index = 0;
+            for ch in text.chars() {
+                index += ch.len_utf16();
+                let x = CTLineGetOffsetForStringIndex(glyphs.0, index as isize, ptr::null_mut());
+                if x > 0. && x < w - 0.5 {
+                    offsets.push((x * s + 2.).round() as usize);
+                }
+            }
+            offsets.sort_unstable();
+            offsets.dedup();
+            let spans = offsets
+                .into_iter()
+                .map(|x| x as f32 / tw as f32)
+                .collect::<std::sync::Arc<[_]>>();
             let mut alpha = vec![0u8; tw * th];
             // kCGImageAlphaOnly, one byte per pixel, no colour space.
             let ctx = Owned::new(CGBitmapContextCreate(
@@ -223,6 +248,7 @@ mod apple {
                     pixels,
                 },
                 egui::vec2(pw as f32, ph as f32) / scale,
+                spans,
             ))
         }
     }

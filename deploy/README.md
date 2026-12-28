@@ -4,20 +4,38 @@ La racine et `/rust/` servent la même page. Les numéros de version sont propre
 
 | Plateforme | Version (build) | Répertoire sous `/telechargements/` | Empreintes dans le dépôt |
 | --- | --- | --- | --- |
-| macOS, Windows, Linux | 0.2.14 (17) | `rust-0.2.14/` | [SHA256SUMS-desktop](rust/SHA256SUMS-desktop) |
+| macOS, Windows, Linux | 0.2.15 (18) | `rust-0.2.15/` | [SHA256SUMS-desktop](rust/SHA256SUMS-desktop) |
 | Android TV | 0.2.15 (18) | `rust-tv-0.2.15-0.2.28/` | [SHA256SUMS-tv](rust/SHA256SUMS-tv) |
 | Apple TV | 0.2.28 (31) | `rust-tv-0.2.15-0.2.28/` | [SHA256SUMS-tv](rust/SHA256SUMS-tv) |
 | Web | 0.2.13 (16) | `rust-0.2.13/` | [SHA256SUMS](rust/SHA256SUMS) |
 
-Les applications de bureau consultent `/version.json`. Le lecteur Web 0.2.13 utilise encore la même URL. Pour cette seule adresse, Caddy sert `/web-version.json` aux requêtes munies de l’en-tête `Origin` ou de `Sec-Fetch-Mode: cors`. L’en-tête `Vary` indique cette distinction aux caches. Le client Web reste à la version de son archive. Sur Android TV, `/android-version.json` identifie l’APK signé et `/tv` mène directement à ce fichier.
+Les applications de bureau consultent `/version.json`. Le lecteur Web 0.2.13 utilise encore la même URL. Après identification des anciens clients Windows, Caddy sert `/web-version.json` aux requêtes munies de l’en-tête `Origin` ou de `Sec-Fetch-Mode: cors`. L’en-tête `Vary` indique cette distinction aux caches. Le client Web reste à la version de son archive. Sur Android TV, `/android-version.json` identifie l’APK signé et `/tv` mène directement à ce fichier.
 
 Les sept paquets du lot Rust 0.2.13 restent intacts pour préserver leurs liens et leurs empreintes. La page présente six nouveaux paquets et l’archive Web du lot initial. Les anciennes applications hors Rust restent retirées.
+
+## Passer de Dock IPTV 0.9.x à Dock Player sous Windows
+
+Arrêter la lecture. Dans « Profils », choisir « Exporter la sauvegarde » depuis un profil adulte, puis garder le fichier JSON à part. Depuis l’accueil, ouvrir « Réglages » puis « Diagnostic » et choisir « Rechercher une mise à jour… ». Le bouton est masqué pendant la lecture. Le programme portable doit se trouver dans un dossier accessible en écriture. Si cette version ne dispose pas du bouton, [télécharger le ZIP Windows](https://flux.estrasse.fr/windows) et le décompresser dans un nouveau dossier.
+
+La transition 0.10.0 (200) installe le lecteur Rust 0.2.15 (18). Prévoir VLC 3 en 64 bits. Le profil de Dock IPTV reste sur disque. Le lecteur Rust utilise un espace de données distinct. Reconnecter chaque source depuis un profil adulte. Dans « Sauvegarde et transfert », indiquer le chemin du fichier JSON puis choisir « Prévisualiser ». Associer les sources et importer dans de nouveaux profils. Les identifiants restent à saisir séparément.
+
+### Compatibilité avec le programme de mise à jour installé
+
+La 0.9.92 (136) refuse un numéro de version ou de build inférieur. Caddy reconnaît le client Windows sur `/version.json` avant la règle du Web. La réponse varie selon Origin, User-Agent et Sec-Fetch-Mode. Ces en-têtes servent au routage. La preuve d’authenticité est la signature Ed25519 du manifeste `/windows-update.json`, vérifiée par le client avec sa clé intégrée. Les clients Rust ne changent pas de canal.
+
+Le seul chemin de transition est `/telechargements/0.10.0/FLUX-Windows-x64.zip`. Conserver cette archive immuable. Elle contient les trois fichiers exigés par DockUpdate, sans entrée de répertoire.
+
+- `Dock IPTV/Dock IPTV.exe` correspond octet pour octet au lecteur du ZIP Rust Windows x64 0.2.15. Son ancien nom préserve les raccourcis.
+- `Dock IPTV/resources/DockUpdate.exe` est l’aide native compilée depuis `desktop/windows_migration.rs` pour x86_64 Windows. Son option `--verify` vérifie les ressources sans ouvrir de fenêtre. En utilisation interactive, elle ouvre la page officielle sur demande.
+- `Dock IPTV/resources/app.asar` contient le guide et le manifeste de transition. Le même fichier source compilé sur le Mac produit cette archive sur sa sortie standard. Aucun moteur Electron n’est livré.
+
+Pour une nouvelle transition, choisir un numéro supérieur, construire et contrôler l’archive, puis signer le message ASCII historique avec le signataire Sparkle du projet. Les six lignes terminées par LF sont `Dock IPTV Windows x64`, version, build, taille du ZIP, somme des tailles décompressées et SHA-256 hexadécimal du ZIP. Avant publication, valider la signature avec le client historique, les chemins, les tailles et l’identité du lecteur avec le paquet Rust. Vérifier également que les anciennes URL hors Rust restent retirées.
 
 ## Publier une révision
 
 1. Vérifier les versions des paquets et leur provenance. Comparer le certificat de l’APK signé avec celui de la version Rust précédente. Contrôler que l’IPA publique ne contient ni profil de développement ni signature d’appareil. Les profils et les paquets signés pour une Apple TV restent locaux. L’identifiant tvOS est `com.m4d135.FluxIPTV.RustTV`.
 2. Utiliser un nouveau répertoire de téléchargement pour chaque lot publié. Conserver les dépendances épinglées par `android/decoder.lock`. Pour le Web, conserver les notices et placer le seul fichier `Dock-IPTV-Web.html` à la racine de `Dock-IPTV-Web.zip`.
 3. Préparer un fichier de contrôle par paquet, nommé comme le paquet suivi de `.sha256`. Les réunir dans l’ordre des noms dans le fichier d’empreintes du lot. Publier ce fichier sous le nom `SHA256SUMS` dans le même répertoire que les paquets. Vérifier avec `shasum -a 256 -c SHA256SUMS`.
-4. Préparer une nouvelle révision en dehors du site servi. Installer `rust/index.html` à la racine et sous `/rust/`. À la racine, installer aussi `site.css`, `introuvable.html`, `version.json`, `web-version.json` et `android-version.json` depuis `rust/`. Les icônes `rust/app-192.png` et `web/assets/flux.png` vont dans `assets/`. Adapter les liens, le manifeste de chaque plateforme concernée et le fichier Caddy. Le contrôle GitHub Actions de Windows et Linux doit cibler le lot de bureau.
+4. Préparer une nouvelle révision en dehors du site servi. Installer `rust/index.html` à la racine et sous `/rust/`. À la racine, installer aussi `site.css`, `introuvable.html`, `version.json`, `web-version.json` ainsi que `android-version.json`, `windows-version.json` et `windows-update.json` depuis `rust/`. Les icônes `rust/app-192.png` et `web/assets/flux.png` vont dans `assets/`. Adapter les liens, le manifeste de chaque plateforme concernée et le fichier Caddy. Le contrôle GitHub Actions de Windows et Linux doit cibler le lot de bureau.
 5. Valider le fichier Caddy dans la configuration partagée. Sous le verrou de publication existant, vérifier la révision de départ et basculer le lien du site. Conserver la cible précédente et la configuration pour le retour arrière, en dehors du répertoire servi.
 6. Vérifier en HTTPS les empreintes, les manifestes, la page sur petit écran et la redirection de `/tv` vers l’APK Rust signé. Les anciennes archives hors Rust et leurs annonces signées doivent rester inaccessibles.

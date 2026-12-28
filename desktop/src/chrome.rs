@@ -1,6 +1,12 @@
+mod locale_picker;
+pub(crate) use locale_picker::locale_picker_open;
+
 use super::*;
 use crate::type_line::Line;
 use egui::{Align2, FontId, Rect, Stroke, StrokeKind};
+#[cfg(test)]
+mod catalog_bounds;
+
 pub fn unit(size: Vec2) -> f32 {
     (((size.x / 1920.).min(size.y / 1080.) * 100.).round() / 100.).clamp(0.5, 1.8)
 }
@@ -1059,7 +1065,20 @@ impl Dock {
         self.desk.changed |= changed;
         changed
     }
-    pub fn catalog_screen(&mut self, ui: &mut Ui) {
+    fn catalog_panel(&self, parent: &mut Ui) -> Ui {
+        let mut bounds = parent.available_rect_before_wrap();
+        if let Some(safe) = self.desk.catalog_bounds {
+            bounds = bounds.intersect(safe);
+        }
+        // Use the same bounds for layout, painting and pointer interaction.
+        // Clipping alone would leave the last row below the scroll limit.
+        let mut panel = parent.new_child(egui::UiBuilder::new().max_rect(bounds));
+        panel.set_clip_rect(parent.clip_rect().intersect(bounds));
+        panel
+    }
+
+    pub fn catalog_screen(&mut self, parent: &mut Ui) {
+        let ui = &mut self.catalog_panel(parent);
         let size = ui.ctx().screen_rect().size();
         let u = unit(size);
         let live = matches!(self.desk.space, 1 | 7);
@@ -1177,30 +1196,20 @@ impl Dock {
                                     dock_core::language_name(code).to_owned()
                                 }
                             };
-                            let selected = label(&self.desk.locale);
                             let picker = egui::Button::new("")
                                 .fill(text.gamma_multiply(0.1))
                                 .corner_radius(13. * u)
                                 .min_size(egui::vec2(ui.available_width(), 46. * u));
-                            let selector = egui::menu::menu_custom_button(ui, picker, |ui| {
-                                changed |= ui
-                                    .selectable_value(
-                                        &mut self.desk.locale,
-                                        String::new(),
-                                        label(""),
-                                    )
-                                    .changed();
-                                for &(code, n) in &self.desk.totals {
-                                    changed |= ui
-                                        .selectable_value(
-                                            &mut self.desk.locale,
-                                            code.to_string(),
-                                            format!("{}  ·  {n}", label(code)),
-                                        )
-                                        .changed();
-                                }
-                            });
-                            let r = selector.response.rect;
+                            let selector = ui.add(picker);
+                            changed |= locale_picker::show(
+                                ui,
+                                &selector,
+                                &mut self.desk.locale,
+                                &self.desk.totals,
+                                label,
+                            );
+                            let selected = label(&self.desk.locale);
+                            let r = selector.rect;
                             let p = ui.painter_at(r);
                             let icon = Rect::from_center_size(
                                 r.left_center() + egui::vec2(25. * u, 0.),
@@ -1686,7 +1695,11 @@ impl Dock {
         } else {
             7.5
         } * u;
-        let room = ui.available_size() - egui::vec2(2. * inset + 9. * u, 0.);
+        let viewport = ui.available_rect_before_wrap().intersect(ui.clip_rect());
+        if !viewport.is_positive() {
+            return;
+        }
+        let room = viewport.size() - egui::vec2(2. * inset + 9. * u, 0.);
         let catalog_ui::Grid {
             columns: cols,
             gap,
@@ -1728,10 +1741,15 @@ impl Dock {
         };
         // Clip the scroll view only. Setting the parent height would move
         // the banner and the viewport together on a reverse layout.
-        if !live && !across && full_h <= room.y {
-            scroll = scroll.max_height((rows - 1) as f32 * row_pitch + full_h);
-        }
+        let height = if !across && full_h <= room.y {
+            (rows - 1) as f32 * row_pitch + full_h
+        } else {
+            room.y
+        };
         scroll = scroll
+            .max_width(viewport.width())
+            .max_height(height)
+            .min_scrolled_height(0.)
             .id_salt(("wall", self.desk.space, self.year, across))
             .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
         if std::mem::take(&mut self.desk.jump) {
@@ -2092,7 +2110,8 @@ pub fn playback_overlay(
 }
 
 impl Dock {
-    pub fn stars(&mut self, ui: &mut Ui) {
+    pub fn stars(&mut self, parent: &mut Ui) {
+        let ui = &mut self.catalog_panel(parent);
         let u = unit(ui.ctx().screen_rect().size());
 
         let h = ui.available_height();
