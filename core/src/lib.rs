@@ -459,6 +459,9 @@ pub fn load_with(
     source: &Source,
     mut get: impl FnMut(&str) -> Result<(String, Vec<u8>), String>,
 ) -> Result<Catalog, String> {
+    if let Some(catalog) = media::network_video(source) {
+        return Ok(catalog);
+    }
     match source {
         Source::Playlist(raw) if !raw.contains("://") => local_playlist(raw),
         Source::Playlist(raw) => {
@@ -496,6 +499,7 @@ pub fn episodes_with(
 }
 
 mod m3u;
+pub mod media;
 pub use m3u::parse_m3u;
 mod xtream;
 pub use xtream::{

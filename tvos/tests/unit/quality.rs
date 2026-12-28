@@ -579,3 +579,29 @@ fn live_transport_prepares_only_during_4k_hardware_cold_launch() {
     assert!(!defer_live_transport(false, false, cold));
     assert!(!defer_live_transport(true, false, cold));
 }
+
+#[test]
+fn hevc_warning_waits_for_confirmed_pressure_and_free_screen_then_expires_once() {
+    let mut warning = LiveWarning::default();
+    assert!(!warning.visible(0, false, true));
+    assert!(!warning.visible(5000, true, false));
+    assert!(warning.visible(15000, true, true));
+    assert!(!warning.visible(16000, true, false));
+    assert!(warning.visible(22999, true, true));
+    assert!(!warning.visible(23000, true, true));
+    assert!(!warning.visible(52000, true, true));
+}
+
+#[test]
+fn live_margin_ignores_noise_resets_and_counter_replays() {
+    let mut m = LiveMargin::default();
+    assert_eq!(m.observe(19, 2), None);
+    assert_eq!(m.observe(20, 2), Some(4));
+    assert_eq!(m.observe(20, 2), None);
+    assert_eq!(m.observe(50, 3), None);
+    assert_eq!(m.observe(1, 0), None);
+    assert_eq!(m.observe(30, 0), None);
+    assert_eq!(m.observe(55, 2), Some(8));
+    assert_eq!(m.observe(80, 4), Some(12));
+    assert_eq!(m.observe(110, 18), None);
+}

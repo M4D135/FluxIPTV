@@ -432,11 +432,16 @@ impl Playback {
         pref: &Appearance,
         seeking: f64,
         mut preview: Option<MiniPlayer>,
+        local_video: Option<&str>,
     ) -> Option<Self> {
         let native = !video()
             .can_play_type("application/vnd.apple.mpegurl")
             .is_empty();
-        let plan = if media.live() {
+        let plan = if local_video == Some(media.item.url.as_str())
+            && media.urls.first() == Some(&media.item.url)
+        {
+            vec![(0, Engine::Native)]
+        } else if media.live() {
             broadcast::plan(
                 &media.urls,
                 &pref.engine,
@@ -1404,7 +1409,7 @@ impl App {
         set("speed", "1");
         text("stats", "");
         attr(&doc().body().unwrap(), "data-effect", &pref.effect);
-        self.decoder = Playback::make(media, &pref, pos, preview);
+        self.decoder = Playback::make(media, &pref, pos, preview, self.local_video.as_deref());
         self.sync_tray();
         self.wake_player();
         if device::tv() || pref.remote {

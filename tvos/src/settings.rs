@@ -294,7 +294,7 @@ impl Tv {
             Panel::Studio=>"Chaque écran conserve son décor. Les changements de thème sont appliqués immédiatement.",
             Panel::Playback=>"Les réglages du décodeur s’appliquent à l’ouverture suivante. L’Apple TV HD surveille la vidéo à la demande.",
             Panel::Reorder=>"Choisissez une destination puis déplacez-la. Les six destinations restent toujours accessibles.",
-            _=>"Dock IPTV pour Apple TV    ·    VLC par VideoLAN    ·    LGPL 2.1    ·    videolan.org",
+            _=>"Dock Player pour Apple TV    ·    VLC par VideoLAN    ·    LGPL 2.1    ·    videolan.org",
         };
         lines(
             self.canvas,
@@ -746,7 +746,7 @@ impl Tv {
         for dy in [352., 522.] {
             panel(c, rect(left + 31., top + dy, 265., 1.), INK, 0.16, 0.);
         }
-        let info = format!("Dock IPTV {} · build 22", env!("CARGO_PKG_VERSION"));
+        let info = format!("Dock Player {} · build 23", env!("CARGO_PKG_VERSION"));
         label(
             c,
             rect(left + 26., top + height - 44., 282., 32.),
@@ -1017,7 +1017,7 @@ impl Tv {
             label(
                 b,
                 rect(121., 63., 804., 32.),
-                "Xtream Codes ou URL M3U",
+                "Vidéo réseau, M3U ou Xtream",
                 21.,
                 0.08,
                 0xb0abb0,

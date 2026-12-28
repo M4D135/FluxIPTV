@@ -587,3 +587,18 @@ fn live_rewind_uses_the_broadcast_window_and_vod_keeps_full_length() {
     movie.duration = 2_500_000;
     assert_eq!(movie.seek_window(-2_000_000, now, false), Some(400_000));
 }
+
+#[test]
+fn videos_from_the_document_picker_are_not_playlist_or_demo_grants() {
+    let opaque = "content://documents/42";
+    assert!(selected_video(opaque, "video/mp4", false));
+    assert!(selected_video(opaque, "application/octet-stream", true));
+    assert!(selected_video("content://usb/a.MKV?x=1", "", false));
+    assert!(!selected_video(opaque, "audio/x-mpegurl", false));
+    assert!(!selected_video(
+        "file:///data/example.mp4",
+        "video/mp4",
+        true
+    ));
+    assert!(!local(opaque));
+}

@@ -17,6 +17,7 @@ mod liquid;
 mod live;
 mod login;
 mod magnifier;
+mod media;
 mod multitrack;
 #[cfg(target_os = "macos")]
 mod original;
@@ -675,7 +676,11 @@ impl Dock {
                         self.tab = 0;
                         self.group.clear();
                         self.query.clear();
-                        self.go(self.desk.preview_space);
+                        self.go(if dock_core::media::video_library(&self.catalog) {
+                            2
+                        } else {
+                            self.desk.preview_space
+                        });
                         if self.desk.preview_path.is_some() && self.desk.preview_space == 7 {
                             self.preview_listing(
                                 std::env::args().nth(4).as_deref().unwrap_or_default(),
@@ -1011,13 +1016,13 @@ impl Dock {
         ui.add_space(28.);
         ui.label(RichText::new("Votre bibliothèque").size(31.).strong());
         ui.label(
-            RichText::new("Ouvrez une liste ou déposez un fichier M3U dans la fenêtre.")
+            RichText::new("Déposez une vidéo, un dossier ou une liste M3U. Les disques USB et les partages montés sont acceptés.")
                 .color(MUTED)
                 .size(16.),
         );
         ui.add_space(16.);
         ui.horizontal(|ui| {
-            if pill(ui, "Liste M3U", !self.xtream) {
+            if pill(ui, "Vidéo ou M3U", !self.xtream) {
                 self.xtream = false
             }
             if pill(ui, "Compte Xtream", self.xtream) {
@@ -1032,7 +1037,7 @@ impl Dock {
         ui.label(if self.xtream {
             "Adresse du serveur"
         } else {
-            "Lien ou chemin de la liste"
+            "Adresse vidéo, fichier, dossier ou liste M3U"
         });
         let enter = ui
             .add(
@@ -1092,7 +1097,7 @@ impl Dock {
                 {
                     self.import = None
                 }
-            } else if pill(ui, "Charger la liste", true) || enter {
+            } else if pill(ui, "Ouvrir la source", true) || enter {
                 let mut src = Source::parse(&self.address);
                 if self.xtream {
                     src = match src {
@@ -2391,7 +2396,7 @@ impl eframe::App for Dock {
         }
         if self.damaged {
             egui::CentralPanel::default().show(ctx, |ui| {
-                ui.heading(desk::translated(self.desk.home.english, "Dock IPTV"));
+                ui.heading(desk::translated(self.desk.home.english, "Dock Player"));
                 ui.label(&self.notice);
             });
             return;
@@ -2472,7 +2477,7 @@ impl eframe::App for Dock {
                     }
                     if ui
                         .link(
-                            RichText::new("Dock IPTV")
+                            RichText::new("Dock Player")
                                 .size(23.)
                                 .color(self.desk.accent())
                                 .strong(),
@@ -2630,7 +2635,7 @@ fn main() -> eframe::Result {
     let opts = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_icon(icon)
-            .with_title("Dock IPTV")
+            .with_title("Dock Player")
             .with_active(!matches!(
                 std::env::args().nth(1).as_deref(),
                 Some("--preview" | "--verify-embed" | "--verify-original-epg")
@@ -2644,7 +2649,7 @@ fn main() -> eframe::Result {
         ..Default::default()
     };
     eframe::run_native(
-        "Dock IPTV Rust",
+        "Dock Player",
         opts,
         Box::new(move |cc| {
             let mut dock = Dock::new(&cc.egui_ctx);

@@ -15,6 +15,7 @@ use dock_tv::{
 use std::time::Instant;
 
 mod cadence;
+mod margin;
 mod render;
 
 #[repr(C)]
@@ -723,6 +724,11 @@ impl Player {
                     now,
                     ms,
                     playing && self.filter_guard.is_some(),
+                    !self.hd
+                        && self.live
+                        && playing
+                        && self.delay_us == 0
+                        && self.filter_guard.is_none(),
                 );
             if render_pressure
                 || self.filter_guard.as_mut().is_some_and(|g| {
@@ -809,11 +815,17 @@ impl Player {
                     Action::Hold => {}
                 }
             }
-            let show = send!(self.tray,"isHidden";bool)
-                && !self.live
-                && (now < self.overlay_until || state == 3);
-            v!(self.overlay,"setHidden:",bool=>!show);
-            if show && self.ready {
+            let free = send!(self.tray,"isHidden";bool);
+            let warn = self.live
+                && self.rendering.show_warning(
+                    now,
+                    free && self.ready && playing && send!(self.live_panel,"isHidden";bool),
+                );
+            let show = free && !self.live && (now < self.overlay_until || state == 3);
+            v!(self.overlay,"setHidden:",bool=>!(show || warn));
+            if warn {
+                v!(self.overlay,"setText:",Obj=>ui("HEVC 1080p50 trop exigeant pour cette Apple TV. Essayez la même chaîne en H.264 (AVC)."));
+            } else if show && self.ready {
                 let pos = if self.live {
                     "Direct".into()
                 } else {

@@ -274,7 +274,11 @@ impl Tv {
         self.sleeve = Default::default();
         self.art.clear();
         self.cinema.logos.clear();
-        self.home();
+        if dock_core::media::video_library(&self.catalog) {
+            self.switch(12);
+        } else {
+            self.home();
+        }
     }
     fn result(&mut self, r: Reply) {
         self.note.clear();

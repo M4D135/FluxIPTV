@@ -1,6 +1,8 @@
-# Dock IPTV pour Android TV
+# Dock Player pour Android TV
 
 Cette cible de test pour Android 8 ou plus récent utilise l’identifiant distinct `fr.estrasse.flux.rust`. Les sources de l’application et de son assembleur sont en Rust. Elles dépendent du système Android, du décodeur VideoLAN et des ressources graphiques originales. Le paquet n’écrase pas l’application historique et n’a pas accès à son coffre.
+
+Le sélecteur de documents ouvre une vidéo du stockage interne ou USB accessible au système. VLC reçoit un descripteur de fichier, libéré avec le lecteur. La sélection est temporaire. Une adresse HTTP(S) vers un fichier vidéo peut aussi être saisie dans les sources.
 
 ## Construction
 

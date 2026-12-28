@@ -31,7 +31,11 @@ impl Dock {
         };
         let wake = ctx.clone();
         self.import = Some(task(ctx, move || {
-            dock_core::load_interactive(resolve()?, |from, to| {
+            let source = resolve()?;
+            if let Some(files) = media::selected(&source) {
+                return files.map(|catalog| (source, catalog));
+            }
+            dock_core::load_interactive(source, |from, to| {
                 let (answer, rx) = channel();
                 if send
                     .send(Request {

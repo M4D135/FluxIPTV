@@ -382,7 +382,7 @@ impl View {
                 &[(&service).into()],
             )?
             .l()?;
-        let label = env.new_string("Bibliothèque Dock IPTV")?;
+        let label = env.new_string("Bibliothèque Dock Player")?;
         let txt = env.new_string(value)?;
         let clip = env
             .call_static_method(
@@ -519,6 +519,7 @@ struct App {
     art_order: std::collections::VecDeque<String>,
     images: art::Images,
     picker: bool,
+    document_uri: Option<String>,
     format: usize,
     options: cache::SourceOptions,
 }
@@ -594,6 +595,7 @@ impl App {
             art_order: Default::default(),
             images: Default::default(),
             picker: false,
+            document_uri: None,
             format: 0,
             options: Default::default(),
         };
@@ -667,11 +669,11 @@ impl App {
         if self.blocked {
             return;
         }
-        if let Some(p) = self
-            .play
-            .as_ref()
-            .filter(|p| p.ready && (p.item.kind == Kind::Live || !self.landing.pending()))
-        {
+        if let Some(p) = self.play.as_ref().filter(|p| {
+            p.ready
+                && self.document_uri.as_ref() != Some(&p.item.url)
+                && (p.item.kind == Kind::Live || !self.landing.pending())
+        }) {
             self.house.current.record(
                 &p.item,
                 p.position.max(0) as u64,
@@ -729,7 +731,7 @@ impl App {
         int(env, &v.list, "setVisibility", 0)?;
         let mut lines: [String; WIDTH] = Default::default();
         let mut selected = None;
-        lines[0] = format!("Dock IPTV    /    {}", member.name);
+        lines[0] = format!("Dock Player    /    {}", member.name);
         if let Some(grid) = self.grid.as_ref() {
             if self.web_draw(env, &lines, None)? {
                 return Ok(());

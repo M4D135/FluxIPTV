@@ -14,7 +14,8 @@ impl App {
     }
     pub(super) fn start_at(&mut self, env: &mut JNIEnv, mut item: Item, at: i32) -> Result<()> {
         let alternatives = crate::film::playback(&mut item, self.movie.as_ref());
-        if !local(&item.url) && !remote(&item.url) {
+        if self.document_uri.as_ref() != Some(&item.url) && !local(&item.url) && !remote(&item.url)
+        {
             self.note = if item.url.is_empty() {
                 if self
                     .browser
@@ -119,7 +120,9 @@ impl App {
             return Ok(());
         }
         let routed = self.house.current.settings.relay && network::relay::candidate(&p.item);
-        let relay = if routed {
+        let relay = if self.document_uri.as_ref() == Some(&p.item.url) {
+            None
+        } else if routed {
             if self.relay_pending.is_none() {
                 if self.engine == Engine::Android
                     || vlc::distrust(&self.dir) >= 2
@@ -301,6 +304,7 @@ impl App {
         self.release(env)?;
         self.suspended = false;
         self.play = None;
+        self.document_uri = None;
         self.grid = None;
         self.preview = Preview::Blocked(self.browser.selected);
         self.sleep = None;

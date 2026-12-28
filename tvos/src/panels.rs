@@ -2,7 +2,7 @@ use super::*;
 impl Tv {
     pub fn connection(&mut self) {
         let c = self.canvas;
-        label(c, rect(96., 95., 410., 76.), "Dock IPTV", 51., 0.6, INK);
+        label(c, rect(96., 95., 410., 76.), "Dock Player", 51., 0.6, INK);
         if matches!(self.desk.screen, Panel::Pin | Panel::Authorize) {
             let setting = self.desk.screen == Panel::Pin;
             label(

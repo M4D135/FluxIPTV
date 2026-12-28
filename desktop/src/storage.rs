@@ -160,7 +160,7 @@ pub fn load(id: &str) -> Result<(Source, Catalog), String> {
     let (s, c) = cached(id)?;
     let cat = match c {
         Some(c) => c,
-        None => dock_core::load(&s)?,
+        None => crate::media::selected(&s).unwrap_or_else(|| dock_core::load(&s))?,
     };
     Ok((s, cat))
 }

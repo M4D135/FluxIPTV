@@ -246,7 +246,7 @@ impl Tv {
         );
         self.zone_label = NIL;
         if self.pending.is_some() {
-            label(c, rect(110., 85., 430., 65.), "Dock IPTV", 46., 0.6, INK);
+            label(c, rect(110., 85., 430., 65.), "Dock Player", 46., 0.6, INK);
             lines(
                 c,
                 rect(385., 373., 1310., 108.),
@@ -412,7 +412,7 @@ impl Tv {
             Panel::ChildPermissions => "Accès aux profils",
             Panel::Folders => "Dossiers du dock",
             Panel::ChangeParent => "Ranger dans",
-            _ => "Dock IPTV",
+            _ => "Dock Player",
         };
         label(c, rect(455., 44., 905., 92.), title, 49., 0.58, INK);
         self.zone_label = lines(c, rect(1352., 66., 459., 48.), "", 25., 0.32, accent, 1);

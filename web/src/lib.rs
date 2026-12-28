@@ -6,7 +6,7 @@ mod dock;
 use dock_core::discovery;
 mod facts;
 mod online;
-// Dock IPTV browser client. Business logic, DOM, WebCrypto and playback policy run in Rust.
+// Dock Player browser client. Business logic, DOM, WebCrypto and playback policy run in Rust.
 mod events;
 mod home;
 mod ink;
@@ -389,6 +389,7 @@ struct App {
     preview: RefCell<Option<player::MiniPlayer>>,
     preview_ticket: Cell<u32>,
     decoder: Option<player::Playback>,
+    local_video: Option<String>,
     sleep_at: i64,
     clock: i64,
     last_refresh: i64,
@@ -561,6 +562,45 @@ impl App {
     fn request(&mut self) {
         if !self.admin() || self.loading.is_some() {
             return;
+        }
+        if self.source_tab == "local" {
+            if let Some(file) = selected_file("playlist").filter(|f| {
+                f.type_().starts_with("video/") || dock_core::media::video_name(&f.name())
+            }) {
+                // A File URL is scoped to this page. Never store it with a
+                // source or decode a large local movie as a UTF-8 playlist.
+                let Ok(url) = web_sys::Url::create_object_url_with_blob(&file) else {
+                    status("Impossible d’ouvrir cette vidéo.");
+                    return;
+                };
+                let title = file.name();
+                let mut h = Header::new(
+                    Source::Playlist(format!(
+                        "{}-{}-{}",
+                        title,
+                        file.size(),
+                        file.last_modified()
+                    )),
+                    None,
+                );
+                h.source = Source::Playlist(String::new());
+                h.label = "Vidéo locale".into();
+                let item = dock_core::media::video_item(url.clone(), &title);
+                let catalog = Catalog {
+                    items: vec![item],
+                    guide_url: None,
+                };
+                self.abort_load();
+                shut("source-dialog");
+                set("playlist", "");
+                self.install(h, catalog, None, false);
+                self.local_video = Some(url);
+                if self.visible(0) {
+                    self.selected = Some(0);
+                    self.play_selected(false);
+                }
+                return;
+            }
         }
         let remembered = checked("remember-source").then(|| val("slot"));
         if remembered.is_some()&&!confirm("Enregistrer ce catalogue sur cet appareil en remplaçant le contenu de cet emplacement ?"){return}
@@ -820,8 +860,15 @@ impl App {
             self.fetch(head.source, head.guide, self.slot.clone(), true)
         }
     }
+    fn release_video_url(&mut self) {
+        if let Some(url) = self.local_video.take() {
+            let _ = web_sys::Url::revoke_object_url(&url);
+        }
+    }
+
     fn install(&mut self, h: Header, catalog: Catalog, slot: Option<String>, refresh: bool) {
         self.stop();
+        self.release_video_url();
         self.clear_selection();
         cancel(&mut self.guide_task);
         self.close_grid();
@@ -886,7 +933,9 @@ impl App {
             }
         }
         self.migrate_favorites();
-        let mode = if refresh && !matches!(self.mode.as_str(), "settings" | "source") {
+        let mode = if !refresh && dock_core::media::video_library(&self.list) {
+            "films".to_owned()
+        } else if refresh && !matches!(self.mode.as_str(), "settings" | "source") {
             self.mode.clone()
         } else {
             self.pref().last_room

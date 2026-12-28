@@ -380,7 +380,7 @@ impl Dock {
             &p,
             pos(x, y + 2. * u),
             Align2::LEFT_CENTER,
-            "DOCK IPTV",
+            "DOCK PLAYER",
             Color::WHITE,
             235. * u,
         );

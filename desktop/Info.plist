@@ -2,8 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key><string>Dock IPTV Rust</string>
-  <key>CFBundleDisplayName</key><string>Dock IPTV Rust</string>
+  <key>CFBundleName</key><string>Dock Player</string>
+  <key>CFBundleDisplayName</key><string>Dock Player</string>
   <key>CFBundleExecutable</key><string>dock-iptv</string>
   <key>CFBundleIdentifier</key><string>fr.estrasse.flux.mac.rust</string>
   <key>CFBundlePackageType</key><string>APPL</string>

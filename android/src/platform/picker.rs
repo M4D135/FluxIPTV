@@ -3,6 +3,7 @@
 use super::*;
 use jni::{objects::JByteArray, NativeMethod};
 const REQUEST: i32 = 4103;
+const VIDEO: i32 = 4104;
 pub(super) fn bind(env: &mut JNIEnv, ctx: &JObject, activity: *mut ANativeActivity) -> Result<()> {
     let class = env.get_object_class(ctx)?;
     env.register_native_methods(
@@ -16,7 +17,7 @@ pub(super) fn bind(env: &mut JNIEnv, ctx: &JObject, activity: *mut ANativeActivi
     env.set_field(ctx, "dockHandle", "J", (activity as i64).into())
 }
 impl App {
-    pub(super) fn choose_file(&mut self, env: &mut JNIEnv) -> Result<()> {
+    pub(super) fn choose_file(&mut self, env: &mut JNIEnv, video: bool) -> Result<()> {
         if !self.picker || self.house.current.child {
             self.note = "Sélecteur indisponible. Collez le texte de la liste.".into();
             return Ok(());
@@ -29,7 +30,7 @@ impl App {
         )?;
         for (method, value) in [
             ("addCategory", "android.intent.category.OPENABLE"),
-            ("setType", "*/*"),
+            ("setType", if video { "video/*" } else { "*/*" }),
         ] {
             let s = env.new_string(value)?;
             env.call_method(
@@ -44,7 +45,10 @@ impl App {
                 &self.view.activity,
                 "startActivityForResult",
                 "(Landroid/content/Intent;I)V",
-                &[(&intent).into(), REQUEST.into()],
+                &[
+                    (&intent).into(),
+                    (if video { VIDEO } else { REQUEST }).into(),
+                ],
             )
             .is_err()
         {
@@ -102,7 +106,7 @@ unsafe extern "system" fn result(
     status: i32,
     intent: JObject,
 ) {
-    if request != REQUEST || status != -1 || intent.is_null() {
+    if !matches!(request, REQUEST | VIDEO) || status != -1 || intent.is_null() {
         return;
     }
     let Ok(handle) = env.get_field(&ctx, "dockHandle", "J").and_then(|v| v.j()) else {
@@ -147,6 +151,35 @@ unsafe extern "system" fn result(
                 &[],
             )?
             .l()?;
+        let address = JString::from(
+            env.call_method(&uri, "toString", "()Ljava/lang/String;", &[])?
+                .l()?,
+        );
+        let address: String = env.get_string(&address)?.into();
+        let kind = env
+            .call_method(
+                &resolver,
+                "getType",
+                "(Landroid/net/Uri;)Ljava/lang/String;",
+                &[(&uri).into()],
+            )?
+            .l()?;
+        let mime: String = if kind.is_null() {
+            String::new()
+        } else {
+            env.get_string(&JString::from(kind))?.into()
+        };
+        if crate::browse::selected_video(&address, &mime, request == VIDEO) {
+            // The one-shot SAF grant stays with this activity, never in the
+            // provider catalogue. Stream the document instead of buffering it.
+            let video = dock_core::media::video_item(address.clone(), "Vidéo locale");
+            app.document_uri = Some(address);
+            if let Err(e) = app.start(env, video, false) {
+                app.document_uri = None;
+                return Err(e);
+            }
+            return Ok(());
+        }
         let resolver = env.new_global_ref(resolver)?;
         let uri = env.new_global_ref(uri)?;
         let mut vm = env.get_java_vm()?;

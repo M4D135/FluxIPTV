@@ -154,9 +154,9 @@ impl App {
             if matches!(h.source, Source::Xtream { .. }) {
                 "Xtream Codes"
             } else if self.remote_source() {
-                "Lien M3U"
+                "Lien vidéo ou M3U"
             } else {
-                "Fichier M3U"
+                "Vidéo ou M3U"
             }
         } else {
             ""

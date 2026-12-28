@@ -158,7 +158,7 @@ impl App {
                 toggle_class(&check, "settings-check", true)
             }
         }
-        let link = styled(&nav, "a", "downloads-link", &tr("Télécharger Dock IPTV"));
+        let link = styled(&nav, "a", "downloads-link", &tr("Télécharger Dock Player"));
         attr(&link, "href", "https://flux.estrasse.fr/applications.html");
         attr(&link, "target", "_blank");
         attr(&link, "rel", "noopener noreferrer");
@@ -166,7 +166,7 @@ impl App {
             &nav,
             "small",
             "version",
-            &format!("Dock IPTV {}", release::label()),
+            &format!("Dock Player {}", release::label()),
         );
         let (name, _, subtitle) = tabs[self.settings_tab];
         let header = styled(&root, "header", "settings-heading", "");
@@ -208,10 +208,10 @@ impl App {
                         {
                             "Xtream Codes".to_owned()
                         } else {
-                            "Lien M3U".to_owned()
+                            "Lien vidéo ou M3U".to_owned()
                         }
                     } else {
-                        "Fichier M3U".to_owned()
+                        "Vidéo ou M3U".to_owned()
                     }];
                     for (k, label) in [
                         (Kind::Live, "chaîne"),
@@ -537,7 +537,7 @@ impl App {
                     &[5, 10, 12, 15, 20, 30, 40, 60, 90],
                     net.timeout,
                 );
-                info(&group,"Les connexions IPTV vont directement du navigateur au fournisseur. Les adresses HTTP et HTTPS sont acceptées. Le fournisseur doit autoriser les requêtes depuis Dock IPTV.");
+                info(&group,"Les connexions IPTV vont directement du navigateur au fournisseur. Les adresses HTTP et HTTPS sont acceptées. Le fournisseur doit autoriser les requêtes depuis Dock Player.");
                 if self.head.is_some() && self.admin() {
                     caption(&root, "manual-refresh", "refresh", "Actualiser la source");
                 }

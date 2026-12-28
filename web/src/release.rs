@@ -62,7 +62,7 @@ pub fn check(app: &App) {
             return;
         };
         if latest <= current() {
-            node.set_text_content(Some(&tr("Dock IPTV est à jour.")));
+            node.set_text_content(Some(&tr("Dock Player est à jour.")));
             return;
         }
         node.set_text_content(Some(&format!(
@@ -80,7 +80,7 @@ pub fn check(app: &App) {
                 "span",
                 &tr("Ce fichier local doit être remplacé manuellement."),
             );
-            let link = append(&node, "a", &tr("Télécharger Dock IPTV"));
+            let link = append(&node, "a", &tr("Télécharger Dock Player"));
             link.set_class_name("action");
             attr(&link, "href", "https://flux.estrasse.fr/applications.html");
             attr(&link, "target", "_blank");
@@ -96,7 +96,7 @@ pub fn check(app: &App) {
                 &root,
                 "p",
                 &format!(
-                    "Dock IPTV {}.{}.{} ({})",
+                    "Dock Player {}.{}.{} ({})",
                     latest[0], latest[1], latest[2], latest[3]
                 ),
             );

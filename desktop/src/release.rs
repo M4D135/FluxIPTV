@@ -72,7 +72,7 @@ impl Versions {
         ui.separator();
         ui.heading(t("Versions", "Versions"));
         ui.label(format!(
-            "Dock IPTV Rust · {} · build {BUILD}",
+            "Dock Player · {} · build {BUILD}",
             env!("CARGO_PKG_VERSION")
         ));
         ui.label(t(
@@ -100,12 +100,9 @@ impl Versions {
             Some(Ok(id)) => {
                 let [a, b, c, build] = id;
                 let label = if *id > current() {
-                    t(
-                        "Nouvelle version de Dock IPTV Rust",
-                        "New Dock IPTV Rust release",
-                    )
+                    t("Nouvelle version de Dock Player", "New Dock Player release")
                 } else {
-                    t("Dock IPTV Rust est à jour", "Dock IPTV Rust is up to date")
+                    t("Dock Player est à jour", "Dock Player is up to date")
                 };
                 ui.label(format!("{label} · {a}.{b}.{c} ({build})"));
                 if *id > current() {

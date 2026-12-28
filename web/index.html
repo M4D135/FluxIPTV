@@ -8,7 +8,7 @@
     />
     <meta name="theme-color" content="#090a0d" />
     <meta name="referrer" content="no-referrer" />
-    <title>Dock IPTV</title>
+    <title>Dock Player</title>
     <!--WALLS-->
 <meta id="sample" content="data:video/mp4;base64,/*SAMPLE*/">
 <style>/*HISTORIC*/
@@ -22,16 +22,16 @@
     <div id="shade" aria-hidden="true"></div>
     <header id="home-bar" hidden>
       <span class="pill" tabindex="0" role="button" aria-label="Changer de profil"
-        ><i data-icon="flux"></i><strong>DOCK IPTV</strong
+        ><i data-icon="flux"></i><strong>DOCK PLAYER</strong
         ><span id="home-source"></span></span
       ><time class="pill" id="clock"></time>
     </header>
     <main id="main" tabindex="-1">
 <section id="hero" class="welcome" hidden>
-<i data-icon="flux"></i><h1>Bienvenue dans Dock IPTV</h1><p>Chargez votre liste pour retrouver vos chaînes, films et séries.</p>
-<div class="welcome-types"><i data-icon="server"></i><span>Xtream Codes</span><i data-icon="link"></i><span>Lien M3U</span><i data-icon="file"></i><span>Fichier M3U</span></div>
-<span class="captioned-key"><button id="source" class="sign-key accent welcome-load" type="button" data-sign="plusbox" title="Charger une liste" aria-label="Charger une liste"><i data-icon="plusbox"></i></button><span class="key-caption" aria-hidden="true">Charger une liste</span></span>
-<a class="downloads-link" href="https://flux.estrasse.fr/applications.html" target="_blank" rel="noopener noreferrer">Télécharger Dock IPTV</a></section>
+<i data-icon="flux"></i><h1>Bienvenue dans Dock Player</h1><p>Ouvrez vos vidéos, vos playlists et vos chaînes.</p>
+<div class="welcome-types"><i data-icon="server"></i><span>Xtream Codes</span><i data-icon="link"></i><span>Lien vidéo ou M3U</span><i data-icon="file"></i><span>Vidéo ou M3U</span></div>
+<span class="captioned-key"><button id="source" class="sign-key accent welcome-load" type="button" data-sign="plusbox" title="Ouvrir une source" aria-label="Ouvrir une source"><i data-icon="plusbox"></i></button><span class="key-caption" aria-hidden="true">Ouvrir une source</span></span>
+<a class="downloads-link" href="https://flux.estrasse.fr/applications.html" target="_blank" rel="noopener noreferrer">Télécharger Dock Player</a></section>
 <section class="home-name" id="home-name" hidden><h1 id="room-title"></h1><p id="room-line"></p><p id="room-story"></p></section>
 <section class="home-shelf" id="home-shelf" aria-label="Accueil" hidden><div class="home-strip" id="home-strip"></div></section>
 <section id="workspace" class="workbench catalog" hidden>
@@ -73,16 +73,16 @@
       <div class="source-layout">
         <section class="source-intro">
           <i class="big-symbol" data-icon="server"></i>
-          <h1 id="source-heading">Charger une liste</h1>
-          <p>Connectez votre propre abonnement ou playlist IPTV.</p>
+          <h1 id="source-heading">Ouvrir une source</h1>
+          <p>Ouvrez une vidéo de votre réseau, une liste M3U ou votre abonnement.</p>
           <div class="eyebrow">Type de source</div>
           <div class="switch" aria-label="Type de source">
             <button type="button" id="xtream" data-format="xtream" aria-pressed="true">
               Xtream Codes</button
             ><button type="button" id="m3u" data-format="url" aria-pressed="false">
-              URL M3U</button
+              URL vidéo ou M3U</button
             ><button type="button" id="local" data-format="file" aria-pressed="false">
-              Fichier M3U
+              Vidéo ou M3U
             </button>
           </div>
           <small
@@ -132,7 +132,7 @@
             </div>
           </fieldset>
           <fieldset data-panel="url" hidden disabled>
-            <label for="address">Adresse de la playlist</label
+            <label for="address">URL vidéo ou M3U</label
             ><input
               type="text"
               inputmode="url"
@@ -145,11 +145,11 @@
             />
           </fieldset>
           <fieldset data-panel="file" hidden disabled>
-            <label for="playlist">Fichier M3U</label
+            <label for="playlist">Vidéo ou M3U</label
             ><input
               type="file"
               id="playlist"
-              accept=".m3u,.m3u8,text/plain,audio/x-mpegurl"
+              accept="video/*,.mp4,.mov,.webm,.mkv,.m3u,.m3u8,text/plain,audio/x-mpegurl"
               required
             />
             <label for="source-text">Ou collez le contenu de la liste</label>
@@ -231,7 +231,7 @@
 <dialog id="dock-fan" class="dock-fan"></dialog>
 <dialog id="modal" class="sheet compact personal-dialog glass"><div id="modal-content" class="stack"></div><button id="close" class="action">Fermer</button></dialog>
 <dialog class="sheet compact" id="notices"><h2>Licences des décodeurs intégrés</h2><!--NOTICES--><button id="legal-close" class="action">Fermer</button></dialog>
-<noscript>Activez JavaScript pour utiliser Dock IPTV.</noscript>
+<noscript>Activez JavaScript pour utiliser Dock Player.</noscript>
 <!--DECODERS-->
 <!--BINDINGS-->
 <script>wasm_bindgen({module_or_path:'data:application/wasm;base64,/*WASM*/'});</script>

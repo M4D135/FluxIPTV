@@ -1406,7 +1406,7 @@ impl Dock {
                     self.loading_form = true;
                     self.desk.bar = false
                 }
-                if !self.desk.person.child && pill(ui, "Découvrir Dock IPTV", false) {
+                if !self.desk.person.child && pill(ui, "Découvrir Dock Player", false) {
                     self.demo(ui.ctx())
                 }
             });

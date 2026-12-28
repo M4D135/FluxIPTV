@@ -659,3 +659,44 @@ impl LiveOpening {
         self.advancing >= 3000
     }
 }
+
+/// One short notice per playback. Do not cover the channel list or controls.
+#[derive(Default)]
+pub struct LiveWarning {
+    since: Option<u64>,
+}
+impl LiveWarning {
+    pub fn visible(&mut self, now: u64, overloaded: bool, unobstructed: bool) -> bool {
+        overloaded && unobstructed && now.saturating_sub(*self.since.get_or_insert(now)) < 8000
+    }
+}
+
+/// A small presentation margin for a 50p live stream at 50 Hz. The renderer
+/// reports cumulative counters, not a count for the last sampling window.
+#[derive(Default)]
+pub struct LiveMargin {
+    frames: u64,
+    drops: u64,
+    margin: u32,
+}
+
+impl LiveMargin {
+    pub fn observe(&mut self, frames: u64, drops: u64) -> Option<u32> {
+        if drops > frames || frames < self.frames || drops < self.drops {
+            self.frames = frames;
+            self.drops = drops;
+            return None;
+        }
+        if frames - self.frames < 20 || self.margin >= 12 {
+            return None;
+        }
+        let skips = drops - self.drops;
+        self.frames = frames;
+        self.drops = drops;
+        if skips < 2 {
+            return None;
+        }
+        self.margin += 4;
+        Some(self.margin)
+    }
+}

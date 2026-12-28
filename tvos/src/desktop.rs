@@ -198,14 +198,14 @@ impl Tv {
     pub fn dashboard(&mut self) {
         self.layout.custom = true;
         let c = self.canvas;
-        let title = label(c, rect(78., 63., 173., 42.), "DOCK IPTV", 24., 0.62, INK);
+        let title = label(c, rect(78., 63., 206., 42.), "DOCK PLAYER", 24., 0.62, INK);
         typography(title, 1.7, 0.);
         shadow(title);
-        panel(c, rect(239., 74., 1., 20.), 0xffffff, 0.4, 0.);
-        let source = self.hit(rect(252., 59., 694., 50.), 17, "Sources");
+        panel(c, rect(278., 74., 1., 20.), 0xffffff, 0.4, 0.);
+        let source = self.hit(rect(291., 59., 655., 50.), 17, "Sources");
         lines(
             source,
-            rect(6., 0., 680., 50.),
+            rect(6., 0., 642., 50.),
             &self.source_name,
             22.,
             0.23,
@@ -585,18 +585,13 @@ impl Tv {
         self.layout.plate = Some(plate);
         self.layout.vivid = skin.0 == "Couleurs";
         if skin.0 != "Sans fond" {
-            let bar = chrome(
+            let bar = dock_glass(
                 c,
                 plate,
-                if home { 0x140b0b } else { 0x171217 },
-                if home { 0.42 } else { 0.39 },
                 if home { 59. } else { 33. },
-                // Keep the small system material on Apple TV HD for
-                // FluxDock's glass and vivid plates. chrome() falls back to
-                // UIBlurEffect and honours Reduce Transparency.
                 !is_hd() || matches!(skin.0, "Verre" | "Couleurs"),
             );
-            if home {
+            if home && is_hd() {
                 stroke(bar, INK, 0.075, 1.);
             }
             if !skin.3.is_empty() && !vertical {

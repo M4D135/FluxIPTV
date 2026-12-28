@@ -38,7 +38,7 @@ impl Field {
     }
     pub(super) fn title(self) -> &'static str {
         match self {
-            Self::Address => "Adresse M3U ou lien Xtream",
+            Self::Address => "Lien vidéo, M3U ou Xtream",
             Self::Server => "Xtream    1 / 3    •    Serveur",
             Self::User => "Xtream    2 / 3    •    Identifiant",
             Self::Password => "Xtream    3 / 3    •    Mot de passe",
@@ -125,6 +125,7 @@ pub(super) enum Command {
     Demo,
     Paste,
     PickFile,
+    PickVideo,
     ToggleKeep,
     ToggleFormat,
     Source(u8, bool),
@@ -173,7 +174,7 @@ impl Menu {
         Self {
             page,
             title: String::new(),
-            subtitle: "Dock IPTV".into(),
+            subtitle: "Dock Player".into(),
             rows: vec![],
             selected: 0,
             hint: String::new(),
@@ -245,12 +246,12 @@ impl App {
         use Command::*;
         match page {
             Page::Dock | Page::Quick => {
-                m.head("Dock IPTV", "Menu   Accueil et profils");
+                m.head("Dock Player", "Menu   Accueil et profils");
                 m.row(
                     if catalog {
                         "Accueil"
                     } else {
-                        "Charger une liste"
+                        "Ouvrir une source"
                     },
                     Open(if catalog { Page::Home } else { Page::Add }),
                 );
@@ -365,10 +366,11 @@ impl App {
                 }
                 if adult {
                     if !catalog {
-                        m.edit("Ajouter un lien M3U ou Xtream", Field::Address);
+                        m.edit("Lien vidéo, M3U ou Xtream", Field::Address);
                         m.edit("Serveur, identifiant et mot de passe Xtream", Field::Server);
                         m.row("Ouvrir depuis le presse-papiers", Paste);
                     }
+                    m.row("Ouvrir une vidéo locale ou USB", PickVideo);
                     m.open("Sources et guide TV", Page::Sources);
                     if !catalog {
                         m.row("Essayer la démo hors ligne", Demo);
@@ -383,12 +385,12 @@ impl App {
             }
             Page::Add => {
                 m.head(
-                    "Charger une liste",
+                    "Ouvrir une source",
                     "← →   Type de source    ↑ ↓   Action    OK   Valider",
                 );
                 match self.format {
                     0 => m.edit("Xtream Codes", Field::Server),
-                    1 => m.edit("URL M3U", Field::Address),
+                    1 => m.edit("URL vidéo ou M3U", Field::Address),
                     _ => m.row("Fichier M3U", PickFile),
                 }
                 m.row("Vérifier et ajouter", m.rows[0].1.clone());
@@ -425,6 +427,7 @@ impl App {
                     }
                 }
                 m.open("Ajouter une source", Page::Add);
+                m.row("Ouvrir une vidéo locale ou USB", PickVideo);
                 m.row("Parcourir les fichiers M3U", PickFile);
                 m.row("Coller une adresse ou une liste M3U", Paste);
                 m.row("Ouvrir la démo", Demo);
@@ -1041,7 +1044,7 @@ impl App {
             }
             Page::About => {
                 m.head(
-                    "Dock IPTV Rust 0.2.13",
+                    "Dock Player 0.2.13",
                     "Décodeur VLC pour ARM sous LGPL. Notices dans assets/licences.",
                 );
                 for s in [
@@ -1517,7 +1520,8 @@ impl App {
             Select(filter, deck) => self.reset(filter, deck),
             Jump(index) => self.jump(env, index, false)?,
             Demo => self.demo(),
-            PickFile => self.choose_file(env)?,
+            PickFile => self.choose_file(env, false)?,
+            PickVideo => self.choose_file(env, true)?,
             ToggleKeep => self.options.volatile = !self.options.volatile,
             ToggleFormat => self.options.mpeg = !self.options.mpeg,
             Paste => {

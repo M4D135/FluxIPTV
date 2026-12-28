@@ -1,8 +1,15 @@
-# Dock IPTV Rust pour tvOS
+# Dock Player pour tvOS
 
-Version de travail 0.2.19, build 22, pour tvOS 17 ou supérieur.
+Version de travail 0.2.20, build 23, pour tvOS 17 ou supérieur.
 
 Le code applicatif et l’outil d’assemblage sont en Rust. UIKit, SceneKit, AVKit, AVFoundation, Security et le décodeur tiers VLCKit sont appelés avec leur ABI native arm64. La version d’essai utilise son propre identifiant `com.m4d135.FluxIPTV.RustTV`. Elle ne lit pas le trousseau de la version historique.
+
+## Changements de la 0.2.20
+
+- « Ouvrir une source » accepte aussi un lien HTTP(S) direct vers une vidéo du réseau local. La vidéo apparaît dans Films.
+- Le fond du dock utilise le verre clair natif lorsque disponible sur Apple TV 4K. La réduction de transparence, le mode sans fond et le rendu allégé de l’Apple TV HD restent disponibles.
+- En direct HEVC 1080p50 sur une Apple TV 4K à 50 Hz, le lecteur peut retarder la présentation vidéo de 4 ms par palier, jusqu’à 12 ms, après au moins deux sauts en vingt images ou plus. La correction respecte une horloge déjà installée, le réglage audio manuel et les pauses. Le lecteur conserve les horodatages du flux et la cadence de lecture.
+- Sur Apple TV HD sans accélération HEVC, une surcharge persistante déclenche un conseil de sélection H.264. La chaîne et la définition ne changent pas automatiquement.
 
 ## Changements de la 0.2.19
 

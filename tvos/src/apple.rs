@@ -444,19 +444,84 @@ pub fn positioned_gradient(
     }
     v!(o!(host,"layer"),"addSublayer:",Obj=>layer);
 }
-/// Same capability boundary as FluxAppearance.systemGlass. Older tvOS
-/// releases do not export UIGlassEffect. Keep the existing material there.
 pub fn chrome(parent: Obj, area: Rect, tint: u32, alpha: f64, radius: f64, blur: bool) -> Obj {
+    material(parent, area, tint, alpha, radius, blur, false)
+}
+
+/// The dock sits over artwork. Use clear glass there and regular glass under text.
+pub fn dock_glass(parent: Obj, area: Rect, radius: f64, blur: bool) -> Obj {
+    let light = !crate::is_hd() && !unsafe { UIAccessibilityIsReduceTransparencyEnabled() };
+    let tint = if area.h > 200. && area.w > area.h {
+        0x140b0b
+    } else {
+        0x171217
+    };
+    let alpha = if light {
+        0.13
+    } else if radius > 40. {
+        0.42
+    } else {
+        0.39
+    };
+    let pane = material(parent, area, tint, alpha, radius, blur, light);
+    if light {
+        let bounds = rect(0., 0., area.w, area.h);
+        let sheen = panel(pane, bounds, 0, 0., radius);
+        v!(sheen,"setClipsToBounds:",bool=>true);
+        positioned_gradient(
+            sheen,
+            bounds,
+            &[
+                (0xe5f2ff, 0.12),
+                (0xf5fbff, 0.034),
+                (0x15213d, 0.025),
+                (0xb6d6ff, 0.08),
+            ],
+            &[0., 0.17, 0.80, 1.],
+            false,
+        );
+        let rim = panel(pane, bounds, 0, 0., radius);
+        positioned_gradient(
+            rim,
+            bounds,
+            &[
+                (0xffffff, 0.52),
+                (0xcbdeff, 0.16),
+                (0xffffff, 0.08),
+                (0xe3f2ff, 0.35),
+            ],
+            &[0., 0.22, 0.66, 1.],
+            false,
+        );
+        let mask = o!(class("CALayer"), "layer");
+        v!(mask,"setFrame:",Rect=>bounds);
+        v!(mask,"setCornerRadius:",f64=>radius);
+        v!(mask,"setBorderWidth:",f64=>1.35);
+        v!(mask,"setBorderColor:",Obj=>o!(color(0xffffff),"CGColor"));
+        v!(o!(rim,"layer"),"setMask:",Obj=>mask);
+    }
+    pane
+}
+
+fn material(
+    parent: Obj,
+    area: Rect,
+    tint: u32,
+    alpha: f64,
+    radius: f64,
+    blur: bool,
+    clear: bool,
+) -> Obj {
     let effect_class = class("UIGlassEffect");
     if !blur
         || unsafe { UIAccessibilityIsReduceTransparencyEnabled() }
-        || crate::apple_tv_generation().is_some_and(|generation| generation < 11)
+        || crate::is_hd()
         || effect_class.is_null()
         || !send!(effect_class,"respondsToSelector:",Obj=>sel("effectWithStyle:\0");bool)
     {
         return glass(parent, area, tint, alpha, radius, blur);
     }
-    let effect = o!(effect_class,"effectWithStyle:",isize=>0);
+    let effect = o!(effect_class,"effectWithStyle:",isize=>if clear {1} else {0});
     if effect.is_null() {
         return glass(parent, area, tint, alpha, radius, blur);
     }

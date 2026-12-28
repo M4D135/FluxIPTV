@@ -64,7 +64,7 @@ impl Surface {
     fn ready(&self) -> bool {
         unsafe {
             let title: Option<Retained<NSString>> = msg_send_id![&*self.0, title];
-            title.is_some_and(|s| s.to_string() == "Dock IPTV Embedded")
+            title.is_some_and(|s| s.to_string() == "Dock Player Embedded")
         }
     }
 }
@@ -89,7 +89,7 @@ impl Trailer {
     ) -> bool {
         if self.surface.is_none() {
             let html = if verify {
-                "<!doctype html><title>Dock IPTV Embedded</title>".into()
+                "<!doctype html><title>Dock Player Embedded</title>".into()
             } else if let Some(page) = self.requested.take().and_then(|id| player_page(&id)) {
                 page
             } else {

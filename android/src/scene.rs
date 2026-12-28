@@ -147,7 +147,7 @@ pub fn lanes(b: &Browser) -> usize {
     }
 }
 fn intro(yes: bool) -> String {
-    format!("<section class='welcome'>{}<h1>Bienvenue dans Dock IPTV</h1><p>Chargez votre liste pour retrouver vos chaînes, films et séries.</p><div class='welcome-types'>{}<span>Xtream Codes</span>{}<span>Lien M3U</span>{}<span>Fichier M3U</span></div><span class='captioned-key'><button class='sign-key accent welcome-load {}' aria-label='Charger une liste'>{}</button><span class='key-caption'>Charger une liste</span></span></section>",icon("flux"),icon("server"),icon("link"),icon("file"),if yes{"tv-focus"}else{""},icon("plusbox"))
+    format!("<section class='welcome'>{}<h1>Bienvenue dans Dock Player</h1><p>Ouvrez vos vidéos, vos playlists et vos chaînes.</p><div class='welcome-types'>{}<span>Xtream Codes</span>{}<span>Lien vidéo ou M3U</span>{}<span>Vidéo ou M3U</span></div><span class='captioned-key'><button class='sign-key accent welcome-load {}' aria-label='Ouvrir une source'>{}</button><span class='key-caption'>Ouvrir une source</span></span></section>",icon("flux"),icon("server"),icon("link"),icon("file"),if yes{"tv-focus"}else{""},icon("plusbox"))
 }
 pub enum Screen<'a> {
     Welcome(Option<usize>),
@@ -521,7 +521,7 @@ impl UI<'_> {
         };
         let title = active.map_or(title, |it| self.title(it));
         let line = active.map_or(line, |it| self.programme(it));
-        let _=write!(header,"<header id='home-bar'><span class='pill'>{}<strong>DOCK IPTV</strong><span id='home-source'>{}</span></span><time class='pill' id='clock'>{}</time></header>",icon("flux"),escape(source),escape(clock));
+        let _=write!(header,"<header id='home-bar'><span class='pill'>{}<strong>DOCK PLAYER</strong><span id='home-source'>{}</span></span><time class='pill' id='clock'>{}</time></header>",icon("flux"),escape(source),escape(clock));
         if chosen.is_empty() {
             let _=write!(header,"<section class='home-name'><h1 id='room-title'>{title}</h1><p id='room-line'>{line}</p></section>");
             return header;
@@ -964,7 +964,7 @@ impl UI<'_> {
             _ => "État du lecteur, sans adresse ni mot de passe.",
         };
         let line = self.t(line);
-        let _=write!(panel,"<small class='version'>Dock IPTV 0.2.13 (16)</small></aside><section class='settings-panel glass'><header class='settings-heading'><h1>{}</h1><p>{line}</p></header>",escape(self.t(section)));
+        let _=write!(panel,"<small class='version'>Dock Player 0.2.13 (16)</small></aside><section class='settings-panel glass'><header class='settings-heading'><h1>{}</h1><p>{line}</p></header>",escape(self.t(section)));
         let mut cards = String::new();
         if preferences::cards(&mut cards, section, &self.member.settings, focused) {
             if crate::locale::english(self.member.settings.language) {
@@ -978,7 +978,7 @@ impl UI<'_> {
             let items = &self.browser.catalog.items;
             if !items.is_empty() {
                 let count = |kind| items.iter().filter(|i| i.kind == kind).count();
-                let _=write!(panel,"<div class='source-row active-source'>{}<div><strong>{}</strong> <span class='badge cyan'>ACTIVE</span><small>{}{} chaînes · {} films · {} série{}</small></div><span class='captioned-key'><button class='sign-key'>{}</button><span class='key-caption'>Actualiser</span></span><button class='sign-key'>{}</button></div>",icon("file"),escape(source),if self.scope=="demo"{"Fichier M3U · "}else{""},count(Kind::Live),count(Kind::Movie),count(Kind::Series),if count(Kind::Series)>1{"s"}else{""},icon("refresh"),icon("trash"));
+                let _=write!(panel,"<div class='source-row active-source'>{}<div><strong>{}</strong> <span class='badge cyan'>ACTIVE</span><small>{}{} chaînes · {} films · {} série{}</small></div><span class='captioned-key'><button class='sign-key'>{}</button><span class='key-caption'>Actualiser</span></span><button class='sign-key'>{}</button></div>",icon("file"),escape(source),if self.scope=="demo"{"Vidéo ou M3U · "}else{""},count(Kind::Live),count(Kind::Movie),count(Kind::Series),if count(Kind::Series)>1{"s"}else{""},icon("refresh"),icon("trash"));
             }
             let _=write!(panel,"<button class='source-row add-source'>{}<span><strong>Ajouter une source</strong><small>Xtream Codes, lien M3U ou fichier M3U</small></span>{}</button><small class='note'>Les identifiants restent sur cet appareil, dans le stockage choisi pour chaque source.</small>",icon("plus"),icon("next"));
         } else {
@@ -1194,8 +1194,8 @@ fn buttons(rows: &[&str], selected: usize) -> String {
     out
 }
 fn source_form(mode: usize, sel: usize, options: Option<&crate::cache::SourceOptions>) -> String {
-    let mut value=format!("<dialog open id='source-dialog' class='sheet full'><section class='source-layout'><section class='source-intro'>{}<h1 id='source-heading'>Charger une liste</h1><p>Connectez votre propre abonnement ou playlist IPTV.</p><div class='eyebrow'>Type de source</div><div class='switch' aria-label='Type de source'>",icon("server"));
-    for (i, key) in ["Xtream Codes", "URL M3U", "Fichier M3U"]
+    let mut value=format!("<dialog open id='source-dialog' class='sheet full'><section class='source-layout'><section class='source-intro'>{}<h1 id='source-heading'>Ouvrir une source</h1><p>Ouvrez une vidéo de votre réseau, une liste M3U ou votre abonnement.</p><div class='eyebrow'>Type de source</div><div class='switch' aria-label='Type de source'>",icon("server"));
+    for (i, key) in ["Xtream Codes", "URL vidéo ou M3U", "Vidéo ou M3U"]
         .iter()
         .enumerate()
     {
@@ -1213,8 +1213,8 @@ fn source_form(mode: usize, sel: usize, options: Option<&crate::cache::SourceOpt
     value.push_str("</div><small>Les identifiants restent sur cet appareil, dans le stockage choisi pour chaque source.</small></section><form id='source-form' class='glass'>");
     value.push_str(match mode{
     0=>"<fieldset data-panel='xtream'><label>Serveur</label><input placeholder='https://serveur.exemple:port'><small>Adresse complète, avec le port si nécessaire. Sans protocole : HTTPS.</small><label>Identifiant</label><input placeholder='Votre identifiant'><label>Mot de passe</label><div class='inline'><input type='password' placeholder='Votre mot de passe'><button aria-label='Afficher le mot de passe'>{eye}</button></div></fieldset>",
-    1=>"<fieldset data-panel='url'><label>Adresse de la playlist</label><input placeholder='https://serveur.exemple/liste.m3u'></fieldset>",
-    _=>"<fieldset data-panel='file'><label>Fichier M3U</label><input type='file' aria-label='Choisir un fichier'></fieldset>",
+    1=>"<fieldset data-panel='url'><label>URL vidéo ou M3U</label><input placeholder='https://serveur.exemple/liste.m3u'></fieldset>",
+    _=>"<fieldset data-panel='file'><label>Vidéo ou M3U</label><input type='file' aria-label='Choisir un fichier'></fieldset>",
  });
     value.push_str("<div class='source-actions'>");
     value = value.replace("{eye}", &icon("eye"));
@@ -1261,7 +1261,7 @@ fn settings(title: &str, subtitle: &str, rows: &[&str], selected: usize, hint: &
             escape(row)
         );
     }
-    let _=write!(panel,"<small class='version'>Dock IPTV Rust 0.2.13</small></aside><section class='tv-choices glass'><h1>{}</h1><p class='eyebrow'>{}</p>{}<small>{}</small></section></section>",escape(title),escape(subtitle),buttons(rows,selected),escape(hint));
+    let _=write!(panel,"<small class='version'>Dock Player 0.2.13</small></aside><section class='tv-choices glass'><h1>{}</h1><p class='eyebrow'>{}</p>{}<small>{}</small></section></section>",escape(title),escape(subtitle),buttons(rows,selected),escape(hint));
     panel
 }
 #[cfg(test)]

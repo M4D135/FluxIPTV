@@ -176,7 +176,7 @@ impl Dock {
                     }
                 });
                 ui.add_space((ui.available_height()-31.*u).max(0.));
-                ui.label(RichText::new(concat!("Dock IPTV ",env!("CARGO_PKG_VERSION"))).size(18.*u).color(Color::LIGHT_GRAY));
+                ui.label(RichText::new(concat!("Dock Player ",env!("CARGO_PKG_VERSION"))).size(18.*u).color(Color::LIGHT_GRAY));
             });
             if self.desk.space!=6{return}
             ui.add_space(22.*u);

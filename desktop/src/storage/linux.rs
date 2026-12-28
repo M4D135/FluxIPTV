@@ -6,7 +6,7 @@ fn invoke(operation: &str, id: &str, data: Option<&[u8]>) -> Result<Vec<u8>, Str
     let mut cmd = Command::new("/usr/bin/secret-tool");
     cmd.arg(operation);
     if data.is_some() {
-        cmd.arg("--label=Dock IPTV");
+        cmd.arg("--label=Dock Player");
     }
     let mut child = cmd
         .args(["application", VAULT, "source", id])

@@ -285,6 +285,9 @@ pub async fn catalogue(
     source: &Source,
     ctrl: &AbortController,
 ) -> Result<(Catalog, Sections), String> {
+    if let Some(catalog) = dock_core::media::network_video(source) {
+        return Ok((catalog, Sections::default()));
+    }
     let root = addresses(|get| load_with(source, get))?.remove(0);
     let limit = if matches!(source, Source::Xtream { .. }) {
         MAX_DETAIL

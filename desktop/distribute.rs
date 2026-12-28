@@ -90,20 +90,20 @@ fn main() -> io::Result<()> {
         }
         fs::copy("README.md", dest.join("README.md"))?;
     }
-    fs::write(entry.join("dock-iptv-rust.desktop"),"[Desktop Entry]\nType=Application\nName=Dock IPTV Rust\nComment=Lire vos listes et vidéos\nExec=/opt/dock-iptv-rust/dock-iptv\nIcon=/opt/dock-iptv-rust/icon.png\nTerminal=false\nCategories=AudioVideo;Player;Video;\n")?;
+    fs::write(entry.join("dock-iptv-rust.desktop"),"[Desktop Entry]\nType=Application\nName=Dock Player\nComment=Lire vos listes et vidéos\nExec=/opt/dock-iptv-rust/dock-iptv\nIcon=/opt/dock-iptv-rust/icon.png\nTerminal=false\nCategories=AudioVideo;Player;Video;\n")?;
     if include_web {
         use std::fs::OpenOptions;
         let mut menu = OpenOptions::new()
             .append(true)
             .open(entry.join("dock-iptv-rust.desktop"))?;
-        writeln!(menu, "Actions=Web;\n\n[Desktop Action Web]\nName=Interface Web de Dock IPTV\nExec=xdg-open /opt/dock-iptv-rust/{web}")?;
+        writeln!(menu, "Actions=Web;\n\n[Desktop Action Web]\nName=Interface Web de Dock Player\nExec=xdg-open /opt/dock-iptv-rust/{web}")?;
     }
     let version = include_str!("Cargo.toml")
         .lines()
         .find_map(|s| s.strip_prefix("version = "))
         .unwrap()
         .trim_matches('"');
-    fs::write(control.join("control"),format!("Package: dock-iptv-rust\nVersion: {version}\nArchitecture: amd64\nSection: video\nPriority: optional\nMaintainer: Dock IPTV <local@localhost>\nDepends: libc6, libgl1, libx11-6, libxkbcommon0, libxkbcommon-x11-0, libx11-xcb1, libxi6, libxcursor1, libxrandr2, libvlc5, vlc-plugin-base, libsecret-tools\nRecommends: vlc, libegl1, libwayland-client0\nDescription: Lecteur Dock IPTV Rust pour essais locaux\n Client avec catalogue, guide TV, profils et lecture de sources personnelles.\n"))?;
+    fs::write(control.join("control"),format!("Package: dock-iptv-rust\nVersion: {version}\nArchitecture: amd64\nSection: video\nPriority: optional\nMaintainer: Dock Player <local@localhost>\nDepends: libc6, libgl1, libx11-6, libxkbcommon0, libxkbcommon-x11-0, libx11-xcb1, libxi6, libxcursor1, libxrandr2, libvlc5, vlc-plugin-base, libsecret-tools\nRecommends: vlc, libegl1, libwayland-client0\nDescription: Lecteur Dock Player pour essais locaux\n Client avec catalogue, guide TV, profils et lecture de sources personnelles.\n"))?;
     tar(&control, &build.join("control.tar.gz"), &["./control"])?;
     tar(
         &build.join("data"),

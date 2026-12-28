@@ -10,7 +10,7 @@ extern "C" {
     fn VTIsHardwareDecodeSupported(codec: u32) -> u8;
 }
 
-fn hevc_50_without_acceleration(decoder: Obj) -> bool {
+fn hevc_50(decoder: Obj) -> bool {
     let track = o!(o!(decoder, "videoTracks"), "firstObject");
     if send!(track,"codec";u32).to_le_bytes() != *b"hevc" {
         return false;
@@ -19,11 +19,7 @@ fn hevc_50_without_acceleration(decoder: Obj) -> bool {
     let num = send!(video,"frameRate";u32);
     let den = send!(video,"frameRateDenominator";u32);
     let size = send!(decoder,"videoSize";Point);
-    den > 0
-        && den.checked_mul(50) == Some(num)
-        && size.x == 1920.
-        && size.y == 1080.
-        && unsafe { VTIsHardwareDecodeSupported(u32::from_be_bytes(*b"hvc1")) == 0 }
+    den > 0 && den.checked_mul(50) == Some(num) && size.x == 1920. && size.y == 1080.
 }
 
 fn display_layer(layer: Obj, kind: Obj) -> Option<Obj> {
@@ -39,10 +35,13 @@ fn display_layer(layer: Obj, kind: Obj) -> Option<Obj> {
 pub(super) struct Output {
     watch: RenderWatch,
     layer_id: usize,
+    margin: super::margin::Margin,
+    matched: Option<bool>,
     pending: Option<Receiver<(u64, u64)>>,
     next: u64,
     pressure: DecodePressure,
     overloaded: bool,
+    warning: dock_tv::quality::LiveWarning,
 }
 
 impl Output {
@@ -50,6 +49,9 @@ impl Output {
         self.watch.replace_layer();
         self.pending = None;
         self.next = 0;
+        self.layer_id = 0;
+        self.matched = None;
+        self.margin = Default::default();
         self.pressure = DecodePressure::default();
     }
 
@@ -61,8 +63,13 @@ impl Output {
 
     pub(super) fn decode(&mut self, decoder: Obj, playing: bool, sample: DecodeSample) {
         if !self.overloaded && self.pressure.overloaded(playing, sample) {
-            self.overloaded = hevc_50_without_acceleration(decoder);
+            self.overloaded = hevc_50(decoder)
+                && unsafe { VTIsHardwareDecodeSupported(u32::from_be_bytes(*b"hvc1")) == 0 };
         }
+    }
+
+    pub(super) fn show_warning(&mut self, now: u64, unobstructed: bool) -> bool {
+        self.warning.visible(now, self.overloaded, unobstructed)
     }
 
     pub(super) fn summary(&self) -> String {
@@ -72,20 +79,29 @@ impl Output {
             .map(|n| format!("   ·   Sauts tvOS {n}"))
             .unwrap_or_default();
         if self.overloaded {
-            text.push_str("   ·   HEVC 1080p50 en surcharge sur cet appareil");
+            text.push_str("   ·   HEVC 1080p50 trop exigeant · Essayez une version H.264");
         }
         text
     }
 
-    // Poll at most once per second. Never wait for the renderer on the UI thread.
-    pub(super) fn poll(&mut self, decoder: Obj, now: u64, position: u64, filtering: bool) -> bool {
+    // Poll every second, or twice per second for matched live video. Never wait for the renderer on the UI thread.
+    pub(super) fn poll(
+        &mut self,
+        decoder: Obj,
+        now: u64,
+        position: u64,
+        filtering: bool,
+        live: bool,
+    ) -> bool {
         if !filtering {
             self.watch.interrupt();
         }
         let mut disable = false;
+        let mut sample = None;
         if let Some(rx) = &self.pending {
             match rx.try_recv() {
                 Ok((frames, drops)) => {
+                    sample = Some((frames, drops));
                     disable = self.watch.observe(filtering, now, position, frames, drops);
                 }
                 Err(TryRecvError::Empty) if now < self.next.saturating_add(1000) => return false,
@@ -93,10 +109,14 @@ impl Output {
             }
             self.pending = None;
         }
-        if now < self.next {
+        if now < self.next && sample.is_none() {
             return disable;
         }
-        self.next = now.saturating_add(1000);
+
+        let due = now >= self.next;
+        if due {
+            self.next = now.saturating_add(1000);
+        }
         let view = o!(decoder, "drawable");
         if !send!(view,"isKindOfClass:",Obj=>class("UIView");bool) {
             return disable;
@@ -114,7 +134,30 @@ impl Output {
         if self.layer_id != layer as usize {
             self.watch.replace_layer();
             self.layer_id = layer as usize;
+            self.margin = Default::default();
+            self.matched = None;
+            sample = None;
             disable = false;
+        }
+        if live
+            && self.matched.is_none()
+            && !o!(o!(decoder, "videoTracks"), "firstObject").is_null()
+        {
+            let screen = o!(o!(view, "window"), "screen");
+            let hz = send!(screen,"maximumFramesPerSecond";isize);
+            if hz > 0 && send!(decoder,"videoSize";Point).x > 0. {
+                self.matched = Some(hz == 50 && hevc_50(decoder));
+            }
+        }
+        let adjust = live && self.matched == Some(true);
+        if let Some((frames, drops)) = sample {
+            self.margin.observe(layer, frames, drops, adjust);
+        }
+        if !due {
+            return disable;
+        }
+        if adjust {
+            self.next = now.saturating_add(500);
         }
         let (tx, rx) = channel();
         let reply = RcBlock::new(move |metrics: Obj| {

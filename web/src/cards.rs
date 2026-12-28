@@ -245,7 +245,7 @@ impl App {
             attr(&b, "data-remote-profile", key);
             pressed(&b.id(), p.device == key)
         }
-        append(&pane,"p",&tr("Seules les touches reçues par Dock IPTV peuvent être affectées. Les touches du système restent réservées."));
+        append(&pane,"p",&tr("Seules les touches reçues par Dock Player peuvent être affectées. Les touches du système restent réservées."));
         append(&pane,"p",&tr("Dans ce menu, les flèches, OK et Retour restent disponibles pour corriger une affectation."));
         attr(&styled(&host, "p", "remote-status", ""), "role", "status");
         let keys = styled(&host, "section", "prefs-card remote-actions", "");

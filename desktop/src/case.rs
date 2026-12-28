@@ -207,7 +207,7 @@ impl Inspector {
                 );
                 face.synopsis(print.summary);
                 face.rect(0.06, 0.89, 0.94, 0.893, Color::from_gray(130));
-                face.label(0.5, 0.933, "DOCK IPTV", 0.028);
+                face.label(0.5, 0.933, "DOCK PLAYER", 0.028);
             } else {
                 let spine = if tape { 0.115 } else { 0.075 };
                 let pad = if tape { 4. } else { 6. };

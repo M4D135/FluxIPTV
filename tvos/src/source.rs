@@ -86,7 +86,7 @@ impl Tv {
             if existing {
                 "Modifier la source"
             } else {
-                "Charger une liste"
+                "Ouvrir une source"
             },
             50.,
             0.36,
@@ -96,7 +96,7 @@ impl Tv {
         lines(
             c,
             rect(97., 244., 525., 83.),
-            "Connectez votre propre abonnement ou playlist IPTV.",
+            "Ouvrez une vidéo de votre réseau, une liste M3U ou votre abonnement.",
             26.,
             0.,
             0x9395a0,
@@ -117,7 +117,7 @@ impl Tv {
         self.segment(
             rect(96., 402., 560., 84.),
             311,
-            ["Xtream Codes", "URL M3U"],
+            ["Xtream Codes", "Vidéo ou M3U"],
             playlist,
         );
         let guide = self.hit(rect(96., 505., 344., 54.), 315, "Guide des programmes");
@@ -201,8 +201,16 @@ impl Tv {
             ),
             (
                 0,
-                if playlist { "Adresse M3U" } else { "Serveur" },
-                "https://serveur.exemple:8080",
+                if playlist {
+                    "URL vidéo ou M3U"
+                } else {
+                    "Serveur"
+                },
+                if playlist {
+                    "http://nas.local/film.mp4"
+                } else {
+                    "https://serveur.exemple:8080"
+                },
                 218.,
             ),
             (1, "Identifiant", "Votre identifiant", 369.),

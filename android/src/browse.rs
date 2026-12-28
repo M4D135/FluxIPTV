@@ -638,6 +638,13 @@ pub enum LandingState {
 }
 const DEMO_MOVIE: &str = "android.resource://fr.estrasse.flux.rust/raw/cinema";
 const DEMO_SERIES: &str = "android.resource://fr.estrasse.flux.rust/raw/series";
+pub fn selected_video(uri: &str, mime: &str, video_picker: bool) -> bool {
+    uri.starts_with("content://")
+        && !uri.chars().any(char::is_control)
+        && (video_picker
+            || mime.starts_with("video/")
+            || dock_core::media::video_name(uri.split(['?', '#']).next().unwrap_or_default()))
+}
 pub fn local(url: &str) -> bool {
     matches!(url, DEMO | DEMO_MOVIE | DEMO_SERIES)
 }

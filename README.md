@@ -1,4 +1,17 @@
-# Dock IPTV · Port Rust
+# Dock Player · Lecteur multimédia en Rust
+
+Le nom visible change. Les identifiants des applications Rust, le trousseau, les dossiers de données et les sources existantes restent les mêmes. Les paquets historiques conservent le nom sous lequel ils ont été assemblés.
+
+## Ouvrir ses vidéos
+
+- **Mac, Windows et Linux** — déposez un fichier vidéo ou un dossier dans la fenêtre. Un disque USB ou un partage réseau monté par le système fonctionne comme un dossier local. Seul le premier niveau est parcouru.
+- **Android TV** — dans les sources, choisissez « Ouvrir une vidéo locale ou USB ». La disponibilité des disques dépend du sélecteur de documents du téléviseur.
+- **Navigateur** — choisissez une vidéo avec le sélecteur de fichiers. Le fichier reste sur l’appareil et doit être sélectionné de nouveau après rechargement. Les codecs disponibles dépendent du navigateur.
+- **Apple TV et autres clients** — dans « Vidéo ou M3U », indiquez un lien HTTP ou HTTPS direct, par exemple `http://nas.local/film.mp4`. Le serveur doit être accessible et le système doit autoriser le réseau local. Sur le Web, les restrictions de contenu mixte et de CORS restent applicables. Le lecteur ne recherche pas de serveurs sur le réseau.
+
+Les liens directs sont reconnus par l’extension du chemin. Les listes M3U, M3U8 et les comptes Xtream conservent leur traitement distinct. Sur Apple TV, un fichier stocké sur USB doit être servi par un équipement du réseau. Le lecteur n’embarque aucun abonnement.
+
+## Référence du port
 
 La branche `port/dock-iptv-parite` reprend le port initial `7c922f0` et les tests de comportement acceptés par Nanolize. La référence historique `b6b76be` reste disponible sur `fix/android-catalogue-tvos-hd`. Les paquets Rust ont leurs propres identifiants. Les profils et comptes de la version historique restent séparés.
 
@@ -8,7 +21,7 @@ La branche `port/dock-iptv-parite` reprend le port initial `7c922f0` et les test
 
 ## Essayer sur ordinateur
 
-Ouvrir « Découvrir Dock IPTV » pour naviguer dans le catalogue local du banc de tests Swift. Il contient 24 chaînes, 12 films et une série. Horizon 1 et La dernière séance proposent une séance silencieuse de deux minutes sur le décor de cinéma du projet. Les trois pistes audio sont muettes et les trois sous-titres contiennent une description courte. Les autres lectures proposent une mire de mouvement. L’option `--demo` isole les profils pendant l’essai. L’option `--verify-playback` contrôle la sortie du décodeur et le déplacement vers la 64e seconde.
+Ouvrir « Découvrir Dock Player » pour naviguer dans le catalogue local du banc de tests Swift. Il contient 24 chaînes, 12 films et une série. Horizon 1 et La dernière séance proposent une séance silencieuse de deux minutes sur le décor de cinéma du projet. Les trois pistes audio sont muettes et les trois sous-titres contiennent une description courte. Les autres lectures proposent une mire de mouvement. L’option `--demo` isole les profils pendant l’essai. L’option `--verify-playback` contrôle la sortie du décodeur et le déplacement vers la 64e seconde.
 
 - Déposer une liste M3U sur la fenêtre ou ouvrir Réglages › Sources. Xtream accepte une URL de liste ou un serveur avec ses identifiants. Préférer HTTPS. Une actualisation manquée conserve le dernier catalogue valide.
 - La mémorisation est facultative. Le trousseau macOS, Credential Manager sous Windows ou le service de secrets Linux via `/usr/bin/secret-tool` conservent la source et la clé du catalogue local. Le catalogue est compressé puis chiffré avec AES-GCM. Un coffre indisponible empêche la mémorisation.

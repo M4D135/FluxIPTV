@@ -233,7 +233,7 @@ impl Core {
             "(Landroid/content/Context;Ljava/util/List;)V",
             &[ctx.into(), (&opts).into()],
         )?;
-        let name = env.new_string("Dock IPTV")?;
+        let name = env.new_string("Dock Player")?;
         let agent = env.new_string("http.agent")?;
         let agent = env
             .call_static_method(
@@ -278,6 +278,7 @@ pub struct Player {
     player: GlobalRef,
     descriptor: Option<Descriptor>,
     media: Option<GlobalRef>,
+    document: Option<GlobalRef>,
     out: GlobalRef,
     focus: Option<(GlobalRef, GlobalRef)>,
     dimensions: (i32, i32),
@@ -316,6 +317,7 @@ impl Player {
             player: env.new_global_ref(player)?,
             descriptor,
             media: None,
+            document: None,
             out: env.new_global_ref(out)?,
             focus: None,
             dimensions: (0, 0),
@@ -376,11 +378,45 @@ impl Player {
                 )?
                 .l()?;
 
-            env.new_object(
-                c,
-                "(Lorg/videolan/libvlc/interfaces/ILibVLC;Landroid/net/Uri;)V",
-                &[(&core.0).into(), (&uri).into()],
-            )?
+            if play.item.url.starts_with("content://") {
+                let resolver = env
+                    .call_method(
+                        ctx,
+                        "getContentResolver",
+                        "()Landroid/content/ContentResolver;",
+                        &[],
+                    )?
+                    .l()?;
+                let mode = env.new_string("r")?;
+                let parcel = env
+                    .call_method(
+                        &resolver,
+                        "openFileDescriptor",
+                        "(Landroid/net/Uri;Ljava/lang/String;)Landroid/os/ParcelFileDescriptor;",
+                        &[(&uri).into(), (&mode).into()],
+                    )?
+                    .l()?;
+                self.document = Some(env.new_global_ref(&parcel)?);
+                let file = env
+                    .call_method(
+                        &parcel,
+                        "getFileDescriptor",
+                        "()Ljava/io/FileDescriptor;",
+                        &[],
+                    )?
+                    .l()?;
+                env.new_object(
+                    c,
+                    "(Lorg/videolan/libvlc/interfaces/ILibVLC;Ljava/io/FileDescriptor;)V",
+                    &[(&core.0).into(), (&file).into()],
+                )?
+            } else {
+                env.new_object(
+                    c,
+                    "(Lorg/videolan/libvlc/interfaces/ILibVLC;Landroid/net/Uri;)V",
+                    &[(&core.0).into(), (&uri).into()],
+                )?
+            }
         };
         self.media = Some(env.new_global_ref(&media)?);
         let (hardware, force, sharpen) = engine.vlc_options(play.item.kind, m.library.enhance);
@@ -703,6 +739,9 @@ impl Player {
             release(&mut e, &self.player, "release");
             if let Some(media) = self.media {
                 release(&mut e, &media, "release");
+            }
+            if let Some(fd) = self.document {
+                release(&mut e, &fd, "close");
             }
             drop(self.descriptor);
             Ok(())

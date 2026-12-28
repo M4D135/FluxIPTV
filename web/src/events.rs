@@ -173,6 +173,7 @@ impl App {
                 self.slot = None;
                 forget(LAST);
                 self.head = None;
+                self.release_video_url();
                 self.list = Rc::default();
                 self.ids.clear();
                 self.locales.clear();

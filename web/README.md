@@ -1,4 +1,6 @@
-# Dock IPTV pour navigateur 0.2.13 (16)
+# Dock Player pour navigateur 0.2.13 (16)
+
+Avec les sources actuelles, « Vidéo ou M3U » ouvre un fichier vidéo autorisé par le navigateur. La lecture utilise une URL temporaire révoquée au changement de source. Un lien HTTP(S) direct utilise le lecteur réseau. Le paquet historique décrit ci-dessous précède cet ajout.
 
 Depuis le dossier de travail, ouvrir `outputs/rust13/Dock-IPTV-Web.html` dans un navigateur moderne. Aucun serveur local n’est nécessaire. Dans **Réglages → Sources**, lancer **Catalogue local de démonstration** pour tester sans abonnement. La vidéo de démonstration est une mire muette.
 
