@@ -119,8 +119,21 @@ impl App {
         if self.closing.is_some() {
             return Ok(());
         }
+        let local_document = self.document_uri.as_ref() == Some(&p.item.url);
+        let prepared = if self.document_pending.is_some() {
+            if p.opening_expired(Instant::now()) {
+                self.note = "Ouverture de la vidéo trop longue.".into();
+                return self.stop(env);
+            }
+            let Some(result) = vlc::DocumentRequest::take(&mut self.document_pending) else {
+                return Ok(());
+            };
+            Some(result)
+        } else {
+            None
+        };
         let routed = self.house.current.settings.relay && network::relay::candidate(&p.item);
-        let relay = if self.document_uri.as_ref() == Some(&p.item.url) {
+        let relay = if local_document {
             None
         } else if routed {
             if self.relay_pending.is_none() {
@@ -174,29 +187,43 @@ impl App {
             p.position = 0;
             p.duration = 0;
         }
-        p.changed = Instant::now();
-        p.show_until = p.changed + Duration::from_secs(5);
-        self.landing.expect(p.position, p.changed);
+        let now = Instant::now();
+        if prepared.is_none() {
+            p.changed = now;
+        }
+        p.show_until = now + Duration::from_secs(5);
+        self.landing.expect(p.position, now);
         self.watch
             .interrupt(self.clock.elapsed().as_millis() as u64);
         let ctx = &self.view.activity;
-        let can_vlc = !local(&p.item.url)
-            && self.engine != Engine::Android
-            && vlc::distrust(&self.dir) < 2
-            && vlc::available(env, ctx)?;
-        env.call_method(
-            &self.view.surfaces.root,
-            "setKeepScreenOn",
-            "(Z)V",
-            &[true.into()],
-        )?;
+        // A pending document already passed the crash guard before launch.
+        let can_vlc = prepared.is_some()
+            || (!local(&p.item.url)
+                && self.engine != Engine::Android
+                && vlc::distrust(&self.dir) < 2
+                && vlc::available(env, ctx)?);
+        if prepared.is_none() {
+            env.call_method(
+                &self.view.surfaces.root,
+                "setKeepScreenOn",
+                "(Z)V",
+                &[true.into()],
+            )?;
+        }
         if can_vlc {
-            vlc::risk(&self.dir);
             let surfaces = &self.view.surfaces;
-            int(env, &surfaces.video, "setVisibility", 0)?;
-            int(env, &surfaces.sub, "setVisibility", 0)?;
+            if prepared.is_none() {
+                int(env, &surfaces.video, "setVisibility", 0)?;
+                int(env, &surfaces.sub, "setVisibility", 0)?;
+            }
             let spdif = self.house.current.settings.spdif;
-            let start = || -> Result<vlc::Player> {
+            let start = || -> Result<Option<vlc::Player>> {
+                if prepared.is_none() {
+                    if local_document {
+                        self.document_pending = Some(vlc::Document::request(env, ctx, p)?);
+                    }
+                    vlc::risk(&self.dir);
+                }
                 if self.core.as_ref().is_some_and(|c| c.1 != spdif) {
                     if let Some(old) = self.core.take() {
                         old.close(env);
@@ -209,6 +236,20 @@ impl App {
                     .core
                     .as_ref()
                     .ok_or(jni::errors::Error::NullPtr("VLC"))?;
+                let input = if local_document {
+                    match prepared
+                        .or_else(|| vlc::DocumentRequest::take(&mut self.document_pending))
+                    {
+                        None => return Ok(None),
+                        Some(Ok(doc)) => vlc::Input::Document(doc),
+                        Some(Err(_)) => {
+                            vlc::cancel_document(&self.dir);
+                            return Err(jni::errors::Error::NullPtr("document"));
+                        }
+                    }
+                } else {
+                    relay.map_or(vlc::Input::Uri, vlc::Input::Relay)
+                };
                 vlc::Player::open(
                     env,
                     core,
@@ -217,18 +258,24 @@ impl App {
                     p,
                     &self.house.current,
                     self.engine,
-                    relay.clone(),
+                    input,
                     &mut self.closing,
                 )
+                .map(Some)
             };
-            let mut start = start;
             match start() {
-                Ok(player) => {
+                Ok(None) => {
+                    self.opening = true;
+                    self.timer_mode();
+                    return Ok(());
+                }
+                Ok(Some(player)) => {
                     self.player = Some(player);
                     return Ok(());
                 }
                 Err(_) => {
                     env.exception_clear()?;
+                    self.document_pending = None;
                     int(env, &surfaces.video, "setVisibility", 8)?;
                     int(env, &surfaces.sub, "setVisibility", 8)?;
                     self.note = "VLC indisponible. Lecture Android.".into();
@@ -251,6 +298,9 @@ impl App {
     pub(super) fn release(&mut self, env: &mut JNIEnv) -> Result<()> {
         self.opening = false;
         self.permit = None;
+        if self.document_pending.take().is_some() {
+            vlc::cancel_document(&self.dir);
+        }
         if let Some(token) = self.relay_cancel.take() {
             token.store(true, std::sync::atomic::Ordering::Release);
         }
@@ -804,9 +854,7 @@ impl App {
         if !live && !playing && self.landing.pending() && !p.paused {
             // Seeking near the credits can transiently return !playing.
             // Do not complete a title or autoplay until the new clock lands.
-            error |= ended
-                || now.saturating_duration_since(p.changed)
-                    >= Duration::from_secs(u64::from(p.timeout.clamp(5, 90)));
+            error |= ended || p.opening_expired(now);
             if !error && matches!(action, Action::Hold) {
                 return Ok(());
             }

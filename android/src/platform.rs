@@ -520,6 +520,7 @@ struct App {
     images: art::Images,
     picker: bool,
     document_uri: Option<String>,
+    document_pending: Option<vlc::DocumentRequest>,
     format: usize,
     options: cache::SourceOptions,
 }
@@ -596,6 +597,7 @@ impl App {
             images: Default::default(),
             picker: false,
             document_uri: None,
+            document_pending: None,
             format: 0,
             options: Default::default(),
         };
@@ -647,6 +649,11 @@ impl App {
     fn set_timer(&self, active: bool) {
         // Pick up Playing and the first track's cadence promptly. Return to
         // the usual low-frequency sampling as soon as setup is done.
+        if active && self.document_pending.is_some() {
+            // A warm VLC core can finish before the SAF worker. Try again on
+            // the next frame, then use the normal opening poll for slow media.
+            return self.program_timer(Duration::from_millis(12), Duration::from_millis(50));
+        }
         if active && self.starting_vlc() {
             let delay = Duration::from_millis(100);
             return self.program_timer(delay, delay);

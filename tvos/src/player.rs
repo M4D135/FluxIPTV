@@ -209,15 +209,20 @@ fn movie_track_50(media: Obj) -> bool {
     }
     let track = o!(tracks, "firstObject");
     let video = o!(track, "video");
-    let den = send!(video,"frameRateDenominator";u32);
     send!(track,"codec";u32).to_le_bytes() == *b"h264"
-        && send!(video,"width";u32) == 1920
-        && send!(video,"height";u32) == 1080
-        && den != 0
-        && den.checked_mul(50) == Some(send!(video,"frameRate";u32))
+        && dock_tv::quality::movie_format_50(
+            send!(video,"width";u32),
+            send!(video,"height";u32),
+            send!(video,"frameRate";u32),
+            send!(video,"frameRateDenominator";u32),
+        )
 }
 
 impl Player {
+    pub fn preparing_movie(&self) -> bool {
+        self.movie_50 && self.pending_surface.is_some()
+    }
+
     pub fn start(root: Obj, item: &Item, request: Start<'_>) -> Option<Self> {
         let Start {
             app_age,
@@ -275,6 +280,20 @@ impl Player {
             "new"
         );
         v!(modal,"setModalPresentationStyle:",isize=>0);
+        let movie_candidate = vlc
+            && settings.hardware
+            && settings.display_match
+            && item.kind == Kind::Movie
+            && resume == 0.
+            && !resume_paused
+            && reference_length.is_none()
+            && profile.audio_delay_us == 0
+            && !profile.vivid
+            && rust_string(o!(url, "pathExtension")).eq_ignore_ascii_case("mp4");
+        let local_movie = movie_candidate
+            && send!(url,"isFileURL";bool)
+            && send!(o!(o!(o!(root,"view"),"window"),"screen"),"maximumFramesPerSecond";isize)
+                == 50;
         let mut live_layer = NIL;
         let mut output = NIL;
         let mut overlay = NIL;
@@ -316,29 +335,36 @@ impl Player {
                     let screen = o!(o!(o!(root, "view"), "window"), "screen");
                     send!(screen,"maximumFramesPerSecond";isize) == 50
                 };
-                if cold_live
+                if local_movie
+                    || cold_live
                     || wait_hd
                     || dock_tv::quality::defer_vlc_start(hd, live, settings.hardware)
                 {
                     // The modal owns this view until the player is dropped.
                     v!(host,"setAutoresizingMask:",usize=>2 | 16);
                     pending_surface = Some(host);
-                    primed_audio = dock_tv::quality::prime_audio_at_decoder_start(
+                    primed_audio = !local_movie
+                        && dock_tv::quality::prime_audio_at_decoder_start(
+                            hd,
+                            live,
+                            settings.hardware,
+                            resume,
+                        )
+                        && prime_audio_at_start();
+                }
+                if local_movie {
+                    local_decoder(url, settings, hd)
+                } else {
+                    vlc_decoder(
+                        pending_surface.is_none().then_some(host),
+                        url,
+                        settings,
                         hd,
                         live,
-                        settings.hardware,
                         resume,
-                    ) && prime_audio_at_start();
+                        &mut transport,
+                    )
                 }
-                vlc_decoder(
-                    pending_surface.is_none().then_some(host),
-                    url,
-                    settings,
-                    hd,
-                    live,
-                    resume,
-                    &mut transport,
-                )
             };
             overlay = label(
                 video,
@@ -464,10 +490,14 @@ impl Player {
         };
         let cadence =
             if !live && pending_surface.is_some() && settings.display_match && resume == 0. {
-                cadence::Cadence::begin(root, decoder, url)
+                cadence::Cadence::begin(root, decoder, url, movie_candidate && (hd || local_movie))
             } else {
                 None
             };
+        // Let VLC inspect the local file while tvOS prepares the audio route.
+        if local_movie && pending_surface.is_some() {
+            primed_audio = prime_audio_at_start();
+        }
         let tray = view(host, "UIView", send!(host,"bounds";Rect));
         v!(tray,"setUserInteractionEnabled:",bool=>false);
         v!(tray,"setHidden:",bool=>true);
@@ -548,18 +578,7 @@ impl Player {
             filter_suspended: false,
             software: vlc && !settings.hardware,
             pending_surface,
-            movie_50: hd
-                && vlc
-                && settings.hardware
-                && !live
-                && item.kind == Kind::Movie
-                && cadence.is_some()
-                && resume == 0.
-                && !resume_paused
-                && reference_length.is_none()
-                && profile.audio_delay_us == 0
-                && !profile.vivid
-                && rust_string(o!(url, "pathExtension")).eq_ignore_ascii_case("mp4"),
+            movie_50: movie_candidate && (hd || local_movie) && cadence.is_some(),
             cadence,
             rendering: Default::default(),
             primed_audio,
@@ -686,12 +705,20 @@ impl Player {
             // As in the original player, attach VLC to a fresh drawable only
             // once UIKit has put the host on screen and laid it out.
             let bounds = send!(host,"bounds";Rect);
-            if dock_tv::quality::vlc_surface_ready(
-                app_age,
-                !o!(host, "window").is_null(),
-                bounds.w,
-                bounds.h,
-            ) {
+            let attached = !o!(host, "window").is_null();
+            let matched = self.movie_50
+                && self.delay_us == 0
+                && self
+                    .cadence
+                    .as_ref()
+                    .is_some_and(cadence::Cadence::matched_movie)
+                && send!(o!(o!(host,"window"),"screen"),"maximumFramesPerSecond";isize) == 50;
+            let ready = if matched {
+                dock_tv::quality::movie_surface_ready(app_age, attached, bounds.w, bounds.h)
+            } else {
+                dock_tv::quality::vlc_surface_ready(app_age, attached, bounds.w, bounds.h)
+            };
+            if ready {
                 if self
                     .transport
                     .as_mut()
@@ -712,7 +739,12 @@ impl Player {
                     view(host, "UIView", bounds)
                 };
                 v!(output,"setAutoresizingMask:",usize=>2 | 16);
-                v!(self.decoder,"setDrawable:",Obj=>output);
+                if matched && self.movie_50 {
+                    self.rendering.prime_refresh();
+                    opening::bind_matched_movie(self.decoder, host, output);
+                } else {
+                    v!(self.decoder,"setDrawable:",Obj=>output);
+                }
                 self.pending_surface = None;
                 self.started = Instant::now();
                 v!(self.decoder, "play");
@@ -1216,7 +1248,7 @@ fn retire(decoder: Obj) {
     let surface = o!(o!(decoder, "drawable"), "retain");
     v!(decoder,"setDrawable:",Obj=>surface);
     v!(decoder, "stop");
-    v!(surface, "removeFromSuperview");
+    opening::detach(surface);
     RETIRED.with(|list| {
         list.borrow_mut().push(Retired {
             decoder,
@@ -1469,6 +1501,23 @@ fn prime_audio_at_start() -> bool {
     )
 }
 
+// A file already on the device can hand late pictures to our bounded
+// presentation queue. A per-player option keeps the shared VLC instance
+// and every network stream on their normal dropping policy.
+fn local_decoder(url: Obj, settings: &Options, hd: bool) -> Obj {
+    let opts = o!(class("NSArray"),"arrayWithObject:",Obj=>string("--no-drop-late-frames"));
+    let player = class("VLCMediaPlayer");
+    let mut decoder = o!(o!(player,"alloc"),"initWithOptions:",Obj=>opts);
+    if decoder.is_null() {
+        decoder = o!(player, "new");
+    }
+    let media = o!(class("VLCMedia"),"mediaWithURL:",Obj=>url);
+    for option in [":file-caching=230", ":no-drop-late-frames"] {
+        v!(media,"addOption:",Obj=>string(option));
+    }
+    configure(decoder, None, media, settings, hd, false, 0.)
+}
+
 fn vlc_decoder(
     host: Option<Obj>,
     url: Obj,
@@ -1491,6 +1540,13 @@ fn vlc_decoder(
         // libvlc snapshots input options on setMedia. The PCR worker
         // supplies the audio hint before prepare_reader binds this media.
         return decoder;
+    }
+    if !live
+        && (hd || Decoder::opening(settings.hardware, hd, live, resume) == Decoder::AvcodecAuto)
+    {
+        for option in [":drop-late-frames", ":skip-frames"] {
+            v!(media,"addOption:",Obj=>string(option));
+        }
     }
     configure(decoder, host, media, settings, hd, live, resume)
 }
@@ -1524,11 +1580,6 @@ pub(super) fn configure(
     #[cfg(target_abi = "sim")]
     if crate::arg("--test-video") {
         eprintln!("POLITIQUE VLC {policy:?}");
-    }
-    if !live && (hd || policy == Decoder::AvcodecAuto) {
-        for option in [":drop-late-frames", ":skip-frames"] {
-            v!(media,"addOption:",Obj=>string(option));
-        }
     }
     let pending = host.is_none();
     if !live {

@@ -1,4 +1,4 @@
-//! Schedule decoded live pictures and coalesce redundant refreshes.
+//! Schedule decoded live and 50p movie pictures and coalesce redundant refreshes.
 //! VLCKit owns the video view. It adds it to our drawable on the main
 //! thread before publishing its layer to the serialized video output.
 mod feed;
@@ -54,6 +54,30 @@ static LAST: u8 = 4;
 static MARGIN: u8 = 5;
 static LOCKED: u8 = 6;
 static RESUMED: u8 = 8;
+static MOVIE_SCREEN: u8 = 9;
+static MOVIE: u8 = 10;
+
+// VLC uses the drawable's UIWindow to request a mode switch. For a movie
+// that matches the current output, present its complete layer tree in the
+// visible host, leaving display negotiation with the player. VLCKit owns
+// the drawable strongly. No UIWindow or display manager is modified.
+pub(super) fn bind_matched_movie(decoder: Obj, host: Obj, output: Obj) {
+    let screen = o!(o!(host, "window"), "screen");
+    v!(output, "retain");
+    v!(output, "removeFromSuperview");
+    unsafe { objc_setAssociatedObject(output, &MOVIE_SCREEN, screen, 1) };
+    v!(o!(host,"layer"),"addSublayer:",Obj=>o!(output,"layer"));
+    v!(decoder,"setDrawable:",Obj=>output);
+    v!(output, "release");
+}
+
+pub(super) fn detach(surface: Obj) {
+    if !unsafe { objc_getAssociatedObject(surface, &MOVIE_SCREEN) }.is_null() {
+        v!(o!(surface, "layer"), "removeFromSuperlayer");
+    } else {
+        v!(surface, "removeFromSuperview");
+    }
+}
 
 // The producer and the metrics poll are on different threads. Coalesce
 // outstanding requests on this layer only, without retaining its pictures.
@@ -122,11 +146,13 @@ unsafe fn presentation(sample: Obj, margin_us: i64) -> Obj {
 // until the next distinct frame prevents recycling of its pixel buffer.
 extern "C" fn enqueue(layer: Obj, cmd: Obj, sample: Obj) {
     unsafe {
-        let hd = !objc_getAssociatedObject(layer, &HD).is_null();
+        let device_hd = !objc_getAssociatedObject(layer, &HD).is_null();
         let start = objc_getAssociatedObject(layer, &WHEN);
         let first = objc_getAssociatedObject(layer, &FIRST);
         let paced = !objc_getAssociatedObject(layer, &MARGIN).is_null();
         let avc = !objc_getAssociatedObject(layer, &AVC).is_null();
+        let movie = paced && !objc_getAssociatedObject(layer, &MOVIE).is_null();
+        let hd = device_hd || movie;
         let mut copy = NIL;
         if paced || start.is_null() || !first.is_null() {
             let time = CACurrentMediaTime();
@@ -176,9 +202,8 @@ extern "C" fn enqueue(layer: Obj, cmd: Obj, sample: Obj) {
                             original.seconds() - time,
                         )
                 } else if hd {
-                    // A 50p movie may immediately resubmit frame zero
-                    // before even one refresh has elapsed.
-                    (paced && dock_tv::quality::opening_redraw(same, age, delta))
+                    // VLC can keep repainting the same still until audio starts.
+                    (paced && dock_tv::quality::movie_redraw(same, age, delta))
                         || queued
                             && dock_tv::quality::pending_redraw(
                                 same,
@@ -212,27 +237,40 @@ extern "C" fn enqueue(layer: Obj, cmd: Obj, sample: Obj) {
                         objc_setAssociatedObject(layer, &LOCKED, shift, 1);
                     }
                 }
-                if hevc && paced && valid && dock_tv::quality::hevc_resumed(same, age, delta) {
+                let movie_gap = movie && valid && dock_tv::quality::movie_handoff(same, age, delta);
+                if (hevc && paced && valid && dock_tv::quality::hevc_resumed(same, age, delta))
+                    || (movie_gap && age >= 0.620)
+                {
                     let yes = o!(class("NSNumber"),"numberWithBool:",bool=>true);
                     objc_setAssociatedObject(layer, &RESUMED, yes, RETAIN_ATOMIC);
                 }
-                handoff = hevc
-                    && paced
-                    && dock_tv::quality::hevc_clock_handoff(same, age, delta, pts.seconds() - time);
+                handoff = movie_gap
+                    || (hevc
+                        && paced
+                        && dock_tv::quality::hevc_clock_handoff(
+                            same,
+                            age,
+                            delta,
+                            pts.seconds() - time,
+                        ));
                 // Keep one sample through the audio handoff. Its replacement
                 // is always forwarded. Only a repeated buffer can be merged.
-                let next = if avc && valid && (0.0..dock_tv::quality::AVC_HANDOFF).contains(&age) {
-                    if age < 1.2 {
-                        let timestamp = o!(class("NSNumber"),"numberWithDouble:",f64=>time);
-                        objc_setAssociatedObject(layer, &LAST, timestamp, 1);
-                    }
-                    sample
-                } else if (hevc && valid && paced) || (!avc && queued && (0.0..1.2).contains(&age))
-                {
-                    sample
-                } else {
-                    NIL
-                };
+                let next =
+                    if movie && valid && (0.0..dock_tv::quality::MOVIE_HANDOFF).contains(&age) {
+                        sample
+                    } else if avc && valid && (0.0..dock_tv::quality::AVC_HANDOFF).contains(&age) {
+                        if age < 1.2 {
+                            let timestamp = o!(class("NSNumber"),"numberWithDouble:",f64=>time);
+                            objc_setAssociatedObject(layer, &LAST, timestamp, 1);
+                        }
+                        sample
+                    } else if (hevc && valid && paced)
+                        || (!avc && queued && (0.0..1.2).contains(&age))
+                    {
+                        sample
+                    } else {
+                        NIL
+                    };
                 objc_setAssociatedObject(layer, &FIRST, next, 1);
             }
             if paced && valid {
@@ -253,11 +291,19 @@ extern "C" fn enqueue(layer: Obj, cmd: Obj, sample: Obj) {
                     }
                 } else {
                     let previous = send!(locked,"longLongValue";i64);
-                    let target = dock_tv::quality::refresh_margin_us(
-                        pts.seconds(),
-                        time,
-                        super::refresh::reference(),
-                    );
+                    let target = if movie {
+                        dock_tv::quality::movie_refresh_us(
+                            pts.seconds(),
+                            time,
+                            super::refresh::reference(),
+                        )
+                    } else {
+                        dock_tv::quality::refresh_margin_us(
+                            pts.seconds(),
+                            time,
+                            super::refresh::reference(),
+                        )
+                    };
                     match target {
                         Some(us) => {
                             let us = if locked.is_null() || handoff {
@@ -275,16 +321,31 @@ extern "C" fn enqueue(layer: Obj, cmd: Obj, sample: Obj) {
                         None => previous,
                     }
                 };
+                let margin_us = if movie {
+                    dock_tv::quality::movie_margin_us(
+                        margin_us,
+                        start.is_null(),
+                        !objc_getAssociatedObject(layer, &RESUMED).is_null(),
+                        pts.seconds() - time,
+                        device_hd,
+                    )
+                } else {
+                    margin_us
+                };
                 if margin_us > 0 {
                     copy = presentation(sample, margin_us);
                 }
             }
         }
         if paced && (hd || !avc) {
-            let timing = if avc && start.is_null() {
+            // A paced HD-style queue without live AVC holds a movie.
+            // Send its first still immediately, then follow the display link.
+            let timing = if (avc || hd) && start.is_null() {
                 feed::Timing::Immediate
             } else if avc {
                 feed::Timing::Avc
+            } else if movie {
+                feed::Timing::Movie
             } else {
                 feed::Timing::Hevc
             };
@@ -329,7 +390,12 @@ extern "C" fn added(host: Obj, cmd: Obj, child: Obj) {
     let Some(layer) = super::render::display_layer(layer, base) else {
         return;
     };
-    let screen = o!(o!(host, "window"), "screen");
+    let owner = unsafe { objc_getAssociatedObject(host, &MOVIE_SCREEN) };
+    let screen = if owner.is_null() {
+        o!(o!(host, "window"), "screen")
+    } else {
+        owner
+    };
     if send!(screen, "maximumFramesPerSecond";isize) != 50
         || unsafe { object_getClass(layer) } != base
     {
@@ -356,6 +422,9 @@ extern "C" fn added(host: Obj, cmd: Obj, child: Obj) {
                 && object_getClass(layer) == base
             {
                 let yes = o!(class("NSNumber"),"numberWithBool:",bool=>true);
+                if movie {
+                    objc_setAssociatedObject(layer, &MOVIE, yes, 1);
+                }
                 if p.hd {
                     objc_setAssociatedObject(layer, &HD, yes, 1);
                 }

@@ -58,6 +58,16 @@ impl App {
         Ok(())
     }
 }
+fn resolver<'a>(env: &mut JNIEnv<'a>, ctx: &JObject) -> Result<JObject<'a>> {
+    env.call_method(
+        ctx,
+        "getContentResolver",
+        "()Landroid/content/ContentResolver;",
+        &[],
+    )?
+    .l()
+}
+
 fn read(env: &mut JNIEnv, resolver: &JObject, uri: &JObject) -> Result<Zeroizing<Vec<u8>>> {
     let stream = env
         .call_method(
@@ -143,33 +153,28 @@ unsafe extern "system" fn result(
         if env.get_string(&scheme)?.to_str().ok() != Some("content") {
             return Ok(());
         }
-        let resolver = env
-            .call_method(
-                &ctx,
-                "getContentResolver",
-                "()Landroid/content/ContentResolver;",
-                &[],
-            )?
-            .l()?;
         let address = JString::from(
             env.call_method(&uri, "toString", "()Ljava/lang/String;", &[])?
                 .l()?,
         );
         let address: String = env.get_string(&address)?.into();
-        let kind = env
-            .call_method(
-                &resolver,
-                "getType",
-                "(Landroid/net/Uri;)Ljava/lang/String;",
-                &[(&uri).into()],
-            )?
-            .l()?;
-        let mime: String = if kind.is_null() {
-            String::new()
-        } else {
-            env.get_string(&JString::from(kind))?.into()
-        };
-        if crate::browse::selected_video(&address, &mime, request == VIDEO) {
+        let video = picked_video(&address, request == VIDEO, || -> Result<String> {
+            let resolver = resolver(env, &ctx)?;
+            let kind = env
+                .call_method(
+                    &resolver,
+                    "getType",
+                    "(Landroid/net/Uri;)Ljava/lang/String;",
+                    &[(&uri).into()],
+                )?
+                .l()?;
+            if kind.is_null() {
+                Ok(String::new())
+            } else {
+                Ok(env.get_string(&JString::from(kind))?.into())
+            }
+        })?;
+        if video {
             // The one-shot SAF grant stays with this activity, never in the
             // provider catalogue. Stream the document instead of buffering it.
             let video = dock_core::media::video_item(address.clone(), "Vidéo locale");
@@ -180,6 +185,10 @@ unsafe extern "system" fn result(
             }
             return Ok(());
         }
+        if request == VIDEO {
+            return Ok(());
+        }
+        let resolver = resolver(env, &ctx)?;
         let resolver = env.new_global_ref(resolver)?;
         let uri = env.new_global_ref(uri)?;
         let mut vm = env.get_java_vm()?;

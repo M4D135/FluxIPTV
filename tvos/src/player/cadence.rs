@@ -26,16 +26,19 @@ pub(super) struct Cadence {
     media: Obj,
     criteria: Obj,
     since: Instant,
+    match_movie: bool,
+    matched: bool,
 }
 
 impl Cadence {
-    pub(super) fn begin(root: Obj, decoder: Obj, url: Obj) -> Option<Self> {
+    pub(super) fn begin(root: Obj, decoder: Obj, url: Obj, match_movie: bool) -> Option<Self> {
         if !inspect_cadence(&rust_string(o!(url, "pathExtension"))) {
             return None;
         }
         let window = o!(o!(root, "view"), "window");
         let manager = o!(window, "avDisplayManager");
-        if !send!(manager,"isDisplayCriteriaMatchingEnabled";bool)
+        if manager.is_null()
+            || (!match_movie && !send!(manager,"isDisplayCriteriaMatchingEnabled";bool))
             || !o!(manager, "preferredDisplayCriteria").is_null()
         {
             return None;
@@ -54,6 +57,8 @@ impl Cadence {
             media: o!(media, "retain"),
             criteria: NIL,
             since: Instant::now(),
+            match_movie,
+            matched: false,
         })
     }
 
@@ -74,17 +79,26 @@ impl Cadence {
             if read == CadenceRead::Pending {
                 return true;
             }
-            if read == CadenceRead::Ready
-                && send!(self.manager,"isDisplayCriteriaMatchingEnabled";bool)
-                && o!(self.manager, "preferredDisplayCriteria").is_null()
+            if read == CadenceRead::Ready && o!(self.manager, "preferredDisplayCriteria").is_null()
             {
                 let track = o!(o!(o!(self.media, "videoTracks"), "firstObject"), "video");
-                if let Some(rate) = display_rate(
-                    send!(track,"frameRate";u32),
-                    send!(track,"frameRateDenominator";u32),
-                    self.screen_hz,
-                ) {
-                    self.request(rate);
+                // VLC can still request an HDMI switch on a 50 Hz display.
+                // Keep the existing mode only for the verified single-track
+                // AVC movie. Unknown formats follow normal negotiation.
+                self.matched = self.match_movie
+                    && super::movie_track_50(self.media)
+                    && dock_tv::quality::native_movie_50(
+                        self.screen_hz,
+                        send!(self.manager,"isDisplayModeSwitchInProgress";bool),
+                    );
+                if !self.matched && send!(self.manager,"isDisplayCriteriaMatchingEnabled";bool) {
+                    if let Some(rate) = display_rate(
+                        send!(track,"frameRate";u32),
+                        send!(track,"frameRateDenominator";u32),
+                        self.screen_hz,
+                    ) {
+                        self.request(rate);
+                    }
                 }
             }
             self.finish_read(read == CadenceRead::Cancel);
@@ -94,6 +108,12 @@ impl Cadence {
         !self.criteria.is_null()
             && self.since.elapsed() < SWITCH_LIMIT
             && send!(self.manager,"isDisplayModeSwitchInProgress";bool)
+    }
+
+    pub(super) fn matched_movie(&self) -> bool {
+        self.matched
+            && o!(self.manager, "preferredDisplayCriteria").is_null()
+            && !send!(self.manager,"isDisplayModeSwitchInProgress";bool)
     }
 
     fn request(&mut self, rate: f32) {

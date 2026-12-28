@@ -5,7 +5,7 @@ flux.estrasse.fr {
         root * /home/ddd/apps/fluxiptv-web/current
 
         @androidTV path /tv /tv/
-        redir @androidTV /telechargements/rust-0.2.13/Dock-IPTV-Rust-Android-TV.apk 302
+        redir @androidTV /telechargements/rust-tv-0.2.15-0.2.28/Dock-Player-Android-TV-0.2.15.apk 302
         @androidNear path_regexp (?i)^/(tv[\s.,;:!_-]+|tv\.apk|apk|android|androidtv|android-tv|box)/?$
         redir @androidNear /tv 302
         @home path /applications.html /lg /lg/ /lg.html /iphone /iphone/
@@ -16,10 +16,23 @@ flux.estrasse.fr {
         respond @retired 410
         @oldPackages {
             path /telechargements/*
-            not path /telechargements/rust-0.2.13/* /telechargements/decodeur-android-0c32e70-84177b2/*
+            not path /telechargements/rust-0.2.13/* /telechargements/rust-0.2.14/* /telechargements/rust-tv-0.2.15-0.2.28/* /telechargements/decodeur-android-0c32e70-84177b2/*
         }
         respond @oldPackages 410
-        @manifest path /version.json /android-version.json
+        # Le client Web 0.2.13 vérifie encore /version.json par fetch.
+        @webOrigin {
+            path /version.json
+            header Origin *
+        }
+        @webFetch {
+            path /version.json
+            header Sec-Fetch-Mode cors
+        }
+        @sharedVersion path /version.json
+        header @sharedVersion +Vary "Origin, Sec-Fetch-Mode"
+        rewrite @webOrigin /web-version.json
+        rewrite @webFetch /web-version.json
+        @manifest path /version.json /web-version.json /android-version.json
         header @manifest {
             Access-Control-Allow-Origin "*"
             >Cache-Control "private, no-store"
@@ -32,6 +45,11 @@ flux.estrasse.fr {
     header @apk {
         >Content-Type application/vnd.android.package-archive
         >Content-Disposition "attachment; filename=\"Dock-IPTV-Rust-Android-TV.apk\""
+    }
+    @playerAPK path /telechargements/rust-tv-0.2.15-0.2.28/Dock-Player-Android-TV-0.2.15.apk
+    header @playerAPK {
+        >Content-Type application/vnd.android.package-archive
+        >Content-Disposition "attachment; filename=\"Dock-Player-Android-TV-0.2.15.apk\""
     }
     encode zstd gzip
     header {

@@ -648,3 +648,58 @@ fn videos_from_the_document_picker_are_not_playlist_or_demo_grants() {
     ));
     assert!(!local(opaque));
 }
+
+#[test]
+fn explicit_video_and_named_files_do_not_query_mime() {
+    fn no_mime() -> Result<String, ()> {
+        panic!("no provider query expected")
+    }
+    assert_eq!(picked_video("content://usb/42", true, no_mime), Ok(true));
+    assert_eq!(
+        picked_video("content://usb/film.mkv", false, no_mime),
+        Ok(true)
+    );
+    assert_eq!(picked_video("content://usb/\n", true, no_mime), Ok(false));
+    assert_eq!(
+        picked_video("file:///data/example.mp4", true, no_mime),
+        Ok(false)
+    );
+    let ambiguous = "content://documents/42";
+    assert_eq!(
+        picked_video(ambiguous, false, || Ok::<_, ()>("video/mp4".into())),
+        Ok(true)
+    );
+    assert_eq!(
+        picked_video(ambiguous, false, || Ok::<_, ()>("audio/x-mpegurl".into())),
+        Ok(false)
+    );
+    assert_eq!(picked_video(ambiguous, false, || Err(())), Err(()));
+}
+
+#[test]
+fn read_ahead_is_bounded_and_skips_pipes_resumes_and_retries() {
+    assert_eq!(document_read_ahead(-1, 0, 0), None);
+    assert_eq!(document_read_ahead(0, 0, 0), None);
+    assert_eq!(document_read_ahead(100, 0, 0), Some(100));
+    assert_eq!(document_read_ahead(i64::MAX, 0, 0), Some(524_288));
+    assert_eq!(document_read_ahead(i64::MAX, 2500, 0), None);
+    assert_eq!(document_read_ahead(i64::MAX, 0, 1), None);
+}
+
+#[test]
+fn document_and_decoder_share_the_opening_deadline() {
+    let start = Instant::now();
+    let mut movie = Play::new(
+        dock_core::media::video_item("content://usb/42".into(), "Vidéo"),
+        0,
+        start,
+    );
+    movie.timeout = 5;
+    let before = start + Duration::from_millis(4999);
+    assert!(!movie.opening_expired(before));
+    assert!(matches!(movie.pulse(false, 0, 0, before), Pulse::Continue));
+    let deadline = start + Duration::from_secs(5);
+    assert!(movie.opening_expired(deadline));
+    assert!(matches!(movie.pulse(false, 0, 0, deadline), Pulse::Retry));
+    assert!(!movie.opening_expired(deadline));
+}

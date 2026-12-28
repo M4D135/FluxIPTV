@@ -648,6 +648,7 @@ impl Dock {
                     }
                     self.desk.person.active_source = source.id();
                     self.desk.transfer = Default::default();
+                    vlc::prepare_local(&cat.items[0].url);
                     self.desk.index(&cat);
                     self.desk.library(&self.lib);
                     self.source = Some(source);

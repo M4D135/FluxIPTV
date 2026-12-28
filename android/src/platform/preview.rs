@@ -143,7 +143,7 @@ impl App {
                 &play,
                 &self.house.current,
                 self.house.current.settings.engine,
-                None,
+                vlc::Input::Uri,
                 &mut self.closing,
             )?);
         }

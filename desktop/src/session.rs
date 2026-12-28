@@ -381,14 +381,16 @@ impl Session {
     }
 }
 pub fn verify(url: &str) -> Result<(), String> {
-    let p = Player::open(url, 1500, None, 0)?;
     let start = Instant::now();
+    let p = Player::open(url, 1500, None, 0)?;
+    let mut first = None;
     let mut sought = false;
     let mut after = 0;
     let mut previous = Vec::new();
     let mut differences = 0;
     while start.elapsed().as_secs() < 15 {
         if let Some(pic) = p.picture() {
+            let startup = first.get_or_insert_with(|| start.elapsed().as_millis());
             let mut pixels = vec![];
             pic.rgba(&mut pixels, false);
             if pixels.len() != pic.w * pic.h * 4 {
@@ -401,6 +403,7 @@ pub fn verify(url: &str) -> Result<(), String> {
             if sought && (64000..70000).contains(&p.position()) {
                 after += 1;
                 if after >= 5 && differences > 3 {
+                    println!("Première image VLC en {startup} ms, ouverture comprise");
                     println!(
                         "PASS vidéo {} × {}, {} images, {} changements, reprise à {} ms",
                         pic.w,

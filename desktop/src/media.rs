@@ -5,9 +5,9 @@ use dock_core::{
     Catalog, Item, Source,
 };
 use std::path::Path;
-fn item(path: &Path) -> Option<Item> {
+fn file_item(path: &Path) -> Option<Item> {
     let filename = path.file_name()?.to_str()?;
-    if !video_name(filename) || !path.is_file() {
+    if !video_name(filename) {
         return None;
     }
     Some(video_item(
@@ -39,14 +39,14 @@ fn open(path: &Path) -> Result<Catalog, String> {
             if e.file_type().is_ok_and(|t| t.is_file())
                 && !e.file_name().to_string_lossy().starts_with('.')
             {
-                if let Some(video) = item(&e.path()) {
+                if let Some(video) = file_item(&e.path()) {
                     items.push(video);
                 }
             }
         }
         items.sort_by_cached_key(|it| it.title.to_lowercase());
-    } else if let Some(video) = item(&path) {
-        items.push(video);
+    } else if path.is_file() {
+        items.extend(file_item(&path));
     }
     if items.is_empty() {
         return Err("Aucune vidéo lisible à cet emplacement.".into());

@@ -1,8 +1,16 @@
 # Dock Player pour tvOS
 
-Version de travail 0.2.27, build 30, pour tvOS 17 ou supérieur.
+Version de travail 0.2.28, build 31, pour tvOS 17 ou supérieur.
 
 Le code applicatif et l’outil d’assemblage sont en Rust. UIKit, SceneKit, AVKit, AVFoundation, Security et le décodeur tiers VLCKit sont appelés avec leur ABI native arm64. La version d’essai utilise son propre identifiant `com.m4d135.FluxIPTV.RustTV`. Elle ne lit pas le trousseau de la version historique.
+
+## Changements de la 0.2.28
+
+Sur une sortie déjà à 50 Hz, le lecteur vérifie les pistes MP4 avant de demander une nouvelle cadence. Avec une seule piste vidéo H.264 1920 × 1080 à exactement 50 images/s, une piste audio et aucun sous-titre, il peut conserver le mode HDMI existant. Une reprise, un décalage audio personnalisé, un changement HDMI en cours ou une cadence incertaine conservent le démarrage habituel.
+
+Pour un fichier MP4 local éligible, le lecteur prépare la session audio pendant l’analyse des pistes. Une instance VLC dédiée conserve les images arrivées en retard pendant la prise de relais de l’horloge audio. La file de présentation reste bornée. Le lecteur transmet immédiatement la première image, regroupe les rafraîchissements du même tampon et réserve deux intervalles de rafraîchissement pour absorber les premières images en retard. Lorsque l’horloge audio se recale, l’Apple TV HD conserve un intervalle pour les retards de décodage en cours de lecture. La 4K restitue les deux intervalles. Les compteurs de retard VLC, de pertes VLC et de sauts tvOS restent indépendants.
+
+Les flux HTTP et le direct conservent leurs options de cache et de décodage. La lecture depuis un NAS passe par son URL. Aucune passerelle supplémentaire n’est requise.
 
 ## Changements de la 0.2.27
 

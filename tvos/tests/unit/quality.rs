@@ -1083,3 +1083,133 @@ fn avc_coalesces_only_same_pending_picture_as_vlc_refines_its_date() {
         assert!(!avc_redraw(true, 0.8, 0.36, delta, lead));
     }
 }
+
+#[test]
+fn matched_movie_requires_a_stable_output_and_the_exact_file_rate() {
+    assert!(native_movie_50(50, false));
+    assert!(!native_movie_50(50, true));
+    for hz in [0, 24, 48, 60, 100] {
+        assert!(!native_movie_50(hz, false));
+    }
+    assert!(movie_format_50(1920, 1080, 50, 1));
+    assert!(movie_format_50(1920, 1080, 50_000, 1000));
+    for (n, d) in [
+        (0, 0),
+        (50, 0),
+        (25, 1),
+        (49950, 1000),
+        (50001, 1000),
+        (60, 1),
+        (u32::MAX, u32::MAX),
+        (2_500_000_001, 50_000_000),
+    ] {
+        assert!(!movie_format_50(1920, 1080, n, d));
+    }
+    assert!(!movie_format_50(1280, 720, 50, 1));
+    assert!(!movie_format_50(1920, 1088, 50, 1));
+}
+
+#[test]
+fn local_movie_can_open_early_only_after_layout() {
+    let age = std::time::Duration::from_millis;
+    assert!(!movie_surface_ready(age(654), true, 1920., 1080.));
+    assert!(movie_surface_ready(age(655), true, 1920., 1080.));
+    assert!(!movie_surface_ready(age(655), false, 1920., 1080.));
+    assert!(!movie_surface_ready(age(399), true, 1920., 1080.));
+    assert!(!movie_surface_ready(age(400), true, 1920., 1080.));
+    for size in [0., 31.9, f64::INFINITY, f64::NAN] {
+        assert!(!video_surface_ready(true, size, 1080.));
+        assert!(!video_surface_ready(true, 1920., size));
+    }
+    assert!(!vlc_surface_ready(
+        std::time::Duration::from_millis(450),
+        true,
+        1920.,
+        1080.
+    ));
+}
+
+#[test]
+fn movie_coalesces_only_the_same_still_through_the_audio_handoff() {
+    for (age, delta) in [(0.019085, 0.02432), (0.102964, 0.103042), (0.0274, 0.0599)] {
+        assert!(movie_redraw(true, age, delta));
+        assert!(!movie_redraw(false, age, delta));
+    }
+    assert!(movie_redraw(true, 0.213, 0.247));
+    assert!(!movie_redraw(false, 0.213, 0.247));
+    for age in [0.62, 1.27, 1.42, 2.98] {
+        assert!(movie_redraw(true, age, 0.1667));
+        assert!(!movie_redraw(false, age, 0.1667));
+    }
+    for age in [-0.01, 3., 4., f64::NAN] {
+        assert!(!movie_redraw(true, age, 0.01));
+    }
+    for delta in [-0.1, 0.48, f64::NAN] {
+        assert!(!movie_redraw(true, 0.001, delta));
+    }
+}
+
+#[test]
+fn movie_keeps_first_still_immediate_and_spaces_the_audio_handoff() {
+    assert_eq!(movie_margin_us(36_000, true, false, 0., true), 36_000);
+    assert_eq!(movie_margin_us(36_000, false, false, 0., true), 76_000);
+    assert_eq!(movie_submit_wait_us(1.007, 1.), 0);
+    assert_eq!(movie_submit_wait_us(1.029, 1.), 0);
+    assert_eq!(movie_submit_wait_us(1.069, 1.), 40_000);
+    assert_eq!(movie_submit_wait_us(1.106, 1.), 48_000);
+    for pts in [0.8, 1.3, f64::NAN, f64::INFINITY] {
+        assert_eq!(movie_submit_wait_us(pts, 1.), 0);
+    }
+}
+
+#[test]
+fn movie_burst_has_one_phase_even_when_the_clock_reports_a_late_picture() {
+    // At 50 Hz the same phase must survive a change from -33 ms to +7 ms.
+    for index in -4..=9 {
+        let stamp = 1.007 + f64::from(index) * 0.020;
+        assert_eq!(
+            movie_refresh_us(stamp, 1., 0.990),
+            refresh_margin_us(1.007, 1., 0.990)
+        );
+    }
+    assert_eq!(movie_refresh_us(1.01, 1., 0.8), None);
+    assert_eq!(movie_refresh_us(f64::NAN, 1., 0.99), None);
+    assert_eq!(movie_refresh_us(0.79, 1., 0.99), None);
+    assert_eq!(movie_margin_us(36_000, false, true, 0., true), 56_000);
+    assert!(movie_handoff(false, 1.35, 0.158));
+    assert!(!movie_handoff(true, 1.35, 0.158));
+    assert!(!movie_handoff(false, 1.35, 0.020));
+    assert!(!movie_handoff(false, 3.8, 0.158));
+}
+
+#[test]
+fn first_movie_frame_preserves_phase_and_leaves_time_for_the_layer() {
+    assert_eq!(movie_margin_us(22_515, true, false, 0., true), 42_515);
+    assert_eq!(movie_margin_us(35_000, true, false, -0.034, true), 75_000);
+    assert_eq!(movie_margin_us(29_000, true, false, 0., true), 29_000);
+    for lead in [-0.3, f64::INFINITY, f64::NAN] {
+        assert_eq!(movie_margin_us(22_515, true, false, lead, true), 22_515);
+    }
+}
+
+#[test]
+fn movie_keeps_a_refresh_for_midstream_decoder_jitter() {
+    // Measured deadlines before the safety interval, from two consecutive
+    // enqueues after VLC returned a frame 28 ms late on the HD.
+    let before = 9.853023 - 9.839631;
+    let base = 33_369;
+    let extra = movie_margin_us(base, false, true, -0.028, true) - base;
+    assert_eq!(extra, 20_000);
+    assert!(before + extra as f64 / 1e6 >= 0.029);
+    assert_eq!(
+        movie_margin_us(base, false, true, 0.016, true) - base,
+        extra
+    );
+}
+
+#[test]
+fn faster_4k_returns_both_refreshes_at_audio_handoff() {
+    assert_eq!(movie_margin_us(36_000, false, false, -0.030, false), 76_000);
+    assert_eq!(movie_margin_us(36_000, false, true, 0.015, false), 36_000);
+    assert_eq!(movie_margin_us(36_000, true, false, 0., false), 36_000);
+}

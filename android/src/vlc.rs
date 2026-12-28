@@ -8,9 +8,11 @@ use crate::{
 use dock_core::Kind;
 mod descriptor;
 mod display;
+mod document;
 use crate::network::relay::Relay;
 use descriptor::Descriptor;
 use dock_playback::Sample;
+pub use document::{Document, DocumentRequest};
 use jni::{
     errors::{Error, Result},
     objects::{GlobalRef, JClass, JIntArray, JObject, JObjectArray, JString},
@@ -120,6 +122,16 @@ pub fn distrust(dir: &Path) -> u8 {
 }
 pub fn risk(dir: &Path) {
     let _ = fs::write(dir.join("vlc-start.2"), [distrust(dir).saturating_add(1)]);
+}
+// Leaving the picker or losing a USB grant is not a decoder failure.
+// Undo this opening attempt only, preserving an earlier crash marker.
+pub fn cancel_document(dir: &Path) {
+    match distrust(dir).saturating_sub(1) {
+        0 => safe(dir),
+        previous => {
+            let _ = fs::write(dir.join("vlc-start.2"), [previous]);
+        }
+    }
 }
 pub fn safe(dir: &Path) {
     let _ = fs::remove_file(dir.join("vlc-start.2"));
@@ -275,11 +287,17 @@ pub struct Surfaces {
     pub root: GlobalRef,
     pub texture: bool,
 }
+pub enum Input {
+    Uri,
+    Relay(Arc<Relay>),
+    Document(Document),
+}
+
 pub struct Player {
     player: GlobalRef,
     descriptor: Option<Descriptor>,
     media: Option<GlobalRef>,
-    document: Option<GlobalRef>,
+    document: Option<Document>,
     out: GlobalRef,
     focus: Option<(GlobalRef, GlobalRef)>,
     dimensions: (i32, i32),
@@ -300,10 +318,14 @@ impl Player {
         play: &Play,
         member: &Member,
         engine: Engine,
-        relay: Option<Arc<Relay>>,
+        input: Input,
         closing: &mut Pending<()>,
     ) -> Result<Self> {
-        let descriptor = relay.map(|r| Descriptor::new(env, ctx, r)).transpose()?;
+        let (descriptor, document) = match input {
+            Input::Uri => (None, None),
+            Input::Relay(r) => (Some(Descriptor::new(env, ctx, r)?), None),
+            Input::Document(d) => (None, Some(d)),
+        };
         let class = class(env, ctx, "MediaPlayer")?;
         let player = env.new_object(
             class,
@@ -322,7 +344,7 @@ impl Player {
             player: env.new_global_ref(player)?,
             descriptor,
             media: None,
-            document: None,
+            document,
             out: env.new_global_ref(out)?,
             focus: None,
             dimensions: (0, 0),
@@ -369,8 +391,12 @@ impl Player {
         self.resize(env, views)?;
         env.call_method(&self.out, "attachViews", "()V", &[])?;
         let c = class(env, ctx, "Media")?;
-        let media = if let Some(source) = self.descriptor.as_ref() {
-            let file = source.file(env)?;
+        let file = match (&self.descriptor, &self.document) {
+            (Some(source), _) => Some(source.file(env)?),
+            (_, Some(doc)) => Some(doc.file(env)?),
+            _ => None,
+        };
+        let media = if let Some(file) = file {
             env.new_object(
                 c,
                 "(Lorg/videolan/libvlc/interfaces/ILibVLC;Ljava/io/FileDescriptor;)V",
@@ -387,45 +413,11 @@ impl Player {
                 )?
                 .l()?;
 
-            if play.item.url.starts_with("content://") {
-                let resolver = env
-                    .call_method(
-                        ctx,
-                        "getContentResolver",
-                        "()Landroid/content/ContentResolver;",
-                        &[],
-                    )?
-                    .l()?;
-                let mode = env.new_string("r")?;
-                let parcel = env
-                    .call_method(
-                        &resolver,
-                        "openFileDescriptor",
-                        "(Landroid/net/Uri;Ljava/lang/String;)Landroid/os/ParcelFileDescriptor;",
-                        &[(&uri).into(), (&mode).into()],
-                    )?
-                    .l()?;
-                self.document = Some(env.new_global_ref(&parcel)?);
-                let file = env
-                    .call_method(
-                        &parcel,
-                        "getFileDescriptor",
-                        "()Ljava/io/FileDescriptor;",
-                        &[],
-                    )?
-                    .l()?;
-                env.new_object(
-                    c,
-                    "(Lorg/videolan/libvlc/interfaces/ILibVLC;Ljava/io/FileDescriptor;)V",
-                    &[(&core.0).into(), (&file).into()],
-                )?
-            } else {
-                env.new_object(
-                    c,
-                    "(Lorg/videolan/libvlc/interfaces/ILibVLC;Landroid/net/Uri;)V",
-                    &[(&core.0).into(), (&uri).into()],
-                )?
-            }
+            env.new_object(
+                c,
+                "(Lorg/videolan/libvlc/interfaces/ILibVLC;Landroid/net/Uri;)V",
+                &[(&core.0).into(), (&uri).into()],
+            )?
         };
         self.media = Some(env.new_global_ref(&media)?);
         let (hardware, force, sharpen) = engine.vlc_options(play.item.kind, m.library.enhance);
@@ -560,6 +552,12 @@ impl Player {
             if let Some(cadence) = &mut self.cadence {
                 cadence.refresh();
             }
+        }
+        // A fresh player is already in automatic fit. Avoid disturbing the
+        // first local frames with two redundant video-output reconfigurations.
+        if self.document.is_some() && !self.active && s.zoom == 0 {
+            self.active = true;
+            return Ok(());
         }
         let aspect = match s.zoom {
             2 => JObject::from(env.new_string("16:9")?),
@@ -777,9 +775,7 @@ impl Player {
             if let Some(media) = self.media {
                 release(&mut e, &media, "release");
             }
-            if let Some(fd) = self.document {
-                release(&mut e, &fd, "close");
-            }
+            drop(self.document);
             drop(self.descriptor);
             Ok(())
         })

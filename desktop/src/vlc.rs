@@ -110,6 +110,43 @@ unsafe fn open_library(p: &std::path::Path) -> Option<Library> {
     Library::new(p).ok()
 }
 
+// Keep only the library and resolved symbols. Decoders, media and audio
+// settings belong to a single player, and a failed lookup remains retryable.
+static FILE_API: Mutex<Option<Arc<Api>>> = Mutex::new(None);
+
+fn local_file(url: &str) -> bool {
+    url.strip_prefix("file:///")
+        .is_some_and(|path| !path.is_empty() && !path.starts_with('/'))
+}
+
+fn cached<T>(
+    slot: &Mutex<Option<Arc<T>>>,
+    open: impl FnOnce() -> Result<T, String>,
+) -> Result<Arc<T>, String> {
+    let mut slot = slot.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(api) = slot.as_ref() {
+        return Ok(Arc::clone(api));
+    }
+    let api = Arc::new(open()?);
+    *slot = Some(Arc::clone(&api));
+    Ok(api)
+}
+
+// The catalogue is ready. Resolve VLC on a worker while the user browses,
+// without opening any video, creating a player, or starting audio.
+pub fn prepare_local(url: &str) {
+    if local_file(url) {
+        static PREPARE: std::sync::Once = std::sync::Once::new();
+        PREPARE.call_once(|| {
+            let _ = std::thread::Builder::new()
+                .name("vlc-library".into())
+                .spawn(|| {
+                    let _ = cached(&FILE_API, Api::open);
+                });
+        });
+    }
+}
+
 impl Api {
     fn open() -> Result<Self, String> {
         let mut paths: Vec<PathBuf> = Vec::new();
@@ -279,7 +316,7 @@ unsafe extern "C" fn display(opaque: Ptr, picture: Ptr) {
     }
 }
 pub struct Player {
-    api: Api,
+    api: Arc<Api>,
     instance: Ptr,
     media: Ptr,
     player: Ptr,
@@ -309,8 +346,13 @@ impl Player {
         volume: u32,
         reader: Option<Arc<crate::live::Reader>>,
     ) -> Result<Self, String> {
+        let local = local_file(url);
         let url = CString::new(url).map_err(|_| "Adresse incorrecte")?;
-        let api = Api::open()?;
+        let api = if local {
+            cached(&FILE_API, Api::open)?
+        } else {
+            Arc::new(Api::open()?)
+        };
         let args = [
             c"--quiet".as_ptr(),
             c"--no-video-title-show".as_ptr(),
@@ -501,6 +543,32 @@ impl Drop for Player {
 #[cfg(test)]
 mod picture_tests {
     use super::*;
+    #[test]
+    fn only_local_paths_prime_the_library() {
+        for url in ["file:///tmp/Film%20%231.mp4", "file:///C:/Films/Film.mkv"] {
+            assert!(local_file(url));
+        }
+        for url in [
+            "",
+            "file:///",
+            "file://nas/video.mp4",
+            "file:////nas/video.mp4",
+            "https://nas/video.mp4",
+            "dock-demo://transport",
+        ] {
+            assert!(!local_file(url));
+        }
+    }
+
+    #[test]
+    fn library_lookup_retries_failures_and_reuses_one_success() {
+        let slot = Mutex::new(None);
+        assert!(cached(&slot, || Err("missing".into())).is_err());
+        let loaded = cached(&slot, || Ok(42)).unwrap();
+        let other = cached(&slot, || panic!("duplicate load")).unwrap();
+        assert!(Arc::ptr_eq(&loaded, &other));
+    }
+
     #[test]
     fn direct_texture_matches_rgb_conversion_without_padding_or_alpha() {
         let mut bytes = vec![Block([0xa5; 32]); 32];

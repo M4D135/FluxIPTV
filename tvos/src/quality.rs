@@ -333,7 +333,34 @@ pub fn vlc_surface_ready(
     width: f64,
     height: f64,
 ) -> bool {
-    app_age >= COLD_LAUNCH && attached && width >= 32. && height >= 32.
+    app_age >= COLD_LAUNCH && video_surface_ready(attached, width, height)
+}
+
+/// When the video already matches the display, allow the audio session
+/// and UIKit to settle without waiting for the full mode-change budget.
+pub fn movie_surface_ready(
+    app_age: std::time::Duration,
+    attached: bool,
+    width: f64,
+    height: f64,
+) -> bool {
+    app_age.as_millis() >= 655 && video_surface_ready(attached, width, height)
+}
+
+pub fn video_surface_ready(attached: bool, width: f64, height: f64) -> bool {
+    attached && width.is_finite() && height.is_finite() && width >= 32. && height >= 32.
+}
+
+/// Compare the rational rate without rounding or overflowing on broken metadata.
+pub fn movie_format_50(width: u32, height: u32, numerator: u32, denominator: u32) -> bool {
+    width == 1920
+        && height == 1080
+        && denominator != 0
+        && denominator.checked_mul(50) == Some(numerator)
+}
+
+pub fn native_movie_50(screen_hz: isize, switching: bool) -> bool {
+    screen_hz == 50 && !switching
 }
 
 /// VLCTime.value is a signed NSNumber. Reject invalid timestamps before
@@ -831,6 +858,15 @@ pub fn presentation_phase(host_us: i64, media_us: i64) -> u32 {
         as u32
 }
 
+/// Retain just the current image across the initial audio-clock handoff.
+/// A rebase may leave VLC repainting it for a few hundred milliseconds.
+/// Do not collapse distinct buffers, seeks or a later pause.
+pub const MOVIE_HANDOFF: f64 = 3.0;
+
+pub fn movie_redraw(same_buffer: bool, age: f64, pts_delta: f64) -> bool {
+    same_buffer && (0.0..MOVIE_HANDOFF).contains(&age) && (-0.002..0.480).contains(&pts_delta)
+}
+
 /// A repeated submission of the very same buffer with the same future
 /// presentation date (allow for microsecond rounding). Stop once the
 /// original has become due or the initial live queue has drained.
@@ -1003,4 +1039,53 @@ pub fn hevc_submit_wait_us(pts: f64, now: f64) -> u64 {
     } else {
         0
     }
+}
+
+/// Reserve two refreshes through the initial burst. On the HD keep
+/// one for midstream jitter after audio takes over. The faster 4K
+/// can return both in the same gap and avoid the extra latency.
+pub fn movie_margin_us(base: i64, first: bool, resumed: bool, lead: f64, hd: bool) -> i64 {
+    if first {
+        // A newly attached layer can take a full refresh to become ready.
+        // Submit the still immediately, but place its deadline on a safe
+        // refresh. Shifting by whole frames preserves its measured phase.
+        let room = base as f64 + lead * 1_000_000.;
+        if (-51_000.0..29_000.0).contains(&room) {
+            let periods = ((29_000. - room) / 20_000.).ceil() as i64;
+            return base.saturating_add(periods * 20_000);
+        }
+        base
+    } else {
+        let periods = if resumed { i64::from(hd) } else { 2 };
+        base.saturating_add(periods * 20_000)
+    }
+}
+
+/// The audio clock advances in two steps, first after the opening still
+/// and again when audio takes over. Re-lock only within a real gap.
+pub fn movie_handoff(same: bool, age: f64, delta: f64) -> bool {
+    !same && (0.0..MOVIE_HANDOFF).contains(&age) && (0.080..0.480).contains(&delta)
+}
+
+/// Even a late picture has a valid phase at 50 Hz. Project deadlines
+/// near the audio handoff by whole refreshes for the phase calculation
+/// only. This avoids switching from a default margin to an unrelated
+/// phase on the third picture in a burst.
+pub fn movie_refresh_us(pts: f64, now: f64, refresh: f64) -> Option<i64> {
+    let lead = pts - now;
+    if !(-0.100..0.300).contains(&lead) {
+        return None;
+    }
+    let aligned = now + 0.040 + lead.rem_euclid(0.020);
+    refresh_margin_us(aligned, now, refresh)
+}
+
+/// Leave the same 29 ms of headroom as the live queue, including when
+/// the movie margin puts a frame more than 65 ms ahead. Never busy-wait.
+pub fn movie_submit_wait_us(pts: f64, now: f64) -> u64 {
+    let lead = (pts - now) * 1_000_000.;
+    if !(0.0..=150_000.).contains(&lead) {
+        return 0;
+    }
+    (lead.round() as i64 - 29_000).clamp(0, 48_000) as u64
 }

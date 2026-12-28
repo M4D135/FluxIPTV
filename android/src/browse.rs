@@ -227,6 +227,11 @@ pub struct Play {
 }
 
 impl Play {
+    pub fn opening_expired(&self, now: Instant) -> bool {
+        now.saturating_duration_since(self.changed)
+            >= Duration::from_secs(u64::from(self.timeout.clamp(5, 90)))
+    }
+
     /// Share the same retry budget across transport, decoder and stall failures.
     /// A rejected address must never be resubmitted without an alternative.
     pub fn failure(&mut self, can_retry: bool) -> Pulse {
@@ -311,9 +316,7 @@ impl Play {
         {
             return Pulse::End;
         }
-        if now.duration_since(self.changed)
-            < Duration::from_secs(u64::from(self.timeout.clamp(5, 90)))
-        {
+        if !self.opening_expired(now) {
             return Pulse::Continue;
         }
         if matches!(self.failure(true), Pulse::Abort) {
@@ -657,6 +660,24 @@ pub fn selected_video(uri: &str, mime: &str, video_picker: bool) -> bool {
             || mime.starts_with("video/")
             || dock_core::media::video_name(uri.split(['?', '#']).next().unwrap_or_default()))
 }
+/// Only ambiguous picks from the playlist chooser need a provider round trip.
+pub fn picked_video<E>(
+    uri: &str,
+    video_picker: bool,
+    mime: impl FnOnce() -> Result<String, E>,
+) -> Result<bool, E> {
+    if selected_video(uri, "", video_picker) {
+        return Ok(true);
+    }
+    Ok(!video_picker && selected_video(uri, &mime()?, false))
+}
+
+/// A bounded hint for the first open of a regular document. Unknown size
+/// (pipe), empty file, restart and seek all use VLC's normal access pattern.
+pub fn document_read_ahead(size: i64, position: i32, retries: u8) -> Option<i32> {
+    (position == 0 && retries == 0 && size > 0).then(|| size.min(512 * 1024) as i32)
+}
+
 pub fn local(url: &str) -> bool {
     matches!(url, DEMO | DEMO_MOVIE | DEMO_SERIES)
 }

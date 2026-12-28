@@ -40,7 +40,7 @@ impl Timebase {
             thread::sleep(Duration::from_micros(us));
             return;
         }
-        // The helper caps the wait at 36 ms. Convert ns to host ticks.
+        // The helpers cap waits at 48 ms. Convert ns to host ticks.
         let ticks = us * 1000 * u64::from(self.denom) / u64::from(self.numer);
         unsafe {
             mach_wait_until(mach_absolute_time().saturating_add(ticks));
@@ -50,6 +50,7 @@ impl Timebase {
 
 pub(super) enum Timing {
     Immediate,
+    Movie,
     Avc,
     Hevc,
 }
@@ -99,6 +100,7 @@ fn start() -> Option<Feeder> {
                         let now = CACurrentMediaTime();
                         let wait = match picture.timing {
                             Timing::Immediate => 0,
+                            Timing::Movie => dock_tv::quality::movie_submit_wait_us(pts, now),
                             Timing::Avc => dock_tv::quality::avc_submit_wait_us(pts, now),
                             Timing::Hevc => dock_tv::quality::hevc_submit_wait_us(pts, now),
                         };

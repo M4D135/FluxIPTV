@@ -1044,7 +1044,7 @@ impl App {
             }
             Page::About => {
                 m.head(
-                    "Dock Player 0.2.14",
+                    "Dock Player 0.2.15",
                     "Décodeur VLC pour ARM sous LGPL. Notices dans assets/licences.",
                 );
                 for s in [

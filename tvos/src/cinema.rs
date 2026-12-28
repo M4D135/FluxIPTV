@@ -44,7 +44,12 @@ impl Tv {
     pub fn schedule_resume(&mut self) {
         if !self.cinema.resume_tick {
             self.cinema.resume_tick = true;
-            v!(self.root,"performSelector:withObject:afterDelay:",Obj=>sel("resumeTick:\0"),Obj=>NIL,f64=>0.085);
+            let interval = if self.player.as_ref().is_some_and(Player::preparing_movie) {
+                0.025
+            } else {
+                0.085
+            };
+            v!(self.root,"performSelector:withObject:afterDelay:",Obj=>sel("resumeTick:\0"),Obj=>NIL,f64=>interval);
         }
     }
     pub fn begin_test_video(&mut self) {

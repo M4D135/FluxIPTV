@@ -17,7 +17,18 @@ La branche `port/dock-iptv-parite` reprend le port initial `7c922f0` et les test
 
 ## Télécharger la version Rust
 
-[Dock IPTV Rust 0.2.13 (16)](https://flux.estrasse.fr/rust/) regroupe les sept paquets pour macOS, tvOS, Android TV, Windows, Linux et le navigateur. Les applications Apple et Android ont des identifiants distincts de la version historique. Le client Web se lance depuis le fichier HTML extrait. Les [empreintes de contrôle](deploy/rust/SHA256SUMS) permettent de vérifier les téléchargements. Le port reste en cours de validation.
+[Télécharger Dock Player](https://flux.estrasse.fr/rust/) et vérifier l’empreinte SHA‑256 indiquée à côté du paquet.
+
+| Système | Version Rust | Lecture locale |
+|---|---|---|
+| macOS sur puce Apple | 0.2.14 (17) | VLCKit inclus |
+| Windows x64 | 0.2.14 (17) | Installer VLC 3 en 64 bits |
+| Linux x64 | 0.2.14 (17) | Utiliser le paquet Debian avec ses dépendances ou installer libVLC 3 et ses modules |
+| Android TV | 0.2.15 (18) | [Installer l’APK signé](https://flux.estrasse.fr/tv) puis choisir le fichier avec le sélecteur système |
+| Apple TV | 0.2.28 (31) | L’IPA publique doit être signée avec un profil compatible. Les fichiers d’un NAS sont accessibles par lien direct |
+| Navigateur | 0.2.13 (16) | Extraire l’archive et ouvrir le fichier HTML |
+
+Les identifiants des applications Apple et Android en Rust restent distincts de ceux de la version historique. Sur ordinateur, Dock Player prépare la bibliothèque vidéo pendant la consultation du catalogue local. Il attend votre choix pour ouvrir la vidéo et activer le son.
 
 ## Essayer sur ordinateur
 
