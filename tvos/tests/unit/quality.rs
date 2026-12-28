@@ -411,3 +411,57 @@ fn vod_resume_uses_stream_negotiation_and_preserves_live_and_software_policy() {
     assert_eq!(Decoder::opening(true, false, true, 5.), Decoder::Native);
     assert_eq!(Decoder::opening(false, false, false, 5.), Decoder::Software);
 }
+
+#[test]
+fn cadence_probe_is_limited_to_direct_movies() {
+    for ext in ["MKV", "mp4", "m4v", "Mov"] {
+        assert!(inspect_cadence(ext));
+    }
+    for ext in ["", "m3u8", "mpd", "ts", "php", "mp4.ts"] {
+        assert!(!inspect_cadence(ext));
+    }
+}
+
+#[test]
+fn declared_display_rates_keep_integer_and_fractional_families_separate() {
+    assert_eq!(display_rate(1_000_000, 33_333, 0), Some(30.));
+    assert_eq!(display_rate(1_000_000, 41_708, 0), Some(24000. / 1001.));
+    for n in [24, 30, 50, 60] {
+        assert_eq!(display_rate(n, 1, 0), Some(n as f32));
+    }
+    assert_eq!(display_rate(25, 1, 0), Some(50.));
+    for n in [24_000, 30_000, 60_000] {
+        assert_eq!(display_rate(n, 1001, 0), Some(n as f32 / 1001.));
+    }
+    for (n, d) in [(0, 1), (24, 0), (22, 1), (121, 2), (u32::MAX, 1)] {
+        assert_eq!(display_rate(n, d, 0), None);
+    }
+}
+
+#[test]
+fn cadence_read_has_a_deadline_and_only_uses_completed_metadata() {
+    use std::time::Duration;
+    let before = Duration::from_millis(2499);
+    let deadline = Duration::from_millis(2500);
+    for status in [0, 1] {
+        assert_eq!(CadenceRead::from_vlc(status, before), CadenceRead::Pending);
+        assert_eq!(CadenceRead::from_vlc(status, deadline), CadenceRead::Cancel);
+    }
+    for status in [2, 3, 4, 5, 7, u32::MAX] {
+        assert_eq!(
+            CadenceRead::from_vlc(status, before),
+            CadenceRead::Unavailable
+        );
+    }
+    assert_eq!(CadenceRead::from_vlc(6, deadline), CadenceRead::Ready);
+}
+
+#[test]
+fn no_redundant_change_on_a_fifty_hertz_window() {
+    for rate in [25, 50] {
+        assert_eq!(display_rate(rate, 1, 50), None);
+        assert_eq!(display_rate(rate, 1, 60), Some(50.));
+    }
+    assert_eq!(display_rate(1_000_000, 33_333, 50), Some(30.));
+    assert_eq!(display_rate(60_000, 1001, 60), Some(60_000. / 1001.));
+}

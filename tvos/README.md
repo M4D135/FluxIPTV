@@ -1,8 +1,14 @@
 # Dock IPTV Rust pour tvOS
 
-Version de travail 0.2.16, build 19, pour tvOS 17 ou supérieur.
+Version de travail 0.2.17, build 20, pour tvOS 17 ou supérieur.
 
 Le code applicatif et l’outil d’assemblage sont en Rust. UIKit, SceneKit, AVKit, AVFoundation, Security et le décodeur tiers VLCKit sont appelés avec leur ABI native arm64. La version d’essai utilise son propre identifiant `com.m4d135.FluxIPTV.RustTV`. Elle ne lit pas le trousseau de la version historique.
+
+## Changements de la 0.2.17
+
+**Démarrage vidéo sur Apple TV HD.** Pour un fichier MKV, MP4, M4V ou MOV ouvert depuis le début avec le décodage matériel VLC, le lecteur peut préparer la fréquence de l’écran avant de démarrer le son et l’image. Ce chemin nécessite « Adapter au contenu » dans l’application et l’adaptation activée dans tvOS. Le lecteur conserve les fréquences fractionnaires et laisse tvOS choisir le mode de sortie compatible. Pour un écran qui fonctionne déjà à 50 Hz, il évite une demande supplémentaire pour les vidéos à 25 ou 50 images/s.
+
+VLC lit les métadonnées du même média avant la lecture. Cette étape peut ajouter un accès au fournisseur. Le lecteur vérifie l’analyse à chaque passage du minuteur et l’annule si elle est encore en cours après 2,5 s. Il attend au maximum 4 s au rythme de ce minuteur pour la bascule de l’écran. En cas d’échec ou de fréquence inconnue, VLC garde son fonctionnement habituel. Aucun changement de délai audio, de compteur ou de politique de suppression des images en retard. Le direct, la reprise, les aperçus, AVPlayer et l’Apple TV 4K conservent leur chemin habituel.
 
 ## Changements de la 0.2.16
 

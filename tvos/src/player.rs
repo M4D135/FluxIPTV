@@ -14,6 +14,8 @@ use dock_tv::{
 };
 use std::time::Instant;
 
+mod cadence;
+
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub(super) struct Time {
@@ -150,6 +152,7 @@ pub struct Player {
     pub filter_suspended: bool,
     decode_guard: Option<FilterGuard>,
     pending_surface: Option<Obj>,
+    cadence: Option<cadence::Cadence>,
     primed_audio: bool,
     pub software: bool,
 }
@@ -391,6 +394,11 @@ impl Player {
         } else {
             NIL
         };
+        let cadence = if pending_surface.is_some() && settings.display_match && resume == 0. {
+            cadence::Cadence::begin(root, decoder, url)
+        } else {
+            None
+        };
         let tray = view(host, "UIView", send!(host,"bounds";Rect));
         v!(tray,"setUserInteractionEnabled:",bool=>false);
         v!(tray,"setHidden:",bool=>true);
@@ -470,6 +478,7 @@ impl Player {
             filter_suspended: false,
             software: vlc && !settings.hardware,
             pending_surface,
+            cadence,
             primed_audio,
             decode_guard: (vlc && settings.hardware && !live && settings.reconnect_vod)
                 .then(FilterGuard::default),
@@ -563,7 +572,10 @@ impl Player {
         }
         let now = self.elapsed();
         if let Some(host) = self.pending_surface {
-            if self.paused || send!(self.modal,"isBeingDismissed";bool) {
+            if send!(self.modal,"isBeingDismissed";bool) {
+                return Status::Active;
+            }
+            if self.cadence.as_mut().is_some_and(cadence::Cadence::waiting) || self.paused {
                 return Status::Active;
             }
             // As in the original player, attach VLC to a fresh drawable only

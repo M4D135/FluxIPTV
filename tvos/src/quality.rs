@@ -260,6 +260,64 @@ pub fn prime_audio_at_decoder_start(hd: bool, live: bool, hardware: bool, resume
     defer_vlc_start(hd, live, hardware) && resume == 0.0
 }
 
+/// Monitor the existing asynchronous VLC request from the player's UI tick.
+/// Unknown terminal statuses fall back to ordinary playback.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CadenceRead {
+    Pending,
+    Cancel,
+    Ready,
+    Unavailable,
+}
+
+impl CadenceRead {
+    pub fn from_vlc(status: u32, elapsed: std::time::Duration) -> Self {
+        match status {
+            0 | 1 if elapsed.as_millis() < 2500 => Self::Pending,
+            0 | 1 => Self::Cancel,
+            6 => Self::Ready,
+            _ => Self::Unavailable,
+        }
+    }
+}
+
+/// Only probe direct VOD files. Leave adaptive manifests and transport
+/// streams to the demuxer, which can change cadence during playback.
+pub fn inspect_cadence(extension: &str) -> bool {
+    matches!(
+        extension.to_ascii_lowercase().as_str(),
+        "mkv" | "mp4" | "m4v" | "mov"
+    )
+}
+
+/// Select an integral multiple of the declared rate. Preserve fractional
+/// vs integer rates even for Matroska's rounded microsecond durations.
+pub fn display_rate(numerator: u32, denominator: u32, screen_hz: isize) -> Option<f32> {
+    if denominator == 0 {
+        return None;
+    }
+    let fps = numerator as f64 / denominator as f64;
+    let rate = [
+        24000. / 1001.,
+        24.,
+        25.,
+        30000. / 1001.,
+        30.,
+        50.,
+        60000. / 1001.,
+        60.,
+    ]
+    .into_iter()
+    .find(|r| (fps - r).abs() <= 0.01)?;
+    // A 50 Hz window already fits both 25p and 50p. Requesting the same
+    // mode again can blank the screen for seconds. A rounded 60 Hz reading
+    // cannot distinguish 59.94 from 60, so keep negotiating in that case.
+    if screen_hz == 50 && matches!(rate, 25. | 50.) {
+        return None;
+    }
+    Some(if rate == 25. { 50. } else { rate as f32 })
+}
+
 /// Avoid contending with cold tvOS launch on the A8. Measure from app setup,
 /// not from Play, so browsing and subsequent selections incur no extra delay.
 pub fn vlc_surface_ready(
