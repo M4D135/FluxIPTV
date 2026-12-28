@@ -1,6 +1,7 @@
 //! Profile state lives in private app storage, separate from the encrypted
 //! provider snapshots. A child only sees material granted by an adult.
 pub mod choices;
+pub mod regions;
 use super::browse::Browser;
 use dock_core::{Item, Kind};
 use dock_playback::Library;
@@ -272,6 +273,8 @@ pub struct Member {
     pub dock: crate::dock::Dock,
     pub titles: BTreeMap<String, String>,
     pub smart: Vec<Rule>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    regions: BTreeMap<String, Vec<String>>,
     pub last_live: String,
     pub seen: Set,
     pub versions: Set,
@@ -287,6 +290,8 @@ pub struct Rule {
     pub kind: Kind,
     pub language: String,
     pub languages: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub countries: Vec<String>,
     pub criteria: crate::shelves::Criteria,
     pub watched: u8,
     pub sort: u8,
@@ -383,10 +388,9 @@ pub fn checked_text(raw: &str, max: usize) -> Option<String> {
 #[derive(Clone, Default)]
 pub struct Selection {
     pub group: String,
-    pub language: String,
     pub languages: Vec<String>,
+    pub countries: Vec<String>,
     pub criteria: crate::shelves::Criteria,
-    pub country: String,
     pub sort: u8,
     pub watched: u8,
     pub deck: Deck,
@@ -407,7 +411,6 @@ impl Selection {
         b.filter == 5
             || matches!(self.deck, Deck::Recent | Deck::Fresh)
             || self.sort == 2
-            || !self.languages.is_empty()
             || self.watched != 0
             || m.settings.minutes > 0
     }
@@ -415,6 +418,7 @@ impl Selection {
         if b.episodes {
             return;
         }
+        b.region_label = self.region_label(b.filter, p.settings.language);
         let folder = if let Deck::Folder(i) = self.deck {
             p.folders.get(i)
         } else {
@@ -443,15 +447,8 @@ impl Selection {
                 return false;
             }
             if !self.group.is_empty() && it.group != self.group
-                || !self.language.is_empty()
-                    && !dock_core::language(it).eq_ignore_ascii_case(&self.language)
-                || !self.languages.is_empty()
-                    && !self
-                        .languages
-                        .iter()
-                        .any(|c| dock_core::language(it).eq_ignore_ascii_case(c))
+                || !self.matches_regions(it)
                 || !self.criteria.matches(it, p, &b.details)
-                || !self.country.is_empty() && dock_core::country(it) != self.country
             {
                 return false;
             }

@@ -652,7 +652,14 @@ impl UI<'_> {
             } else {
                 all
             };
-            let _=write!(out,"<button class='region'>{}{}</button><button class='side-row {} function'>{}{all}<small>{total}</small>{}</button><button class='side-row function starred'>{}Favoris<small>{stars}</small></button>",icon("globe"),if idx==0{"Tous les pays"}else{"Toutes les langues"},if self.group.is_empty(){"selected"}else{""},icon("grid"),icon("check"),icon("star"));
+            let region = if !b.region_label.is_empty() && (live.is_none() || b.filter == 1) {
+                escape(&b.region_label)
+            } else if idx == 0 {
+                "Tous les pays".into()
+            } else {
+                "Toutes les langues".into()
+            };
+            let _=write!(out,"<button class='region'>{}{region}</button><button class='side-row {} function'>{}{all}<small>{total}</small>{}</button><button class='side-row function starred'>{}Favoris<small>{stars}</small></button>",icon("globe"),if self.group.is_empty(){"selected"}else{""},icon("grid"),icon("check"),icon("star"));
             if matches!(idx, 1 | 2) {
                 let _ = write!(
                     out,
@@ -1268,7 +1275,7 @@ fn settings(title: &str, subtitle: &str, rows: &[&str], selected: usize, hint: &
             escape(row)
         );
     }
-    let _=write!(panel,"<small class='version'>Dock Player 0.2.16</small></aside><section class='tv-choices glass'><h1>{}</h1><p class='eyebrow'>{}</p>{}<small>{}</small></section></section>",escape(title),escape(subtitle),buttons(rows,selected),escape(hint));
+    let _=write!(panel,"<small class='version'>Dock Player 0.2.17</small></aside><section class='tv-choices glass'><h1>{}</h1><p class='eyebrow'>{}</p>{}<small>{}</small></section></section>",escape(title),escape(subtitle),buttons(rows,selected),escape(hint));
     panel
 }
 #[cfg(test)]

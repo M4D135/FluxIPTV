@@ -1,6 +1,7 @@
 use super::provider::remote;
 use super::*;
 mod settings;
+use crate::house::regions::{self, COUNTRY, LANGUAGE};
 use crate::multiple::{Action as Bulk, Tool};
 pub(super) use settings::Preference;
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -149,6 +150,7 @@ pub(super) enum Command {
     Save(usize),
     Rule(usize),
     Facet(u8, String),
+    ApplyFacet(u8),
     Sort,
     Watch,
     Clear,
@@ -168,6 +170,7 @@ pub(super) struct Menu {
     pub(super) rows: Vec<(String, Command)>,
     pub(super) selected: usize,
     pub(super) hint: String,
+    regions: regions::Draft,
 }
 impl Menu {
     fn new(page: Page) -> Self {
@@ -178,10 +181,18 @@ impl Menu {
             rows: vec![],
             selected: 0,
             hint: String::new(),
+            regions: Default::default(),
         }
     }
     fn row(&mut self, label: impl Into<String>, action: Command) {
         self.rows.push((label.into(), action))
+    }
+    fn mark_regions(&mut self, language: u8) {
+        for (text, action) in &mut self.rows {
+            if let Command::Facet(k, code) = action {
+                *text = self.regions.checkbox(*k, code, language);
+            }
+        }
     }
     fn open(&mut self, label: impl Into<String>, page: Page) {
         self.row(label, Command::Open(page));
@@ -521,19 +532,25 @@ impl App {
                     "Filtres",
                     "Les filtres se cumulent. Effacer rétablit le catalogue complet.",
                 );
-                for (id, label, selected) in [
-                    (0, "Catégorie", &self.selection.group),
-                    (1, "Langue", &self.selection.language),
-                    (2, "Pays", &self.selection.country),
-                ] {
+                let group = &self.selection.group;
+                m.open(
+                    format!(
+                        "Catégorie    •    {}",
+                        if group.is_empty() { "Tous" } else { group }
+                    ),
+                    Page::Facet(0),
+                );
+                let order = if self.root().filter == 1 {
+                    [COUNTRY, LANGUAGE]
+                } else {
+                    [LANGUAGE, COUNTRY]
+                };
+                for id in order {
+                    let label = if id == COUNTRY { "Pays" } else { "Langues" };
                     m.open(
                         format!(
                             "{label}    •    {}",
-                            if selected.is_empty() {
-                                "Tous"
-                            } else {
-                                selected
-                            }
+                            self.selection.summary(id, p.settings.language)
                         ),
                         Page::Facet(id),
                     );
@@ -568,7 +585,25 @@ impl App {
                 m.row("Effacer tous les filtres", Clear);
             }
             Page::Facet(k) => {
-                m.head(["Catégories", "Langues", "Pays"][k as usize], "");
+                let t = |s| crate::locale::label(p.settings.language, s);
+                m.head(t(["Catégories", "Langues", "Pays"][k as usize]), if k == 0 { "" } else {
+                    t("OK pour cocher ou décocher. Appliquer les filtres pour enregistrer. Retour pour annuler.")
+                });
+                if k == 0 && matches!(self.root().filter, 1..=3) {
+                    let facet = if self.root().filter == 1 {
+                        COUNTRY
+                    } else {
+                        LANGUAGE
+                    };
+                    m.open(
+                        format!(
+                            "{}    •    {}",
+                            t(if facet == COUNTRY { "Pays" } else { "Langues" }),
+                            self.selection.summary(facet, p.settings.language)
+                        ),
+                        Page::Facet(facet),
+                    );
+                }
                 if k == 0
                     && !self.browser.episodes
                     && self.selection.deck != Deck::Hidden
@@ -579,7 +614,13 @@ impl App {
                 {
                     m.row("Guide TV et replay", Guide);
                 }
-                m.row("Tous", Facet(k, String::new()));
+                if k == 0 {
+                    m.row(t("Tous"), Facet(0, String::new()));
+                } else {
+                    m.regions = regions::Draft(self.selection.codes(k).to_vec());
+                    m.row(t("Appliquer les filtres"), ApplyFacet(k));
+                    m.row("", Facet(k, String::new()));
+                }
                 let mut choices = BTreeSet::new();
                 for item in self.root().catalog.items.iter().filter(|it| {
                     p.visible(it, &self.scope)
@@ -593,7 +634,7 @@ impl App {
                             (c, dock_core::language_name(c))
                         }
                         _ => {
-                            let c = dock_core::country(item);
+                            let c = regions::country(item);
                             (c, dock_core::country_name(c))
                         }
                     };
@@ -602,7 +643,18 @@ impl App {
                     }
                 }
                 for (name, code) in choices {
-                    m.row(name, Facet(k, code.to_string()));
+                    if k == 0 {
+                        m.row(name, Facet(k, code.to_string()));
+                    } else {
+                        m.row("", Facet(k, code.to_string()));
+                    }
+                }
+                if k != 0 {
+                    m.mark_regions(p.settings.language);
+                    if m.rows.len() > PAGE {
+                        m.row(t("Appliquer les filtres"), ApplyFacet(k));
+                    }
+                    m.selected = 1;
                 }
             }
             Page::RecoverVersion => {
@@ -1044,7 +1096,7 @@ impl App {
             }
             Page::About => {
                 m.head(
-                    "Dock Player 0.2.16",
+                    "Dock Player 0.2.17",
                     "Décodeur VLC pour ARM sous LGPL. Notices dans assets/licences.",
                 );
                 for s in [
@@ -1134,16 +1186,17 @@ impl App {
         Ok(())
     }
     fn reset(&mut self, filter: usize, deck: Deck) {
+        let selection = Selection::for_room(&self.house.current, &self.scope, filter, deck);
+        self.browse_with(filter, selection, String::new());
+    }
+    fn browse_with(&mut self, filter: usize, selection: Selection, query: String) {
         self.leave_details();
         self.menu.clear();
         self.browser.batch = Default::default();
         self.browser.toolbar = None;
-        self.browser.query.clear();
+        self.browser.query = query;
         self.browser.selected = 0;
-        self.selection = Selection {
-            deck,
-            ..Default::default()
-        };
+        self.selection = selection;
         self.browser.filter = filter;
         self.browser.matches.clear();
         self.refresh();
@@ -1375,10 +1428,11 @@ impl App {
                                 text: checked_text(&self.browser.query, 256).unwrap_or_default(),
                                 criteria: self.selection.criteria.clone(),
                                 languages: self.selection.languages.clone(),
+                                countries: self.selection.countries.clone(),
                                 disabled: false,
                                 bound: String::new(),
                                 kind,
-                                language: self.selection.language.clone(),
+                                language: String::new(),
                                 watched: self.selection.watched,
                                 sort: self.selection.sort,
                             });
@@ -1530,7 +1584,7 @@ impl App {
             }
             Source(i, refresh) => self.restore(env, i, refresh)?,
             LastLive => {
-                self.reset(1, Deck::All);
+                self.browse_with(1, Selection::default(), String::new());
                 if let Some(i) =
                     self.browser.matches.iter().position(|&i| {
                         self.browser.catalog.items[i].id == self.house.current.last_live
@@ -1638,15 +1692,9 @@ impl App {
                 }
             }
             Rule(i) => {
-                if let Some(r) = self.house.current.smart.get(i).cloned() {
-                    self.reset(kind_filter(r.kind), Deck::All);
-                    self.browser.query = r.text;
-                    self.selection.language = r.language;
-                    self.selection.languages = r.languages;
-                    self.selection.criteria = r.criteria;
-                    self.selection.sort = r.sort;
-                    self.selection.watched = r.watched;
-                    self.refresh();
+                if let Some(mut r) = self.house.current.smart.get(i).cloned() {
+                    let query = std::mem::take(&mut r.text);
+                    self.browse_with(kind_filter(r.kind), Selection::from_rule(r), query);
                 }
             }
             Switch(i) => {
@@ -1656,15 +1704,37 @@ impl App {
                     self.switch(i, "")
                 }
             }
-            Facet(k, v) => {
-                match k {
-                    0 => self.selection.group = v,
-                    1 => {
-                        self.selection.languages.clear();
-                        self.selection.language = v
-                    }
-                    _ => self.selection.country = v,
+            Facet(LANGUAGE | COUNTRY, code) => {
+                if let Some(menu) = self.menu.last_mut() {
+                    menu.regions.toggle(code);
+                    menu.mark_regions(self.house.current.settings.language);
                 }
+            }
+            ApplyFacet(k) => {
+                let Some(menu) = self.menu.pop() else {
+                    return Ok(());
+                };
+                let filter = self.root().filter;
+                self.leave_details();
+                let codes = menu.regions.0;
+                if self.selection.deck == Deck::All {
+                    self.house
+                        .current
+                        .remember_region(&self.scope, filter, k, &codes);
+                    self.save();
+                }
+                if k == COUNTRY {
+                    self.selection.countries = codes;
+                } else {
+                    self.selection.languages = codes;
+                }
+                self.selection.group.clear();
+                self.menu.clear();
+                self.browser.selected = 0;
+                self.refresh();
+            }
+            Facet(_, v) => {
+                self.selection.group = v;
                 self.menu.pop();
                 self.browser.selected = 0;
                 if self.menu.is_empty() {
@@ -1681,7 +1751,12 @@ impl App {
                 self.selection.watched = (self.selection.watched + 1) % 4;
                 self.rebuild();
             }
-            Clear => self.reset(0, Deck::All),
+            Clear => {
+                let filter = self.root().filter;
+                self.house.current.clear_regions(&self.scope, filter);
+                self.save();
+                self.reset(0, Deck::All)
+            }
             Run(action) => self.confirm(env, action)?,
             Import => {
                 let data = Zeroizing::new(self.view.clipboard(env)?);
@@ -1759,7 +1834,8 @@ impl App {
             return Ok(());
         };
         self.shelf = None;
-        self.reset(kind_filter(item.kind), Deck::All);
+        // A direct title shortcut must still open outside the saved filter.
+        self.browse_with(kind_filter(item.kind), Selection::default(), String::new());
         if let Some(at) = self.browser.work_position(index) {
             self.browser.selected = at;
             if play || item.kind == Kind::Live {
@@ -2213,11 +2289,16 @@ impl App {
                 }
                 21 | 22 => b.step(if key == 21 { -1 } else { 1 }),
                 87 | 88 => {
-                    if self.selection.deck != Deck::All {
-                        self.selection.deck = Deck::All;
+                    if !b.episodes {
+                        b.switch(if key == 88 { -1 } else { 1 }, &self.house.current.library);
+                        self.selection = Selection::for_room(
+                            &self.house.current,
+                            &self.scope,
+                            b.filter,
+                            Deck::All,
+                        );
+                        self.selection.refine(b, &self.house.current, &self.scope);
                     }
-                    b.switch(if key == 88 { -1 } else { 1 }, &self.house.current.library);
-                    self.selection.refine(b, &self.house.current, &self.scope);
                 }
                 23 | 66 => {
                     if let Some(item) = b.current().cloned() {

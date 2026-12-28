@@ -991,3 +991,39 @@ fn photo_ink_does_not_replace_focus_or_script_the_webview() {
     assert!(high.contains("tv-high"));
     assert!(!high.contains("id='tv-ink'"));
 }
+
+#[test]
+fn sidebar_follows_new_country_even_if_the_match_count_is_unchanged() {
+    let mut profile = Member::new("Maison", false);
+    profile.settings.language = 2;
+    let mut browser = Browser::new(showroom(), false);
+    browser.filter = 1;
+    let labels = ["FR | Test", "CA | Test"];
+    for (item, group) in browser
+        .catalog
+        .items
+        .iter_mut()
+        .filter(|item| item.kind == Kind::Live)
+        .zip(labels.into_iter().cycle())
+    {
+        item.group = group.into();
+    }
+    let mut filters = crate::house::Selection::default();
+    for (code, expected) in [("FR", "France"), ("CA", "Canada"), ("", "Tous les pays")] {
+        filters.countries = (!code.is_empty()).then(|| code.into()).into_iter().collect();
+        filters.apply(&mut browser, &profile, "demo");
+        assert_eq!(browser.matches.len(), if code.is_empty() { 24 } else { 12 });
+        let page = UI {
+            guide: None,
+            bar: &Bar::default(),
+            member: &profile,
+            browser: &browser,
+            scope: "demo",
+            note: "",
+            art: &Map::new(),
+            group: "",
+            folder: None,
+        }.render(Screen::Catalog);
+        assert!(page.contains(&format!("{expected}</button>")));
+    }
+}

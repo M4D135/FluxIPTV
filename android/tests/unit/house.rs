@@ -358,3 +358,129 @@ fn live_sharpen_does_not_override_decoder_or_change_vod() {
         (true, true, false)
     );
 }
+
+#[test]
+fn remembered_regions_are_isolated_by_profile_source_room_and_survive_restart() {
+    use regions::{COUNTRY, LANGUAGE};
+    let dir = std::env::temp_dir().join(format!("dock-android-regions-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let mut h = House::default();
+    let read = |member: &Member, source, room| Selection::for_room(member, source, room, Deck::All);
+    h.current
+        .remember_region("one", 1, COUNTRY, &["FR".into(), "GB".into()]);
+    h.current
+        .remember_region("one", 2, LANGUAGE, &["fr".into(), "es".into()]);
+    h.current
+        .remember_region("one", 3, LANGUAGE, &["en".into()]);
+    h.current
+        .remember_region("two", 2, LANGUAGE, &["de".into()]);
+    h.current
+        .remember_region("one", 0, LANGUAGE, &["de".into()]);
+    h.add("Deuxième", false).unwrap();
+    h.switch(0, "", 1).unwrap();
+    assert!(read(&h.current, "one", 1).countries.is_empty());
+    h.current.remember_region("one", 1, COUNTRY, &["NL".into()]);
+    h.save(&dir).unwrap();
+
+    let mut h = House::open(&dir).unwrap();
+    assert_eq!(read(&h.current, "one", 1).countries, ["NL"]);
+    h.switch(0, "", 2).unwrap();
+    assert_eq!(read(&h.current, "one", 1).countries, ["FR", "GB"]);
+    assert_eq!(read(&h.current, "one", 2).languages, ["fr", "es"]);
+    assert_eq!(read(&h.current, "one", 3).languages, ["en"]);
+    assert!(read(&h.current, "one", 0).languages.is_empty());
+    assert!(Selection::for_room(&h.current, "one", 2, Deck::Hidden)
+        .languages
+        .is_empty());
+    h.current.clear_regions("one", 2);
+    h.save(&dir).unwrap();
+    let h = House::open(&dir).unwrap();
+    assert!(read(&h.current, "one", 2).languages.is_empty());
+    assert_eq!(read(&h.current, "one", 3).languages, ["en"]);
+    assert_eq!(read(&h.current, "two", 2).languages, ["de"]);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn checkbox_draft_and_saved_search_keep_separate_choices() {
+    let legacy: Member = serde_json::from_str(r#"{"smart":[{"language":"fr"}]}"#).unwrap();
+    let mut active = Selection::from_rule(legacy.smart[0].clone());
+    assert_eq!(active.languages, ["fr"]);
+    let mut draft = regions::Draft(active.languages.clone());
+    assert_eq!(draft.checkbox(regions::LANGUAGE, "fr", 1), "☑  French");
+    assert_eq!(draft.checkbox(regions::COUNTRY, "", 2), "☐  Tous les pays");
+    draft.toggle("es".into());
+    assert!(draft.checked("ES") && draft.checked("fr"));
+    assert_eq!(active.languages, ["fr"]);
+    draft.toggle("FR".into());
+    assert_eq!(draft.0, ["es"]);
+    draft.toggle(String::new());
+    assert!(draft.checked(""));
+    let stored = Rule {
+        countries: vec!["FR".into(), "CA".into()],
+        ..Default::default()
+    };
+    active = Selection::from_rule(
+        serde_json::from_slice(&serde_json::to_vec(&stored).unwrap()).unwrap(),
+    );
+    assert!(active.languages.is_empty());
+    assert_eq!(active.countries, ["FR", "CA"]);
+}
+
+#[test]
+fn regions_filter_real_items_by_union_before_grouping_and_hide_ungranted_items() {
+    let mut p = Member::new("Adulte", false);
+    p.settings.language = 2;
+    let items = [
+        (Kind::Live, "FR | Paris"),
+        (Kind::Live, "GB | London"),
+        (Kind::Live, "XXL"),
+        (Kind::Movie, "FR | Films"),
+        (Kind::Movie, "ES | Films"),
+        (Kind::Movie, "EN | Films"),
+        (Kind::Series, "FR | Séries"),
+        (Kind::Series, "ES | Séries"),
+        (Kind::Series, "EN | Séries"),
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(i, (kind, group))| Item {
+        kind,
+        group: group.into(),
+        id: i.to_string(),
+        title: format!("Titre {i}"),
+        ..Default::default()
+    })
+    .collect();
+    let mut b = Browser::new(
+        Catalog {
+            items,
+            guide_url: None,
+        },
+        false,
+    );
+    let mut live = Selection {
+        countries: vec!["FR".into(), "GB".into()],
+        ..Default::default()
+    };
+    b.filter = 1;
+    live.apply(&mut b, &p, "one");
+    assert_eq!(b.matches, [0, 1]);
+    assert!(b.region_label.contains("France"));
+    p.hidden.insert("0".into());
+    live.apply(&mut b, &p, "one");
+    assert_eq!(b.matches, [1]);
+    live.countries = vec!["unclassified".into()];
+    live.apply(&mut b, &p, "one");
+    assert_eq!(b.matches, [2]);
+    let films = Selection {
+        languages: vec!["fr".into(), "es".into()],
+        ..Default::default()
+    };
+    for (room, expected) in [(2, [3, 4]), (3, [6, 7])] {
+        b.filter = room;
+        films.apply(&mut b, &p, "one");
+        assert_eq!(b.matches, expected);
+        assert!(b.region_label.contains('·'));
+    }
+}

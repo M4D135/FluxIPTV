@@ -207,7 +207,11 @@ pub fn export(
             query["text"] = json!(r.text);
             query["watched"] =
                 json!(["any", "seen", "unseen", "progress"][r.watched.min(3) as usize]);
-            let codes = if r.language.is_empty() {
+            // The portable shelf schema calls this field languageCodes for
+            // both kinds. Live uses country codes (as in the web client).
+            let codes = if r.kind == Kind::Live && !r.countries.is_empty() {
+                r.countries.clone()
+            } else if r.language.is_empty() {
                 r.languages.clone()
             } else {
                 vec![r.language.clone()]
@@ -436,6 +440,18 @@ pub fn append(
                     .iter()
                     .filter_map(|v| label(value(v)))
                     .collect::<Vec<_>>();
+                let kind = kind(&r["kind"]);
+                // Preserve older Android rules containing lowercase language
+                // codes even on live shelves.
+                let countries = if kind == Kind::Live
+                    && languages
+                        .iter()
+                        .all(|c| c == "unclassified" || c.bytes().all(|b| b.is_ascii_uppercase()))
+                {
+                    std::mem::take(&mut languages)
+                } else {
+                    vec![]
+                };
                 let language = if languages.len() == 1 {
                     languages.remove(0)
                 } else {
@@ -446,13 +462,14 @@ pub fn append(
                     text,
                     criteria,
                     languages,
+                    countries,
                     bound: if scoped {
                         l.scope.clone()
                     } else {
                         String::new()
                     },
                     disabled: r["enabled"] == false,
-                    kind: kind(&r["kind"]),
+                    kind,
                     language,
                     watched: match value(&r["query"]["watched"]) {
                         "seen" => 1,

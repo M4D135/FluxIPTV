@@ -112,6 +112,7 @@ pub struct Browser {
     pub matches: Vec<usize>,
     pub selected: usize,
     pub filter: usize,
+    pub region_label: String,
     pub query: String,
     pub episodes: bool,
     pub broadcasts: Vec<(i64, i64)>,

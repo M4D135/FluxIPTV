@@ -221,3 +221,30 @@ fn old_shelves_keep_multi_language_bounds_credit_and_binding_across_export() {
     assert_eq!(unbound.others[0].smart.len(), 1);
     assert!(unbound.others[0].smart[0].disabled);
 }
+
+#[test]
+fn shared_searches_keep_live_countries_and_movie_languages_distinct() {
+    let (source, catalog, mut house) = fixture();
+    for kind in [Kind::Live, Kind::Movie] {
+        let mut rule = Rule {
+            name: "Sélection".into(),
+            kind,
+            ..Default::default()
+        };
+        if kind == Kind::Live {
+            rule.countries = vec!["FR".into(), "CA".into()];
+        } else {
+            rule.languages = vec!["fr".into(), "es".into()];
+        }
+        house.current.smart.push(rule);
+    }
+    let raw = export(&house, &source, &catalog, 1000).unwrap();
+    let data = wire::preview(raw.as_bytes()).unwrap();
+    let mut target = House::default();
+    append(&mut target, &source, &catalog, &data, &wire::alias(&source)).unwrap();
+    let saved = &target.others[0].smart;
+    assert_eq!(saved[1].countries, ["FR", "CA"]);
+    assert!(saved[1].language.is_empty() && saved[1].languages.is_empty());
+    assert_eq!(saved[2].languages, ["fr", "es"]);
+    assert!(saved[2].countries.is_empty());
+}

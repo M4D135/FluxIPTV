@@ -24,7 +24,7 @@ La branche `port/dock-iptv-parite` reprend le port initial `7c922f0` et les test
 | macOS sur puce Apple | 0.2.17 (20) | VLCKit inclus |
 | Windows x64 | 0.2.17 (20) | Installer VLC 3 en 64 bits |
 | Linux x64 | 0.2.17 (20) | Utiliser le paquet Debian avec ses dépendances ou installer libVLC 3 et ses modules |
-| Android TV | 0.2.16 (19) | [Installer l’APK signé](https://flux.estrasse.fr/tv) puis choisir le fichier avec le sélecteur système |
+| Android TV | 0.2.17 (20) | [Installer l’APK signé](https://flux.estrasse.fr/tv) puis choisir le fichier avec le sélecteur système |
 | Apple TV | 0.2.29 (32) | L’IPA publique doit être signée avec un profil compatible. Les fichiers d’un NAS sont accessibles par lien direct |
 | Navigateur | 0.2.15 (18) | Extraire l’archive et ouvrir le fichier HTML |
 
@@ -70,6 +70,10 @@ Sur la fiche d’un film, cliquer sur le boîtier ou appuyer sur R le retourne. 
 - Le visuel des boîtiers tient en entier sur la face DVD ou VHS. Une vidéo au verso conserve son propre cadrage. L’option de masquage des images s’applique aussi aux épisodes.
 - Sur Apple TV, les quatre présentations du catalogue et les légendes sont réglables à la télécommande. Sur Android TV, l’aperçu en direct et son délai sont réglables séparément. Les fonds du Studio utilisent les images d’origine.
 - Sur le Web, les raccourcis des favoris et des pistes, l’aide des fiches et les indications du différé ont été rétablis.
+
+## Android TV 0.2.17
+
+Dans **Filtres**, ouvrir **Langues** ou **Pays**. Cocher ou décocher plusieurs choix avec **OK**, puis sélectionner **Appliquer les filtres**. Chaque profil retrouve ses choix par source et rubrique au redémarrage. **Retour** annule les changements en cours.
 
 ## Bureau 0.2.17
 
