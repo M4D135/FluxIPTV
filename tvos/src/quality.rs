@@ -678,11 +678,27 @@ pub struct LiveMargin {
     frames: u64,
     drops: u64,
     margin: u32,
+    baseline_pending: bool,
 }
 
 impl LiveMargin {
+    /// Reserve part of a 50 Hz interval before the first metrics arrive.
+    /// On resume the layer may still count drops from the previous session.
+    pub fn prime(&mut self) -> Option<u32> {
+        if self.margin != 0 {
+            return None;
+        }
+        self.margin = 8;
+        self.baseline_pending = true;
+        Some(self.margin)
+    }
+
     pub fn observe(&mut self, frames: u64, drops: u64) -> Option<u32> {
-        if drops > frames || frames < self.frames || drops < self.drops {
+        if drops > frames {
+            return None;
+        }
+        if std::mem::take(&mut self.baseline_pending) || frames < self.frames || drops < self.drops
+        {
             self.frames = frames;
             self.drops = drops;
             return None;
@@ -698,5 +714,59 @@ impl LiveMargin {
         }
         self.margin += 4;
         Some(self.margin)
+    }
+}
+
+/// A late 50 Hz submit can miss the compositor deadline repeatedly even
+/// when VLC has decoded every picture. Give the audio master one short,
+/// bounded opportunity to reschedule video, then restore its zero trim.
+#[derive(Default)]
+pub struct LivePhase {
+    baseline: Option<(u64, u64)>,
+    restore: Option<u64>,
+    tried: bool,
+}
+
+impl LivePhase {
+    pub const TRIM_US: isize = 8_000;
+
+    pub fn rebase(&mut self) {
+        self.baseline = None;
+    }
+
+    pub fn observe(&mut self, now: u64, frames: u64, drops: u64) -> bool {
+        if self.tried || frames < 75 || drops > frames {
+            return false;
+        }
+        let current = (frames, drops);
+        let (before, skipped) = *self.baseline.get_or_insert(current);
+        if frames < before || drops < skipped {
+            self.baseline = Some(current);
+            return false;
+        }
+        let span = frames - before;
+        if span < 45 {
+            return false;
+        }
+        self.baseline = Some(current);
+        // Ignore isolated drops and stale callbacks after a long interruption.
+        let lost = drops - skipped;
+        if span > 120 || lost < 3 || lost > span || lost * 20 < span {
+            return false;
+        }
+        self.tried = true;
+        self.restore = Some(now.saturating_add(500));
+        true
+    }
+
+    pub fn restore_due(&mut self, now: u64, enabled: bool) -> bool {
+        if !enabled {
+            self.baseline = None;
+        }
+        if self.restore.is_some_and(|end| !enabled || now >= end) {
+            self.restore = None;
+            return true;
+        }
+        false
     }
 }

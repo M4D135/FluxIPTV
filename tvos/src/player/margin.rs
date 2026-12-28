@@ -20,10 +20,18 @@ pub(super) struct Margin {
 }
 
 impl Margin {
-    pub(super) fn observe(&mut self, layer: Obj, frames: u64, drops: u64, enabled: bool) {
+    pub(super) fn active(&self) -> bool {
+        !self.clock.is_null()
+    }
+
+    pub(super) fn update(&mut self, layer: Obj, sample: Option<(u64, u64)>, enabled: bool) {
         let active = o!(layer, "controlTimebase");
         if active != self.clock {
-            return;
+            // VLC may reset the same layer or supply its own timebase.
+            *self = Self::default();
+            if !active.is_null() {
+                return;
+            }
         }
         if !enabled {
             if !self.clock.is_null() {
@@ -32,7 +40,12 @@ impl Margin {
             }
             return;
         }
-        let Some(ms) = self.state.observe(frames, drops) else {
+        let change = if self.clock.is_null() {
+            self.state.prime()
+        } else {
+            sample.and_then(|(frames, drops)| self.state.observe(frames, drops))
+        };
+        let Some(ms) = change else {
             return;
         };
         unsafe {
@@ -40,7 +53,7 @@ impl Margin {
             if self.clock.is_null()
                 && CMTimebaseCreateWithSourceClock(NIL, host, &mut self.clock) != 0
             {
-                self.clock = NIL;
+                *self = Self::default();
                 return;
             }
             let t = CMClockGetTime(host);
@@ -51,6 +64,9 @@ impl Margin {
                 epoch: 0,
             };
             if CMTimebaseSetRateAndAnchorTime(self.clock, 1., CMTimeSubtract(t, delay), t) != 0 {
+                if active.is_null() {
+                    *self = Self::default();
+                }
                 return;
             }
         }

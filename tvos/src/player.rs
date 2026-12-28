@@ -718,17 +718,22 @@ impl Player {
                     },
                 );
             }
-            let render_pressure = self.ready
+            // The first pictures often reach the layer before VLC reports
+            // ready. Only inspect the live layer early, never wait on it.
+            let live_margin = !self.hd
+                && !self.software
+                && self.live
+                && !self.paused
+                && self.delay_us == 0
+                && self.filter_guard.is_none()
+                && (playing || !self.ready);
+            let render_pressure = (self.ready || live_margin)
                 && self.rendering.poll(
                     self.decoder,
                     now,
                     ms,
                     playing && self.filter_guard.is_some(),
-                    !self.hd
-                        && self.live
-                        && playing
-                        && self.delay_us == 0
-                        && self.filter_guard.is_none(),
+                    live_margin,
                 );
             if render_pressure
                 || self.filter_guard.as_mut().is_some_and(|g| {
@@ -1871,6 +1876,7 @@ impl Player {
         self.interrupted(self.elapsed());
     }
     pub fn delay(&mut self, value: i32) {
+        self.rendering.manual_delay();
         self.delay_us = value.clamp(-3000, 3000) as isize * 1000;
         if self.vlc {
             v!(self.decoder,"setCurrentAudioPlaybackDelay:",isize=>self.delay_us);

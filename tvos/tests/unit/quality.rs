@@ -605,3 +605,74 @@ fn live_margin_ignores_noise_resets_and_counter_replays() {
     assert_eq!(m.observe(80, 4), Some(12));
     assert_eq!(m.observe(110, 18), None);
 }
+
+#[test]
+fn live_margin_primes_once_and_stays_below_a_frame() {
+    let mut m = LiveMargin::default();
+    assert_eq!(m.prime(), Some(8));
+    assert_eq!(m.prime(), None);
+    assert_eq!(m.observe(20, 1), None);
+    assert_eq!(m.observe(39, 3), None);
+    assert_eq!(m.observe(40, 3), Some(12));
+    assert_eq!(m.observe(60, 12), None);
+    assert_eq!(m.observe(1, 0), None);
+    assert_eq!(m.prime(), None);
+    assert_eq!(m.observe(30, 8), None);
+}
+
+#[test]
+fn live_margin_rearmed_on_existing_layer_counts_only_new_skips() {
+    let mut m = LiveMargin::default();
+    assert_eq!(m.prime(), Some(8));
+    assert_eq!(m.observe(1500, 40), None);
+    assert_eq!(m.observe(1530, 41), None);
+    assert_eq!(m.observe(1550, 43), Some(12));
+}
+
+#[test]
+fn live_margin_rejects_bad_samples_before_and_after_first_valid_total() {
+    let mut m = LiveMargin::default();
+    assert_eq!(m.prime(), Some(8));
+    assert_eq!(m.observe(50, 52), None);
+    assert_eq!(m.observe(100, 8), None);
+    assert_eq!(m.observe(115, 116), None);
+    assert_eq!(m.observe(120, 10), Some(12));
+}
+
+#[test]
+fn phase_correction_ignores_startup_and_isolated_misses() {
+    let mut p = LivePhase::default();
+    assert!(!p.observe(0, 40, 4));
+    assert!(!p.observe(500, 90, 12));
+    assert!(!p.observe(1000, 115, 13));
+    assert!(!p.observe(1500, 140, 14));
+    assert!(!p.observe(2500, 210, 17));
+    assert!(!p.restore_due(3000, true));
+    assert!(p.observe(3500, 260, 20));
+    assert!(!p.restore_due(3999, true));
+    assert!(p.restore_due(4000, true));
+    assert!(!p.restore_due(4100, true));
+    assert!(!p.observe(4500, 310, 32));
+}
+
+#[test]
+fn phase_correction_restores_on_pause_even_without_another_sample() {
+    let mut p = LivePhase::default();
+    assert!(!p.observe(0, 100, 5));
+    assert!(p.observe(1000, 150, 12));
+    assert!(p.restore_due(1001, false));
+    assert!(!p.restore_due(2000, true));
+    assert!(!p.observe(2500, 220, 22));
+}
+
+#[test]
+fn phase_correction_rebases_after_interrupt_invalid_totals_or_reset() {
+    let mut p = LivePhase::default();
+    assert!(!p.observe(0, 100, 5));
+    assert!(!p.observe(100, 150, 151));
+    assert!(!p.restore_due(150, false));
+    assert!(!p.observe(1000, 150, 15));
+    assert!(!p.observe(1100, 80, 2));
+    assert!(!p.observe(5000, 300, 30));
+    assert!(p.observe(6000, 350, 34));
+}

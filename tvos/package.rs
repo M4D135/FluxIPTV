@@ -43,7 +43,7 @@ fn main() -> io::Result<()> {
         .canonicalize()?;
     let out = PathBuf::from("../build/tvos").join(sdk);
     let bundle = out.join("Payload/DockTV.app");
-    fs::create_dir_all(&bundle)?;
+    fs::create_dir_all(&out)?;
     fs::create_dir_all("../build/cargo")?;
     let target = PathBuf::from("../build/cargo").canonicalize()?;
     let mut cargo = Command::new("cargo");
@@ -100,6 +100,18 @@ fn main() -> io::Result<()> {
         ));
     }
     run(&mut cargo)?;
+    // Reusing a signed bundle would ship its previous provisioning profile,
+    // signatures and any obsolete resources in the next unsigned archive.
+    if bundle.try_exists()? {
+        if bundle.is_symlink()
+            || out.join("Payload").is_symlink()
+            || bundle.join(".garder").exists()
+        {
+            return Err(io::Error::other("Paquet tvOS protégé ou lié"));
+        }
+        fs::remove_dir_all(&bundle)?;
+    }
+    fs::create_dir_all(&bundle)?;
     fs::copy(
         target.join(arch).join(profile).join("dock-tv"),
         bundle.join("dock-tv"),

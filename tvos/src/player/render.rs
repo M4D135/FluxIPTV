@@ -2,7 +2,7 @@
 //! The asynchronous callback owns no player, layer, or UIKit state.
 use crate::apple::*;
 use block2::RcBlock;
-use dock_tv::quality::{DecodePressure, DecodeSample, RenderWatch};
+use dock_tv::quality::{DecodePressure, DecodeSample, LivePhase, RenderWatch};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 
 #[link(name = "VideoToolbox", kind = "framework")]
@@ -10,16 +10,25 @@ extern "C" {
     fn VTIsHardwareDecodeSupported(codec: u32) -> u8;
 }
 
-fn hevc_50(decoder: Obj) -> bool {
+// A track can exist before VLC knows its size or cadence.
+fn hevc_50(decoder: Obj) -> Option<bool> {
     let track = o!(o!(decoder, "videoTracks"), "firstObject");
-    if send!(track,"codec";u32).to_le_bytes() != *b"hevc" {
-        return false;
+    if track.is_null() {
+        return None;
     }
     let video = o!(track, "video");
     let num = send!(video,"frameRate";u32);
     let den = send!(video,"frameRateDenominator";u32);
     let size = send!(decoder,"videoSize";Point);
-    den > 0 && den.checked_mul(50) == Some(num) && size.x == 1920. && size.y == 1080.
+    if den == 0 || num == 0 || size.x <= 0. || size.y <= 0. {
+        return None;
+    }
+    Some(
+        send!(track,"codec";u32).to_le_bytes() == *b"hevc"
+            && den.checked_mul(50) == Some(num)
+            && size.x == 1920.
+            && size.y == 1080.,
+    )
 }
 
 fn display_layer(layer: Obj, kind: Obj) -> Option<Obj> {
@@ -37,6 +46,7 @@ pub(super) struct Output {
     layer_id: usize,
     margin: super::margin::Margin,
     matched: Option<bool>,
+    phase: LivePhase,
     pending: Option<Receiver<(u64, u64)>>,
     next: u64,
     pressure: DecodePressure,
@@ -50,9 +60,15 @@ impl Output {
         self.pending = None;
         self.next = 0;
         self.layer_id = 0;
+        self.phase = LivePhase::default();
         self.matched = None;
         self.margin = Default::default();
         self.pressure = DecodePressure::default();
+    }
+
+    pub(super) fn manual_delay(&mut self) {
+        // The user now owns the trim, even if it matches our previous value.
+        self.phase.restore_due(0, false);
     }
 
     pub(super) fn interrupt(&mut self) {
@@ -63,7 +79,7 @@ impl Output {
 
     pub(super) fn decode(&mut self, decoder: Obj, playing: bool, sample: DecodeSample) {
         if !self.overloaded && self.pressure.overloaded(playing, sample) {
-            self.overloaded = hevc_50(decoder)
+            self.overloaded = hevc_50(decoder) == Some(true)
                 && unsafe { VTIsHardwareDecodeSupported(u32::from_be_bytes(*b"hvc1")) == 0 };
         }
     }
@@ -84,7 +100,8 @@ impl Output {
         text
     }
 
-    // Poll every second, or twice per second for matched live video. Never wait for the renderer on the UI thread.
+    // Inspect a starting live layer on the existing UI tick. Poll metrics
+    // asynchronously at most twice a second once the format is known.
     pub(super) fn poll(
         &mut self,
         decoder: Obj,
@@ -93,8 +110,20 @@ impl Output {
         filtering: bool,
         live: bool,
     ) -> bool {
+        // Restoration cannot depend on a metrics callback or a live layer.
+        if self.phase.restore_due(now, live)
+            && send!(decoder,"currentAudioPlaybackDelay";isize) == LivePhase::TRIM_US
+        {
+            v!(decoder,"setCurrentAudioPlaybackDelay:",isize=>0);
+        }
         if !filtering {
             self.watch.interrupt();
+        }
+        // A pause or a manual audio adjustment takes precedence over
+        // the next metrics callback, which can arrive several ticks later.
+        if !live && self.margin.active() {
+            self.pending = None;
+            self.next = 0;
         }
         let mut disable = false;
         let mut sample = None;
@@ -115,7 +144,8 @@ impl Output {
 
         let due = now >= self.next;
         if due {
-            self.next = now.saturating_add(1000);
+            let starting = live && self.matched.is_none() && now < 2000;
+            self.next = now.saturating_add(if starting { 80 } else { 1000 });
         }
         let view = o!(decoder, "drawable");
         if !send!(view,"isKindOfClass:",Obj=>class("UIView");bool) {
@@ -132,6 +162,7 @@ impl Output {
             return disable;
         }
         if self.layer_id != layer as usize {
+            self.phase.rebase();
             self.watch.replace_layer();
             self.layer_id = layer as usize;
             self.margin = Default::default();
@@ -139,26 +170,27 @@ impl Output {
             sample = None;
             disable = false;
         }
-        if live
-            && self.matched.is_none()
-            && !o!(o!(decoder, "videoTracks"), "firstObject").is_null()
-        {
+        // The same layer can survive a track or display mode change.
+        if live && (due || self.matched.is_none()) {
             let screen = o!(o!(view, "window"), "screen");
             let hz = send!(screen,"maximumFramesPerSecond";isize);
-            if hz > 0 && send!(decoder,"videoSize";Point).x > 0. {
-                self.matched = Some(hz == 50 && hevc_50(decoder));
-            }
+            self.matched = hevc_50(decoder)
+                .filter(|_| hz > 0)
+                .map(|hevc| hz == 50 && hevc);
         }
         let adjust = live && self.matched == Some(true);
-        if let Some((frames, drops)) = sample {
-            self.margin.observe(layer, frames, drops, adjust);
+        self.margin.update(layer, sample, adjust);
+        if !adjust || !self.margin.active() {
+            self.phase.rebase();
+        } else if send!(decoder,"currentAudioPlaybackDelay";isize) == 0
+            && sample.is_some_and(|(frames, drops)| self.phase.observe(now, frames, drops))
+        {
+            v!(decoder,"setCurrentAudioPlaybackDelay:",isize=>LivePhase::TRIM_US);
         }
-        if !due {
+        if !due || (live && self.matched.is_none() && now < 2000) {
             return disable;
         }
-        if adjust {
-            self.next = now.saturating_add(500);
-        }
+        self.next = now.saturating_add(if adjust { 500 } else { 1000 });
         let (tx, rx) = channel();
         let reply = RcBlock::new(move |metrics: Obj| {
             let frames = send!(metrics,"totalNumberOfFrames";isize);

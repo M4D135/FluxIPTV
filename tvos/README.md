@@ -1,8 +1,16 @@
 # Dock Player pour tvOS
 
-Version de travail 0.2.20, build 23, pour tvOS 17 ou supérieur.
+Version de travail 0.2.21, build 24, pour tvOS 17 ou supérieur.
 
 Le code applicatif et l’outil d’assemblage sont en Rust. UIKit, SceneKit, AVKit, AVFoundation, Security et le décodeur tiers VLCKit sont appelés avec leur ABI native arm64. La version d’essai utilise son propre identifiant `com.m4d135.FluxIPTV.RustTV`. Elle ne lit pas le trousseau de la version historique.
+
+## Changements de la 0.2.21
+
+Sur Apple TV 4K avec le décodage matériel activé, le lecteur recherche la couche de rendu dès le démarrage du direct. Quand VLC identifie un flux HEVC 1920 × 1080 à 50 images/s et que l’écran annonce 50 Hz, le lecteur réserve 8 ms pour la présentation vidéo. Cette marge peut passer à 12 ms après au moins deux nouveaux sauts sur une période d’au moins vingt images. La vitesse de lecture et les horodatages du flux restent inchangés.
+
+Si les sauts persistent après les 75 premières images, le lecteur peut recaler une fois la présentation par rapport à l’horloge audio de VLC. Il faut au moins trois sauts représentant au moins 5 % des images sur une période de 45 à 120 images. Le lecteur applique alors un décalage audio de +8 ms et revient à zéro au premier contrôle après 500 ms, ou plus tôt en cas de pause. Un réglage audio manuel reste prioritaire et ce recalage ne modifie aucune préférence enregistrée.
+
+Le lecteur vérifie à nouveau le format et la fréquence pendant la lecture. Il libère son horloge en pause ou si un décalage audio est demandé. À la reprise, le premier relevé valide sert de référence pour le réglage de la marge. Le bilan conserve les compteurs cumulés. La marge ne peut pas récupérer une image déjà écartée par VLC, ni compenser une coupure du direct.
 
 ## Changements de la 0.2.20
 
