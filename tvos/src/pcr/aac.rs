@@ -1,0 +1,105 @@
+//! Narrow hint for the 50p transport. ADTS alone cannot distinguish
+//! AAC-LC at 24 kHz from a 24 kHz core with implicit SBR.
+use super::*;
+
+impl PcrBias {
+    /// Only the initial, already validated transport snapshot may prime
+    /// libavcodec. Never infer an output rate from ADTS alone.
+    pub fn he_aac_48k(&self, prefix: &[u8]) -> bool {
+        probe(self, prefix).is_some()
+    }
+}
+
+fn probe(profile: &PcrBias, bytes: &[u8]) -> Option<()> {
+    let mut pts = None;
+    let mut expected = None;
+    let mut payload = Vec::new();
+    let mut length = 0;
+    let mut extensions = 0;
+    let mut channels = None;
+    for ts in bytes.chunks_exact(188) {
+        let p = parse(ts, profile.epochs.is_some())?;
+        if p.id == 0 {
+            valid(table(&p, 0)? == profile.pat)?;
+        } else if p.id == pid(&profile.pat[10..]) {
+            valid(table(&p, 2)? == profile.pmt)?;
+        } else if p.id == profile.audio && extensions < 6 {
+            let cc = ts[3] & 15;
+            valid(expected.is_none_or(|next| cc == next) && !p.body.is_empty())?;
+            expected = Some((cc + 1) & 15);
+            let audio = if p.start {
+                let (time, data) = pes(p.body, true)?;
+                valid(p.body[7] == 128 && p.body[8] == 5)?;
+                if let Some(start) = pts {
+                    valid(length == payload.len())?;
+                    let (frames, found) = adts(&payload, &mut channels)?;
+                    let ticks = time.wrapping_sub(start) & MASK;
+                    valid(ticks.abs_diff(frames * 3840) <= 90)?;
+                    extensions += found;
+                    if extensions >= 6 {
+                        continue;
+                    }
+                    payload.clear();
+                }
+                pts = Some(time);
+                length = usize::from(word(&p.body[4..])).checked_sub(8)?;
+                valid((1..=4096).contains(&length))?;
+                data
+            } else {
+                p.body
+            };
+            valid(payload.len() + audio.len() <= length)?;
+            payload.extend_from_slice(audio);
+        }
+    }
+    valid(extensions >= 6)
+}
+
+fn adts(mut bytes: &[u8], channels: &mut Option<u8>) -> Option<(u64, usize)> {
+    let mut count = 0;
+    let mut extensions = 0;
+    while !bytes.is_empty() {
+        let h = bytes.get(..7)?;
+        // MPEG-4, layer 0, no CRC, LC core, 24 kHz, one raw_data_block.
+        valid(h[..2] == [0xff, 0xf1] && h[2] & 0xfd == 0x58 && h[6] & 3 == 0)?;
+        let ch = h[3] >> 6;
+        valid((1..=2).contains(&ch) && *channels.get_or_insert(ch) == ch)?;
+        let len = (usize::from(h[3] & 3) << 11) | usize::from(word(&h[4..]) >> 5);
+        let raw = bytes.get(7..len)?;
+        valid(!raw.is_empty())?;
+        extensions += usize::from(sbr_tail(raw));
+        bytes = &bytes[len..];
+        count += 1;
+    }
+    // Padding or another extension can hide the final SBR marker on
+    // individual frames. Combine only complete PES with matching timing.
+    (4..=12).contains(&count).then_some((count, extensions))
+}
+
+// Recognize only a final FIL carrying EXT_SBR_DATA or EXT_SBR_DATA_CRC,
+// immediately followed by ID_END and zero padding. Validate the FIL length
+// against the frame boundary on every frame, including escaped counts.
+// A structural hint, not a replacement for the AAC syntax decoder.
+fn sbr_tail(raw: &[u8]) -> bool {
+    if raw.len() < 5 || raw[raw.len() - 1] == 0 {
+        return false;
+    }
+    let bits = |at: usize, n: usize| {
+        (at..at + n).fold(0usize, |v, i| {
+            (v << 1) | usize::from(raw[i / 8] >> (7 - i % 8) & 1)
+        })
+    };
+    let end = raw.len() * 8 - raw[raw.len() - 1].trailing_zeros() as usize - 3;
+    if bits(end, 3) != 7 {
+        return false;
+    }
+    (1..=269.min((end - 15) / 8)).any(|len| {
+        let pos = end - len * 8;
+        matches!(bits(pos, 4), 13 | 14)
+            && if len < 15 {
+                bits(pos - 7, 7) == 0x60 + len
+            } else {
+                bits(pos - 15, 15) == 0x6f00 + len - 14
+            }
+    })
+}

@@ -746,7 +746,7 @@ impl Tv {
         for dy in [352., 522.] {
             panel(c, rect(left + 31., top + dy, 265., 1.), INK, 0.16, 0.);
         }
-        let info = format!("Dock Player {} · build 28", env!("CARGO_PKG_VERSION"));
+        let info = format!("Dock Player {} · build 29", env!("CARGO_PKG_VERSION"));
         label(
             c,
             rect(left + 26., top + height - 44., 282., 32.),

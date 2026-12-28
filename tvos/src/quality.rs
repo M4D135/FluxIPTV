@@ -849,8 +849,16 @@ pub fn avc_redraw(same: bool, age: f64, elapsed: f64, delta: f64, lead: f64) -> 
     // VLC also refreshes the same still every ~80 ms with the host's
     // current date. Both submissions must be immediate at their own
     // enqueue times. A newly scheduled presentation always passes.
+    // The very first enqueue can take most of a refresh on the HD.
+    // Accept a stale initial date only when the replacement still tracks
+    // the host clock and arrives inside the initial hold.
+    let first_hold = age < 0.06
+        && elapsed > 0.020
+        && (-0.016..-0.010).contains(&(lead + elapsed))
+        && (-0.002..=0.).contains(&(lead + delta));
     let immediate = |relative: f64| (-0.010..=0.).contains(&relative);
-    (lead.abs() < 0.05 && opening_redraw(same, elapsed, delta))
+    first_hold
+        || (lead.abs() < 0.05 && opening_redraw(same, elapsed, delta))
         || (elapsed > 0.020 && immediate(lead + elapsed) && immediate(lead + delta))
 }
 
@@ -882,6 +890,15 @@ pub fn refresh_margin_us(pts: f64, now: f64, refresh: f64) -> Option<i64> {
     Some(minimum + (10_000 - phase - minimum).rem_euclid(20_000))
 }
 
+/// At audio takeover VLC can resubmit the same still more than 100 ms
+/// after its earlier date. Re-lock in that gap, before the next distinct
+/// picture. This never suppresses a submission or changes an audio date.
+pub fn hevc_clock_handoff(same: bool, age: f64, delta: f64, lead: f64) -> bool {
+    same && (1.2..3.0).contains(&age)
+        && (0.100..0.220).contains(&delta)
+        && (0.060..0.150).contains(&lead)
+}
+
 /// VLC can rebase its deadlines when audio takes over. Follow the
 /// closest refresh without stepping backwards by an entire frame.
 /// Ignore sub-0.1 ms jitter and slew by at most 1 ms per new picture.
@@ -901,8 +918,24 @@ pub fn follow_refresh_us(previous: i64, target: i64) -> i64 {
 
 /// On Apple TV HD the first scheduled AVC picture may already be late
 /// at the audio handoff. Keep the extra headroom through that burst,
-/// then give back 1 ms per 40 ms of presentation time, not per callback.
+/// then give back 1 ms per 40 ms of presentation time. Retain one
+/// 50 Hz interval for long display submissions on the HD.
 pub fn avc_margin_us(age: f64) -> i64 {
-    let returning = (age - 1.2).clamp(0., 2.24);
-    56_000 - (returning * 25_000.).round() as i64
+    let returning = (age - 1.2).clamp(0., 1.44);
+    // The very first enqueue alone took up to 53 ms on a cold A8.
+    // Return the extra refresh before handoff, at 1 ms per 25p picture.
+    let startup = (0.8 - age).clamp(0., 0.8);
+    56_000 + ((startup - returning) * 25_000.).round() as i64
+}
+
+/// With 50 Hz presentation timed 10 ms after a refresh, hand over the
+/// sample 29 ms early, about 1 ms after the preceding refresh. Never
+/// wait on a late picture, or on VLC's long handoff/rebuffer dates.
+pub fn hevc_submit_wait_us(pts: f64, now: f64) -> u64 {
+    let lead = ((pts - now) * 1_000_000.).round() as i64;
+    if (29_000..=65_000).contains(&lead) {
+        (lead - 29_000) as u64
+    } else {
+        0
+    }
 }

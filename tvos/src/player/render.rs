@@ -195,12 +195,12 @@ impl Output {
                 .map(|hevc| hz == 50 && hevc);
         }
         // The producer and timebase margins are mutually exclusive.
-        // Keep the existing one-shot VLC feedback for measured drops:
-        // it shifts the wake-up phase of the producer itself.
+        // For paced pictures the feeder already controls submission.
+        // A second correction would also move the audio master.
         let adjust = live && self.matched == Some(true);
         let paced = adjust && super::opening::paced(layer);
         self.margin.update(layer, sample, adjust && !paced);
-        if !adjust || (!paced && !self.margin.active()) {
+        if !adjust || paced || !self.margin.active() {
             self.phase.rebase();
         } else if send!(decoder,"currentAudioPlaybackDelay";isize) == 0
             && sample.is_some_and(|(frames, drops)| {

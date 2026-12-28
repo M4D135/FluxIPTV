@@ -34,8 +34,11 @@ impl Shared {
     // display is ready, wait for the same first bytes the pump would need.
     // Once data arrives, allow only a short bounded lookahead, and only
     // while no packet has ruled out this transport. Never consume the DVR.
-    fn opening_clock(&self, abort: &AtomicBool) -> Option<PcrBias> {
-        let mut prefix = vec![0; 188 * 8192];
+    fn opening_clock(&self, abort: &AtomicBool, sbr: &mut bool) -> Option<PcrBias> {
+        // The second AAC PES may start after the first 8192 packets.
+        // Look only at bytes already in the DVR. The video probe retains
+        // its own 8192-packet cutoff and its original deadline.
+        let mut prefix = vec![0; 188 * 16_384];
         let mut cursor = Cursor::first();
         let mut size = 0;
         let mut started = None;
@@ -60,6 +63,7 @@ impl Shared {
             size += count;
             match PcrBias::probe(&prefix[..size]) {
                 Opening::Ready(clock) => {
+                    *sbr = clock.he_aac_48k(&prefix[..size]);
                     *self.continuation.lock().unwrap() =
                         Continuation::from_opening(&clock, &prefix[..size]);
                     return Some(clock);
@@ -187,6 +191,9 @@ fn spool() -> (Option<std::fs::File>, u64) {
 struct Input {
     aligned: Arc<AtomicBool>,
     start: Option<std::sync::mpsc::Sender<()>>,
+    audio: Option<std::sync::mpsc::Receiver<bool>>,
+    deadline: Option<std::time::Instant>,
+    pending_media: Obj,
     reader: Obj,
     stopped: Arc<AtomicBool>,
 }
@@ -206,15 +213,20 @@ impl Input {
         let abort = stopped.clone();
         let writer = writer as usize;
         let (start, ready) = std::sync::mpsc::channel();
+        let (hint, audio) = std::sync::mpsc::channel();
         std::thread::spawn(move || unsafe {
             let pool = objc_autoreleasePoolPush();
             let stream = writer as Obj;
+            let mut sbr = false;
             let mut bias = if cold && ready.recv().is_ok() {
-                owner.opening_clock(&abort)
+                owner.opening_clock(&abort, &mut sbr)
             } else {
                 None
             };
             active.store(bias.is_some(), Ordering::Release);
+            if cold {
+                let _ = hint.send(sbr);
+            }
             let mut chunk = vec![0; 188 * 348];
             let mut held = 0;
             let mut scratch = Vec::new();
@@ -274,12 +286,16 @@ impl Input {
             aligned,
             stopped,
             start: cold.then_some(start),
+            audio: cold.then_some(audio),
+            deadline: None,
+            pending_media: NIL,
         })
     }
 }
 impl Drop for Input {
     fn drop(&mut self) {
         self.stopped.store(true, Ordering::Release);
+        v!(self.pending_media, "release");
         // The VLC input may still be inside a blocking read. Never wait
         // for its callback on the UIKit thread while retiring the decoder.
         let reader = self.reader as usize;
@@ -375,7 +391,7 @@ impl Transport {
                 class("NSURLSessionConfiguration"),
                 "ephemeralSessionConfiguration"
             );
-            v!(config,"setTimeoutIntervalForRequest:",f64=>s.stall.clamp(5,90) as f64);
+            v!(config,"setTimeoutIntervalForRequest:",f64=>f64::from(dock_tv::transport::network_idle_secs(s.stall)));
             v!(config,"setURLCache:",Obj=>NIL);
             v!(config,"setHTTPShouldSetCookies:",bool=>false);
             network = o!(
@@ -412,13 +428,44 @@ impl Transport {
         }
     }
 
+    // Reuse the PCR worker's prefix, without taking the store lock on
+    // UIKit. A missing probe, slow network or unrecognised format leaves
+    // the decoder defaults intact. Only cold live inputs have a receiver.
+    pub fn prepare_reader(&mut self, decoder: Obj) -> bool {
+        let Some(input) = self.input.as_mut() else {
+            return true;
+        };
+        let Some(audio) = &input.audio else {
+            return true;
+        };
+        let until = input
+            .deadline
+            .get_or_insert_with(|| std::time::Instant::now() + PcrBias::probe_budget(188 * 8192));
+        match audio.try_recv() {
+            Err(std::sync::mpsc::TryRecvError::Empty) if std::time::Instant::now() < *until => {
+                return false;
+            }
+            Ok(true) => {
+                // Implicit SBR doubles the 24 kHz core rate. Initialising
+                // avcodec at 48 kHz preserves the first decoded PCM date.
+                v!(input.pending_media,"addOption:",Obj=>string(":avcodec-options={ar=48000}"));
+            }
+            _ => {}
+        }
+        input.audio = None;
+        let media = std::mem::replace(&mut input.pending_media, NIL);
+        crate::player::configure(decoder, None, media, &self.options, false, true, 0.);
+        v!(media, "release");
+        true
+    }
+
     pub fn media(&mut self, decoder: Obj, target: Option<f64>, cold: bool) -> Option<Obj> {
         let cursor = match target {
             Some(time) => self.shared.store.lock().unwrap().cursor(time)?,
             None => Cursor::first(),
         };
         let start = cursor.time;
-        let input = Input::open(self.shared.clone(), cursor, cold && target.is_none())?;
+        let mut input = Input::open(self.shared.clone(), cursor, cold && target.is_none())?;
         let media = o!(
             o!(o!(class("VLCMedia"),"alloc"),"initWithStream:",Obj=>input.reader),
             "autorelease"
@@ -434,6 +481,9 @@ impl Transport {
         v!(media,"addOption:",Obj=>string(":no-sub-autodetect-file"));
         self.start = start;
         self.epoch = None;
+        if input.audio.is_some() {
+            input.pending_media = o!(media, "retain");
+        }
         self.input = Some(input);
 
         Some(media)

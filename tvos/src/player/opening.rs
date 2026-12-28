@@ -1,6 +1,8 @@
 //! Schedule decoded live pictures and coalesce redundant refreshes.
 //! VLCKit owns the video view. It adds it to our drawable on the main
 //! thread before publishing its layer to the serialized video output.
+mod feed;
+
 use super::Transport;
 use crate::apple::*;
 use std::sync::OnceLock;
@@ -17,6 +19,7 @@ extern "C" {
     fn object_getClass(object: Obj) -> Obj;
     fn object_setClass(object: Obj, kind: Obj) -> Obj;
     fn class_getInstanceMethod(kind: Obj, cmd: Obj) -> Obj;
+    fn class_getMethodImplementation(kind: Obj, cmd: Obj) -> Obj;
     fn class_getInstanceSize(kind: Obj) -> usize;
     fn objc_setAssociatedObject(object: Obj, key: *const u8, value: Obj, policy: usize);
     fn objc_getAssociatedObject(object: Obj, key: *const u8) -> Obj;
@@ -108,11 +111,9 @@ extern "C" fn enqueue(layer: Obj, cmd: Obj, sample: Obj) {
         let start = objc_getAssociatedObject(layer, &WHEN);
         let first = objc_getAssociatedObject(layer, &FIRST);
         let paced = !objc_getAssociatedObject(layer, &MARGIN).is_null();
+        let queued_hevc = paced && objc_getAssociatedObject(layer, &AVC).is_null();
         let mut copy = NIL;
-        if (paced && objc_getAssociatedObject(layer, &AVC).is_null())
-            || start.is_null()
-            || !first.is_null()
-        {
+        if paced || start.is_null() || !first.is_null() {
             let time = CACurrentMediaTime();
             let image = CMSampleBufferGetImageBuffer(sample);
             let plain = CMSampleBufferGetSampleAttachmentsArray(sample, 0).is_null();
@@ -132,6 +133,7 @@ extern "C" fn enqueue(layer: Obj, cmd: Obj, sample: Obj) {
                 && pts.epoch == 0
                 && (0.001..0.600).contains(&(pts.seconds() - time))
                 && o!(layer, "controlTimebase").is_null();
+            let mut handoff = false;
             if start.is_null() {
                 let timestamp = o!(class("NSNumber"),"numberWithDouble:",f64=>time);
                 objc_setAssociatedObject(layer, &WHEN, timestamp, 1);
@@ -175,6 +177,9 @@ extern "C" fn enqueue(layer: Obj, cmd: Obj, sample: Obj) {
                 if duplicate {
                     return;
                 }
+                handoff = hevc
+                    && paced
+                    && dock_tv::quality::hevc_clock_handoff(same, age, delta, pts.seconds() - time);
                 // Keep one sample through the audio handoff. Its replacement
                 // is always forwarded. Only a repeated buffer can be merged.
                 let next = if avc && valid && (0.0..dock_tv::quality::AVC_HANDOFF).contains(&age) {
@@ -209,7 +214,7 @@ extern "C" fn enqueue(layer: Obj, cmd: Obj, sample: Obj) {
                     );
                     match target {
                         Some(us) => {
-                            let us = if locked.is_null() {
+                            let us = if locked.is_null() || handoff {
                                 us
                             } else {
                                 dock_tv::quality::follow_refresh_us(previous, us)
@@ -229,6 +234,13 @@ extern "C" fn enqueue(layer: Obj, cmd: Obj, sample: Obj) {
                 }
             }
         }
+        if queued_hevc {
+            if !copy.is_null() && feed::submit(layer, cmd, copy) {
+                return;
+            }
+            // Preserve ordering on invalid timing, attachments and fallback.
+            feed::drain();
+        }
         let mut info = Super {
             object: layer,
             parent: base_layer(),
@@ -239,6 +251,17 @@ extern "C" fn enqueue(layer: Obj, cmd: Obj, sample: Obj) {
             objc_msgSendSuper(&mut info, cmd, copy);
             super::CFRelease(copy);
         }
+    }
+}
+
+extern "C" fn flush(layer: Obj, cmd: Obj) {
+    unsafe {
+        if paced(layer) && objc_getAssociatedObject(layer, &AVC).is_null() {
+            feed::drain();
+        }
+        let clear: unsafe extern "C" fn(Obj, Obj) =
+            std::mem::transmute(class_getMethodImplementation(base_layer(), cmd));
+        clear(layer, cmd);
     }
 }
 
@@ -323,7 +346,11 @@ pub(super) fn surface(host: Obj, frame: Rect) -> Obj {
             "AVSampleBufferDisplayLayer",
             "DockOpeningLayer",
             "",
-            &[("enqueueSampleBuffer:", enqueue as *const (), "v@:@")],
+            &[
+                ("enqueueSampleBuffer:", enqueue as *const (), "v@:@"),
+                ("flush", flush as *const (), "v@:"),
+                ("flushAndRemoveImage", flush as *const (), "v@:"),
+            ],
         ) && try_register(
             "UIView",
             "DockOpeningView",

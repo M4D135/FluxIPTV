@@ -576,3 +576,97 @@ fn bursty_probe_gets_a_bounded_extension_without_resetting_the_deadline() {
         );
     }
 }
+
+// Synthetic ADTS structure for the detector only. The payload is not decoded.
+fn sbr_pes(t: u64, cc: u8) -> [Ts; 2] {
+    let mut pes = vec![0, 0, 1, 0xc0, 0, 194, 128, 128, 5];
+    pes.extend_from_slice(&date(32, t));
+    for n in 0..6 {
+        let mut frame = [0; 31];
+        frame[..7].copy_from_slice(&[0xff, 0xf1, 0x58, 0x80, 3, 0xff, 0xfc]);
+        frame[8] = n;
+        frame[13..16].copy_from_slice(&[0xde, 0x03, 0xa0]);
+        frame[29..].copy_from_slice(&[1, 0xc0]);
+        pes.extend_from_slice(&frame);
+    }
+    let mut a = packet(0x4ab, cc);
+    let mut b = packet(0x4ab, (cc + 1) & 15);
+    a[4..].copy_from_slice(&pes[..184]);
+    b[1] &= !64;
+    b[3] |= 32;
+    b[4] = 167;
+    b[5] = 0;
+    b[172..].copy_from_slice(&pes[184..]);
+    [a, b]
+}
+
+fn sbr_program() -> Vec<Ts> {
+    let mut v = sample(10_000);
+    let start = MASK - 2222;
+    v.extend(sbr_pes(start, 15));
+    let mut pmt = v[1];
+    pmt[3] += 1;
+    v.push(pmt);
+    v.extend(sbr_pes((start + 6 * 3840 + 60) & MASK, 1));
+    v
+}
+
+#[test]
+fn aac_needs_both_sbr_and_matching_adts_timing() {
+    let source = sbr_program();
+    let detected = |packets: &[Ts]| {
+        let bytes = packets.as_flattened();
+        matches!(PcrBias::probe(bytes), Opening::Ready(profile) if profile.he_aac_48k(bytes))
+    };
+    assert!(detected(&source));
+    for n in 0..=21 {
+        assert!(!detected(&source[..n]));
+    }
+    for (packet, byte, mask) in [
+        (1, 17, 0x3f),  // Not the HEVC programme
+        (18, 3, 0x80),  // Scrambled
+        (18, 11, 0x80), // Invalid PES PTS
+        (18, 18, 0x01), // Sync
+        (18, 19, 0x01), // ADTS CRC not supported
+        (18, 20, 0x14), // 48 kHz core
+        (18, 24, 0x01), // Multiple raw data blocks
+        (18, 31, 0x20), // Bad FIL id
+        (18, 32, 0x04), // Incorrect escaped size
+        (18, 63, 0x01), // Second frame has no SBR
+        (19, 3, 0x01),  // CC gap in fragmented frame
+        (19, 187, 1),   // Missing ID_END
+        (20, 5, 1),     // Corrupt repeated PMT
+        (21, 16, 0x02), // Wrong PES spacing
+    ] {
+        let mut bad = source.clone();
+        bad[packet][byte] ^= mask;
+        assert!(!detected(&bad), "{packet} {byte}");
+    }
+    let mut later = source.clone();
+    later.push(source[1]);
+    later.last_mut().unwrap()[17] = 0x1b;
+    assert!(!detected(&later));
+    let mut lc = source;
+    for frame in 0..5 {
+        lc[18][31 + frame * 31] = 0;
+    }
+    assert!(!detected(&lc));
+}
+
+#[test]
+fn sbr_evidence_can_cross_timed_pes_but_never_a_gap() {
+    let mut v = sbr_program();
+    for frame in 0..3 {
+        v[18][31 + frame * 31] = 0;
+        v[21][31 + frame * 31] = 0;
+    }
+    let bytes = v.as_flattened();
+    let Opening::Ready(profile) = PcrBias::probe(bytes) else {
+        panic!()
+    };
+    assert!(!profile.he_aac_48k(bytes));
+    v.extend(sbr_pes((MASK - 2222 + 12 * 3840 + 60) & MASK, 3));
+    assert!(profile.he_aac_48k(v.as_flattened()));
+    v[22][3] ^= 1;
+    assert!(!profile.he_aac_48k(v.as_flattened()));
+}

@@ -879,9 +879,24 @@ fn avc_handoff_preserves_order_through_the_first_burst() {
         let spacing = 40_000 + avc_margin_us(age + 0.04) - avc_margin_us(age);
         assert!((39_000..=40_000).contains(&spacing));
     }
-    assert_eq!(avc_margin_us(3.), 11_000);
-    assert_eq!(avc_margin_us(3.44), 0);
-    assert_eq!(avc_margin_us(300.), 0);
+    assert_eq!(avc_margin_us(2.), 36_000);
+    assert_eq!(avc_margin_us(2.64), 20_000);
+    assert_eq!(avc_margin_us(300.), 20_000);
+}
+
+#[test]
+fn hevc_clock_relocks_only_across_a_pending_retimed_still() {
+    assert!(hevc_clock_handoff(true, 2.0, 0.170, 0.102));
+    assert!(!hevc_clock_handoff(false, 2.0, 0.170, 0.102));
+    for (age, delta, lead) in [
+        (0.6, 0.170, 0.102),
+        (3.0, 0.170, 0.102),
+        (2.0, 0.020, 0.102),
+        (2.0, 0.170, 0.002),
+        (2.0, 0.170, f64::NAN),
+    ] {
+        assert!(!hevc_clock_handoff(true, age, delta, lead));
+    }
 }
 
 #[test]
@@ -901,4 +916,39 @@ fn hevc_audio_handoff_realigns_without_a_full_refresh_jump() {
             assert!(next.abs_diff(last) <= 1_000);
         }
     }
+}
+
+#[test]
+fn hevc_submit_preserves_slack_and_ignores_outliers() {
+    for lead in -10_000_i64..=150_000 {
+        let wait = hevc_submit_wait_us(2000. + lead as f64 / 1e6, 2000.);
+        if (29_000..=65_000).contains(&lead) {
+            assert_eq!(lead - wait as i64, 29_000);
+        } else {
+            assert_eq!(wait, 0);
+        }
+    }
+    assert_eq!(hevc_submit_wait_us(f64::NAN, 1.), 0);
+    assert_eq!(hevc_submit_wait_us(f64::INFINITY, 1.), 0);
+}
+
+#[test]
+fn avc_first_hold_requires_a_matching_immediate_replacement() {
+    // Measured arrival and PTS of the two enqueues of the same pixels.
+    let dt = 1.444235 - 1.422823;
+    let delta = 1.499832 - 1.466371;
+    let lead = 1.466371 - 0.056 - 1.444235;
+    assert!(avc_redraw(true, dt, dt, delta, lead));
+    assert!(!avc_redraw(false, dt, dt, delta, lead));
+    assert!(!avc_redraw(true, dt, dt, delta + 0.02, lead));
+    assert!(!avc_redraw(true, 0.25, dt, delta, lead));
+}
+
+#[test]
+fn avc_first_submit_keeps_one_refresh_without_shifting_the_handoff() {
+    assert!(avc_margin_us(0.) - 53_432 >= 20_000);
+    assert_eq!(avc_margin_us(-0.02), 76_000);
+    assert_eq!(avc_margin_us(0.8), 56_000);
+    assert_eq!(avc_margin_us(1.2), 56_000);
+    assert_eq!(avc_margin_us(3.0), 20_000);
 }

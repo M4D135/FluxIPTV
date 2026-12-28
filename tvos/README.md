@@ -1,8 +1,18 @@
 # Dock Player pour tvOS
 
-Version de travail 0.2.25, build 28, pour tvOS 17 ou supérieur.
+Version de travail 0.2.26, build 29, pour tvOS 17 ou supérieur.
 
 Le code applicatif et l’outil d’assemblage sont en Rust. UIKit, SceneKit, AVKit, AVFoundation, Security et le décodeur tiers VLCKit sont appelés avec leur ABI native arm64. La version d’essai utilise son propre identifiant `com.m4d135.FluxIPTV.RustTV`. Elle ne lit pas le trousseau de la version historique.
+
+## Changements de la 0.2.26
+
+Sur Apple TV 4K à 50 Hz, le premier direct MPEG-TS avec accélération matérielle peut préparer le son avant que VLC ouvre le média. Le lecteur examine les données déjà reçues dans la réserve. Pour le profil vidéo HEVC reconnu, il demande 48 kHz à avcodec seulement si le noyau AAC à 24 kHz, les dates de paquets et au moins six indices SBR concordent. Les indices peuvent couvrir plusieurs paquets PES consécutifs. En cas de doute ou de réponse tardive, VLC conserve ses réglages habituels. Le but est de préserver la date du premier bloc audio lors du changement de fréquence.
+
+Pour la vidéo HEVC cadencée, un seul fil transmet les copies horodatées dans l’ordre à AVFoundation. La file contient au plus deux images en attente en plus de celle en cours. Si l’image arrive avec 29 à 65 ms d’avance, le fil vise une remise 29 ms avant la date de présentation avec une échéance sur l’horloge monotone de tvOS. Hors de cette fenêtre, il la transmet immédiatement. La file se vide avant une purge ou un retour au chemin direct. La reprise de l’horloge audio peut recaler la marge sur une nouvelle présentation du même tampon. Ce chemin n’applique plus de correction ponctuelle au délai audio.
+
+Sur Apple TV HD à 50 Hz, la marge vidéo du direct H.264 passe de 76 à 56 ms pendant les 800 premières millisecondes, puis descend à 20 ms après le démarrage. Le lecteur reconnaît aussi le renvoi immédiat du premier tampon lorsque la première remise a pris presque un rafraîchissement. Les images distinctes restent transmises. La marge décale la présentation vidéo. Seule une mesure externe permet de vérifier précisément le décalage entre le son entendu et l’image vue.
+
+Le différé indexe les rafales MPEG-TS directement dans les octets reçus et conserve le fragment de paquet entre deux arrivées. Le délai réseau d’inactivité gagne 30 secondes, dans la limite de 90 secondes, pour éviter de fermer une connexion encore utile pendant la lecture d’une rafale. Les délais de surveillance du démarrage et d’une image figée restent indépendants. Cette réserve ne peut pas restituer les données manquantes chez le fournisseur.
 
 ## Changements de la 0.2.25
 

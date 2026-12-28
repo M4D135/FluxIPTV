@@ -627,6 +627,13 @@ impl Player {
             if self.cadence.as_mut().is_some_and(cadence::Cadence::waiting) || self.paused {
                 return Status::Active;
             }
+            // Probe already downloaded bytes during the last cold-start
+            // tick. The display and playback still wait for the real host.
+            if app_age + std::time::Duration::from_millis(450) >= dock_tv::quality::COLD_LAUNCH {
+                if let Some(t) = &mut self.transport {
+                    t.start_reader();
+                }
+            }
             // As in the original player, attach VLC to a fresh drawable only
             // once UIKit has put the host on screen and laid it out.
             let bounds = send!(host,"bounds";Rect);
@@ -636,6 +643,13 @@ impl Player {
                 bounds.w,
                 bounds.h,
             ) {
+                if self
+                    .transport
+                    .as_mut()
+                    .is_some_and(|t| !t.prepare_reader(self.decoder))
+                {
+                    return Status::Active;
+                }
                 // On HD the opening surface already belongs to the modal.
                 // Keep downloading on the same connection while UIKit attaches it.
                 let output = if self.hd && self.live {
@@ -648,9 +662,6 @@ impl Player {
                 v!(output,"setAutoresizingMask:",usize=>2 | 16);
                 v!(self.decoder,"setDrawable:",Obj=>output);
                 self.pending_surface = None;
-                if let Some(transport) = &mut self.transport {
-                    transport.start_reader();
-                }
                 self.started = Instant::now();
                 v!(self.decoder, "play");
             } else if now >= u64::from(self.timeout.clamp(5, 90)) * 1000 {
@@ -1400,22 +1411,22 @@ fn vlc_decoder(
     transport: &mut Option<Transport>,
 ) -> Obj {
     let decoder = o!(class("VLCMediaPlayer"), "new");
+    let cold = host.is_none() && live && !hd && settings.hardware;
     let media = transport
         .as_mut()
-        .and_then(|v| {
-            v.media(
-                decoder,
-                None,
-                host.is_none() && live && !hd && settings.hardware,
-            )
-        })
+        .and_then(|v| v.media(decoder, None, cold))
         .unwrap_or_else(|| {
             *transport = None;
             o!(class("VLCMedia"),"mediaWithURL:",Obj=>url)
         });
+    if cold && transport.is_some() {
+        // libvlc snapshots input options on setMedia. The PCR worker
+        // supplies the audio hint before prepare_reader binds this media.
+        return decoder;
+    }
     configure(decoder, host, media, settings, hd, live, resume)
 }
-fn configure(
+pub(super) fn configure(
     decoder: Obj,
     host: Option<Obj>,
     media: Obj,

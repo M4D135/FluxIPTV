@@ -145,6 +145,57 @@ fn video_packet(ticks: u64) -> [u8; PACKET] {
     packet[10] = (ticks as u8 & 1) << 7;
     packet
 }
+
+#[test]
+fn resync_across_every_split_keeps_dvr_bytes_and_seek_offsets() {
+    let mut burst = vec![0x11; 17];
+    burst[0] = 0x47; // False sync. The next sync must be checked across the cut.
+    burst.extend_from_slice(&video_packet(90_000));
+    burst.extend_from_slice(&video_packet(180_000));
+    burst.extend_from_slice(&video_packet(270_000)[..31]);
+    for split in 1..PACKET {
+        let mut store = Reserve::new(None, 64, false);
+        store.index = video_index();
+        store.append(&video_packet(0));
+        store.append(&burst[..split]);
+        store.append(&burst[split..]);
+        assert_eq!(store.remainder, &burst[17 + 2 * PACKET..]);
+        assert_eq!(store.index.points.len(), 3);
+        let mut cursor = store.cursor(1.5).unwrap();
+        assert_eq!(cursor.offset, (PACKET + 17) as u64);
+        assert_eq!(cursor.time, 1.);
+        let mut prefix = [0; 2 * PACKET];
+        assert_eq!(store.read(&mut cursor, &mut prefix).unwrap(), prefix.len());
+        assert_eq!(prefix[..PACKET], [1; PACKET]);
+        assert_eq!(prefix[PACKET..], [2; PACKET]);
+        let mut data = [0; 2 * PACKET];
+        assert_eq!(store.read(&mut cursor, &mut data).unwrap(), data.len());
+        assert_eq!(data, &burst[17..17 + 2 * PACKET]);
+        let mut raw = vec![0; PACKET + 17 + 2 * PACKET];
+        let n = store.read(&mut Cursor::first(), &mut raw).unwrap();
+        assert_eq!(n, raw.len());
+        assert_eq!(&raw[PACKET..], &burst[..17 + 2 * PACKET]);
+    }
+}
+
+#[test]
+fn short_corrupt_fragments_then_large_burst_keep_scratch_bounded() {
+    let mut store = Reserve::new(None, 64, false);
+    store.index = video_index();
+    store.append(&[0x11; PACKET - 1]);
+    store.append(&[0x22, 0x33]);
+    assert_eq!(store.tail.len(), 2);
+    assert_eq!(store.remainder.len(), PACKET - 1);
+    let burst = video_packet(0).repeat(8192);
+    store.append(&burst);
+    assert!(store.remainder.is_empty());
+    assert!(store.remainder.capacity() <= 4 * PACKET);
+    assert_eq!(store.tail.len(), PACKET + 1 + burst.len());
+    assert_eq!(store.cursor(0.).unwrap().offset, (PACKET + 1) as u64);
+    assert_eq!(store.tail[PACKET - 1], 0x22);
+    assert_eq!(store.tail[PACKET], 0x33);
+}
+
 #[test]
 fn pcr_wrap_keeps_history_but_signalled_and_unsignalled_cuts_reset_it() {
     let mut index = video_index();
@@ -206,4 +257,17 @@ fn wrapped_hot_block_spills_in_order_and_a_failed_write_expires_it() {
     cursor.offset = store.floor;
     assert_eq!(store.read(&mut cursor, &mut bytes).unwrap(), BLOCK);
     assert!(bytes.iter().all(|&b| b == 0x33));
+}
+
+#[test]
+fn live_reader_outlasts_a_buffered_segment_without_unbounded_idle() {
+    // At 50 fps the measured first burst had 1255 pictures. With the
+    // old 20s deadline the connection was cancelled while still playing.
+    let buffered = 1255_f64 / 50.;
+    assert!(f64::from(network_idle_secs(20)) > buffered + 20.);
+    assert_eq!(network_idle_secs(0), network_idle_secs(5));
+    assert_eq!(network_idle_secs(u32::MAX), 90);
+    for stall in 5..=90 {
+        assert!((stall..=90).contains(&network_idle_secs(stall)));
+    }
 }

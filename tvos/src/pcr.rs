@@ -2,6 +2,7 @@
 //! Probe a snapshot from Cursor::first() with a private cursor. Never wait for
 //! bytes. Apply to each copied 188-byte packet once, retaining partial reads.
 //! A DVR/reopen gets no filter. Do not start/stop a bias on a timer.
+mod aac;
 mod epochs;
 pub use epochs::{Continuation, Part};
 

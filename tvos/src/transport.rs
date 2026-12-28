@@ -4,6 +4,13 @@
 use crate::live::Range;
 use std::{collections::VecDeque, fs::File, os::unix::fs::FileExt};
 
+/// A live server can deliver more than 20 seconds in a single burst.
+/// The network idle deadline must outlast the buffered interval. The
+/// player's startup and frozen-picture watchdogs keep their own budgets.
+pub fn network_idle_secs(stall: u32) -> u32 {
+    (stall.clamp(5, 90) + 30).min(90)
+}
+
 const PACKET: usize = 188;
 const BLOCK: usize = 1 << 20;
 const HOT: usize = 8 * BLOCK;
@@ -46,6 +53,22 @@ fn pid(bytes: &[u8]) -> u16 {
     u16::from_be_bytes([bytes[0] & 31, bytes[1]])
 }
 impl Index {
+    // Scan packets starting before 'limit'. The remaining bytes may finish
+    // a split packet and supply the sync byte of its successor.
+    fn scan(&mut self, data: &[u8], limit: usize, offset: u64) -> usize {
+        let mut i = 0;
+        while i < limit && i + PACKET <= data.len() {
+            let bytes = &data[i..];
+            if bytes[0] == 0x47 && (bytes.len() == PACKET || bytes[PACKET] == 0x47) {
+                self.packet(&bytes[..PACKET], offset + i as u64);
+                i += PACKET;
+            } else {
+                i += 1;
+            }
+        }
+        i
+    }
+
     fn reset_points(&mut self) {
         self.points.clear();
         self.index_size = 0;
@@ -250,20 +273,29 @@ impl Reserve {
             .cloned()
     }
     pub fn append(&mut self, incoming: &[u8]) {
-        self.remainder.extend_from_slice(incoming);
-        let mut i = 0;
         let offset = self.start + self.tail.len() as u64;
-        while i + PACKET <= self.remainder.len() {
-            let bytes = &self.remainder[i..];
-            if bytes[0] == 0x47 && (bytes.len() == PACKET || bytes[PACKET] == 0x47) {
-                self.index.packet(&bytes[..PACKET], offset + i as u64);
-                i += PACKET;
-            } else {
-                i += 1;
-            }
+        let held = self.remainder.len();
+        let mut used = 0;
+        if held != 0 {
+            // Even after byte-wise resync, a packet starting in the last
+            // held byte needs at most 187 new bytes plus one sync byte.
+            self.remainder
+                .extend_from_slice(&incoming[..incoming.len().min(PACKET)]);
+            used = self.index.scan(&self.remainder, held, offset);
         }
-        self.tail.extend(&self.remainder[..i]);
-        self.remainder.drain(..i);
+        if used < held {
+            // All new bytes are already in the incomplete suffix.
+            self.tail.extend(&self.remainder[..used]);
+            self.remainder.drain(..used);
+        } else {
+            let start = used - held;
+            let direct = &incoming[start..];
+            let end = start + self.index.scan(direct, direct.len(), offset + used as u64);
+            self.tail.extend(&self.remainder[..held]);
+            self.tail.extend(&incoming[..end]);
+            self.remainder.clear();
+            self.remainder.extend_from_slice(&incoming[end..]);
+        }
         while self.tail.len() >= self.hot_limit + BLOCK {
             // Evict directly from the ring while the reader is locked out.
             // Both the file and the write position are block aligned.
