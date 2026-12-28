@@ -35,6 +35,7 @@ struct Index {
     counter: u8,
     table: Option<u16>,
     video: Option<u16>,
+    avc: bool,
     clock: Option<u16>,
     last_clock: Option<u64>,
     elapsed: f64,
@@ -106,6 +107,7 @@ impl Index {
                 self.fragments.clear();
                 self.packets.clear();
                 self.video = None;
+                self.avc = false;
                 self.clock = None;
                 self.table = pmt;
             }
@@ -115,10 +117,12 @@ impl Index {
             let clock = Some(pid(&section[8..]));
             let mut cursor = 12 + usize::from(u16::from_be_bytes([section[10] & 15, section[11]]));
             let mut video = None;
+            self.avc = false;
             while cursor + 5 <= end {
                 let stream = &section[cursor..];
                 if matches!(stream[0], 1 | 2 | 0x10 | 0x1b | 0x24 | 0x33 | 0x42 | 0xea) {
                     video = Some(pid(&stream[1..]));
+                    self.avc = stream[0] == 0x1b;
                     break;
                 }
                 cursor += 5 + usize::from(u16::from_be_bytes([stream[3] & 15, stream[4]]));
@@ -212,6 +216,10 @@ pub struct Reserve {
     pub done: bool,
 }
 impl Reserve {
+    pub fn avc(&self) -> bool {
+        self.index.avc
+    }
+
     pub fn new(file: Option<File>, capacity_mib: u64, unlimited: bool) -> Self {
         Self {
             index: Index::default(),

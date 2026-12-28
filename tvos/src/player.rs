@@ -258,13 +258,13 @@ impl Player {
         let decoder = if vlc {
             let video = o!(modal, "view");
             let frame = send!(video,"bounds";Rect);
-            let host = if existing.is_none()
+            let cold_hd = existing.is_none()
                 && live
                 && hd
                 && settings.hardware
                 && transport.is_some()
-                && app_age < dock_tv::quality::COLD_LAUNCH
-            {
+                && app_age < dock_tv::quality::COLD_LAUNCH;
+            let host = if cold_hd {
                 opening::surface(video, frame)
             } else {
                 view(video, "UIView", frame)
@@ -280,7 +280,14 @@ impl Player {
                 let cold_live = live
                     && transport.is_some()
                     && dock_tv::quality::defer_live_transport(hd, settings.hardware, app_age);
-                if cold_live || dock_tv::quality::defer_vlc_start(hd, live, settings.hardware) {
+                let wait_hd = cold_hd && {
+                    let screen = o!(o!(o!(root, "view"), "window"), "screen");
+                    send!(screen,"maximumFramesPerSecond";isize) == 50
+                };
+                if cold_live
+                    || wait_hd
+                    || dock_tv::quality::defer_vlc_start(hd, live, settings.hardware)
+                {
                     // The modal owns this view until the player is dropped.
                     v!(host,"setAutoresizingMask:",usize=>2 | 16);
                     pending_surface = Some(host);
@@ -629,8 +636,11 @@ impl Player {
                 bounds.w,
                 bounds.h,
             ) {
-                let output = if self.live && self.transport.is_some() && !self.hd && !self.software
-                {
+                // On HD the opening surface already belongs to the modal.
+                // Keep downloading on the same connection while UIKit attaches it.
+                let output = if self.hd && self.live {
+                    host
+                } else if self.live && self.transport.is_some() && !self.software {
                     opening::surface(host, bounds)
                 } else {
                     view(host, "UIView", bounds)
@@ -1454,7 +1464,7 @@ fn configure(
         v!(decoder,"setDrawable:",Obj=>host);
     }
     v!(decoder,"setMedia:",Obj=>media);
-    if pending {
+    if pending && !(hd && live) {
         // Match the Swift player on interlaced material only (VLCDeinterlaceAuto).
         v!(decoder,"setDeinterlace:withFilter:",isize=>-1,Obj=>string("bob"));
     }

@@ -246,3 +246,236 @@ fn retry_only_incomplete_start_and_never_relax_validation() {
         Opening::Rejected
     ));
 }
+
+fn date(prefix: u8, t: u64) -> [u8; 5] {
+    [
+        prefix | 1 | ((t >> 29) as u8 & 14),
+        (t >> 22) as u8,
+        (t >> 14) as u8 | 1,
+        (t >> 7) as u8,
+        (t << 1) as u8 | 1,
+    ]
+}
+
+// Numeric equivalent of the restarting remux. No captured media.
+fn segment() -> Vec<Ts> {
+    let source = sample((1 + MASK) - 63000);
+    let mut list = vec![packet(17, 0), source[0], source[1]];
+    for p in &mut list {
+        p.copy_within(4..186, 6);
+        p[3] = 48;
+        p[4] = 1;
+        p[5] = 128;
+    }
+    for (i, p) in source[2..].iter().enumerate() {
+        let body = unpack(p).unwrap().body;
+        let mut v = packet(0x6bb, i as u8);
+        let at = if i == 0 {
+            v = *p;
+            v[5] = 208;
+            12
+        } else {
+            4
+        };
+        v[at..at + 14].copy_from_slice(&body[..14]);
+        v[at + 7] = 192;
+        v[at + 8] = 10;
+        v[at + 9] |= 16;
+        v[at + 14..at + 19].copy_from_slice(&date(16, STEP * i as u64));
+        v[at + 19..at + 32].copy_from_slice(&body[14..27]);
+        list.push(v);
+    }
+    let mut a = packet(0x4ab, 0);
+    a[3] = 48;
+    a[4] = 1;
+    a[5] = 192;
+    a[6..15].copy_from_slice(&[0, 0, 1, 192, 0, 26, 128, 128, 5]);
+    a[15..20].copy_from_slice(&date(32, 1260));
+    list.push(a);
+    list
+}
+
+#[test]
+fn segmented_clock_repairs_repeated_resets_and_keeps_av_offsets() {
+    let source = segment();
+    let Opening::Ready(mut clock) = PcrBias::probe(source.as_flattened()) else {
+        panic!()
+    };
+    for cycle in 0..3 {
+        let base = 900_000 + cycle * 16 * STEP;
+        for (i, original) in source.iter().enumerate() {
+            let mut out = *original;
+            clock.packet(&mut out);
+            assert!(clock.active(), "cycle {cycle}, packet {i}");
+            if i < 3 {
+                assert_eq!(out, *original);
+                continue;
+            }
+            let input = parse(original, true).unwrap();
+            let p = unpack(&out).unwrap();
+            let audio = i == 19;
+            assert_eq!(out[3] & 15, if audio { cycle as u8 } else { (i - 3) as u8 });
+            let (time, body) = pes(p.body, audio).unwrap();
+            let (before, payload) = pes(input.body, audio).unwrap();
+            assert_eq!(body, payload);
+            assert_eq!(time, base + before);
+            if i == 3 {
+                assert_eq!(p.clock, Some(base - 63000 + 4500));
+                assert_eq!(out[10] & 127, original[10] & 127);
+                assert_eq!(out[11], original[11]);
+            }
+            if !audio {
+                assert_eq!(epochs::dts(p.body), Some(base + (i - 3) as u64 * STEP));
+            }
+        }
+    }
+}
+
+#[test]
+fn segmented_clock_requires_a_complete_marked_restart() {
+    let source = segment();
+    for (index, byte, mask) in [
+        (0, 5, 128),
+        (1, 5, 128),
+        (2, 5, 128),
+        (3, 5, 64),
+        (3, 5, 128),
+        (3, 3, 1),
+        (3, 30, 2),
+        (4, 18, 1),
+    ] {
+        let mut bad = source.clone();
+        bad[index][byte] ^= mask;
+        assert!(
+            matches!(PcrBias::probe(bad.as_flattened()), Opening::Rejected),
+            "{index}/{byte}"
+        );
+    }
+    for (index, byte) in [(3, 5), (3, 3), (3, 26), (19, 15)] {
+        let Opening::Ready(mut clock) = PcrBias::probe(source.as_flattened()) else {
+            panic!()
+        };
+        for mut p in source[..index].iter().copied() {
+            clock.packet(&mut p);
+        }
+        let mut p = source[index];
+        p[byte] ^= 1;
+        let original = p;
+        clock.packet(&mut p);
+        assert_eq!(p, original);
+        assert!(!clock.active());
+    }
+}
+
+#[test]
+fn forward_splice_needs_random_access_and_matching_clocks() {
+    let source = segment();
+    for corrupt in [None, Some(5), Some(9), Some(24), Some(29)] {
+        let Opening::Ready(mut clock) = PcrBias::probe(source.as_flattened()) else {
+            panic!()
+        };
+        for mut p in source.iter().copied() {
+            clock.packet(&mut p);
+        }
+        let mut v = source[3];
+        let jump = 720_000;
+        v[5] = 80;
+        set_clock(&mut v, jump - 63000);
+        v[21..26].copy_from_slice(&date(48, jump + 3600));
+        v[26..31].copy_from_slice(&date(16, jump));
+        if let Some(i) = corrupt {
+            v[i] ^= if i == 5 { 64 } else { 2 };
+        }
+        let before = v;
+        clock.packet(&mut v);
+        if corrupt.is_some() {
+            assert_eq!(v, before);
+            assert!(!clock.active());
+            continue;
+        }
+        let base = 900_000 + 16 * STEP;
+        assert_eq!(epochs::dts(unpack(&v).unwrap().body), Some(base));
+        // A trailing PES from the old timeline precedes the new audio.
+        for (i, t, expected) in [(1, 27_000, 927_000), (2, jump + 1260, base + 1260)] {
+            let mut a = source[19];
+            a[3] |= i;
+            a[5] = 64;
+            a[15..20].copy_from_slice(&date(32, t));
+            clock.packet(&mut a);
+            assert!(clock.active());
+            assert_eq!(timestamp(&a[15..]), expected);
+        }
+    }
+}
+
+#[test]
+fn suppressed_negative_pcr_is_recovered_without_consuming_the_partial_packet() {
+    let source = segment();
+    let Opening::Ready(mut clock) = PcrBias::probe(source.as_flattened()) else {
+        panic!()
+    };
+    let mut buffer = source.as_flattened().to_vec();
+    let end = buffer.len() - 13;
+    let mut scratch = Vec::new();
+    let (n, written) = clock.rewrite(&mut buffer[..end], &mut scratch);
+    assert_eq!(n, 19 * 188);
+    assert_eq!(written.len(), 22 * 188);
+    let mut ticks = vec![];
+    let mut video = 0;
+    for packet in written.chunks_exact(188).skip(3) {
+        let p = unpack(packet).unwrap();
+        if let Some(t) = p.clock {
+            ticks.push(t);
+        }
+        if p.body.is_empty() {
+            assert_eq!(packet[3] & 15, video - 1);
+            assert!(!p.start);
+        } else {
+            assert_eq!(packet[3] & 15, video);
+            video += 1;
+        }
+    }
+    assert_eq!(video, 16);
+    assert_eq!(ticks, [841500, 850500, 859500, 868500]);
+    assert_eq!(buffer[n..], source[19]);
+    let (count, output) = clock.rewrite(&mut buffer[n..], &mut scratch);
+    assert_eq!(count, 188);
+    assert_eq!(output.len(), 188);
+    assert!(clock.active());
+}
+
+#[test]
+fn observed_clock_restarts_do_not_rewind_or_change_the_audio_phase() {
+    // Measured last video PTS before 3600, and first AAC PTS after reset.
+    for (last, audio) in [
+        (1_801_800, 1260),
+        (2_147_400, 1260),
+        (1_585_800, 270),
+        (2_295_000, 3150),
+    ] {
+        let source = segment();
+        let Opening::Ready(mut clock) = PcrBias::probe(source.as_flattened()) else {
+            panic!()
+        };
+        for mut p in source.iter().copied() {
+            clock.packet(&mut p);
+        }
+        for i in 16..=last / STEP - 2 {
+            let mut p = source[4];
+            p[3] = 16 | (i as u8 & 15);
+            p[13..18].copy_from_slice(&date(48, i * STEP + 3600));
+            p[18..23].copy_from_slice(&date(16, i * STEP));
+            clock.packet(&mut p);
+            assert!(clock.active());
+        }
+        let mut next = segment();
+        next[19][15..20].copy_from_slice(&date(32, audio));
+        for p in &mut next {
+            clock.packet(p);
+        }
+        assert!(clock.active());
+        let shown = timestamp(&next[3][21..]);
+        assert_eq!(shown, 900_000 + last + STEP);
+        assert_eq!(shown - timestamp(&next[19][15..]), 3600 - audio);
+    }
+}

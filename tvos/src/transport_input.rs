@@ -153,6 +153,7 @@ impl Input {
             active.store(bias.is_some(), Ordering::Release);
             let mut chunk = vec![0; 188 * 348];
             let mut held = 0;
+            let mut scratch = Vec::new();
             if CFWriteStreamOpen(stream) {
                 'pump: while !abort.load(Ordering::Acquire) {
                     let store = owner.store.lock().unwrap();
@@ -166,27 +167,22 @@ impl Input {
                     let end = store.done && count == 0;
                     drop(store);
                     let available = held + count;
-                    let count = if let Some(clock) = bias.as_mut().filter(|_| !end) {
-                        let mut packets = chunk[..available].chunks_exact_mut(188);
-                        for packet in &mut packets {
-                            clock.packet(packet.try_into().unwrap());
-                        }
+                    let (consumed, output) = if let Some(clock) = bias.as_mut().filter(|_| !end) {
+                        let batch = clock.rewrite(&mut chunk[..available], &mut scratch);
                         if !clock.active() {
                             active.store(false, Ordering::Release);
                             bias = None;
-                            available
-                        } else {
-                            available - packets.into_remainder().len()
                         }
+                        batch
                     } else {
-                        available
+                        (available, &chunk[..available])
                     };
                     let mut pos = 0;
-                    while pos < count && !abort.load(Ordering::Acquire) {
+                    while pos < output.len() && !abort.load(Ordering::Acquire) {
                         let n = CFWriteStreamWrite(
                             stream,
-                            chunk[pos..].as_ptr(),
-                            (count - pos) as isize,
+                            output[pos..].as_ptr(),
+                            (output.len() - pos) as isize,
                         );
                         if n <= 0 {
                             break 'pump;
@@ -196,9 +192,9 @@ impl Input {
                     if end {
                         break;
                     }
-                    held = available - count;
+                    held = available - consumed;
                     if held > 0 {
-                        chunk.copy_within(count..available, 0);
+                        chunk.copy_within(consumed..available, 0);
                     }
                 }
             }
@@ -331,6 +327,10 @@ impl Transport {
             url: raw.to_owned(),
         })
     }
+    pub fn avc(&self) -> bool {
+        self.shared.store.try_lock().is_ok_and(|store| store.avc())
+    }
+
     pub fn aligned(&self) -> bool {
         self.input
             .as_ref()

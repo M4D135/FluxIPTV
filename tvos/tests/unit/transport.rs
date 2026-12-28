@@ -118,6 +118,15 @@ fn fragmented_programme_tables_require_unbroken_packet_counters() {
     index.psi(&packet, 4096, &pmt[9..]);
     assert_eq!(index.video, Some(256));
     assert_eq!(index.pmt.len(), 2 * PACKET);
+    assert!(index.avc);
+    // A replacement PMT can reuse the video PID with another codec.
+    let mut hevc = vec![0];
+    hevc.extend_from_slice(&pmt);
+    hevc[13] = 0x24;
+    packet[1] = 0x50;
+    index.psi(&packet, 4096, &hevc);
+    assert_eq!(index.video, Some(256));
+    assert!(!index.avc);
 }
 
 fn video_index() -> Index {

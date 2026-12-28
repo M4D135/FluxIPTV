@@ -2,6 +2,8 @@
 //! Probe a snapshot from Cursor::first() with a private cursor. Never wait for
 //! bytes. Apply to each copied 188-byte packet once, retaining partial reads.
 //! A DVR/reopen gets no filter. Do not start/stop a bias on a timer.
+mod epochs;
+
 const MASK: u64 = (1 << 33) - 1;
 const STEP: u64 = 1800; // 90 kHz / 50
 const LEAD: u64 = 740 * 90;
@@ -24,14 +26,18 @@ struct Packet<'a> {
     body: &'a [u8],
     start: bool,
     clock: Option<u64>,
+    flags: u8,
 }
 fn unpack(p: &[u8]) -> Option<Packet<'_>> {
+    parse(p, false)
+}
+fn parse(p: &[u8], segmented: bool) -> Option<Packet<'_>> {
     valid(p.len() == 188 && p[0] == 0x47 && p[1] & 128 == 0 && p[3] & 192 == 0 && p[3] & 48 != 0)?;
     let len = if p[3] & 32 != 0 { 1 + p[4] as usize } else { 0 };
     let body = p.get(4 + len..)?;
     valid(body.is_empty() == (p[3] & 16 == 0))?;
     let flags = if len > 1 { p[5] } else { 0 };
-    valid(flags & 0x8f == 0)?; // no discontinuity, OPCR or extra optional fields
+    valid(flags & 0x0f == 0 && (segmented || flags & 128 == 0))?;
     let clock = if flags & 16 != 0 {
         valid(len >= 8 && p[10] & 126 == 126 && word(&p[10..]) & 511 < 300)?;
         Some((u32::from_be_bytes(p[6..10].try_into().ok()?) as u64) * 2 + (p[10] >> 7) as u64)
@@ -43,6 +49,7 @@ fn unpack(p: &[u8]) -> Option<Packet<'_>> {
         body,
         start: p[1] & 64 != 0,
         clock,
+        flags,
     })
 }
 
@@ -122,10 +129,17 @@ fn progressive(b: &[u8]) -> bool {
     false
 }
 fn pts(b: &[u8]) -> Option<(u64, &[u8])> {
+    pes(b, false)
+}
+fn pes(b: &[u8], audio: bool) -> Option<(u64, &[u8])> {
     valid(
         b.len() >= 14
             && b[..3] == [0, 0, 1]
-            && b[3] & 240 == 224
+            && (if audio {
+                b[3] & 224 == 192
+            } else {
+                b[3] & 240 == 224
+            })
             && b[6] & 240 == 128
             && b[7] & 128 != 0,
     )?;
@@ -139,10 +153,18 @@ fn pts(b: &[u8]) -> Option<(u64, &[u8])> {
         let d = t.get(5..10)?;
         valid(d[0] >> 4 == 1 && d[0] & d[2] & d[4] & 1 == 1)?;
     }
-    let time = (u64::from(t[0] & 14) << 29)
+    Some((timestamp(t), b.get(9 + b[8] as usize..)?))
+}
+
+fn timestamp(t: &[u8]) -> u64 {
+    (u64::from(t[0] & 14) << 29)
         | (u64::from(word(&t[1..]) >> 1) << 15)
-        | u64::from(word(&t[3..]) >> 1);
-    Some((time, b.get(9 + b[8] as usize..)?))
+        | u64::from(word(&t[3..]) >> 1)
+}
+
+fn set_clock(bytes: &mut [u8; 188], t: u64) {
+    bytes[6..10].copy_from_slice(&((t >> 1) as u32).to_be_bytes());
+    bytes[10] = (bytes[10] & 127) | ((t as u8) << 7);
 }
 
 pub struct PcrBias {
@@ -153,6 +175,7 @@ pub struct PcrBias {
     shift: u64,
     active: bool,
     next_cc: Option<u8>,
+    epochs: Option<epochs::Timeline>,
 }
 pub enum Opening {
     Incomplete,
@@ -163,27 +186,52 @@ pub enum Opening {
 impl PcrBias {
     /// Pass only a prefix at offset 0. No probing on seeks.
     pub fn opening(prefix: &[u8], initial_live: bool, bias_ms: i32) -> Option<Self> {
-        Self::scan(prefix, initial_live, bias_ms, &mut false)
+        Self::scan(prefix, initial_live, bias_ms, &mut false, false)
     }
 
     /// Only exhaustion of a still-plausible prefix allows another attempt.
     pub fn probe(prefix: &[u8]) -> Opening {
         let mut more = false;
-        match Self::scan(prefix, true, LIVE_ADVANCE_MS, &mut more) {
+        let segmented = prefix.get(..188).is_some_and(epochs::opening);
+        match Self::scan(prefix, true, LIVE_ADVANCE_MS, &mut more, segmented) {
             Some(clock) => Opening::Ready(clock),
             None if more => Opening::Incomplete,
             None => Opening::Rejected,
         }
     }
 
-    fn scan(prefix: &[u8], initial_live: bool, bias_ms: i32, more: &mut bool) -> Option<Self> {
+    fn scan(
+        prefix: &[u8],
+        initial_live: bool,
+        bias_ms: i32,
+        more: &mut bool,
+        segmented: bool,
+    ) -> Option<Self> {
         valid(initial_live && (1..=64).contains(&bias_ms.unsigned_abs()))?;
         let (mut pat, mut pmt) = (None, None);
         let (mut table_id, mut video, mut audio) = (None, None, None);
         let (mut cc, mut origin, mut seen, mut i, mut last_anchor) = (None, None, 0u32, 0u64, 0);
         let mut first = Vec::new();
         for bytes in prefix.chunks_exact(188).take(8192) {
-            let p = unpack(bytes)?;
+            let p = if segmented {
+                parse(bytes, true)?
+            } else {
+                unpack(bytes)?
+            };
+            if segmented {
+                // A restart is a different profile. Require matching marked
+                // tables and an independently decodable, zero-based epoch.
+                if (p.id == 0 && pat.is_none()) || (Some(p.id) == table_id && pmt.is_none()) {
+                    valid(p.flags == 128 && bytes[3] & 15 == 0)?;
+                }
+                if Some(p.id) == video {
+                    valid(if i == 0 {
+                        p.start && p.flags == 208 && bytes[3] & 15 == 0
+                    } else {
+                        p.flags & 128 == 0
+                    })?;
+                }
+            }
             if p.clock.is_some() && Some(p.id) != video {
                 return None;
             }
@@ -210,6 +258,9 @@ impl PcrBias {
                 cc = Some(current);
                 if p.start {
                     let (time, payload) = pts(p.body)?;
+                    if segmented {
+                        valid(epochs::dts(p.body)? == i * STEP && (i != 0 || time == 2 * STEP))?;
+                    }
                     if i == 0 {
                         p.clock?;
                         first.extend_from_slice(payload)
@@ -232,7 +283,9 @@ impl PcrBias {
                         valid(lead.abs_diff(LEAD) <= 8 * 90)?;
                         last_anchor = i;
                     }
-                    valid(i - last_anchor < 5)?;
+                    // In zero-based segments the encoder suppresses negative
+                    // PCRs until the first non-negative one at frame 35.
+                    valid(i - last_anchor < 5 || (segmented && last_anchor == 0 && i < 35))?;
                     i += 1;
                     if i >= N as u64 && seen & 0xffff == 0xffff {
                         return Some(Self {
@@ -243,6 +296,7 @@ impl PcrBias {
                             shift: (i64::from(bias_ms) * 90) as u64,
                             active: true,
                             next_cc: None,
+                            epochs: segmented.then(epochs::Timeline::default),
                         });
                     }
                     if i >= 20 {
@@ -265,12 +319,62 @@ impl PcrBias {
         self.active
     }
 
+    /// Return the complete prefix to write. The caller retains any partial
+    /// packet. Allocate scratch space only when an anchor has to be inserted.
+    pub fn rewrite<'a>(
+        &mut self,
+        data: &'a mut [u8],
+        scratch: &'a mut Vec<u8>,
+    ) -> (usize, &'a [u8]) {
+        scratch.clear();
+        let mut copied = 0;
+        let mut pos = 0;
+        while pos + 188 <= data.len() && self.active {
+            self.packet((&mut data[pos..pos + 188]).try_into().unwrap());
+            if let Some(tick) = self.epochs.as_mut().and_then(|e| e.fill.take()) {
+                // Adaptation only. CC repeats the previous payload packet.
+                let mut anchor = [255; 188];
+                let cc = data[pos + 3].wrapping_sub(1) & 15;
+                anchor[..6].copy_from_slice(&[
+                    0x47,
+                    (self.video >> 8) as u8,
+                    self.video as u8,
+                    0x20 | cc,
+                    183,
+                    16,
+                ]);
+                anchor[10] = 126;
+                anchor[11] = 0;
+                set_clock(&mut anchor, tick);
+                scratch.extend_from_slice(&data[copied..pos]);
+                scratch.extend_from_slice(&anchor);
+                copied = pos;
+            }
+            pos += 188;
+        }
+        let consumed = if self.active { pos } else { data.len() };
+        if scratch.is_empty() {
+            (consumed, &data[..consumed])
+        } else {
+            scratch.extend_from_slice(&data[copied..consumed]);
+            (consumed, scratch)
+        }
+    }
+
     /// Mutate only a private copy destined for VLC. Latch off on doubt.
     pub fn packet(&mut self, bytes: &mut [u8; 188]) {
         if !self.active {
             return;
         }
         self.active = false;
+        if let Some(timeline) = &mut self.epochs {
+            self.active = timeline
+                .apply(
+                    bytes, self.video, self.audio, &self.pat, &self.pmt, self.shift,
+                )
+                .is_some();
+            return;
+        }
         let Some(p) = unpack(bytes) else { return };
         if p.id != self.video {
             if p.clock.is_some() {
@@ -294,8 +398,7 @@ impl PcrBias {
         self.next_cc = Some((cc + 1) & 15);
         if let Some(clock) = p.clock {
             let t = clock.wrapping_add(self.shift) & MASK;
-            bytes[6..10].copy_from_slice(&((t >> 1) as u32).to_be_bytes());
-            bytes[10] = (bytes[10] & 127) | ((t as u8) << 7);
+            set_clock(bytes, t);
         }
         self.active = true;
     }

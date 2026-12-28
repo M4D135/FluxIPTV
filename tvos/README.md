@@ -1,8 +1,18 @@
 # Dock Player pour tvOS
 
-Version de travail 0.2.23, build 26, pour tvOS 17 ou supérieur.
+Version de travail 0.2.24, build 27, pour tvOS 17 ou supérieur.
 
 Le code applicatif et l’outil d’assemblage sont en Rust. UIKit, SceneKit, AVKit, AVFoundation, Security et le décodeur tiers VLCKit sont appelés avec leur ABI native arm64. La version d’essai utilise son propre identifiant `com.m4d135.FluxIPTV.RustTV`. Elle ne lit pas le trousseau de la version historique.
+
+## Changements de la 0.2.24
+
+Sur Apple TV HD à 50 Hz, le premier direct MPEG-TS avec décodage matériel peut remplir sa réserve pendant que l’interface se prépare. VLC démarre une fois la vue attachée et 1,2 s écoulée depuis le lancement de l’application. Un changement de chaîne après ce délai n’attend pas davantage.
+
+En direct H.264 sur écran 50 Hz, le lecteur repère le codec dans la table des programmes du transport. Pendant les quatre premières secondes, VLC peut renvoyer une image déjà en attente, notamment lors du passage à l’horloge audio. Le lecteur garde le dernier tampon transmis et compare son identité et sa date de présentation avant de regrouper un renvoi. Deux dates futures peuvent différer de moins de 0,1 ms dans les deux sens. Pendant les 1,2 premières secondes, le lecteur regroupe aussi les renvois du même tampon à moins d’un rafraîchissement d’intervalle et les répétitions dont les deux dates correspondent à l’heure de leur envoi à 10 ms près. Chaque nouveau tampon est transmis. Le lecteur conserve l’horloge de présentation d’origine sur ce profil.
+
+Certains directs HEVC 50p arrivent en segments autonomes. Le lecteur vérifie les indicateurs de redémarrage, les tables du programme, la vidéo progressive, la cadence et les dates de décodage. Pour ce profil uniquement, il reporte les dates audio, vidéo et PCR sur un axe commun dans la copie fournie à VLC. Il préserve le décalage entre présentation et décodage, les images réordonnées et la phase audio du segment. Les compteurs de continuité du transport sont raccordés aux frontières confirmées. Les compteurs de pertes du lecteur et de tvOS restent bruts.
+
+Un redémarrage marqué doit revenir à zéro sur une image à accès aléatoire, après les mêmes tables. Un saut non marqué d’au moins une seconde doit aussi être confirmé par les trois horloges vidéo. Les paquets audio encore rattachés au segment précédent gardent leurs dates décalées avec celui-ci. Si les PCR négatives manquent pendant les 700 premières millisecondes du segment, le lecteur insère des repères espacés de 100 ms à partir des dates de décodage continues, sans charge audio ou vidéo. En cas de paquet invalide, de perte de continuité inexpliquée ou de changement de programme, la correction s’arrête. Le flux stocké pour le différé reste intact. Le recalage ne récupère pas les images absentes de la source et ne remplit pas une interruption réseau.
 
 ## Changements de la 0.2.23
 

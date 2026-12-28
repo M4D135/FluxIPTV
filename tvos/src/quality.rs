@@ -832,3 +832,24 @@ pub fn pending_redraw(same_buffer: bool, elapsed: f64, pts_delta: f64, lead: f64
         && (0.0..0.0001).contains(&pts_delta)
         && (0.001..0.600).contains(&lead)
 }
+
+/// Cover both startup and VLC's handoff to the audio clock.
+pub const AVC_HANDOFF: f64 = 4.0;
+
+/// A pending presentation date can drift in either direction by a few µs.
+/// For immediate redraws compare with the last *forwarded* submission.
+pub fn avc_redraw(same: bool, age: f64, elapsed: f64, delta: f64, lead: f64) -> bool {
+    if !same || !(0.0..AVC_HANDOFF).contains(&age) || !(0.0..=age).contains(&elapsed) {
+        return false;
+    }
+    let pending = delta.abs() < 0.0001 && (0.001..0.8).contains(&lead) && lead + delta > 0.001;
+    if pending || age >= 1.2 {
+        return pending;
+    }
+    // VLC also refreshes the same still every ~80 ms with the host's
+    // current date. Both submissions must be immediate at their own
+    // enqueue times. A newly scheduled presentation always passes.
+    let immediate = |relative: f64| (-0.010..=0.).contains(&relative);
+    (lead.abs() < 0.05 && opening_redraw(same, elapsed, delta))
+        || (elapsed > 0.020 && immediate(lead + elapsed) && immediate(lead + delta))
+}

@@ -46,6 +46,8 @@ fn base_layer() -> Obj {
 static FIRST: u8 = 0;
 static WHEN: u8 = 1;
 static HD: u8 = 2;
+static AVC: u8 = 3;
+static LAST: u8 = 4;
 
 // VLCKit serializes enqueue on this layer. Retaining the first sample
 // until the next distinct frame prevents recycling of its pixel buffer.
@@ -59,7 +61,9 @@ extern "C" fn enqueue(layer: Obj, cmd: Obj, sample: Obj) {
             let plain = CMSampleBufferGetSampleAttachmentsArray(sample, 0).is_null();
             let pts = CMSampleBufferGetPresentationTimeStamp(sample);
             let hd = !objc_getAssociatedObject(layer, &HD).is_null();
+            let avc = !objc_getAssociatedObject(layer, &AVC).is_null();
             let valid = plain
+                && (!avc || (pts.epoch == 0 && o!(layer, "controlTimebase").is_null()))
                 && !image.is_null()
                 && pts.flags & 0x1d == 1
                 && pts.scale > 0
@@ -73,7 +77,7 @@ extern "C" fn enqueue(layer: Obj, cmd: Obj, sample: Obj) {
             if start.is_null() {
                 let timestamp = o!(class("NSNumber"),"numberWithDouble:",f64=>time);
                 objc_setAssociatedObject(layer, &WHEN, timestamp, 1);
-                if valid && (!hd || queued) {
+                if valid && (avc || !hd || queued) {
                     objc_setAssociatedObject(layer, &FIRST, sample, 1);
                 }
             } else {
@@ -83,7 +87,22 @@ extern "C" fn enqueue(layer: Obj, cmd: Obj, sample: Obj) {
                     && pts.epoch == original.epoch
                     && image == CMSampleBufferGetImageBuffer(first);
                 let delta = pts.seconds() - original.seconds();
-                let duplicate = if hd {
+                let duplicate = if avc {
+                    let last = objc_getAssociatedObject(layer, &LAST);
+                    let elapsed = if last.is_null() {
+                        age
+                    } else {
+                        time - send!(last,"doubleValue";f64)
+                    };
+                    pts.epoch == 0
+                        && dock_tv::quality::avc_redraw(
+                            same,
+                            age,
+                            elapsed,
+                            delta,
+                            original.seconds() - time,
+                        )
+                } else if hd {
                     queued
                         && dock_tv::quality::pending_redraw(
                             same,
@@ -97,9 +116,15 @@ extern "C" fn enqueue(layer: Obj, cmd: Obj, sample: Obj) {
                 if duplicate {
                     return;
                 }
-                // On HD the second distinct picture can itself be
-                // scheduled well ahead and then redrawn before it is due.
-                let next = if queued && (0.0..1.2).contains(&age) {
+                // Keep one sample through the audio handoff. Its replacement
+                // is always forwarded. Only a repeated buffer can be merged.
+                let next = if avc && valid && (0.0..dock_tv::quality::AVC_HANDOFF).contains(&age) {
+                    if age < 1.2 {
+                        let timestamp = o!(class("NSNumber"),"numberWithDouble:",f64=>time);
+                        objc_setAssociatedObject(layer, &LAST, timestamp, 1);
+                    }
+                    sample
+                } else if !avc && queued && (0.0..1.2).contains(&age) {
                     sample
                 } else {
                     NIL
@@ -134,12 +159,13 @@ extern "C" fn added(host: Obj, cmd: Obj, child: Obj) {
     }
     crate::with_tv(|tv| {
         let Some(p) = tv.player.as_ref() else { return };
+        let Some(transport) = p.transport.as_ref() else {
+            return;
+        };
+        let avc = transport.avc();
         if !p.live
             || p.software
-            || !p
-                .transport
-                .as_ref()
-                .is_some_and(|t| p.hd || Transport::aligned(t))
+            || !(avc || p.hd || Transport::aligned(transport))
             || o!(p.decoder, "drawable") != host
         {
             return;
@@ -152,10 +178,10 @@ extern "C" fn added(host: Obj, cmd: Obj, child: Obj) {
                 && class_getInstanceSize(base) == class_getInstanceSize(kind)
                 && object_getClass(layer) == base
             {
-                if p.hd {
+                if p.hd || avc {
                     objc_setAssociatedObject(
                         layer,
-                        &HD,
+                        if avc { &AVC } else { &HD },
                         o!(class("NSNumber"),"numberWithBool:",bool=>true),
                         1,
                     );

@@ -781,3 +781,37 @@ fn short_sampling_window_requires_progress_and_a_new_drop() {
         }
     }
 }
+
+#[test]
+fn avc_first_picture_handles_rounding_and_short_bursts_only() {
+    assert!(avc_redraw(true, 0.087, 0.087, -0.000002, 0.603));
+    assert!(avc_redraw(true, 0.142, 0.0183, 0.0196, -0.020));
+    assert!(!avc_redraw(false, 0.142, 0.0183, 0.0196, -0.020));
+    assert!(avc_redraw(true, 1.64, 0.090871, -0.000001, 0.031288));
+    assert!(!avc_redraw(true, 1.64, 0.085599, 0.173971, -0.051812));
+    for (age, dt, delta, lead) in [
+        (4., 0.02, 0., 0.4),
+        (1.2, 0.015, 0.015, -0.02),
+        (0.1, 0.08, -0.000002, -0.001),
+        (0.1, 0.08, 0.04, 0.4),
+        (0.2, 0.020, 0.018, -0.02),
+        (0.1, 0.001, 0.04, 0.1),
+        (0.1, 0.09, 0., f64::NAN),
+    ] {
+        assert!(!avc_redraw(true, age, dt, delta, lead));
+    }
+}
+
+#[test]
+fn avc_refresh_must_follow_host_on_both_submissions() {
+    // Measured arrival dates and PTS of the same retained image.
+    let dt = 1.137199 - 1.089025;
+    let delta = 1.129447 - 1.088644;
+    let lead = 1.088644 - 1.137199;
+    assert!(avc_redraw(true, dt, dt, delta, lead));
+    assert!(avc_redraw(true, 0.752612, 0.752612, 0.752726, -0.752993));
+    assert!(!avc_redraw(false, dt, dt, delta, lead));
+    assert!(!avc_redraw(true, dt, dt, delta + 0.040, lead));
+    assert!(!avc_redraw(true, dt, dt, delta, lead - 0.020));
+    assert!(!avc_redraw(true, 1.3, dt, delta, lead));
+}
