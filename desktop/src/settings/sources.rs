@@ -261,6 +261,10 @@ impl Dock {
             return;
         }
         self.desk.home.sources.retain(|s| s.id != id);
+        self.desk.person.catalog_preferences.remove(id);
+        for person in self.desk.home.people.values_mut() {
+            person.catalog_preferences.remove(id);
+        }
         if self.desk.home.startup == id {
             self.desk.home.startup.clear();
         }

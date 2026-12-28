@@ -189,6 +189,9 @@ pub struct Person {
     pub hidden: BTreeSet<String>,
     pub hidden_groups: BTreeSet<String>,
     pub groups_by_source: BTreeMap<String, BTreeSet<String>>,
+    // Opaque source id -> television (including guide), films, series.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub catalog_preferences: BTreeMap<String, [crate::grouping::Preferences; 3]>,
     #[serde(skip)]
     pub active_source: String,
     pub shelves: Vec<Shelf>,

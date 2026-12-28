@@ -1429,8 +1429,7 @@ impl Dock {
             self.open_shelf(n)
         }
         if let Some(n) = move_to {
-            self.desk.person.shelves.swap(n - 1, n);
-            self.desk.changed = true
+            self.desk.swap_shelves(n - 1, n);
         }
         if let Some(n) = remove {
             let old = self.desk.person.shelves.remove(n);

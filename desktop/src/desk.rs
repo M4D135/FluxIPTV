@@ -161,7 +161,7 @@ pub struct Place {
     group: String,
     grouping: grouping::By,
     query: String,
-    locale: String,
+    locale: BTreeSet<String>,
     cursor: usize,
     shelf: Option<usize>,
     tab: usize,
@@ -197,7 +197,7 @@ pub struct Desk {
     pub space: usize,
     pub settings: usize,
     pub shelf: Option<usize>,
-    pub locale: String,
+    pub locale: BTreeSet<String>,
     pub codes: Vec<&'static str>,
     pub search_group: String,
     pub cursor: usize,
@@ -249,6 +249,8 @@ pub struct Desk {
     pub changed: bool,
     pub rescue: bool,
     pub filtered_groups: Vec<grouping::Row>,
+    pub organizing: bool,
+    pub catalog_totals: [BTreeMap<&'static str, usize>; 3],
     pub totals: Vec<(&'static str, usize)>,
     pub drag: Option<usize>,
     pub playing_group: Vec<usize>,
@@ -256,6 +258,54 @@ pub struct Desk {
     pub by_id: HashMap<String, usize>,
 }
 impl Desk {
+    pub fn locale_slot(&self) -> Option<usize> {
+        match self.space {
+            1 | 7 => Some(0), // Television and the programme guide
+            2 | 3 => Some(self.space - 1),
+            _ => None,
+        }
+    }
+
+    pub fn preferences(&self, slot: usize) -> Option<&grouping::Preferences> {
+        self.person
+            .catalog_preferences
+            .get(&self.person.active_source)
+            .map(|p| &p[slot])
+    }
+
+    pub fn edit_preferences(&mut self, edit: impl FnOnce(&mut grouping::Preferences)) {
+        let Some(slot) = self.locale_slot() else {
+            return;
+        };
+        let source = &self.person.active_source;
+        if source.is_empty() {
+            return;
+        }
+        let saved = &mut self.person.catalog_preferences;
+        let prefs = saved.entry(source.clone()).or_default();
+        edit(&mut prefs[slot]);
+        if prefs.iter().all(grouping::Preferences::empty) {
+            saved.remove(source);
+        }
+        self.changed = true;
+    }
+
+    pub fn remember_locale(&mut self) {
+        let selected = self.locale.clone();
+        self.edit_preferences(|prefs| prefs.locales = selected);
+    }
+
+    // Only offer codes still available to this profile. A temporary outage
+    // must not erase the stored selection, or leave an empty catalogue.
+    pub fn catalog_locale(&self, slot: usize) -> BTreeSet<String> {
+        self.preferences(slot)
+            .into_iter()
+            .flat_map(|p| &p.locales)
+            .filter(|code| self.catalog_totals[slot].contains_key(code.as_str()))
+            .cloned()
+            .collect()
+    }
+
     pub fn t<'a>(&self, s: &'a str) -> &'a str {
         translated(self.home.english, s)
     }
@@ -313,6 +363,30 @@ impl Desk {
             .take(16)
             .collect();
     }
+    pub fn swap_shelves(&mut self, a: usize, b: usize) {
+        self.person.shelves.swap(a, b);
+        let remap = |i: &mut usize| {
+            if *i == a {
+                *i = b;
+            } else if *i == b {
+                *i = a;
+            }
+        };
+        for place in self.locations.iter_mut().chain(self.saved.values_mut()) {
+            if let Some(i) = &mut place.shelf {
+                remap(i);
+            }
+        }
+        if let Some(i) = &mut self.shelf {
+            remap(i);
+        }
+        if let Some((i, _)) = &mut self.shelf_edit {
+            remap(i);
+        }
+        self.rail.close();
+        self.changed = true;
+    }
+
     pub fn new_shelf(
         &mut self,
         title: &str,
@@ -370,7 +444,7 @@ impl Dock {
             tab: self.tab,
         }
     }
-    pub fn enter(&mut self, loc: Place) {
+    pub fn enter(&mut self, mut loc: Place) {
         self.epg.close_panel();
         if loc.space != 6 {
             self.tmdb_input.clear();
@@ -386,6 +460,16 @@ impl Dock {
         self.desk.zone = 0;
         self.desk.scope = 0;
         self.desk.space = loc.space;
+        // History may predate a new choice in this room or in the guide.
+        self.desk.organizing = false;
+        if let Some(slot) = self.desk.locale_slot() {
+            let codes = self.desk.catalog_locale(slot);
+            if codes != loc.locale {
+                loc.locale = codes;
+                loc.group.clear();
+                loc.cursor = 0;
+            }
+        }
         if loc.space == 5 && loc.shelf.is_none() && self.desk.favorite_kind == 0 {
             self.desk.favorite_kind = 1;
         }
@@ -1538,7 +1622,7 @@ impl Dock {
         }
         // The large, multilingual catalogue from CatalogUISmoke.swift. Only
         // generated in the explicit visual test, never in the user's library.
-        if self.desk.preview_path.is_some() && std::env::args().nth(4).as_deref() == Some("pages") {
+        if self.desk.preview_path.is_some() && matches!(std::env::args().nth(4).as_deref(), Some("pages" | "filters" | "organize")) {
             let groups = [
                 "FR - LES DERNIERS AJOUTS",
                 "FR - HORREUR",

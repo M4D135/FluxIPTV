@@ -1,8 +1,23 @@
 //! Country and language filter shared by television, films and series.
-use eframe::egui::{self, AboveOrBelow, Id, Key, Modifiers, Response, Ui};
+use dock_core::discovery::fold;
+use eframe::egui::{self, pos2, vec2, AboveOrBelow, Color32, Id, Key, Modifiers, Response, Ui};
+use std::collections::BTreeSet;
 
-fn popup_id() -> Id {
+pub(super) fn popup_id() -> Id {
     Id::new("catalog-locale-menu")
+}
+
+#[derive(Clone, Default)]
+struct Menu {
+    query: String,
+    cursor: usize,
+}
+
+fn close(ui: &Ui) {
+    ui.memory_mut(|m| {
+        m.surrender_focus(popup_id().with("search"));
+        m.close_popup();
+    });
 }
 
 // The dock can change views before the catalogue gets a chance to handle
@@ -18,24 +33,126 @@ pub(crate) fn locale_picker_open(ctx: &egui::Context) -> bool {
         {
             return true;
         }
+        m.surrender_focus(id.with("search"));
         m.close_popup();
         false
     })
 }
 
+fn toggle(locale: &mut BTreeSet<String>, code: &str) -> bool {
+    if code.is_empty() {
+        let changed = !locale.is_empty();
+        locale.clear();
+        return changed;
+    }
+    if !locale.remove(code) {
+        locale.insert(code.to_owned());
+    }
+    true
+}
+
+// Like LiveCountryPicker, keep the focus frame distinct from the checkmark.
+// The entire row acts as one checkbox, including the code and the indicator.
+fn row(ui: &mut Ui, height: f32, text: &str, code: &str, checked: bool, focused: bool) -> Response {
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(ui.available_width(), height), egui::Sense::click());
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::WidgetType::Checkbox, ui.is_enabled(), checked, text)
+    });
+    if ui.is_rect_visible(rect) {
+        let paint = ui.painter_at(rect);
+        let hot = focused || response.hovered() || response.has_focus();
+        let ink = ui.visuals().text_color();
+        let accent = if ui.visuals().dark_mode {
+            Color32::from_rgb(63, 209, 250)
+        } else {
+            Color32::from_rgb(0, 100, 150)
+        };
+        let fill = ink.gamma_multiply(if hot {
+            0.19
+        } else if checked {
+            0.11
+        } else {
+            0.055
+        });
+        paint.rect_filled(rect, 9., fill);
+        if hot {
+            paint.rect_stroke(
+                rect,
+                9.,
+                (1.5, ui.visuals().selection.stroke.color),
+                egui::StrokeKind::Inside,
+            );
+        }
+
+        let center = rect.right_center() - vec2(18., 0.);
+        if checked {
+            paint.circle_filled(center, 8., accent);
+            let mark = if ui.visuals().dark_mode {
+                Color32::BLACK
+            } else {
+                Color32::WHITE
+            };
+            paint.add(egui::Shape::line(
+                vec![
+                    center + vec2(-4., 0.),
+                    center + vec2(-1., 3.),
+                    center + vec2(4., -3.),
+                ],
+                (1.8, mark),
+            ));
+        } else {
+            paint.circle_stroke(center, 7.5, (1.4, ink.gamma_multiply(0.55)));
+        }
+
+        let mut right = center.x - 16.;
+        if !matches!(code, "" | "unclassified") && rect.width() > 200. {
+            let code = paint.text(
+                pos2(right, center.y),
+                egui::Align2::RIGHT_CENTER,
+                code,
+                egui::TextStyle::Small.resolve(ui.style()),
+                ink.gamma_multiply(0.8),
+            );
+            right = code.left() - 9.;
+        }
+        let mut job = egui::text::LayoutJob::simple_singleline(
+            text.to_owned(),
+            egui::TextStyle::Button.resolve(ui.style()),
+            ink,
+        );
+        job.wrap.max_width = (right - rect.left() - 11.).max(1.);
+        job.wrap.max_rows = 1;
+        let galley = paint.layout_job(job);
+        paint.galley(
+            pos2(rect.left() + 11., center.y - galley.size().y * 0.5),
+            galley,
+            ink,
+        );
+    }
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
 pub fn show(
     ui: &mut Ui,
     button: &Response,
-    locale: &mut String,
+    locale: &mut BTreeSet<String>,
     totals: &[(&str, usize)],
     label: impl Fn(&str) -> String,
 ) -> bool {
     let id = popup_id();
-    if button.clicked() {
+    let search = id.with("search");
+    let opening = button.clicked();
+    if opening {
         button.surrender_focus();
         ui.memory_mut(|m| m.toggle_popup(id));
     }
     if !ui.memory(|m| m.is_popup_open(id)) {
+        ui.memory_mut(|m| m.surrender_focus(search));
+        return false;
+    }
+    if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+        close(ui);
         return false;
     }
 
@@ -48,44 +165,21 @@ pub fn show(
         AboveOrBelow::Above
     };
     let margin = egui::Frame::popup(ui.style()).total_margin().sum();
-    let height = (above.max(below) - margin.y - 8.).max(1.);
-    let row = ui.spacing().interact_size.y + ui.spacing().item_spacing.y;
-    let page = ((height / row).floor() as usize).saturating_sub(1).max(1);
-
-    // Keep navigation separate from the active filter until confirmation.
-    let last = totals.len();
-    let current = totals
-        .iter()
-        .position(|&(code, _)| code == locale)
-        .map_or(0, |i| i + 1);
-    let cursor = if button.clicked() {
-        current
+    let height = (above.max(below) - margin.y - 8.).clamp(1., 560.);
+    let width = (button.rect.width().max(320.).min(screen.width() - 8.) - margin.x).max(1.);
+    let all = label("");
+    let english = all.starts_with("All");
+    let mut menu = if opening {
+        Menu {
+            cursor: totals
+                .iter()
+                .position(|&(code, _)| locale.contains(code))
+                .map_or(0, |i| i + 1),
+            ..Default::default()
+        }
     } else {
-        ui.data(|d| d.get_temp::<usize>(id))
-            .unwrap_or(current)
-            .min(last)
+        ui.data(|d| d.get_temp::<Menu>(id)).unwrap_or_default()
     };
-    let pressed = |key| ui.input_mut(|i| i.consume_key(Modifiers::NONE, key));
-    let destination = if pressed(Key::ArrowDown) {
-        Some((cursor + 1).min(last))
-    } else if pressed(Key::ArrowUp) {
-        Some(cursor.saturating_sub(1))
-    } else if pressed(Key::PageDown) {
-        Some((cursor + page).min(last))
-    } else if pressed(Key::PageUp) {
-        Some(cursor.saturating_sub(page))
-    } else if pressed(Key::Home) {
-        Some(0)
-    } else if pressed(Key::End) {
-        Some(last)
-    } else {
-        None
-    };
-    let cursor = destination.unwrap_or(cursor);
-    let reveal = button.clicked() || destination.is_some();
-    ui.data_mut(|d| d.insert_temp(id, cursor));
-    let accept = !button.clicked() && (pressed(Key::Enter) || pressed(Key::Space));
-
     let mut changed = false;
     egui::popup::popup_above_or_below_widget(
         ui,
@@ -94,38 +188,139 @@ pub fn show(
         side,
         egui::popup::PopupCloseBehavior::CloseOnClickOutside,
         |ui| {
-            ui.set_width((button.rect.width() - margin.x).max(1.));
+            ui.set_width(width);
+            let top = ui.cursor().top();
+            let pressed = |key| ui.input_mut(|i| i.consume_key(Modifiers::NONE, key));
+            let editing = !menu.query.is_empty() && ui.memory(|m| m.has_focus(search));
+            let navigation = [
+                Key::ArrowDown,
+                Key::ArrowUp,
+                Key::PageDown,
+                Key::PageUp,
+                Key::Home,
+                Key::End,
+            ]
+            .into_iter()
+            .find(|&key| (!editing || !matches!(key, Key::Home | Key::End)) && pressed(key));
+            let accept = !opening && (pressed(Key::Enter) || !editing && pressed(Key::Space));
+            if navigation.is_some() || accept {
+                ui.memory_mut(|m| m.surrender_focus(search));
+            } else if opening
+                || ui.input(|i| {
+                    i.events
+                        .iter()
+                        .any(|e| matches!(e, egui::Event::Text(_) | egui::Event::Paste(_)))
+                })
+            {
+                ui.memory_mut(|m| m.request_focus(search));
+            }
+            if height >= 170. {
+                ui.heading(match all.as_str() {
+                    "Tous les pays" => "Rechercher un pays",
+                    "All countries" => "Search countries",
+                    _ if english => "Search languages",
+                    _ => "Rechercher une langue",
+                });
+            }
+            let edited = ui
+                .horizontal(|ui| {
+                    let input = ui.add_sized(
+                        vec2((width - 40.).max(1.), 26.),
+                        egui::TextEdit::singleline(&mut menu.query)
+                            .id(search)
+                            .hint_text(if english { "Search" } else { "Rechercher" }),
+                    );
+                    if ui
+                        .add_sized(vec2(28., 26.), egui::Button::new("×"))
+                        .on_hover_text(if english { "Close" } else { "Fermer" })
+                        .clicked()
+                    {
+                        close(ui);
+                    }
+                    input.changed()
+                })
+                .inner;
+            let query = fold(menu.query.trim());
+            let mut rows = Vec::with_capacity(totals.len() + 1);
+            if query.is_empty() {
+                rows.push(("", all, totals.iter().map(|(_, n)| n).sum()));
+            }
+            for &(code, count) in totals {
+                let name = label(code);
+                if query.is_empty() || fold(&name).contains(&query) || fold(code).contains(&query) {
+                    rows.push((code, name, count));
+                }
+            }
+
+            let room = (height - (ui.cursor().top() - top)).max(1.);
+            let row_height = if room < 150. { 27. } else { 36. };
+            ui.spacing_mut().item_spacing.y = 3.;
+            let page = ((room / (row_height + 3.)).floor() as usize)
+                .saturating_sub(1)
+                .max(1);
+            let last = rows.len().saturating_sub(1);
+            if edited {
+                menu.cursor = 0;
+            }
+            menu.cursor = match navigation {
+                Some(Key::ArrowDown) => menu.cursor + 1,
+                Some(Key::ArrowUp) => menu.cursor.saturating_sub(1),
+                Some(Key::PageDown) => menu.cursor + page,
+                Some(Key::PageUp) => menu.cursor.saturating_sub(page),
+                Some(Key::Home) => 0,
+                Some(Key::End) => last,
+                _ => menu.cursor,
+            }
+            .min(last);
+            let reveal = opening || edited || navigation.is_some();
             ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
             egui::ScrollArea::vertical()
                 .id_salt("locales")
+                // A mouse click can arrive in the same frame as the pointer
+                // moves to another checkbox. Do not pan the list on that move.
+                .drag_to_scroll(ui.input(|i| i.any_touches()))
+                .auto_shrink([false, false])
                 .min_scrolled_height(0.)
-                .max_height(height)
+                .max_height(room)
                 .show(ui, |ui| {
-                    for (i, (code, count)) in std::iter::once(("", 0))
-                        .chain(totals.iter().copied())
-                        .enumerate()
-                    {
-                        let name = label(code);
-                        let text = if i == 0 {
-                            name
+                    if rows.is_empty() {
+                        ui.weak(if english {
+                            "No results"
                         } else {
-                            format!("{name}  ·  {count}")
+                            "Aucun résultat"
+                        });
+                    }
+                    for (i, (code, name, count)) in rows.into_iter().enumerate() {
+                        let checked = if code.is_empty() {
+                            locale.is_empty()
+                        } else {
+                            locale.contains(code)
                         };
-                        let item = ui.selectable_label(cursor == i, text);
-                        if reveal && cursor == i {
+                        let item = row(
+                            ui,
+                            row_height,
+                            &format!("{name}  ·  {count}"),
+                            code,
+                            checked,
+                            menu.cursor == i,
+                        );
+                        if reveal && menu.cursor == i {
                             item.scroll_to_me_animation(None, egui::style::ScrollAnimation::none());
                         }
-                        if (accept && cursor == i) || (!accept && item.clicked()) {
-                            changed = locale != code;
-                            code.clone_into(locale);
-                            ui.memory_mut(|m| m.close_popup());
+                        if (accept && menu.cursor == i) || (!accept && item.clicked()) {
+                            menu.cursor = i;
+                            changed |= toggle(locale, code);
+                            ui.ctx().request_repaint();
                         }
                     }
                 });
         },
     );
-    // At either end egui leaves the unused wheel delta for a parent scroll
-    // area. The category list and programme grid must stay still.
+    ui.data_mut(|d| d.insert_temp(id, menu));
+    if !ui.memory(|m| m.is_popup_open(id)) {
+        ui.memory_mut(|m| m.surrender_focus(search));
+    }
+    // Never scroll the catalogue underneath the menu at the ends of the list.
     ui.input_mut(|i| {
         i.smooth_scroll_delta = egui::Vec2::ZERO;
         i.raw_scroll_delta = egui::Vec2::ZERO;

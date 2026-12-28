@@ -5,7 +5,7 @@ use super::*;
 use std::io::Read;
 
 const MANIFEST: &str = "https://flux.estrasse.fr/version.json";
-pub(crate) const BUILD: u64 = 19;
+pub(crate) const BUILD: u64 = 20;
 fn current() -> [u64; 4] {
     number(env!("CARGO_PKG_VERSION"), BUILD).expect("numeric release version")
 }

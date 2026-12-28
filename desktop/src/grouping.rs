@@ -161,6 +161,70 @@ impl By {
     }
 }
 
+#[derive(Default, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Preferences {
+    pub locales: std::collections::BTreeSet<String>,
+    pins: std::collections::BTreeSet<String>,
+    order: Vec<String>,
+}
+
+impl Preferences {
+    pub fn empty(&self) -> bool {
+        self.locales.is_empty() && !self.custom()
+    }
+    pub fn custom(&self) -> bool {
+        !self.order.is_empty() || !self.pins.is_empty()
+    }
+    pub fn pinned(&self, key: &str) -> bool {
+        self.pins.contains(key)
+    }
+    pub fn pin(&mut self, key: String) {
+        if !self.pins.remove(&key) {
+            self.pins.insert(key);
+        }
+    }
+    pub fn reset_order(&mut self) {
+        self.order.clear();
+        self.pins.clear();
+    }
+    pub fn arrange(&self, rows: &mut [Row]) {
+        if !self.custom() {
+            return;
+        }
+        let ranks: HashMap<_, _> = self.order.iter().enumerate().map(|(i, k)| (k, i)).collect();
+        // Keep the underlying order of all new categories.
+        rows.sort_by_cached_key(|r| {
+            (
+                !self.pinned(&r.key),
+                ranks.get(&r.key).copied().unwrap_or(usize::MAX),
+            )
+        });
+    }
+    pub fn swap(&mut self, visible: &[Row], a: usize, b: usize) {
+        let (Some(a), Some(b)) = (visible.get(a), visible.get(b)) else {
+            return;
+        };
+        if self.pinned(&a.key) != self.pinned(&b.key) || a.key == b.key {
+            return;
+        }
+        // Keep the slots of hidden categories during searches and feed refreshes.
+        let previous: std::collections::HashSet<_> = self.order.iter().collect();
+        let new: Vec<_> = visible
+            .iter()
+            .filter(|r| !previous.contains(&r.key))
+            .map(|r| r.key.clone())
+            .collect();
+        self.order.extend(new);
+        if let (Some(i), Some(j)) = (
+            self.order.iter().position(|k| k == &a.key),
+            self.order.iter().position(|k| k == &b.key),
+        ) {
+            self.order.swap(i, j);
+        }
+    }
+}
+
 pub struct Row {
     pub key: String,
     pub count: usize,

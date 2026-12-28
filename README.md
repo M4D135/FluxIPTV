@@ -21,9 +21,9 @@ La branche `port/dock-iptv-parite` reprend le port initial `7c922f0` et les test
 
 | Système | Version Rust | Lecture locale |
 |---|---|---|
-| macOS sur puce Apple | 0.2.16 (19) | VLCKit inclus |
-| Windows x64 | 0.2.16 (19) | Installer VLC 3 en 64 bits |
-| Linux x64 | 0.2.16 (19) | Utiliser le paquet Debian avec ses dépendances ou installer libVLC 3 et ses modules |
+| macOS sur puce Apple | 0.2.17 (20) | VLCKit inclus |
+| Windows x64 | 0.2.17 (20) | Installer VLC 3 en 64 bits |
+| Linux x64 | 0.2.17 (20) | Utiliser le paquet Debian avec ses dépendances ou installer libVLC 3 et ses modules |
 | Android TV | 0.2.16 (19) | [Installer l’APK signé](https://flux.estrasse.fr/tv) puis choisir le fichier avec le sélecteur système |
 | Apple TV | 0.2.29 (32) | L’IPA publique doit être signée avec un profil compatible. Les fichiers d’un NAS sont accessibles par lien direct |
 | Navigateur | 0.2.15 (18) | Extraire l’archive et ouvrir le fichier HTML |
@@ -70,6 +70,11 @@ Sur la fiche d’un film, cliquer sur le boîtier ou appuyer sur R le retourne. 
 - Le visuel des boîtiers tient en entier sur la face DVD ou VHS. Une vidéo au verso conserve son propre cadrage. L’option de masquage des images s’applique aussi aux épisodes.
 - Sur Apple TV, les quatre présentations du catalogue et les légendes sont réglables à la télécommande. Sur Android TV, l’aperçu en direct et son délai sont réglables séparément. Les fonds du Studio utilisent les images d’origine.
 - Sur le Web, les raccourcis des favoris et des pistes, l’aide des fiches et les indications du différé ont été rétablis.
+
+## Bureau 0.2.17
+
+- Dans la colonne de gauche, ouvrir le sélecteur et cocher un ou plusieurs pays pour la télévision ou plusieurs langues pour les films et séries. La recherche accepte le nom ou le code. Chaque profil retrouve ses choix par source et rubrique au redémarrage. Le Guide TV reprend les pays de Télévision. **Tous les pays** et **Toutes les langues** effacent le filtre de la rubrique.
+- À côté de **Catégories**, choisir **Organiser**. L’étoile épingle une catégorie en haut de la colonne. Les flèches changent son ordre dans son groupe. **Rétablir l’ordre initial** retire les épingles et les déplacements en conservant les filtres. Dans **Favoris**, le bouton **•••** déplace une liste personnelle ou l’épingle au Dock.
 
 ## Bureau 0.2.16
 

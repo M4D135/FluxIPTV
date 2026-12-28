@@ -1,4 +1,5 @@
-mod locale_picker;
+mod categories;
+pub(super) mod locale_picker;
 pub(crate) use locale_picker::locale_picker_open;
 
 use super::*;
@@ -1181,15 +1182,16 @@ impl Dock {
                         );
                         if self.desk.totals.len() > 1 || live || !self.desk.locale.is_empty() {
                             ui.add_space(if live { 4. } else { 7. } * u);
+                            let english = self.desk.home.english;
                             let label = |code: &str| {
                                 if code.is_empty() {
                                     if live {
-                                        "Tous les pays".into()
+                                        desk::translated(english, "Tous les pays").into()
                                     } else {
-                                        "Toutes les langues".into()
+                                        desk::translated(english, "Toutes les langues").into()
                                     }
                                 } else if code == "unclassified" {
-                                    "Non classé".into()
+                                    desk::translated(english, "Non classé").into()
                                 } else if live {
                                     dock_core::country_name(code).to_owned()
                                 } else {
@@ -1201,14 +1203,21 @@ impl Dock {
                                 .corner_radius(13. * u)
                                 .min_size(egui::vec2(ui.available_width(), 46. * u));
                             let selector = ui.add(picker);
-                            changed |= locale_picker::show(
+                            if self.desk.preview_path.is_some() && std::env::args().nth(4).as_deref() == Some("filters") {
+                                ui.memory_mut(|m| m.open_popup(locale_picker::popup_id()));
+                            }
+                            if locale_picker::show(
                                 ui,
                                 &selector,
                                 &mut self.desk.locale,
                                 &self.desk.totals,
                                 label,
-                            );
-                            let selected = label(&self.desk.locale);
+                            ) {
+                                self.desk.remember_locale();
+                                self.group.clear();
+                                changed = true;
+                            }
+                            let selected = label(self.desk.locale.first().map_or("", String::as_str));
                             let r = selector.rect;
                             let p = ui.painter_at(r);
                             let icon = Rect::from_center_size(
@@ -1239,12 +1248,17 @@ impl Dock {
                                     text,
                                 );
                             }
-                            p.text(
-                                r.left_center() + egui::vec2(51. * u, 0.),
-                                Align2::LEFT_CENTER,
-                                selected,
-                                bold(20. * u),
-                                text,
+                            let extra = self.desk.locale.len().saturating_sub(1);
+                            let mut available = r.width() - 86. * u;
+                            if extra > 0 {
+                                available -= p.text(
+                                    r.right_center() - egui::vec2(36. * u, 0.),
+                                    Align2::RIGHT_CENTER, format!("+{extra}"), bold(17. * u), text,
+                                ).width() + 6. * u;
+                            }
+                            Line { size: 20. * u, weight: 0.4, tracking: 0. }.paint(
+                                &p, r.left_center() + egui::vec2(51. * u, 0.),
+                                Align2::LEFT_CENTER, &selected, text, available,
                             );
                             let arrow = r.right_center() - egui::vec2(20. * u, 0.);
                             if let Some((id, _)) = self.desk.art.symbol(ui.ctx(), 98) {
@@ -1256,9 +1270,6 @@ impl Dock {
                                 );
                             } else {
                                 p.text(arrow, Align2::CENTER_CENTER, "↕", bold(18. * u), text);
-                            }
-                            if changed {
-                                self.group.clear()
                             }
                         }
                         ui.add_space(10. * u);
@@ -1343,76 +1354,7 @@ impl Dock {
                             }
                         }
                         ui.add_space(13. * u);
-                        let by = self.desk.home.grouping.for_space(self.desk.space);
-                        catalog_ui::section(ui, self.desk.t(by.heading()), tint, u);
-                        let query = self.desk.search_group.to_lowercase();
-                        let groups: Vec<_> = self
-                            .desk
-                            .filtered_groups
-                            .iter()
-                            .enumerate()
-                            .filter(|(_, r)| r.matches(&query))
-                            .collect();
-                        egui::ScrollArea::vertical().id_salt("list-cats").show_rows(
-                            ui,
-                            49. * u,
-                            groups.len(),
-                            |ui, range| {
-                                for n in range {
-                                    let (pos, row) = groups[n];
-                                    let (g, count) = (&row.key, &row.count);
-                                    let (r, resp) = ui.allocate_exact_size(
-                                        egui::vec2(ui.available_width(), 49. * u),
-                                        egui::Sense::click(),
-                                    );
-                                    let p = ui.painter_at(r);
-                                    if g == &self.group
-                                        || resp.hovered()
-                                        || self.desk.zone == 2 && pos + 1 == self.desk.category
-                                    {
-                                        p.rect_filled(r, 10, text.gamma_multiply(0.23));
-                                    }
-                                    if let Some((id, _)) = self.desk.art.symbol(ui.ctx(), 39) {
-                                        p.image(
-                                            id,
-                                            Rect::from_center_size(
-                                                r.left_center() + egui::vec2(23. * u, 0.),
-                                                egui::vec2(20. * u, 16. * u),
-                                            ),
-                                            Rect::from_min_max(
-                                                egui::Pos2::ZERO,
-                                                egui::pos2(1., 1.),
-                                            ),
-                                            Color::LIGHT_GRAY,
-                                        );
-                                    }
-                                    p.with_clip_rect(r.shrink2(egui::vec2(38. * u, 0.))).text(
-                                        r.left_center() + egui::vec2(44. * u, 0.),
-                                        Align2::LEFT_CENTER,
-                                        &row.label,
-                                        FontId::proportional(21. * u),
-                                        Color::WHITE,
-                                    );
-                                    p.text(
-                                        r.right_center() - egui::vec2(10. * u, 0.),
-                                        Align2::RIGHT_CENTER,
-                                        catalog_ui::count(*count),
-                                        FontId::proportional(16. * u),
-                                        Color::LIGHT_GRAY,
-                                    );
-                                    if resp.clicked() {
-                                        if self.group == *g {
-                                            self.group.clear();
-                                            self.desk.category = 0
-                                        } else {
-                                            self.group.clone_from(g);
-                                            self.desk.category = pos + 1;
-                                        }
-                                        changed = true;
-                                    }
-                                }
-                            },
-                        );
+                        changed |= self.categories(ui, u, tint, text);
                     },
                 );
                 ui.add_space(21. * u);
@@ -2188,6 +2130,9 @@ impl Dock {
             }
         }
         let mut create = None;
+        let mut movement = None;
+        let mut toggle_pin = None;
+        let english = self.desk.home.english;
 
         ui.spacing_mut().item_spacing = Vec2::splat(7. * u);
 
@@ -2226,11 +2171,35 @@ impl Dock {
 
                         catalog_ui::section(ui, categories[n], tint, u);
 
+                        let visible_ids: Vec<_> = rows.clone().map(|(i, _)| i).collect();
                         let mut button = |ui: &mut Ui, name: &str, id: Option<usize>, amount: usize, create: bool| {
                             let active = !create && id == self.desk.shelf && n == kind;
 
-                            let (r, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 49. * u), egui::Sense::click());
-
+                            let (mut r, outer) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 49. * u), egui::Sense::hover());
+                            if let Some(index) = id {
+                                let area = Rect::from_min_max(egui::pos2(r.right() - 52. * u, r.top()), r.max);
+                                r.max.x = area.min.x;
+                                let in_dock = self.desk.person.shelves[index].dock;
+                                ui.scope_builder(egui::UiBuilder::new().id_salt(("list-order", index)).max_rect(area)
+                                    .layout(egui::Layout::centered_and_justified(egui::Direction::LeftToRight)), |ui| {
+                                    ui.menu_button(RichText::new("•••").size(17. * u).color(text), |ui| {
+                                        ui.label(RichText::new(name).strong());
+                                        let at = visible_ids.binary_search(&index).unwrap();
+                                        for (step, label) in [(-1, if english {"Move up"} else {"Monter"}), (1, if english {"Move down"} else {"Descendre"})] {
+                                            let to = at.checked_add_signed(step).and_then(|i| visible_ids.get(i));
+                                            if ui.add_enabled(to.is_some(), egui::Button::new(label)).clicked() {
+                                                movement = to.map(|&j| (index, j));
+                                                ui.close_menu();
+                                            }
+                                        }
+                                        if ui.selectable_label(in_dock, if english {"Pin to Dock"} else {"Épingler au Dock"}).clicked() {
+                                            toggle_pin = Some(index);
+                                            ui.close_menu();
+                                        }
+                                    }).response.on_hover_text(if english {"Organize list"} else {"Organiser la liste"});
+                                });
+                            }
+                            let resp = ui.interact(r, outer.id.with("select"), egui::Sense::click());
                             let p = ui.painter_at(r);
 
                             let alpha = if active {
@@ -2263,21 +2232,17 @@ impl Dock {
                             }
                             let at = r.left_center() + egui::vec2(44. * u, 0.);
 
-                            let font = if active { bold(20. * u) } else { FontId::proportional(20. * u) };
-
-                            let clip = r.shrink2(egui::vec2(40. * u, 0.)).intersect(p.clip_rect());
-
-                            p.with_clip_rect(clip).text(at, Align2::LEFT_CENTER, name, font, color);
-
-                            if !create {
+                            let right = if create { 8. * u } else {
                                 p.text(
                                     r.right_center() - egui::vec2(13. * u, 0.),
                                     Align2::RIGHT_CENTER,
                                     format!("{}{}", catalog_ui::count(amount), if active { " ✓" } else { "" }),
                                     FontId::proportional(16. * u),
                                     if active { text } else { Color::LIGHT_GRAY },
-                                );
-                            }
+                                ).width() + 21. * u
+                            };
+                            Line {size: 20. * u, weight: if active { 0.4 } else { 0. }, tracking: 0.}
+                                .paint(&p, at, Align2::LEFT_CENTER, name, color, r.right() - at.x - right);
                             if resp.clicked() {
                                 if create {
                                     self.desk.make_favorite = Some(n);
@@ -2324,6 +2289,14 @@ impl Dock {
             }
             ui.add_space(21. * u);
 
+            if let Some((from, to)) = movement {
+                self.desk.swap_shelves(from, to);
+            }
+            if let Some(id) = toggle_pin {
+                let shelf = &mut self.desk.person.shelves[id];
+                shelf.dock = !shelf.dock;
+                self.desk.changed = true;
+            }
             if let Some(n) = create {
                 let name = std::mem::take(&mut self.desk.new_list);
 

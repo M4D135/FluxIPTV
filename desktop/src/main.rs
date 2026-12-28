@@ -733,6 +733,28 @@ impl Dock {
                         } else {
                             self.desk.preview_space
                         });
+                        if self.desk.preview_path.is_some() && self.desk.preview_space == 5
+                            && std::env::args().nth(4).as_deref() == Some("lists")
+                        {
+                            for (name, id) in [("Cinéma du soir", 0), ("À voir en famille", 1)] {
+                                self.desk.person.shelves.push(personal::Shelf {
+                                    title: name.into(),
+                                    kind: "movie".into(),
+                                    items: vec![format!("demo-movie-{id}")],
+                                    ..Default::default()
+                                });
+                            }
+                            self.open_shelf(0);
+                        }
+                        if self.desk.preview_path.is_some() && self.desk.preview_space == 2 {
+                            if let Some(mode @ ("filters" | "organize")) = std::env::args().nth(4).as_deref() {
+                                self.desk.locale = ["en".into(), "fr".into()].into();
+                                self.desk.remember_locale();
+                                self.desk.organizing = mode == "organize";
+                                self.desk.edit_preferences(|prefs| prefs.pin("FR - DRAME".into()));
+                                self.filter();
+                            }
+                        }
                         if self.desk.preview_path.is_some() && self.desk.preview_space == 7 {
                             self.preview_listing(
                                 std::env::args().nth(4).as_deref().unwrap_or_default(),
@@ -879,6 +901,7 @@ impl Dock {
             .shelf
             .and_then(|n| self.desk.person.shelves.get(n));
         let history = history::History::from(&self.lib);
+        let slot = self.desk.locale_slot();
         let mut totals = std::collections::BTreeMap::new();
         let mut groups = grouping::Groups::default();
         let by = self.desk.home.grouping.for_space(self.desk.space);
@@ -902,7 +925,9 @@ impl Dock {
             {
                 return false;
             }
-            self.desk.subset[0] += 1;
+            let code = self.desk.codes.get(i).copied().unwrap_or("unclassified");
+            let matches_locale = self.desk.locale.is_empty() || self.desk.locale.contains(code);
+            self.desk.subset[0] += usize::from(matches_locale);
             self.desk.subset[1] += usize::from(self.lib.favorites.contains(&it.id));
             self.desk.subset[2] += usize::from(history.progress(&it.id).is_some());
             if self.desk.scope == 1 && !self.lib.favorites.contains(&it.id)
@@ -910,16 +935,29 @@ impl Dock {
             {
                 return false;
             }
-            let code = self.desk.codes.get(i).copied().unwrap_or("unclassified");
-            *totals.entry(code).or_insert(0) += 1;
-            if !self.desk.locale.is_empty() && self.desk.locale != code {
+            if slot.is_none() {
+                *totals.entry(code).or_insert(0) += 1;
+            }
+            // Favorites and Continue Watching stay complete under a catalog filter.
+            if self.desk.scope == 0 && !matches_locale {
                 return false;
             }
             groups.include(by, it, &self.group)
         });
-        self.desk.totals = totals.into_iter().collect();
-        self.desk.filtered_groups =
-            groups.finish(by, self.desk.home.source_order, self.desk.home.english);
+        self.desk.totals = match slot {
+            Some(i) => self.desk.catalog_totals[i]
+                .iter()
+                .map(|(&code, &n)| (code, n))
+                .collect(),
+            None => totals.into_iter().collect(),
+        };
+        let mut rows = groups.finish(by, self.desk.home.source_order, self.desk.home.english);
+        if by == grouping::By::Provider {
+            if let Some(prefs) = slot.and_then(|i| self.desk.preferences(i)) {
+                prefs.arrange(&mut rows);
+            }
+        }
+        self.desk.filtered_groups = rows;
         self.desk.category = self
             .desk
             .filtered_groups

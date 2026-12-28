@@ -104,6 +104,7 @@ pub fn duration(item: &Item, l: &Library) -> Option<u64> {
 impl desk::Desk {
     pub fn home_index(&mut self, c: &Catalog) {
         self.counts = [0; 4];
+        self.catalog_totals = Default::default();
         self.home_rows = Default::default();
         for (i, item) in c.items.iter().enumerate() {
             if !self.person.permits(item) {
@@ -115,6 +116,9 @@ impl desk::Desk {
                 _ => 3,
             };
             self.counts[n] += 1;
+            if let Some(&code) = self.codes.get(i) {
+                *self.catalog_totals[n - 1].entry(code).or_default() += 1;
+            }
             if n != 1 || !separator(&item.title) {
                 self.home_rows[n].push(i)
             }
@@ -150,6 +154,9 @@ impl Dock {
         };
 
         for (dest, all) in d.home_rows.iter().enumerate().skip(1) {
+            let selected = d.catalog_locale(dest - 1);
+            let matches_locale = |i: usize| selected.is_empty()
+                || d.codes.get(i).is_some_and(|&code| selected.contains(code));
             let mut append = |i: usize, key: &str| {
                 if rows[dest].len() >= 24 || rows[dest].contains(&i) {
                     return;
@@ -221,9 +228,8 @@ impl Dock {
                     }
                     "recent" if dest != 1 => {
                         let available;
-                        let candidates = if p.available_minutes > 0 {
-                            available =
-                                all.iter().copied().filter(|&i| fits(i)).collect::<Vec<_>>();
+                        let candidates = if p.available_minutes > 0 || !selected.is_empty() {
+                            available = all.iter().copied().filter(|&i| matches_locale(i) && fits(i)).collect::<Vec<_>>();
                             &available
                         } else {
                             all
@@ -237,7 +243,7 @@ impl Dock {
                         // channels, up to twelve, just as homeChannels does.
                         let mut known = 0;
                         let mut previous = None;
-                        for &i in all.iter().take(240) {
+                        for &i in all.iter().filter(|&&i| matches_locale(i)).take(240) {
                             let name = &c.items[i].group;
                             if previous != Some(name) && known >= 8 || known == 12 {
                                 break;

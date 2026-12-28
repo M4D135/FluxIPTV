@@ -241,14 +241,15 @@ impl Dock {
                             });
                         ui.separator();
                     }
+                    let english = self.desk.home.english;
                     let location = |s: &str| {
                         if s == "unclassified" {
-                            "Non classé".into()
+                            desk::translated(english, "Non classé").into()
                         } else if s.is_empty() {
                             if self.tab == 1 {
-                                "Tous les pays".into()
+                                desk::translated(english, "Tous les pays").into()
                             } else {
-                                "Toutes les langues".into()
+                                desk::translated(english, "Toutes les langues").into()
                             }
                         } else if self.tab == 1 {
                             dock_core::country_name(s).to_string()
@@ -256,30 +257,16 @@ impl Dock {
                             dock_core::language_name(s).to_string()
                         }
                     };
-                    egui::ComboBox::from_id_salt("locale")
-                        .selected_text(location(&self.desk.locale))
-                        .width(190.)
-                        .show_ui(ui, |ui| {
-                            changed |= ui
-                                .selectable_value(
-                                    &mut self.desk.locale,
-                                    String::new(),
-                                    location(""),
-                                )
-                                .changed();
-                            for &(code, n) in &self.desk.totals {
-                                changed |= ui
-                                    .selectable_value(
-                                        &mut self.desk.locale,
-                                        code.to_string(),
-                                        format!("{}  ·  {n}", location(code)),
-                                    )
-                                    .changed();
-                            }
-                            if changed {
-                                self.group.clear()
-                            }
-                        });
+                    let selected = self.desk.locale.first().map_or("", String::as_str);
+                    let mut text = location(selected);
+                    if self.desk.locale.len() > 1 {
+                        text.push_str(&format!(" +{}", self.desk.locale.len() - 1));
+                    }
+                    let button = ui.add_sized([190., 28.], egui::Button::new(text));
+                    if chrome::locale_picker::show(ui, &button, &mut self.desk.locale, &self.desk.totals, location) {
+                        self.group.clear();
+                        changed = true;
+                    }
                     ui.add(
                         egui::TextEdit::singleline(&mut self.desk.search_group).hint_text(
                             desk::translated(self.desk.home.english, "Filtrer les catégories"),

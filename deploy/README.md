@@ -4,7 +4,7 @@ La racine et `/rust/` servent la même page. Les numéros de version sont propre
 
 | Plateforme | Version (build) | Répertoire sous `/telechargements/` | Empreintes dans le dépôt |
 | --- | --- | --- | --- |
-| macOS, Windows, Linux | 0.2.16 (19) | `rust-0.2.16/` | [SHA256SUMS-desktop](rust/SHA256SUMS-desktop) |
+| macOS, Windows, Linux | 0.2.17 (20) | `rust-0.2.17/` | [SHA256SUMS-desktop](rust/SHA256SUMS-desktop) |
 | Android TV | 0.2.16 (19) | `rust-tv-0.2.16-0.2.29/` | [SHA256SUMS-tv](rust/SHA256SUMS-tv) |
 | Apple TV | 0.2.29 (32) | `rust-tv-0.2.16-0.2.29/` | [SHA256SUMS-tv](rust/SHA256SUMS-tv) |
 | Web | 0.2.15 (18) | `rust-web-0.2.15/` | [SHA256SUMS-web](rust/SHA256SUMS-web) |
@@ -17,13 +17,13 @@ Les sept paquets du lot Rust 0.2.13 restent intacts pour préserver leurs liens 
 
 Arrêter la lecture. Dans « Profils », choisir « Exporter la sauvegarde » depuis un profil adulte, puis garder le fichier JSON à part. Depuis l’accueil, ouvrir « Réglages » puis « Diagnostic » et choisir « Rechercher une mise à jour… ». Le bouton est masqué pendant la lecture. Le programme portable doit se trouver dans un dossier accessible en écriture. Si cette version ne dispose pas du bouton, [télécharger le ZIP Windows](https://flux.estrasse.fr/windows) et le décompresser dans un nouveau dossier.
 
-La transition 0.10.1 (201) installe le lecteur Rust 0.2.16 (19). Prévoir VLC 3 en 64 bits. Le profil de Dock IPTV reste sur disque. Le lecteur Rust utilise un espace de données distinct. Reconnecter chaque source depuis un profil adulte. Dans « Sauvegarde et transfert », indiquer le chemin du fichier JSON puis choisir « Prévisualiser ». Associer les sources et importer dans de nouveaux profils. Les identifiants restent à saisir séparément.
+La transition 0.10.2 (202) installe le lecteur Rust 0.2.17 (20). Prévoir VLC 3 en 64 bits. Le profil de Dock IPTV reste sur disque. Le lecteur Rust utilise un espace de données distinct. Reconnecter chaque source depuis un profil adulte. Dans « Sauvegarde et transfert », indiquer le chemin du fichier JSON puis choisir « Prévisualiser ». Associer les sources et importer dans de nouveaux profils. Les identifiants restent à saisir séparément.
 
 ### Compatibilité avec le programme de mise à jour installé
 
 La 0.9.92 (136) refuse un numéro de version ou de build inférieur. Caddy reconnaît le client Windows sur `/version.json` avant la règle du Web. La réponse varie selon Origin, User-Agent et Sec-Fetch-Mode. Ces en-têtes servent au routage. La preuve d’authenticité est la signature Ed25519 du manifeste `/windows-update.json`, vérifiée par le client avec sa clé intégrée. Les clients Rust ne changent pas de canal.
 
-La transition actuelle utilise `/telechargements/0.10.1/FLUX-Windows-x64.zip`. Le téléchargement précédent reste disponible à son adresse d’origine `/telechargements/0.10.0/FLUX-Windows-x64.zip` pour les clients ayant déjà reçu son manifeste signé. Conserver les deux archives immuables. Chaque archive contient les trois fichiers exigés par DockUpdate, sans entrée de répertoire.
+La transition actuelle utilise `/telechargements/0.10.2/FLUX-Windows-x64.zip`. Les clients ayant déjà reçu un manifeste signé peuvent toujours télécharger les versions précédentes à leurs adresses d’origine `/telechargements/0.10.0/FLUX-Windows-x64.zip` et `/telechargements/0.10.1/FLUX-Windows-x64.zip`. Conserver les trois archives immuables. Chaque archive contient les trois fichiers exigés par DockUpdate, sans entrée de répertoire.
 
 - `Dock IPTV/Dock IPTV.exe` correspond octet pour octet au lecteur du ZIP Rust Windows x64 correspondant à cette publication. Son ancien nom préserve les raccourcis.
 - `Dock IPTV/resources/DockUpdate.exe` est l’aide native compilée depuis `desktop/windows_migration.rs` pour x86_64 Windows. Son option `--verify` vérifie les ressources sans ouvrir de fenêtre. En utilisation interactive, elle ouvre la page officielle sur demande.

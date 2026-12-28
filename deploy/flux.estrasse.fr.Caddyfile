@@ -9,16 +9,16 @@ flux.estrasse.fr {
         @androidNear path_regexp (?i)^/(tv[\s.,;:!_-]+|tv\.apk|apk|android|androidtv|android-tv|box)/?$
         redir @androidNear /tv 302
         @windowsShortcut path /windows /windows/
-        redir @windowsShortcut /telechargements/rust-0.2.16/Dock-Player-Windows-x64.zip 302
+        redir @windowsShortcut /telechargements/rust-0.2.17/Dock-Player-Windows-x64.zip 302
         @home path /applications.html /lg /lg/ /lg.html /iphone /iphone/
         redir @home / 302
 
-        # Les deux ZIP de transition Windows contiennent le lecteur Rust.
+        # Les ZIP de transition Windows contiennent le lecteur Rust.
         @retired path /mises-a-jour/* /mac-appcast.xml
         respond @retired 410
         @oldPackages {
             path /telechargements/*
-            not path /telechargements/0.10.0/FLUX-Windows-x64.zip /telechargements/0.10.1/FLUX-Windows-x64.zip /telechargements/rust-0.2.13/* /telechargements/rust-0.2.14/* /telechargements/rust-0.2.15/* /telechargements/rust-0.2.16/* /telechargements/rust-tv-0.2.15-0.2.28/* /telechargements/rust-tv-0.2.16-0.2.29/* /telechargements/rust-web-0.2.15/* /telechargements/decodeur-android-0c32e70-84177b2/*
+            not path /telechargements/0.10.0/FLUX-Windows-x64.zip /telechargements/0.10.1/FLUX-Windows-x64.zip /telechargements/0.10.2/FLUX-Windows-x64.zip /telechargements/rust-0.2.13/* /telechargements/rust-0.2.14/* /telechargements/rust-0.2.15/* /telechargements/rust-0.2.16/* /telechargements/rust-0.2.17/* /telechargements/rust-tv-0.2.15-0.2.28/* /telechargements/rust-tv-0.2.16-0.2.29/* /telechargements/rust-web-0.2.15/* /telechargements/decodeur-android-0c32e70-84177b2/*
         }
         respond @oldPackages 410
         # Les anciens clients Windows et Web partagent /version.json.
