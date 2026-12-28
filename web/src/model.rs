@@ -742,6 +742,10 @@ pub struct Appearance {
     pub tracks: BTreeMap<String, String>,
     pub routes: crate::broadcast::Routes,
     pub regions: BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub category_orders: BTreeMap<String, dock_core::sidebar::CategoryOrder>,
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub list_pins: BTreeSet<String>,
     pub remembered: BTreeMap<String, String>,
     pub searches: Vec<String>,
     pub orders: BTreeMap<String, String>,
@@ -832,6 +836,8 @@ impl Default for Appearance {
             tracks: BTreeMap::new(),
             routes: Default::default(),
             regions: BTreeMap::new(),
+            category_orders: BTreeMap::new(),
+            list_pins: BTreeSet::new(),
             remembered: BTreeMap::new(),
             searches: Vec::new(),
             orders: BTreeMap::new(),

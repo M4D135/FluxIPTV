@@ -43,6 +43,14 @@ Sur Linux, adapter le nom du sous-dossier du NDK et le chemin du cache du décod
 - Dans **Réglages → Télécommande**, choisissez un profil de touches puis une action avec OK. La touche suivante est associée à l’action. Refaire la même opération retire l’association. Retour, Échap et la croix directionnelle restent disponibles. Les profils nommés d’après des télécommandes s’appliquent aux événements reçus par Android.
 - Un balayage court agit comme une flèche. Dans la grille du direct avec le dock masqué, toucher la vignette ouvre la chaîne. Le toucher des quatorze affiches des grilles Films et Séries suit le même principe. En lecture, un appui au centre alterne pause et lecture. Un appui sur le bord gauche ou droit recule ou avance. Un appui long affiche les actions.
 
+## Catégories et listes sur Android TV 0.2.18 (21)
+
+Dans **Direct**, **Films** ou **Séries**, ouvrir la colonne avec Gauche au bord de la grille ou avec **Z**, puis choisir **Organiser**. Haut et Bas sélectionnent une catégorie. **OK** ajoute ou retire son étoile. Les catégories étoilées restent en tête. **Gauche** fait monter la catégorie et **Droite** la fait descendre dans son groupe. Chaque modification est enregistrée pour ce profil, cette source et cette rubrique. **Terminé** ou Retour ferme l’éditeur.
+
+**Rétablir l’ordre initial** retire les étoiles et restaure l’ordre du fournisseur. Les titres gardent leur tri. Les cases de langues et de pays restent cochées. Dans **Langues** ou **Pays**, **OK** coche ou décoche une valeur, **Appliquer les filtres** valide la sélection et Retour l’annule. La colonne et ses compteurs tiennent compte de ces choix et des autorisations du profil.
+
+Dans **Favoris**, ouvrir la colonne puis sélectionner une liste ou une collection avec **OK**. **Monter** et **Descendre** déplacent la liste parmi les autres listes du même type. **Épingler au Dock** et **Retirer du Dock** modifient son raccourci. La liste ouverte et l’ordre de ses titres sont conservés.
+
 ## Personnaliser le dock
 
 Le dock suit le style historique Android. La préférence de barre expérimentale de l’édition de test précédente est ignorée et disparaît à la sauvegarde suivante. Le réglage de verre du panneau **Graphismes** existait déjà dans la version historique. Il modifie le rendu général. **Apparence** propose la langue de l’appareil, le français et l’anglais. La traduction utilise les libellés historiques et reste partielle pour les dialogues natifs.

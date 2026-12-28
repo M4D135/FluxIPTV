@@ -113,6 +113,7 @@ pub struct Browser {
     pub selected: usize,
     pub filter: usize,
     pub region_label: String,
+    pub region_codes: [Vec<String>; 2],
     pub query: String,
     pub episodes: bool,
     pub broadcasts: Vec<(i64, i64)>,

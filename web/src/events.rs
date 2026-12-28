@@ -122,6 +122,7 @@ impl App {
             || self.studio_action(id)
             || self.dock_action(id)
             || self.region_action(id)
+            || self.sidebar_action(id)
             || self.clip_action(id)
             || self.media_action(id)
             || self.episode_click(id)
@@ -206,7 +207,7 @@ impl App {
                 self.family.options().orders.remove(&key);
                 self.save_region(String::new());
                 self.reset_filters();
-                self.filter()
+                self.filters()
             }
             "only-stars" | "resume" | "everything" => {
                 set("group", "");
@@ -298,8 +299,8 @@ impl App {
                     element("preferences").set_scroll_top(0);
                     focus("#settings-pages [aria-current]")
                 } else if let Some(n) = index(id, "group-") {
-                    if let Some(g) = self.groups.get(n) {
-                        set("group", g);
+                    if let Some((g, _)) = self.groups.get(n) {
+                        set("group", if g == &val("group") { "" } else { g });
                         set("shelf", "");
                         self.filter()
                     }
@@ -312,20 +313,7 @@ impl App {
                     self.library_action("new-favorites");
                     self.filters()
                 } else if let Some(n) = index(id, "favorites-") {
-                    self.category = match self
-                        .me()
-                        .portable_state
-                        .favorite_lists
-                        .get(n)
-                        .and_then(|l| l.kind.as_deref())
-                    {
-                        Some("live") => "live",
-                        Some("series") => "series",
-                        _ => "films",
-                    }
-                    .into();
-                    set("shelf", &format!("f{n}"));
-                    self.filter()
+                    self.open_list(n)
                 } else if let Some(action) = id.strip_prefix("bind-") {
                     self.capturing = action.into();
                     let root = dialog("Appuyez sur une touche");
@@ -450,7 +438,7 @@ impl App {
         match id {
             "locale" => {
                 self.save_region(val("locale"));
-                self.filter()
+                self.filters()
             }
             "sort" => {
                 let key = self.room_key();
@@ -941,6 +929,23 @@ pub fn start() {
             shut("dock-fan")
         }
     });
+    listen(&element("modal"), "click", |e| {
+        if target(&e).is_some_and(|el| el.id() == "modal")
+            && doc().get_element_by_id("pick-regions").is_some()
+        {
+            if let Some(mouse) = e.dyn_ref::<web_sys::MouseEvent>() {
+                let bounds = element("modal").get_bounding_client_rect();
+                let (x, y) = (mouse.client_x() as f64, mouse.client_y() as f64);
+                if x < bounds.left()
+                    || x > bounds.right()
+                    || y < bounds.top()
+                    || y > bounds.bottom()
+                {
+                    close();
+                }
+            }
+        }
+    });
     listen(&doc(), "click", |e| {
         if let Some(el) = target_button(&e) {
             let id = el.id();
@@ -996,13 +1001,7 @@ pub fn start() {
             return;
         }
         if id == "category-search" {
-            let q = fold(&val(&id));
-            let nodes = element("category-rows").children();
-            for i in 0..nodes.length() {
-                let el = nodes.item(i).unwrap();
-                let hidden = !fold(&el.text_content().unwrap_or_default()).contains(&q);
-                let _ = el.toggle_attribute_with_force("hidden", hidden);
-            }
+            if_idle(|a| a.category_rows());
             return;
         }
         if ["search", "genre", "person", "minY", "maxY", "minM", "maxM"].contains(&id.as_str()) {

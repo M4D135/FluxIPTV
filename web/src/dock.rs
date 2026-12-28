@@ -93,6 +93,7 @@ enum Entry {
     Title(usize, usize),
     Recent(usize),
     List(usize),
+    Favorite(usize),
     More,
 }
 impl Entry {
@@ -102,6 +103,7 @@ impl Entry {
             Self::Title(n, i) => format!("quick-{n}-{i}"),
             Self::Recent(i) => format!("recent-{i}"),
             Self::List(n) => format!("shelf-dock-{n}"),
+            Self::Favorite(n) => format!("dock-favorite-{n}"),
             Self::More => "dock-more".into(),
         }
     }
@@ -132,6 +134,11 @@ impl App {
                 Some(i),
             ),
             Entry::List(_) => (tr("Voir dans Favoris"), "star", None),
+            Entry::Favorite(n) => (
+                self.me().portable_state.favorite_lists[n].name.clone(),
+                "star",
+                None,
+            ),
             Entry::More => (tr("Autres"), "list", None),
         }
     }
@@ -140,8 +147,19 @@ impl App {
         let lists = &p.portable_state.dock_sections;
         let prefs = self.family.options.get(&p.id);
         let recents = prefs.is_some_and(|v| v.show_recent);
+        let mut entries = Vec::new();
+        if parent.is_none() && self.head.is_some() {
+            entries.extend(
+                p.portable_state
+                    .favorite_lists
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, l)| self.list_pinned(l))
+                    .map(|(n, _)| Entry::Favorite(n)),
+            );
+        }
         if lists.is_empty() && !recents {
-            return vec![];
+            return entries;
         }
         // One lookup table per rebuild instead of scanning a large catalogue for every pin.
         let mut map = HashMap::new();
@@ -151,7 +169,6 @@ impl App {
             }
         }
         let visible = |key: &str| map.get(key).copied().filter(|&i| self.visible(i));
-        let mut entries = vec![];
         let id = parent.and_then(|n| lists.get(n)).map(|l| &l.id);
         if parent.is_some() && id.is_none() {
             return entries;
@@ -577,6 +594,20 @@ impl App {
                     page.saturating_sub(1)
                 },
             );
+        } else if let Some(n) = id
+            .strip_prefix("dock-favorite-")
+            .and_then(|s| s.parse::<usize>().ok())
+        {
+            shut("dock-fan");
+            if self
+                .me()
+                .portable_state
+                .favorite_lists
+                .get(n)
+                .is_some_and(|l| self.list_pinned(l))
+            {
+                self.open_list(n);
+            }
         } else if id == "dock-more" || folder(id).is_some() {
             let anchor = if raw == id {
                 id.into()

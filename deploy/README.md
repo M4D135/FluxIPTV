@@ -5,9 +5,9 @@ La racine et `/rust/` servent la même page. Les numéros de version sont propre
 | Plateforme | Version (build) | Répertoire sous `/telechargements/` | Empreintes dans le dépôt |
 | --- | --- | --- | --- |
 | macOS, Windows, Linux | 0.2.17 (20) | `rust-0.2.17/` | [SHA256SUMS-desktop](rust/SHA256SUMS-desktop) |
-| Android TV | 0.2.17 (20) | `rust-android-0.2.17/` | [SHA256SUMS-android](rust/SHA256SUMS-android) |
-| Apple TV | 0.2.29 (32) | `rust-tv-0.2.16-0.2.29/` | [SHA256SUMS-tv](rust/SHA256SUMS-tv) |
-| Web | 0.2.15 (18) | `rust-web-0.2.15/` | [SHA256SUMS-web](rust/SHA256SUMS-web) |
+| Android TV | 0.2.18 (21) | `rust-tv-0.2.18-0.2.30/` | [SHA256SUMS-tv](rust/SHA256SUMS-tv) |
+| Apple TV | 0.2.30 (33) | `rust-tv-0.2.18-0.2.30/` | [SHA256SUMS-tv](rust/SHA256SUMS-tv) |
+| Web | 0.2.16 (19) | `rust-web-0.2.16/` | [SHA256SUMS-web](rust/SHA256SUMS-web) |
 
 Les applications de bureau consultent `/version.json`. Le lecteur Web 0.2.13 utilise encore la même URL. Après identification des anciens clients Windows, Caddy sert `/web-version.json` aux requêtes munies de l’en-tête `Origin` ou de `Sec-Fetch-Mode: cors`. L’en-tête `Vary` indique cette distinction aux caches. Le client Web reste à la version de son archive. Sur Android TV, `/android-version.json` identifie l’APK signé et `/tv` mène directement à ce fichier.
 

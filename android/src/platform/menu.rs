@@ -1,5 +1,6 @@
 use super::provider::remote;
 use super::*;
+mod column;
 mod settings;
 use crate::house::regions::{self, COUNTRY, LANGUAGE};
 use crate::multiple::{Action as Bulk, Tool};
@@ -96,6 +97,7 @@ pub(super) enum Page {
     Filter,
     Several,
     Facet(u8),
+    Categories,
     Item,
     Versions,
     RecoverVersion,
@@ -151,6 +153,10 @@ pub(super) enum Command {
     Rule(usize),
     Facet(u8, String),
     ApplyFacet(u8),
+    PinCategory(String),
+    ResetCategories,
+    MoveList(usize, isize),
+    PinList(usize),
     Sort,
     Watch,
     Clear,
@@ -336,12 +342,7 @@ impl App {
                             m.row(p.title(it), Jump(i));
                         }
                     }
-                    for (i, child) in p
-                        .folders
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, f)| f.parent == Some(n))
-                    {
+                    for (i, child) in p.ordered_folders().filter(|(_, f)| f.parent == Some(n)) {
                         m.open(&child.name, Page::Fan(Some(i)));
                     }
                     m.row("Voir dans Favoris", Select(0, Deck::Folder(n)));
@@ -510,9 +511,7 @@ impl App {
                     m.row("Masquer", Batch(Bulk::Hide));
                     m.row("Ajouter aux favoris", Batch(Bulk::Star));
                     for (n, f) in p
-                        .folders
-                        .iter()
-                        .enumerate()
+                        .ordered_folders()
                         .filter(|(_, f)| f.section == Section::Collection)
                     {
                         m.row(
@@ -584,78 +583,39 @@ impl App {
                 }
                 m.row("Effacer tous les filtres", Clear);
             }
+            Page::Facet(0) | Page::Categories => self.column(&mut m),
             Page::Facet(k) => {
                 let t = |s| crate::locale::label(p.settings.language, s);
-                m.head(t(["Catégories", "Langues", "Pays"][k as usize]), if k == 0 { "" } else {
-                    t("OK pour cocher ou décocher. Appliquer les filtres pour enregistrer. Retour pour annuler.")
-                });
-                if k == 0 && matches!(self.root().filter, 1..=3) {
-                    let facet = if self.root().filter == 1 {
-                        COUNTRY
-                    } else {
-                        LANGUAGE
-                    };
-                    m.open(
-                        format!(
-                            "{}    •    {}",
-                            t(if facet == COUNTRY { "Pays" } else { "Langues" }),
-                            self.selection.summary(facet, p.settings.language)
-                        ),
-                        Page::Facet(facet),
-                    );
-                }
-                if k == 0
-                    && !self.browser.episodes
-                    && self.selection.deck != Deck::Hidden
-                    && self
-                        .browser
-                        .current()
-                        .is_some_and(|it| it.kind == Kind::Live)
-                {
-                    m.row("Guide TV et replay", Guide);
-                }
-                if k == 0 {
-                    m.row(t("Tous"), Facet(0, String::new()));
-                } else {
-                    m.regions = regions::Draft(self.selection.codes(k).to_vec());
-                    m.row(t("Appliquer les filtres"), ApplyFacet(k));
-                    m.row("", Facet(k, String::new()));
-                }
+                m.head(t(if k == COUNTRY {"Pays"} else {"Langues"}),
+                    t("OK pour cocher ou décocher. Appliquer les filtres pour enregistrer. Retour pour annuler."));
+                m.regions = regions::Draft(self.selection.codes(k).to_vec());
+                m.row(t("Appliquer les filtres"), ApplyFacet(k));
+                m.row("", Facet(k, String::new()));
                 let mut choices = BTreeSet::new();
                 for item in self.root().catalog.items.iter().filter(|it| {
                     p.visible(it, &self.scope)
                         && (!matches!(self.root().filter, 1..=3)
                             || kind_filter(it.kind) == self.root().filter)
                 }) {
-                    let (code, name) = match k {
-                        0 => (item.group.as_str(), item.group.as_str()),
-                        1 => {
-                            let c = dock_core::language(item);
-                            (c, dock_core::language_name(c))
-                        }
-                        _ => {
-                            let c = regions::country(item);
-                            (c, dock_core::country_name(c))
-                        }
+                    let code = if k == COUNTRY {
+                        regions::country(item)
+                    } else {
+                        dock_core::language(item)
                     };
                     if !code.is_empty() {
-                        choices.insert((name, code));
+                        choices.insert(code);
                     }
                 }
-                for (name, code) in choices {
-                    if k == 0 {
-                        m.row(name, Facet(k, code.to_string()));
-                    } else {
-                        m.row("", Facet(k, code.to_string()));
-                    }
+                let mut codes = choices.into_iter().collect::<Vec<_>>();
+                codes.sort_by_cached_key(|code| regions::name(k, code, p.settings.language));
+                for code in codes {
+                    m.row("", Facet(k, code.to_string()));
                 }
-                if k != 0 {
-                    m.mark_regions(p.settings.language);
-                    if m.rows.len() > PAGE {
-                        m.row(t("Appliquer les filtres"), ApplyFacet(k));
-                    }
-                    m.selected = 1;
+                m.mark_regions(p.settings.language);
+                if m.rows.len() > PAGE {
+                    m.row(t("Appliquer les filtres"), ApplyFacet(k));
                 }
+                m.selected = 1;
             }
             Page::RecoverVersion => {
                 let t = |s| crate::locale::label(p.settings.language, s);
@@ -926,9 +886,13 @@ impl App {
                 }
             }
             Page::Organize => {
-                m.head("Organiser", "OK ajoute ou retire le titre du dossier.");
+                let t = |s| crate::locale::label(p.settings.language, s);
+                m.head(
+                    t("Organiser"),
+                    t("OK ajoute ou retire le titre du dossier."),
+                );
                 if let Some(it) = active {
-                    for (i, f) in p.folders.iter().enumerate() {
+                    for (i, f) in p.ordered_folders() {
                         if matches!(f.section,Section::Favorites(k) if kind_filter(k)!=kind_filter(it.kind))
                         {
                             continue;
@@ -943,68 +907,79 @@ impl App {
                         );
                     }
                     m.edit(
-                        "Nouvelle collection",
+                        t("Nouvelle collection"),
                         Field::NewFolder(Section::Collection, None),
                     );
                     m.edit(
-                        "Nouveau dossier du Dock",
+                        t("Nouveau dossier du Dock"),
                         Field::NewFolder(Section::Dock, None),
                     );
                     m.edit(
-                        "Nouvelle liste de favoris",
+                        t("Nouvelle liste de favoris"),
                         Field::NewFolder(Section::Favorites(it.kind), None),
                     );
                 }
             }
             Page::Folders(parent) => {
-                m.head("Mes dossiers", "Ajoutez des titres depuis leur fiche.");
-                for (i, f) in p
-                    .folders
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, f)| f.parent == parent)
-                {
-                    let label = match f.section {
-                        Section::Dock => "Dock",
-                        Section::Collection => "Collection",
-                        Section::Favorites(_) => "Favoris",
-                    };
-                    m.open(
-                        format!(
-                            "{}    •    {}    •    {} titres",
-                            f.name,
-                            label,
-                            f.ids.len()
-                        ),
-                        Page::Folder(i),
-                    );
+                let t = |s| crate::locale::label(p.settings.language, s);
+                m.head(
+                    t("Mes dossiers"),
+                    t("Ajoutez des titres depuis leur fiche."),
+                );
+                for (i, f) in p.ordered_folders().filter(|(_, f)| f.parent == parent) {
+                    let mut name = format!("{}    •    {}", f.name, t(f.list_label()));
+                    if !p.child {
+                        let amount = f.ids.len();
+                        let noun = t(if amount == 1 { "titre" } else { "titres" });
+                        name.push_str(&format!("    •    {amount} {noun}"));
+                    }
+                    m.open(name, Page::Folder(i));
                 }
                 if parent.is_none() {
                     for (i, r) in p.smart.iter().enumerate() {
                         if r.disabled || (!r.bound.is_empty() && r.bound != self.scope) {
                             continue;
                         }
-                        m.open(format!("{}    •    Recherche", r.name), Page::Rule(i));
+                        m.open(
+                            format!("{}    •    {}", r.name, t("Recherche")),
+                            Page::Rule(i),
+                        );
                     }
                     m.edit(
-                        "Nouvelle collection",
+                        t("Nouvelle collection"),
                         Field::NewFolder(Section::Collection, None),
                     );
                 }
                 m.edit(
-                    "Nouveau dossier du Dock",
+                    t("Nouveau dossier du Dock"),
                     Field::NewFolder(Section::Dock, parent),
                 );
             }
             Page::Folder(i) => {
                 if let Some(f) = p.folders.get(i) {
-                    m.head(&f.name, "");
-                    m.row("Afficher les titres", Select(0, Deck::Folder(i)));
-                    if f.section == Section::Dock {
-                        m.open("Sous-dossiers", Page::Folders(Some(i)));
+                    let t = |s| crate::locale::label(p.settings.language, s);
+                    m.head(&f.name, t(f.list_label()));
+                    m.row(t("Afficher les titres"), Select(0, Deck::Folder(i)));
+                    if f.personal() {
+                        for (delta, text) in [(-1, "Monter"), (1, "Descendre")] {
+                            if p.neighbour_list(i, delta).is_some() {
+                                m.row(t(text), MoveList(i, delta));
+                            }
+                        }
+                        m.row(
+                            t(if p.dock.has_folder(i, f.section) {
+                                "Retirer du Dock"
+                            } else {
+                                "Épingler au Dock"
+                            }),
+                            PinList(i),
+                        );
                     }
-                    m.edit("Renommer", Field::Rename(i));
-                    m.open("Supprimer", Page::Confirm(Confirm::Folder(i)));
+                    if f.section == Section::Dock {
+                        m.open(t("Sous-dossiers"), Page::Folders(Some(i)));
+                    }
+                    m.edit(t("Renommer"), Field::Rename(i));
+                    m.open(t("Supprimer"), Page::Confirm(Confirm::Folder(i)));
                 }
             }
             Page::Rule(i) => {
@@ -1096,7 +1071,7 @@ impl App {
             }
             Page::About => {
                 m.head(
-                    "Dock Player 0.2.17",
+                    crate::PRODUCT_VERSION,
                     "Décodeur VLC pour ARM sous LGPL. Notices dans assets/licences.",
                 );
                 for s in [
@@ -1141,7 +1116,13 @@ impl App {
             self.push(old.page);
             if let Some(new) = self.menu.last_mut() {
                 if !matches!(old.page, Page::Dock) || self.browser.catalog.items.is_empty() {
-                    new.selected = old.selected.min(new.rows.len().saturating_sub(1));
+                    let target = match old.rows.get(old.selected) {
+                        Some((_, Command::Open(Page::Folder(id)))) => new.rows.iter().position(|(_, action)| matches!(action, Command::Open(Page::Folder(next)) if id == next)),
+                        _ => None,
+                    };
+                    new.selected = target
+                        .unwrap_or(old.selected)
+                        .min(new.rows.len().saturating_sub(1));
                 }
             }
         }
@@ -1173,6 +1154,11 @@ impl App {
                 Some(Page::Tracks(_)) | None
             ) {
                 self.rebuild();
+                if let (Some((_, Command::PinCategory(name))), Some(parent)) =
+                    (m.rows.get(m.selected), self.menu.last_mut())
+                {
+                    parent.focus_category(name);
+                }
             }
         } else if let Some(parent) = self.parent.take() {
             self.browser = parent;
@@ -1548,6 +1534,12 @@ impl App {
         }
         Ok(())
     }
+    fn changed_lists(&mut self, env: &mut JNIEnv) -> Result<()> {
+        self.staged_bar = None;
+        self.bar = Bar::build(self.root(), &self.house.current, &self.scope);
+        self.save();
+        self.back(env)
+    }
     fn handle(&mut self, env: &mut JNIEnv, command: Command) -> Result<()> {
         use Command::*;
         match command {
@@ -1703,6 +1695,17 @@ impl App {
                 } else {
                     self.switch(i, "")
                 }
+            }
+            PinCategory(name) => self.change_category(Some(name)),
+            ResetCategories => self.change_category(None),
+            MoveList(i, delta) => {
+                if self.house.current.move_list(i, delta) {
+                    self.changed_lists(env)?;
+                }
+            }
+            PinList(i) => {
+                self.house.current.pin_list(i);
+                self.changed_lists(env)?;
             }
             Facet(LANGUAGE | COUNTRY, code) => {
                 if let Some(menu) = self.menu.last_mut() {
@@ -2183,7 +2186,7 @@ impl App {
             .is_some_and(|m| matches!(m.page, Page::Dock | Page::Quick))
         {
             self.dock_key(env, key, fresh)?;
-        } else if self.order_key(key) {
+        } else if self.order_key(key) || self.category_key(key) {
             return self.draw(env);
         } else if let Some(m) = self.menu.last_mut() {
             if let Some(direction) = crate::house::choices::Direction::from_key(key) {

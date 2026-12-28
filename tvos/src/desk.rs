@@ -64,6 +64,8 @@ pub struct Desk {
     pub editing: usize,
     pub folder: Option<usize>,
     pub versions: Vec<usize>,
+    pub facet_query: String,
+    pub facet_rows: Vec<usize>,
     pub selected_facets: std::collections::BTreeSet<String>,
     pub assign: Vec<bool>,
     pub assign_fav: bool,
@@ -80,7 +82,9 @@ pub struct Desk {
     pub counts: [usize; 4],
     pub facets: Vec<(&'static str, usize)>,
     pub groups: Vec<(String, usize)>,
-    pub group_page: usize,
+    pub organizing: bool,
+    pub sidebar_start: usize,
+    pub sidebar_fit: usize,
     pub group_query: String,
     pub hidden_groups: Vec<String>,
     pub quick: Vec<usize>,
@@ -92,7 +96,7 @@ pub struct Desk {
     pub trailer: Option<Item>,
     pub cursor: Point,
     pub remembered_tag: isize,
-    pub group_keys: Vec<String>,
+    pub group_keys: Vec<usize>,
 }
 impl Tv {
     pub fn go(&mut self, screen: Panel, focus: isize) {
@@ -138,6 +142,8 @@ impl Tv {
         self.desk.nav.visit(tag);
         self.desk.current = tag;
         self.desk.extra_page = 0;
+        self.desk.organizing = false;
+        self.desk.sidebar_start = 0;
         match tag {
             9 => {
                 self.desk.screen = Panel::Home;
@@ -156,7 +162,6 @@ impl Tv {
                 let d = &mut self.desk;
                 d.scope = 0;
                 d.section = 0;
-                d.group_page = 0;
                 d.tab = if tag >= 66 {
                     (tag - 60) as usize
                 } else {
@@ -205,6 +210,13 @@ impl Tv {
         if self.pending.take().is_some() {
             self.draw(self.desk.last_tag);
             return;
+        }
+        if self.desk.screen == Panel::Browse && self.desk.organizing {
+            return self.finish_organizing();
+        }
+        if self.desk.screen == Panel::Groups {
+            self.desk.group_query.clear();
+            self.refresh_groups();
         }
         if self.desk.screen == Panel::Guide {
             self.restore_guide_origin();
@@ -276,6 +288,8 @@ impl Tv {
         d.extra_page = 0;
         d.stack.clear();
         d.screen = Panel::Browse;
+        d.organizing = false;
+        d.group_query.clear();
         let key = format!("{}-{}", self.source_id, d.tab);
         if let Some(code) = &d.facet {
             self.library.group_filter.insert(key, code.clone());
@@ -310,15 +324,14 @@ impl Tv {
         self.draw(40);
     }
     pub fn refresh_groups(&mut self) {
+        let query = self.desk.group_query.to_lowercase();
         self.desk.group_keys = self
             .desk
             .groups
             .iter()
-            .filter(|(name, _)| {
-                name.to_lowercase()
-                    .contains(&self.desk.group_query.to_lowercase())
-            })
-            .map(|(s, n)| format!("{s}  ·  {n}"))
+            .enumerate()
+            .filter(|(_, (name, _))| query.is_empty() || name.to_lowercase().contains(&query))
+            .map(|(i, _)| i)
             .collect()
     }
     pub fn open_title(&mut self, id: usize, immediate: bool) {
@@ -387,7 +400,7 @@ impl Tv {
             Panel::Browse => self.matches.len(),
             Panel::Groups => self.desk.group_keys.len(),
             Panel::Versions => self.desk.versions.len(),
-            Panel::Facets => self.desk.facets.len(),
+            Panel::Facets => self.desk.facet_rows.len(),
             Panel::Guide => self.schedule().len(),
             Panel::Lists | Panel::Assign | Panel::ChangeParent => self.library.lists.len(),
             Panel::Profiles | Panel::ChildPermissions => self.library.others.len(),

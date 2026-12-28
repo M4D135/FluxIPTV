@@ -190,18 +190,31 @@ impl Tv {
             .lists
             .iter()
             .enumerate()
-            .filter(|(_, l)| l.parent == self.desk.folder && (l.pinned || l.parent.is_some()))
+            .filter(|(_, l)| match self.desk.folder {
+                None => l.pinned,
+                Some(i) => l.parent == Some(i),
+            })
             .map(|(i, _)| i)
             .collect()
     }
     fn row_name(&self, idx: usize) -> String {
         match self.desk.screen {
-            Panel::Groups => self.desk.group_keys[idx].clone(),
-            Panel::Versions => self.catalog.items[self.desk.versions[idx]].title.clone(),
-            Panel::Facets => {
-                let (v, n) = self.desk.facets[idx];
-                format!("{}  ·  {n}", facet_name(v, self.desk.tab == 1))
+            Panel::Groups => {
+                let (name, count) = &self.desk.groups[self.desk.group_keys[idx]];
+                let key = format!("{}-{}", self.source_id, self.desk.tab);
+                let star = if self
+                    .library
+                    .group_order
+                    .get(&key)
+                    .is_some_and(|o| o.pinned(name))
+                {
+                    "★  "
+                } else {
+                    ""
+                };
+                format!("{star}{name}  ·  {count}")
             }
+            Panel::Versions => self.catalog.items[self.desk.versions[idx]].title.clone(),
             Panel::Guide => {
                 let p = &self.schedule()[idx];
                 let clock = now();
@@ -292,20 +305,12 @@ impl Tv {
                     false,
                     29,
                 );
-                self.card(rect(705., 190., 331., 72.), "Filtrer", 361, false);
-                self.card(rect(1062., 190., 365., 72.), "Tout afficher", 32, false);
+                self.card(rect(698., 190., 230., 72.), "Filtrer", 361, false);
+                self.card(rect(951., 190., 272., 72.), "Tout afficher", 32, false);
+                self.card(rect(1246., 190., 272., 72.), "Organiser", 476, false);
                 if !self.library.child {
-                    self.card(rect(1460., 190., 362., 72.), "Masquer…", 362, false);
+                    self.card(rect(1541., 190., 281., 72.), "Masquer…", 362, false);
                 }
-            }
-            Panel::Facets => {
-                self.card(
-                    rect(90., 190., 480., 70.),
-                    "Tout afficher",
-                    363,
-                    self.desk.selected_facets.is_empty(),
-                );
-                self.card(rect(600., 190., 400., 70.), "Appliquer", 364, true);
             }
             Panel::Versions => {
                 let auto = !self
@@ -511,7 +516,14 @@ impl Tv {
                 self.input(0, rect(102., 233., 806., 79.), "Nom", &l.name, false, 29);
                 for (n, (title, tag)) in [
                     ("Renommer", 380),
-                    ("Dossier dans le dock", 381),
+                    (
+                        if l.pinned {
+                            "Retirer du Dock"
+                        } else {
+                            "Épingler au dock"
+                        },
+                        381,
+                    ),
                     ("Déplacer dans…", 382),
                     ("Changer d’icône", 383),
                     ("Supprimer", 384),
@@ -589,12 +601,9 @@ impl Tv {
                     .library
                     .film_choices
                     .contains(&self.index.keys[self.desk.versions[idx]]),
-                Panel::Facets => self.desk.selected_facets.contains(self.desk.facets[idx].0),
-                Panel::Groups => self
-                    .desk
-                    .group
-                    .as_ref()
-                    .is_some_and(|s| name.starts_with(s)),
+                Panel::Groups => {
+                    self.desk.group.as_ref() == Some(&self.desk.groups[self.desk.group_keys[idx]].0)
+                }
                 Panel::Hidden => self.library.hidden.contains(&digest(&format!(
                     "{}/{}",
                     self.source_id, self.desk.hidden_groups[idx]

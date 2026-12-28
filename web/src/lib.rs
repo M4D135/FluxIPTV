@@ -20,6 +20,7 @@ mod remote;
 mod render;
 mod screen;
 mod shelves;
+mod sidebar;
 mod studio;
 mod tv;
 mod vault;
@@ -176,8 +177,12 @@ fn dialog(title: &str) -> HtmlElement {
     root
 }
 fn close() {
+    let picker = doc().get_element_by_id("pick-regions").is_some();
     modal().close();
-    element("modal-content").set_text_content(None)
+    element("modal-content").set_text_content(None);
+    if picker {
+        regions::focus("regions");
+    }
 }
 fn append(parent: &Element, tag: &str, value: &str) -> HtmlElement {
     let child: HtmlElement = doc().create_element(tag).unwrap().unchecked_into();
@@ -356,7 +361,9 @@ struct App {
     locales: Vec<&'static str>,
     terms: Vec<String>,
     versions: HashMap<usize, Vec<usize>>,
-    groups: Vec<String>,
+    groups: Vec<(String, usize)>,
+    organizing: bool,
+    region_counts: BTreeMap<&'static str, usize>,
     matches: Vec<usize>,
     page: usize,
     selected: Option<usize>,

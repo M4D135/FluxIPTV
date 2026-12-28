@@ -2,6 +2,7 @@
 //! provider snapshots. A child only sees material granted by an adult.
 pub mod choices;
 pub mod regions;
+pub mod sidebar;
 use super::browse::Browser;
 use dock_core::{Item, Kind};
 use dock_playback::Library;
@@ -275,6 +276,8 @@ pub struct Member {
     pub smart: Vec<Rule>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     regions: BTreeMap<String, Vec<String>>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    categories: BTreeMap<String, dock_core::sidebar::CategoryOrder>,
     pub last_live: String,
     pub seen: Set,
     pub versions: Set,
@@ -419,6 +422,8 @@ impl Selection {
             return;
         }
         b.region_label = self.region_label(b.filter, p.settings.language);
+        b.region_codes[0].clone_from(&self.languages);
+        b.region_codes[1].clone_from(&self.countries);
         let folder = if let Deck::Folder(i) = self.deck {
             p.folders.get(i)
         } else {
@@ -447,7 +452,7 @@ impl Selection {
                 return false;
             }
             if !self.group.is_empty() && it.group != self.group
-                || !self.matches_regions(it)
+                || !regions::matches(it, &self.languages, &self.countries)
                 || !self.criteria.matches(it, p, &b.details)
             {
                 return false;

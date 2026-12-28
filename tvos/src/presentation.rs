@@ -166,7 +166,27 @@ impl Tv {
     pub fn draw(&mut self, tag: isize) {
         let host = o!(self.root, "view");
         let bounds = send!(host,"bounds";Rect);
+        let picker = self.desk.screen == Panel::Facets && self.pending.is_none();
+        let background = self.layout.picker_background;
+        // A tick in a long list must not rebuild the grid or reload artwork.
+        // Leave the catalogue in its original superview, outside the focus tree.
+        let opening = picker && background.is_null();
+        if opening {
+            // The focused poster/row must not stay highlighted through the glass.
+            if self.layout.custom {
+                self.focus = NIL;
+                self.highlight();
+            }
+            v!(self.canvas,"setUserInteractionEnabled:",bool=>false);
+            v!(self.canvas,"setAccessibilityElementsHidden:",bool=>true);
+            v!(self.cursor_view, "removeFromSuperview");
+        } else if !picker && !background.is_null() {
+            v!(background, "removeFromSuperview");
+        }
         self.layout = Default::default();
+        if picker {
+            self.layout.picker_background = if opening { self.canvas } else { background };
+        }
         self.layout.ink.shade = selection_ink::Shade(self.library.settings.shade);
         self.focus = NIL;
         self.fields = [NIL; 5];
@@ -180,9 +200,23 @@ impl Tv {
         self.preview_target = None;
         self.cursor_view = NIL;
         FOCUS.with(|f| f.set(NIL));
-        v!(self.canvas, "removeFromSuperview");
+        if !opening {
+            v!(self.canvas, "removeFromSuperview");
+        }
         self.canvas = view(host, "UIView", bounds);
         let c = self.canvas;
+        let inset = (self.library.settings.overscan % 4) as f64;
+        if inset > 0. {
+            scale(c, 1. - 0.025 * inset)
+        }
+        if picker {
+            self.wall = NIL;
+            self.status = NIL;
+            self.zone_label = NIL;
+            v!(c,"setAccessibilityViewIsModal:",bool=>true);
+            self.facet_picker();
+            return self.finish_draw(false);
+        }
         let scene = self.scene();
         let themed = self.theme();
         v!(c,"setBackgroundColor:",Obj=>color(themed.1));
@@ -228,10 +262,6 @@ impl Tv {
                 },
                 0.,
             );
-        }
-        let inset = (self.library.settings.overscan % 4) as f64;
-        if inset > 0. {
-            scale(c, 1. - 0.025 * inset)
         }
         let will_back = self.pending.is_some()
             || !home && (!form || !self.catalog.items.is_empty() || !self.desk.stack.is_empty());
@@ -297,6 +327,10 @@ impl Tv {
                 self.dock(false)
             }
         }
+        self.finish_draw(form);
+    }
+    fn finish_draw(&mut self, form: bool) {
+        let c = self.canvas;
         if self.library.settings.pointer && !form && self.pending.is_none() {
             let size = [34., 48., 66.][self.library.settings.pointer_size % 3];
             self.cursor_view = image(
@@ -343,7 +377,7 @@ impl Tv {
         let f = field(self.canvas, area, hint, value, secret);
         if matches!(
             self.desk.screen,
-            Panel::Browse | Panel::Groups | Panel::Guide
+            Panel::Browse | Panel::Groups | Panel::Guide | Panel::Facets
         ) {
             v!(f,"addTarget:action:forControlEvents:",Obj=>self.root,Obj=>sel("searchReturn:\0"),usize=>1<<19);
         }

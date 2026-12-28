@@ -1,4 +1,12 @@
 #[cfg(any(test, target_os = "android"))]
+const PRODUCT_VERSION: &str = concat!(
+    "Dock Player ",
+    env!("CARGO_PKG_VERSION"),
+    " · build ",
+    env!("ANDROID_VERSION_CODE")
+);
+
+#[cfg(any(test, target_os = "android"))]
 mod backup;
 #[cfg(any(test, target_os = "android"))]
 mod browse;

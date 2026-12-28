@@ -24,7 +24,13 @@ pub fn code_name(s: &str) -> &str {
     if s == "unclassified" {
         "Non classé"
     } else if s.as_bytes().first().is_some_and(u8::is_ascii_uppercase) {
-        dock_core::country_name(s)
+        if ENGLISH.get() {
+            dock_core::locale::country_name_en(s)
+        } else {
+            dock_core::country_name(s)
+        }
+    } else if ENGLISH.get() {
+        dock_core::locale::language_name_en(s)
     } else {
         dock_core::language_name(s)
     }
@@ -177,10 +183,11 @@ impl App {
     pub fn filters(&mut self) {
         let codes = self.saved_region();
         let shelf = val("shelf");
-        let group = val("group");
         let p = self.me();
-        let mut regions = BTreeSet::new();
-        let mut names = BTreeSet::new();
+        let mut regions = BTreeMap::new();
+        let mut names = BTreeMap::new();
+        let mut selected = BTreeMap::new();
+        let requested: HashSet<_> = codes.split(',').filter(|s| !s.is_empty()).collect();
         for (i, it) in self.list.items.iter().enumerate() {
             if !test_mode(self.active_kind(), it)
                 || !self.visible(i)
@@ -188,10 +195,13 @@ impl App {
             {
                 continue;
             }
-            names.insert(it.group.clone());
-            regions.insert(self.locales[i]);
+            let code = self.locales[i];
+            *regions.entry(code).or_insert(0) += 1;
+            *names.entry(&it.group).or_insert(0) += 1;
+            if requested.contains(code) {
+                *selected.entry(&it.group).or_insert(0) += 1;
+            }
         }
-        options("group", "Toutes les catégories");
         options("locale", "Tous les pays et langues");
         options("shelf", "Toute la sélection");
         for (k, v) in SECTIONS {
@@ -219,14 +229,15 @@ impl App {
         }) {
             add_option("shelf", &format!("s{i}"), &format!("⌕ {}", v.name))
         }
-        for code in regions {
+        for &code in regions.keys() {
             add_option("locale", code, &tr(code_name(code)))
         }
         let valid = codes
             .split(',')
-            .filter(|s| self.locales.contains(s))
+            .filter(|s| regions.contains_key(s))
             .collect::<Vec<_>>()
             .join(",");
+        self.region_counts = regions;
         let codes = valid;
         self.region_option(&codes);
         if let Some(value) = self
@@ -237,18 +248,45 @@ impl App {
         {
             set("sort", value)
         }
-        self.groups = names.into_iter().collect();
-        self.groups.sort_by_cached_key(|v| natural_key(v));
-        for g in &self.groups {
-            add_option("group", g, &self.group_label(g))
-        }
-        for (id, s) in [("locale", codes), ("shelf", shelf), ("group", group)] {
+        self.groups = names
+            .into_iter()
+            .map(|(name, total)| {
+                let count = if codes.is_empty() {
+                    total
+                } else {
+                    selected.get(name).copied().unwrap_or(0)
+                };
+                (name.clone(), count)
+            })
+            .collect::<Vec<_>>();
+        self.order_categories();
+        for (id, s) in [("locale", codes), ("shelf", shelf)] {
             set(id, &s);
             if select(id).selected_index() < 0 {
                 set(id, "")
             }
         }
         self.filter();
+    }
+
+    pub fn order_categories(&mut self) {
+        let group = val("group");
+        options("group", "Toutes les catégories");
+        let mut groups = std::mem::take(&mut self.groups);
+        groups.sort_by_cached_key(|(name, _)| natural_key(name));
+        if let Some(order) = self.category_order() {
+            order.arrange(&mut groups, |r| &r.0);
+        }
+        for (g, count) in &groups {
+            if *count > 0 || !self.catalog_room() {
+                add_option("group", g, &self.group_label(g))
+            }
+        }
+        self.groups = groups;
+        set("group", &group);
+        if select("group").selected_index() < 0 {
+            set("group", "");
+        }
     }
     pub fn query(&self) -> Query {
         Query {

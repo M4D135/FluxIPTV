@@ -165,7 +165,7 @@ impl Tv {
         let heading = lines(
             self.canvas,
             rect(left + 92., top, 173., 39.),
-            &TABS[tab].to_uppercase(),
+            &language::caption(TABS[tab]).to_uppercase(),
             21.,
             0.46,
             GOLD,
@@ -293,49 +293,59 @@ impl Tv {
                     tag,
                     icon,
                     TEAL,
-                    self.desk.current == tag,
+                    self.desk.current == tag && self.desk.list.is_none(),
                 );
                 y += 55.;
             }
+            if !self.library.lists.is_empty() {
+                self.sidebar_rows(left, y, g.bottom);
+            }
             return;
         }
+        let query = if self.desk.group_query.is_empty() {
+            "Filtrer les catégories".to_owned()
+        } else {
+            self.desk.group_query.clone()
+        };
         self.line_choice(
             rect(left, y, 304., 48.),
-            "Filtrer les catégories",
+            &query,
             31,
             "magnifyingglass",
             TEAL,
-            false,
+            !self.desk.group_query.is_empty(),
         );
         y += 59.;
         let code = self.desk.facet.as_deref();
-        if g.live || code.is_some() {
-            let name = code
-                .map(|v| {
-                    v.split(',')
-                        .map(|code| facet_name(code, g.live))
-                        .collect::<Vec<_>>()
-                        .join(" · ")
-                })
-                .unwrap_or_else(|| "Tous les pays".into());
-            let menu = self.line_choice(
-                rect(left, y, 304., 47.),
-                &name,
-                33,
-                "globe",
-                TEAL,
-                code.is_some(),
-            );
-            if self.desk.facet.is_none() {
-                image(
-                    menu,
-                    rect(272., 13., 17., 20.),
-                    symbol("chevron.up.chevron.down", TEAL),
-                    true,
-                );
+        let name: String = match code {
+            Some(values) => {
+                let mut selected = values.split(',');
+                let first = facet_name(selected.next().unwrap_or_default(), g.live);
+                match selected.count() {
+                    0 => first.into(),
+                    extra => format!("{first}    +{extra}"),
+                }
             }
-            y += 59.;
+            None if g.live => "Tous les pays".into(),
+            None => "Toutes les langues".into(),
+        };
+        let menu = self.line_choice(
+            rect(left, y, 304., 47.),
+            &name,
+            33,
+            if g.live { "globe" } else { "character.bubble" },
+            TEAL,
+            code.is_some(),
+        );
+        if self.desk.facet.is_none() {
+            image(
+                menu,
+                rect(272., 13., 17., 20.),
+                symbol("chevron.up.chevron.down", TEAL),
+                true,
+            );
         }
+        y += 59.;
         let title = if tab == 1 {
             "Toutes les chaînes"
         } else if tab == 2 {
@@ -372,59 +382,7 @@ impl Tv {
             v!(number,"setTextAlignment:",isize=>2);
             y += 55.;
         }
-        let section = label(
-            self.canvas,
-            rect(left + 13., y + 5., 212., 33.),
-            "CATÉGORIES",
-            16.,
-            0.36,
-            GOLD,
-        );
-        typography(section, 1.2, 0.);
-        panel(
-            self.canvas,
-            rect(left + 137., y + 21., 154., 1.),
-            GOLD,
-            0.7,
-            0.,
-        );
-        y += 40.;
-        let fit = ((g.bottom - y - 8.) / 54.).floor() as usize;
-        let start = self.desk.group_page;
-        for (n, (name, count)) in self
-            .desk
-            .groups
-            .iter()
-            .skip(start)
-            .take(fit)
-            .cloned()
-            .collect::<Vec<_>>()
-            .into_iter()
-            .enumerate()
-        {
-            let chosen = self.desk.group.as_ref() == Some(&name);
-            let b = self.line_choice(
-                rect(left, y, 304., 48.),
-                &name,
-                400 + n as isize,
-                "folder",
-                if chosen { TEAL } else { INK },
-                chosen,
-            );
-            if !chosen {
-                let l = lines(
-                    b,
-                    rect(252., 0., 40., 48.),
-                    &count.to_string(),
-                    16.,
-                    0.12,
-                    0xb7bac4,
-                    1,
-                );
-                v!(l,"setTextAlignment:",isize=>2);
-            }
-            y += 54.;
-        }
+        self.sidebar_rows(left, y, g.bottom);
     }
     fn top_bar(&mut self, g: &Grid) {
         let n = self.matches.len();
@@ -478,8 +436,7 @@ impl Tv {
             24.,
         );
         stroke(lane, 0x93d4ff, 0.25, 1.5);
-        let facets = matches!(tab, 2 | 3)
-            && (self.desk.facet.is_none() || self.library.settings.hide_sidebar);
+        let facets = matches!(tab, 1..=3) && self.library.settings.hide_sidebar;
         self.input(
             0,
             rect(
@@ -513,7 +470,7 @@ impl Tv {
             let globe = self.hit(
                 rect(start + field_w - 49., y + 14., 44., 44.),
                 33,
-                "Langues",
+                if g.live { "Pays" } else { "Langues" },
             );
             image(
                 globe,
@@ -1059,14 +1016,6 @@ impl Tv {
     }
     pub fn catalogue_action(&mut self, tag: isize) {
         match tag {
-            400..=449 => {
-                self.desk.group = self
-                    .desk
-                    .groups
-                    .get(self.desk.group_page + (tag - 400) as usize)
-                    .map(|p| p.0.clone());
-                self.open_results(true, 100)
-            }
             460..=462 => {
                 let n = (tag - 459) as usize;
                 self.desk.scope = if n == self.desk.scope { 0 } else { n };
@@ -1156,10 +1105,10 @@ impl Tv {
         {
             return Some(29);
         }
-        if heading == 4 && (400..450).contains(&tag) {
+        if heading == 4 && (400..420).contains(&tag) {
             return Some(8);
         }
-        if heading == 8 && (400..450).contains(&tag) {
+        if heading == 8 && (400..420).contains(&tag) && !self.desk.organizing {
             return Some(self.desk.remembered_tag.max(100));
         }
         None

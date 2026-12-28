@@ -14,6 +14,7 @@ mod desktop;
 mod detail;
 mod enhancement;
 mod episodes;
+mod facet_picker;
 mod guide_grid;
 #[cfg(target_abi = "sim")]
 mod guide_probe;
@@ -25,6 +26,9 @@ mod player;
 mod presentation;
 mod remote;
 mod settings;
+mod sidebar;
+#[cfg(target_abi = "sim")]
+mod sidebar_check;
 mod sleeve;
 mod source;
 mod studio;
@@ -319,6 +323,17 @@ impl Tv {
                 self.desk.sidebar_counts = result.sidebar;
                 self.matches = result.matches;
                 self.desk.groups = result.groups;
+                self.refresh_groups();
+                if let Some(selected) = &self.desk.group {
+                    self.desk.sidebar_start = self
+                        .desk
+                        .groups
+                        .iter()
+                        .position(|g| &g.0 == selected)
+                        .unwrap_or_default();
+                } else if let Some(list) = self.desk.list {
+                    self.desk.sidebar_start = list;
+                }
                 self.desk.facets = result.facets;
                 let slots = self.slots();
                 self.desk.page = self
@@ -580,6 +595,14 @@ impl Tv {
             }
             self.demo();
             #[cfg(target_abi = "sim")]
+            if arg("--test-organize")
+                || arg("--test-list-order")
+                || arg("--test-languages")
+                || arg("--test-countries")
+            {
+                return self.check_sidebar();
+            }
+            #[cfg(target_abi = "sim")]
             if arg("--test-ink") {
                 return self.probe_ink();
             }
@@ -840,7 +863,7 @@ impl Tv {
                 self.draw(50)
             }
             #[cfg(target_abi = "sim")]
-            if arg("--test-versions") || arg("--test-countries") {
+            if arg("--test-versions") {
                 self.sleeve_check();
             }
             if arg("--test-title") {

@@ -482,5 +482,86 @@ fn regions_filter_real_items_by_union_before_grouping_and_hide_ungranted_items()
         films.apply(&mut b, &p, "one");
         assert_eq!(b.matches, expected);
         assert!(b.region_label.contains('·'));
+        let groups = b.sidebar_groups(&p, "one", room, false);
+        assert_eq!(groups.total, 2);
+        assert!(groups.rows.iter().all(|(g, _)| !g.starts_with("EN")));
     }
+}
+
+#[test]
+fn category_visibility_counts_order_and_reset_are_independent_of_region_choices() {
+    use dock_core::sidebar::CategoryOrder;
+    let items = ["FR | A", "GB | B", "FR | C", "GB | D", "FR | A", "FR | E"]
+        .into_iter()
+        .enumerate()
+        .map(|(i, group)| Item {
+            id: i.to_string(),
+            group: group.into(),
+            kind: Kind::Live,
+            ..Default::default()
+        })
+        .collect();
+    let mut b = Browser::new(
+        Catalog {
+            items,
+            guide_url: None,
+        },
+        false,
+    );
+    b.filter = 1;
+    let mut p = Member::new("Junior", true);
+    p.allowed
+        .extend(["0", "1", "2", "3", "4"].map(str::to_string));
+    p.library
+        .favorites
+        .extend(["1", "2", "5"].map(str::to_string));
+    let mut selection = Selection::default();
+    selection.apply(&mut b, &p, "a");
+    let groups = b.sidebar_groups(&p, "a", 1, false);
+    assert_eq!((groups.total, groups.stars), (5, 2));
+    assert_eq!(
+        groups.rows,
+        [("FR | A", 2), ("GB | B", 1), ("FR | C", 1), ("GB | D", 1)]
+    );
+    p.edit_categories("a", 1, |order| {
+        assert!(order.swap(&groups.rows, 1, 2, |r| r.0));
+        assert!(order.pin("GB | D"));
+        assert!(!order.swap(&groups.rows, 2, 3, |r| r.0));
+    });
+    let groups = b.sidebar_groups(&p, "a", 1, false);
+    assert_eq!(
+        groups.rows,
+        [("GB | D", 1), ("FR | A", 2), ("FR | C", 1), ("GB | B", 1)]
+    );
+    assert_eq!(b.matches, [0, 1, 2, 3, 4]);
+    selection.countries = vec!["FR".into(), "CA".into()];
+    p.remember_region("a", 1, regions::COUNTRY, &selection.countries);
+    selection.apply(&mut b, &p, "a");
+    let groups = b.sidebar_groups(&p, "a", 1, false);
+    assert_eq!((groups.total, groups.stars), (3, 1));
+    assert_eq!(groups.rows, [("FR | A", 2), ("FR | C", 1)]);
+    p.edit_categories("a", 1, |order| {
+        assert!(order.swap(&groups.rows, 0, 1, |r| r.0))
+    });
+    let mut restored: Member = serde_json::from_slice(&serde_json::to_vec(&p).unwrap()).unwrap();
+    Selection::default().apply(&mut b, &restored, "a");
+    assert_eq!(
+        b.sidebar_groups(&restored, "a", 1, false).rows,
+        [("GB | D", 1), ("FR | C", 1), ("FR | A", 2), ("GB | B", 1)]
+    );
+    assert!(restored.category_order("a", 2).is_none());
+    assert!(restored.category_order("b", 1).is_none());
+    assert!(Member::default().category_order("a", 1).is_none());
+    restored.edit_categories("a", 1, CategoryOrder::reset);
+    assert!(restored.category_order("a", 1).is_none());
+    assert_eq!(
+        b.sidebar_groups(&restored, "a", 1, false).rows[0],
+        ("FR | A", 2)
+    );
+    assert_eq!(
+        Selection::for_room(&restored, "a", 1, Deck::All).countries,
+        ["FR", "CA"]
+    );
+    assert_eq!(regions::name(regions::COUNTRY, "GB", 1), "United Kingdom");
+    assert_eq!(regions::name(regions::LANGUAGE, "es", 1), "Spanish");
 }

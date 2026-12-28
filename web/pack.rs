@@ -73,6 +73,15 @@ fn main() -> io::Result<()> {
             ));
         }
     }
+    for name in (0..12)
+        .map(|i| format!("film-{i}"))
+        .chain(["series".into()])
+    {
+        let data = encode(format!("assets/demo/{name}.png"))?;
+        styles.push_str(&format!(
+            r#"#list .sleeve[data-demo="{name}"]{{background:url(data:image/png;base64,{data}) center/cover}}"#
+        ));
+    }
     let dock = Path::new("assets/dock");
     for (skin, art) in [
         ("neon90", "neon-90"),

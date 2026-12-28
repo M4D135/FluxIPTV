@@ -108,7 +108,7 @@ pub extern "C" fn hold_ok(_: Obj, _: Obj, g: Obj) {
             Panel::Detail | Panel::Episodes | Panel::Case
         ) {
             tv.select(23)
-        } else if tag >= 500 {
+        } else if (500..=509).contains(&tag) {
             if let Some(&id) = tv.desk.quick.get((tag - 500) as usize) {
                 tv.open_title(id, false);
             }
@@ -175,8 +175,8 @@ impl Tv {
     }
     fn zone_for(&self, tag: isize) -> usize {
         match tag {
-            8..=14 | 16 | 69 | 500..=509 => 1,
-            15 | 17 | 19 | 21 | 24 | 33 | 35 | 36 | 66..=68 => 2,
+            8..=14 | 16 | 69 | 500..=514 => 1,
+            15 | 17 | 19 | 21 | 24 | 33 | 35 | 36 | 66..=68 | 400..=459 | 476..=479 => 2,
             29..=31 | 34 | 361 => 3,
             _ => 0,
         }
@@ -211,7 +211,7 @@ impl Tv {
         }
         self.focused_tag = tag;
         self.desk.zone = self.zone_for(tag);
-        if (100..140).contains(&tag) {
+        if (100..140).contains(&tag) && self.desk.screen == Panel::Browse {
             self.desk.remembered_tag = tag
         }
         let zone = ["Contenu", "Navigation", "Volet", "Recherche"][self.desk.zone];
@@ -314,6 +314,7 @@ pub extern "C" fn search(_: Obj, _: Obj, f: Obj) {
             match tv.desk.screen {
                 Panel::Browse => tv.select(30),
                 Panel::Groups => tv.select(361),
+                Panel::Facets => tv.select(360),
                 Panel::Guide => tv.select(1001),
                 _ => {}
             }

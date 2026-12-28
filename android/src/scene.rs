@@ -1,6 +1,8 @@
 //! Static HTML data rendered by Android WebView with scripting and network
 //! access disabled. Rust handles focus, navigation and every action.
 //! Markup and presentation constants follow desktop.mjs and appearance.mjs.
+mod column;
+pub use column::Column;
 mod film;
 mod preferences;
 pub mod studio;
@@ -155,6 +157,7 @@ pub enum Screen<'a> {
     Fan(usize, &'a str, &'a str, &'a [&'a str], usize),
     Order(&'a [&'a str], usize),
     Catalog,
+    Column(Column<'a>),
     Episodes(&'a Item),
     Timeline(&'a crate::epg::grid::Grid, fn(i64) -> (String, String)),
     Guide(&'a Item, i64, fn(i64) -> (String, String)),
@@ -208,7 +211,7 @@ pub struct Sidebar {
         String,
         String,
         String,
-        Option<String>,
+        Option<usize>,
         usize,
         usize,
         usize,
@@ -225,7 +228,7 @@ pub struct UI<'a> {
     pub note: &'a str,
     pub art: &'a Map,
     pub group: &'a str,
-    pub folder: Option<&'a str>,
+    pub folder: Option<usize>,
 }
 impl UI<'_> {
     fn t<'a>(&self, label: &'a str) -> &'a str {
@@ -563,6 +566,13 @@ impl UI<'_> {
         self.catalog_page(None)
     }
     fn catalog_page(&self, live: Option<&crate::epg::grid::Grid>) -> String {
+        self.catalog_panel(live, None)
+    }
+    fn catalog_panel(
+        &self,
+        live: Option<&crate::epg::grid::Grid>,
+        column: Option<Column<'_>>,
+    ) -> String {
         let b = self.browser;
         let p = self.member;
         let idx = if live.is_some() {
@@ -576,119 +586,16 @@ impl UI<'_> {
         let (_, side, title, _, _) = ROOMS[idx];
         let title = self
             .folder
-            .map(escape)
+            .and_then(|id| p.folders.get(id))
+            .map(|f| escape(&f.name))
             .unwrap_or_else(|| self.t(title).into());
-        let side = if idx == 0 { "Télévision" } else { side };
-        let side = self.t(side);
         let channels = lanes(b) == 5;
-        let guide = if idx == 0 { "guide-column" } else { "" };
-        let mut out=format!("<section class='workbench catalog'><aside class='sidebar glass {guide}'><div class='side-title'><div class='screen-navigation'><button class='sign-key'>{}</button><button class='sign-key'>{}</button></div><h2 class='eyebrow'>{side}</h2><button class='sign-key'>{}</button></div>",icon("back"),icon("home"),icon("layout"));
-        if idx == 0 {
-            let _ = write!(
-                out,
-                "<button class='open-guide'>{}Guide TV</button><div class='guide-scopes'>",
-                icon("guide")
-            );
+        let grid_focused = column.is_none();
+        let mut out = if let Some(column) = column {
+            column.render()
         } else {
-            out.push_str("<div>");
-        }
-        out.push_str("<input type='search' placeholder='Filtrer les catégories'>");
-        if crate::locale::english(p.settings.language) {
-            out = crate::locale::static_labels(&out);
-        }
-        let key = (
-            self.scope.to_owned(),
-            p.name.clone(),
-            self.group.to_owned(),
-            self.folder.map(str::to_owned),
-            idx,
-            if live.is_some() { 1 } else { b.filter },
-            matches,
-            p.child,
-        );
-        let mut slot = b.sidebar.borrow_mut();
-        if let Some(side) = slot.as_ref().filter(|v| v.key == key) {
-            out.push_str(&side.html);
-        } else {
-            let at = out.len();
-            let all = match if live.is_some() { 1 } else { b.filter } {
-                1 => "Toutes les chaînes",
-                2 => "Tous les films",
-                3 => "Toutes les séries",
-                _ => "Tout",
-            };
-            let mut groups = Vec::<(&str, usize)>::new();
-            if !self.group.is_empty() {
-                groups.push((self.group, 0));
-            }
-            let mut total = 0;
-            let mut stars = 0;
-            let items: Box<dyn Iterator<Item = &Item>> = if self.folder.is_some() {
-                Box::new(b.matches.iter().filter_map(|&i| b.catalog.items.get(i)))
-            } else {
-                Box::new(
-                    b.catalog
-                        .items
-                        .iter()
-                        .filter(|i| eligible(p, i, self.scope, idx)),
-                )
-            };
-            for it in items {
-                total += 1;
-                if p.library.favorites.contains(&it.id) {
-                    stars += 1;
-                }
-                if it.group.is_empty() {
-                    continue;
-                }
-                if let Some((_, n)) = groups.iter_mut().find(|(k, _)| *k == it.group) {
-                    *n += 1;
-                } else if groups.len() < 15 {
-                    groups.push((&it.group, 1));
-                }
-            }
-            let all = if b.episodes {
-                "Tous les épisodes"
-            } else {
-                all
-            };
-            let region = if !b.region_label.is_empty() && (live.is_none() || b.filter == 1) {
-                escape(&b.region_label)
-            } else if idx == 0 {
-                "Tous les pays".into()
-            } else {
-                "Toutes les langues".into()
-            };
-            let _=write!(out,"<button class='region'>{}{region}</button><button class='side-row {} function'>{}{all}<small>{total}</small>{}</button><button class='side-row function starred'>{}Favoris<small>{stars}</small></button>",icon("globe"),if self.group.is_empty(){"selected"}else{""},icon("grid"),icon("check"),icon("star"));
-            if matches!(idx, 1 | 2) {
-                let _ = write!(
-                    out,
-                    "<button class='side-row function'>{}À reprendre</button>",
-                    icon("clock")
-                );
-            }
-            out.push_str("<h3 class='eyebrow'>Catégories</h3><div>");
-            if crate::locale::english(p.settings.language) {
-                let t = crate::locale::static_labels(&out[at..]);
-                out.truncate(at);
-                out.push_str(&t);
-            }
-            for (g, count) in groups {
-                let _ = write!(
-                    out,
-                    "<button class='side-row {}'>{}{}<small>{count}</small></button>",
-                    if g == self.group { "selected" } else { "" },
-                    icon("folder"),
-                    escape(g)
-                );
-            }
-            *slot = Some(Sidebar {
-                key,
-                html: out[at..].to_string(),
-            });
-        }
-        drop(slot);
-        out.push_str("</div></div>");
+            self.sidebar(idx, side, matches, live.is_some())
+        };
         let query = if b.query.is_empty() {
             match idx {
                 0 => "Rechercher une chaîne",
@@ -728,7 +635,7 @@ impl UI<'_> {
         };
         let _=write!(out,"</aside><section class='catalog-content'><div class='catalog-top'><div class='title-block'><h1>{title}</h1><small>{summary}</small></div>");
         for tool in Tool::all(p.child, idx == 0) {
-            let focused = if b.toolbar == Some(tool) {
+            let focused = if grid_focused && b.toolbar == Some(tool) {
                 "tv-focus"
             } else {
                 ""
@@ -775,10 +682,11 @@ impl UI<'_> {
                 ""
             }
         );
-        if let Some(it) = b
-            .current()
-            .filter(|it| live.is_none() || it.kind == Kind::Live && p.visible(it, self.scope))
-        {
+        let visible = |it: &Item| {
+            (live.is_none() || it.kind == Kind::Live)
+                && (live.is_none() && (!p.child || b.episodes) || p.visible(it, self.scope))
+        };
+        if let Some(it) = b.current().filter(|it| visible(it)) {
             let syn = if p.settings.spoilers && !p.completed(&it.id) {
                 String::new()
             } else {
@@ -837,7 +745,7 @@ impl UI<'_> {
             let Some(it) = b.catalog.items.get(i) else {
                 continue;
             };
-            if live.is_some() && (it.kind != Kind::Live || !p.visible(it, self.scope)) {
+            if !visible(it) {
                 continue;
             }
             let star = if p.library.favorites.contains(&it.id) {
@@ -853,7 +761,7 @@ impl UI<'_> {
             } else {
                 String::new()
             };
-            let sel = if b.selected == n && b.toolbar.is_none() {
+            let sel = if grid_focused && b.selected == n && b.toolbar.is_none() {
                 "true"
             } else {
                 "false"
@@ -956,8 +864,8 @@ impl UI<'_> {
         let line = self.t(line);
         let (tint, glyph) = preferences::symbol(section);
         let _ = write!(panel,
-            "<small class='version'>Dock Player {} · build 19</small></aside><section class='settings-panel glass'><header class='settings-heading' data-tint='{tint}'>{glyph}<h1>{}</h1><p>{}</p></header>",
-            env!("CARGO_PKG_VERSION"), escape(self.t(section)), escape(line)
+            "<small class='version'>{}</small></aside><section class='settings-panel glass'><header class='settings-heading' data-tint='{tint}'>{glyph}<h1>{}</h1><p>{}</p></header>",
+            crate::PRODUCT_VERSION, escape(self.t(section)), escape(line)
         );
         let mut cards = String::new();
         if preferences::cards(&mut cards, section, &self.member.settings, focused) {
@@ -1048,6 +956,7 @@ impl UI<'_> {
        Screen::Timeline(grid,label)=>("direct","",None,self.timeline(grid,label)),
        Screen::Guide(channel,now,label)=>("direct","",None,self.programme_guide(channel,now,label)),
        Screen::Episodes(series)=>("series","",None,self.episodes(series)),
+       Screen::Column(column)=>(if self.folder.is_some(){"favoris"}else{ROOMS[room(self.browser)].0},"",None,self.catalog_panel(None, Some(column))),
        Screen::Catalog=>(if self.folder.is_some(){"favoris"}else{ROOMS[room(self.browser)].0},"",None,self.catalog()),
        Screen::Preferences(source,rows,selected)=>("reglages","",None,self.preferences(source,rows,selected)),
        Screen::Studio(_)=>("reglages","",None,self.preferences_panel("",&settings_rows,1,None,false)),
@@ -1184,16 +1093,6 @@ fn escape_url(s: &str) -> &str {
         ""
     }
 }
-fn eligible(p: &Member, it: &Item, scope: &str, index: usize) -> bool {
-    let selected = match index {
-        0 => it.kind == Kind::Live,
-        1 => it.kind == Kind::Movie,
-        2 => it.kind == Kind::Series,
-        4 => p.library.favorites.contains(&it.id),
-        _ => true,
-    };
-    selected && p.visible(it, scope)
-}
 fn buttons(rows: &[&str], selected: usize) -> String {
     let mut out = "<div class='tv-actions'>".to_string();
     for (i, row) in rows.iter().enumerate() {
@@ -1275,7 +1174,7 @@ fn settings(title: &str, subtitle: &str, rows: &[&str], selected: usize, hint: &
             escape(row)
         );
     }
-    let _=write!(panel,"<small class='version'>Dock Player 0.2.17</small></aside><section class='tv-choices glass'><h1>{}</h1><p class='eyebrow'>{}</p>{}<small>{}</small></section></section>",escape(title),escape(subtitle),buttons(rows,selected),escape(hint));
+    let _=write!(panel,"<small class='version'>{}</small></aside><section class='tv-choices glass'><h1>{}</h1><p class='eyebrow'>{}</p>{}<small>{}</small></section></section>",crate::PRODUCT_VERSION,escape(title),escape(subtitle),buttons(rows,selected),escape(hint));
     panel
 }
 #[cfg(test)]

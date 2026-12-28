@@ -47,7 +47,9 @@ pub fn items() -> Vec<Item> {
                 "Mire vidéo locale, sans son. Testez le lecteur et la reprise sans connexion."
             }
             .into(),
-            group: if arg("--test-films") {
+            group: if cfg!(target_abi = "sim") && arg("--test-languages") {
+                ["FR | Drame", "EN | Drama", "DE | Kino"][i % 3].into()
+            } else if arg("--test-films") {
                 "Cinéma · Aventure".into()
             } else if i < 6 {
                 "Cinéma".into()

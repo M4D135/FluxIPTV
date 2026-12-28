@@ -15,13 +15,16 @@ pub fn country(it: &Item) -> &'static str {
 }
 
 pub fn name(k: u8, code: &str, language: u8) -> String {
-    let title = match (k, code) {
-        (COUNTRY, "") => "Tous les pays",
-        (_, "") => "Toutes les langues",
+    let english = crate::locale::english(language);
+    match (k, code) {
+        (COUNTRY, "") => label(language, "Tous les pays"),
+        (_, "") => label(language, "Toutes les langues"),
+        (COUNTRY, _) if english => dock_core::locale::country_name_en(code),
+        (_, _) if english => dock_core::locale::language_name_en(code),
         (COUNTRY, _) => dock_core::country_name(code),
         _ => dock_core::language_name(code),
-    };
-    label(language, title).into()
+    }
+    .into()
 }
 
 #[derive(Default)]
@@ -133,11 +136,11 @@ impl Selection {
             self.summary(primary, language)
         }
     }
-    pub(super) fn matches_regions(&self, it: &Item) -> bool {
-        fn accepts(codes: &[String], code: &str) -> bool {
-            codes.iter().any(|c| c.eq_ignore_ascii_case(code))
-        }
-        (self.countries.is_empty() || accepts(&self.countries, country(it)))
-            && (self.languages.is_empty() || accepts(&self.languages, dock_core::language(it)))
+}
+pub(super) fn matches(it: &Item, languages: &[String], countries: &[String]) -> bool {
+    fn accepts(codes: &[String], code: &str) -> bool {
+        codes.iter().any(|c| c.eq_ignore_ascii_case(code))
     }
+    (countries.is_empty() || accepts(countries, country(it)))
+        && (languages.is_empty() || accepts(languages, dock_core::language(it)))
 }

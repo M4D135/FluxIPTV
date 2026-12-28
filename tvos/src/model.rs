@@ -18,7 +18,7 @@ pub mod slides;
 pub mod track_memory;
 pub mod transport;
 pub mod transport_bar;
-use dock_core::{Catalog, Item, Kind};
+use dock_core::{sidebar::CategoryOrder, Catalog, Item, Kind};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
@@ -38,7 +38,7 @@ pub fn valid_name(raw: &str) -> Option<String> {
     .then(|| v.into())
 }
 
-pub const DESTINATIONS: [isize; 6] = [11, 12, 13, 10, 16, 14];
+pub const DESTINATIONS: [isize; 6] = [11, 12, 13, 10, 14, 16];
 pub const THEMES: [(&str, u32, u32, &str); 20] = [
     ("Verre", 0x112237, 0x68e4d3, ""),
     ("Couleurs", 0x152939, 0x67ccff, ""),
@@ -379,7 +379,16 @@ pub struct Personal {
     pub episode_pins: BTreeMap<String, String>,
     pub episode_refs: BTreeMap<String, String>,
     pub group_filter: BTreeMap<String, String>,
+    pub group_order: BTreeMap<String, CategoryOrder>,
     pub film_choices: BTreeSet<String>,
+}
+/// List links are indices in the saved profile. Move the link with its target.
+pub fn remap_list(link: &mut Option<usize>, from: usize, to: usize) {
+    if *link == Some(from) {
+        *link = Some(to);
+    } else if *link == Some(to) {
+        *link = Some(from);
+    }
 }
 impl Personal {
     pub fn permits(&self, source: &str, item: &Item) -> bool {
@@ -462,6 +471,22 @@ impl Personal {
             return false;
         }
         true
+    }
+    pub fn list_neighbor(&self, index: usize, step: isize) -> Option<usize> {
+        let parent = self.lists.get(index)?.parent;
+        match step {
+            -1 => (0..index).rev().find(|&i| self.lists[i].parent == parent),
+            1 => (index + 1..self.lists.len()).find(|&i| self.lists[i].parent == parent),
+            _ => None,
+        }
+    }
+    pub fn reorder_list(&mut self, index: usize, step: isize) -> Option<usize> {
+        let to = self.list_neighbor(index, step)?;
+        self.lists.swap(index, to);
+        for list in &mut self.lists {
+            remap_list(&mut list.parent, index, to);
+        }
+        Some(to)
     }
     pub fn remove_list(&mut self, index: usize) {
         if index >= self.lists.len() {
@@ -693,7 +718,10 @@ pub fn search(c: &Catalog, index: &Index, personal: &Personal, q: &Query) -> Res
         }
         q.group.as_ref().is_none_or(|v| item.group == *v)
     });
-    let groups = groups.into_iter().map(|(s, n)| (s.into(), n)).collect();
+    let mut groups: Vec<(String, usize)> = groups.into_iter().map(|(s, n)| (s.into(), n)).collect();
+    if let Some(order) = personal.group_order.get(&format!("{}-{}", q.source, q.tab)) {
+        order.arrange(&mut groups, |row| &row.0);
+    }
     let mut facets: Vec<_> = facets.into_iter().collect();
     facets.sort_by_key(|(code, _)| facet_name(code, q.tab == 1));
     if list.is_some() {
@@ -722,12 +750,11 @@ pub fn facet(item: &Item) -> &'static str {
     }
 }
 pub fn facet_name(code: &str, live: bool) -> &str {
-    if live && (code.is_empty() || code == "unclassified") {
-        "Pays non identifié"
-    } else if live {
-        dock_core::country_name(code)
-    } else {
-        dock_core::language_name(code)
+    match (live, language::english()) {
+        (true, false) => dock_core::country_name(code),
+        (false, false) => dock_core::language_name(code),
+        (true, true) => dock_core::locale::country_name_en(code),
+        (false, true) => dock_core::locale::language_name_en(code),
     }
 }
 
@@ -1016,6 +1043,10 @@ impl Library {
             for tab in 0..=8 {
                 if let Some(code) = p.group_filter.remove(&format!("{old}-{tab}")) {
                     p.group_filter.entry(format!("{new}-{tab}")).or_insert(code);
+                    changed = true
+                }
+                if let Some(order) = p.group_order.remove(&format!("{old}-{tab}")) {
+                    p.group_order.entry(format!("{new}-{tab}")).or_insert(order);
                     changed = true
                 }
             }

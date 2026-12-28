@@ -270,9 +270,7 @@ impl App {
             art: &self.art,
             group: &self.selection.group,
             folder: match self.selection.deck {
-                Deck::Folder(n) if !self.browser.episodes => {
-                    member.folders.get(n).map(|f| f.name.as_str())
-                }
+                Deck::Folder(n) if !self.browser.episodes => Some(n),
                 _ => None,
             },
         };
@@ -344,6 +342,15 @@ impl App {
                 }
                 Page::Dock => Screen::Home(m.selected.saturating_sub(1), &text, &time, self.shelf),
                 Page::Order => Screen::Order(&all, m.selected),
+                Page::Facet(_) | Page::Categories | Page::Folder(_) if !self.browser.episodes => {
+                    Screen::Column(crate::scene::Column {
+                        title: &m.title,
+                        rows: &all,
+                        selected: m.selected,
+                        hint: &m.hint,
+                        editing: matches!(m.page, Page::Categories),
+                    })
+                }
                 Page::Fan(_) => Screen::Fan(
                     self.menu
                         .iter()

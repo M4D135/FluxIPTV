@@ -572,12 +572,13 @@ pub use guide::{
     replay_url, Guide, Programme,
 };
 
-mod locale;
+pub mod locale;
 pub use locale::{country, country_name, language, language_name, locale_index, title_label};
 pub mod discovery;
 pub mod enrichment;
 pub mod online;
 pub mod portable;
+pub mod sidebar;
 
 pub mod versions;
 

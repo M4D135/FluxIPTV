@@ -1,8 +1,20 @@
 # Dock Player pour tvOS
 
-Version de travail 0.2.29, build 32, pour tvOS 17 ou supérieur.
+Version de travail 0.2.30, build 33, pour tvOS 17 ou supérieur.
 
 Le code applicatif et l’outil d’assemblage sont en Rust. UIKit, SceneKit, AVKit, AVFoundation, Security et le décodeur tiers VLCKit sont appelés avec leur ABI native arm64. La version d’essai utilise son propre identifiant `com.m4d135.FluxIPTV.RustTV`. Elle ne lit pas le trousseau de la version historique.
+
+## Changements de la 0.2.30
+
+Dans **Télévision**, **Films** et **Séries**, choisissez **Organiser** dans la colonne de gauche. Appuyez sur la ligne pour ajouter ou retirer son étoile. Les catégories étoilées passent en tête. Les flèches montent ou descendent une catégorie parmi celles du même groupe. Pour ne travailler que sur certains noms, ouvrez **Filtrer les catégories**, saisissez le texte et choisissez **Organiser**.
+
+**Terminé** ou **Retour** ferme le mode d’organisation. Les changements sont enregistrés à chaque action, par profil, source et rubrique. **Rétablir l’ordre initial** retire les étoiles et restaure le classement alphabétique de la rubrique. Les titres gardent leur tri. Les catégories masquées et les titres interdits au profil enfant restent exclus.
+
+Dans **Favoris**, créez une liste via **Mes listes**. Dès la première liste, sa rubrique apparaît dans la colonne. Choisissez **Organiser** pour déplacer les listes d’un même dossier ou appuyez sur une ligne pour l’épingler au Dock. Le Dock affiche les premières listes épinglées selon la place disponible. Toutes restent accessibles dans **Autres → Dossiers du dock**, y compris avec le Dock vertical. Le déplacement conserve le contenu, les sous-dossiers et la liste ouverte.
+
+Le sélecteur de pays et de langues s’ouvre par-dessus la colonne. La grille reste visible. Saisissez un nom ou un code, puis validez au clavier ou avec la loupe. Les flèches changent de page. Les coches restent en place pendant la recherche. Choisissez **Appliquer** pour enregistrer ou **Retour** pour annuler. **Tous les pays** ou **Toutes les langues** efface le filtre de cette rubrique.
+
+Sur un profil neuf, le Dock présente **Favoris** avant **Réglages** comme sur Mac. Les profils existants gardent leur ordre. Les commandes de réorganisation du Dock permettent de le modifier.
 
 ## Changements de la 0.2.29
 
@@ -261,7 +273,10 @@ Les autres scénarios utilisent les mêmes vues et les mêmes lecteurs que le cl
 | `--test-epg --test-theatre --xtream` | Décode la grille Xtream, vérifie le repli sur le guide court et l’arrêt après HTTP 429. Contrôle le refus d’un programme futur puis la durée du replay passé. Ajouter `--play-replay` pour exercer la lecture locale depuis le bouton de la fiche. |
 | `--test-video --test-controls --simulate-hd` | Vérifie qu’au moins une image de la mire passe par Lanczos et le filtre de netteté. La trace contient `PASS image Apple traitée`. |
 | `--test-versions` | Deux éditions de film, sélection 4K depuis la fiche, oubli puis nouveau choix |
-| `--test-countries` | Deux pays cochés, douze chaînes sur dix-huit, retour dans le filtre |
+| `--test-countries` | Deux pays cochés, douze chaînes sur dix-huit après relecture du profil |
+| `--test-languages` | Deux langues cochées, huit films sur douze après relecture du profil |
+| `--test-organize` | Étoile, flèches, limites de groupe, ordre initial et ordre retrouvé après relecture |
+| `--test-list-order` | Liste ouverte déplacée et épinglée, sélection et contenu conservés |
 | `--test-trailer` | Lecture dans la fiche avec le lecteur d’aperçu AVPlayer. Ajouter `--automatic --return-cover` pour l’ouverture après cinq secondes et le retour à l’affiche |
 | `--test-english` | Choix de la langue dans Apparence. Ajouter `--back-fr` pour le retour en français |
 | `--test-path` | Favoris, épinglage, navigation par saison, guide et apparence |

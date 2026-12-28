@@ -94,9 +94,6 @@ fn marker(k: Kind) -> &'static str {
         _ => "series",
     }
 }
-fn node_text(el: &Element, s: &str) {
-    let _ = el.append_child(&doc().create_text_node(s));
-}
 pub fn dock_item(root: &Element, id: &str, room: &str, title: &str, art: &str) -> HtmlElement {
     let b = with_id(root, "a", id, "");
     b.set_class_name("dock-item");
@@ -181,6 +178,9 @@ impl App {
         self.apply_room(&body, &pref, room);
     }
     pub fn navigate(&mut self, room: &str) {
+        self.organizing = false;
+        element("side-list").set_text_content(None);
+        element("sidebar").set_scroll_top(0);
         if shown("guide-grid") {
             self.close_grid()
         }
@@ -217,7 +217,6 @@ impl App {
         show("zones", !settings && !home && !welcome);
         if settings || home || welcome {
             element("list").set_text_content(None);
-            element("side-list").set_text_content(None);
             self.focused = None;
         }
         if !home {
@@ -625,6 +624,13 @@ impl App {
             attr(&img, "src", art);
             toggle_class(&s, "pictured", true);
         }
+        if self.demo() && settings.is_none_or(|o| o.logos) && it.kind != Kind::Live {
+            let cover = it
+                .id
+                .strip_prefix("demo-film-")
+                .map_or_else(|| "series".into(), |n| format!("film-{n}"));
+            attr(&s, "data-demo", &cover);
+        }
         if let Some(n) = channel {
             let number = it.channel_number.map_or(n, |v| v as usize);
             styled(&s, "span", "channel-no", &number.to_string());
@@ -931,7 +937,7 @@ impl App {
     }
 }
 
-fn side_row(
+pub(super) fn side_row(
     root: &Element,
     id: &str,
     image: &str,
@@ -943,7 +949,7 @@ fn side_row(
     let b = button(root, id, "");
     b.set_class_name(&format!("side-row {class}"));
     icon(&b, image);
-    node_text(&b, title);
+    attr(&append(&b, "span", title), "title", title);
     if let Some(n) = count {
         append(&b, "small", &n.to_string());
     }
@@ -1035,6 +1041,10 @@ pub fn grid(
 impl App {
     pub fn sidebar(&self) {
         let root = element("side-list");
+        let query = doc()
+            .get_element_by_id("category-search")
+            .map(|_| val("category-search"))
+            .unwrap_or_default();
         root.set_text_content(None);
         let mode = self.active_kind();
         let shelf = val("shelf");
@@ -1047,9 +1057,9 @@ impl App {
                 label(&self.mode)
             },
         );
-        let mut counts = BTreeMap::new();
+        let mut visible = HashSet::new();
         let mut favorites = [0; 3];
-        let mut total = 0;
+        let total = self.groups.iter().map(|(_, n)| n).sum();
         for (i, it) in self.list.items.iter().enumerate() {
             if !self.visible(i) {
                 continue;
@@ -1061,9 +1071,8 @@ impl App {
                     _ => 2,
                 }] += 1;
             }
-            if test_mode(mode, it) {
-                total += 1;
-                *counts.entry(&it.group).or_insert(0usize) += 1;
+            if self.mode == "stars" {
+                visible.insert(&self.ids[i]);
             }
         }
         if matches!(self.mode.as_str(), "stars" | "all") {
@@ -1098,15 +1107,8 @@ impl App {
                                 && l.kind.as_deref() == Some(["live", "movie", "series"][n])
                         })
                     {
-                        side_row(
-                            &root,
-                            &format!("favorites-{j}"),
-                            "star",
-                            &l.name,
-                            Some(l.ids.len()),
-                            shelf == format!("f{j}"),
-                            "starred",
-                        )
+                        let count = l.ids.iter().filter(|id| visible.contains(id)).count();
+                        self.personal_row(&root, j, l, shelf == format!("f{j}"), count);
                     }
                     side_row(
                         &root,
@@ -1157,7 +1159,7 @@ impl App {
                             "folder"
                         },
                         &name,
-                        Some(f.ids.len()),
+                        Some(f.ids.iter().filter(|id| visible.contains(id)).count()),
                         shelf == format!("d{n}"),
                         "starred",
                     )
@@ -1168,11 +1170,22 @@ impl App {
         let search = with_id(&root, "input", "category-search", "");
         attr(&search, "type", "search");
         attr(&search, "placeholder", &tr("Filtrer les catégories"));
+        attr(&search, "aria-label", &tr("Filtrer les catégories"));
+        set("category-search", &query);
         let live = mode == "live";
-        let region = button(&root, "regions", "");
-        region.set_class_name("region");
-        icon(&region, "globe");
-        node_text(&region, &self.show_region());
+        if self.region_counts.len() > 1 {
+            let region = button(&root, "regions", "");
+            region.set_class_name("region");
+            attr(&region, "aria-haspopup", "dialog");
+            icon(&region, "globe");
+            let name = self.show_region();
+            append(&region, "span", &name);
+            let extra = val("locale").matches(',').count();
+            if extra > 0 {
+                append(&region, "b", &format!("+{extra}"));
+            }
+            attr(&append(&region, "i", "⌄"), "aria-hidden", "true");
+        }
         side_row(
             &root,
             "everything",
@@ -1214,19 +1227,7 @@ impl App {
                 "function",
             )
         }
-        styled(&root, "h3", "eyebrow", &tr("Catégories"));
-        let rows = with_id(&root, "div", "category-rows", "");
-        for (n, g) in self.groups.iter().enumerate() {
-            side_row(
-                &rows,
-                &format!("group-{n}"),
-                "folder",
-                &self.group_label(g),
-                counts.get(g).copied(),
-                g == &group,
-                "",
-            )
-        }
+        self.category_controls(&root);
     }
     pub fn render(&self) {
         self.stop_preview();
@@ -1238,6 +1239,7 @@ impl App {
             return;
         }
         self.sidebar();
+        self.update_list_pin();
         let mode = self.active_kind();
         let live = mode == "live";
         let n = self.matches.len();
@@ -1258,7 +1260,11 @@ impl App {
                 "films" => "Films",
                 _ => "Tous",
             };
-            text("heading", &format!("{} · {}", tr("Favoris"), tr(subtitle)));
+            let title = self
+                .current_list()
+                .map(|n| self.me().portable_state.favorite_lists[n].name.clone())
+                .unwrap_or_else(|| tr("Favoris"));
+            text("heading", &format!("{} · {}", title, tr(subtitle)));
         }
         text(
             "count",
@@ -1490,6 +1496,9 @@ impl App {
             );
             px(&b, "width", w);
             px(&b, "height", h);
+            if !live && !compact {
+                attr(&b, "data-color", &(i % 7).to_string());
+            }
             self.face(&b, i, "", live.then_some(n + 1));
             if live || compact {
                 append(&b, "strong", self.title(i));

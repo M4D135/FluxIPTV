@@ -23,6 +23,11 @@ pub struct Dock {
     pub pins: Vec<String>,
     pub focus: Option<Key>,
     pub shelf: [Option<String>; 6],
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    folders: Vec<usize>,
+    // Only overrides. Old collections stay pinned, old favorite lists stay off.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    folder_toggles: Vec<usize>,
 }
 impl Dock {
     pub fn rooms(&self) -> Vec<usize> {
@@ -48,12 +53,49 @@ impl Dock {
         true
     }
     pub fn forget_folder(&mut self, id: usize) {
+        for indices in [&mut self.folders, &mut self.folder_toggles] {
+            indices.retain_mut(|i| {
+                if *i == id {
+                    return false;
+                }
+                if *i > id {
+                    *i -= 1;
+                }
+                true
+            });
+        }
         if let Some(Key::Folder(n)) = &mut self.focus {
             if *n == id {
                 self.focus = None;
             } else if *n > id {
                 *n -= 1;
             }
+        }
+    }
+    pub fn folder_order(&self, count: usize) -> Vec<usize> {
+        let mut seen = vec![false; count];
+        self.folders
+            .iter()
+            .copied()
+            .chain(0..count)
+            .filter(|&i| i < count && !std::mem::replace(&mut seen[i], true))
+            .collect()
+    }
+    pub fn move_folder(&mut self, count: usize, id: usize, other: usize) -> bool {
+        self.folders = self.folder_order(count);
+        swap(&mut self.folders, &id, &other)
+    }
+    pub fn has_folder(&self, id: usize, section: Section) -> bool {
+        !matches!(section, Section::Favorites(_)) != self.folder_toggles.contains(&id)
+    }
+    pub fn toggle_folder(&mut self, id: usize) {
+        if self.folder_toggles.contains(&id) {
+            self.folder_toggles.retain(|&i| i != id);
+        } else {
+            self.folder_toggles.push(id);
+        }
+        if self.focus == Some(Key::Folder(id)) {
+            self.focus = Some(Key::Room(4));
         }
     }
     // Move by identity, not by catalogue index. Pins belonging to a different
@@ -198,8 +240,8 @@ impl Bar {
         let mut last = None;
         let items = &b.catalog.items;
         let mut wanted: HashSet<&str> = m.dock.pins.iter().map(String::as_str).collect();
-        for f in &m.folders {
-            if !matches!(f.section, Section::Favorites(_)) {
+        for (i, f) in m.folders.iter().enumerate() {
+            if m.dock.has_folder(i, f.section) {
                 wanted.extend(f.ids.iter().map(String::as_str));
             }
         }
@@ -294,16 +336,16 @@ impl Bar {
                 rooms.push(tile);
             }
         }
-        let mut folders = Vec::with_capacity(m.folders.len());
-        for (n, f) in m.folders.iter().enumerate() {
+        let mut folders = vec![Vec::new(); m.folders.len()];
+        for (n, f) in m.ordered_folders() {
             let ids: Vec<_> = f
                 .ids
                 .iter()
                 .filter_map(|s| known.get(s.as_str()).copied())
                 .take(12)
                 .collect();
-            folders.push(ids.clone());
-            if f.parent.is_some() || matches!(f.section, Section::Favorites(_)) {
+            folders[n] = ids.clone();
+            if f.parent.is_some() || !m.dock.has_folder(n, f.section) {
                 continue;
             }
             let mut ids = ids;

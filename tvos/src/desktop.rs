@@ -3,6 +3,8 @@ use presentation::{destination, space};
 
 #[derive(Default)]
 pub struct Layout {
+    // Owned by the root view while the TV picker is in front of the catalogue.
+    pub picker_background: Obj,
     pub custom: bool,
     pub space: usize,
     pub picture: Option<&'static str>,
@@ -11,6 +13,7 @@ pub struct Layout {
     pub inline: Option<player::Preview>,
     pub countdown: Option<Obj>,
     pub list: Vec<usize>,
+    pub folder_links: Vec<usize>,
     pub dock: Vec<(isize, Obj, Obj, Obj)>,
     pub plate: Option<Rect>,
     vivid: bool,
@@ -297,7 +300,17 @@ impl Tv {
             }
             return;
         }
-        let (heading, subtitle, caption) = if tag >= 500 {
+        let (heading, subtitle, caption) = if (510..=514).contains(&tag) {
+            let Some(list) = self
+                .layout
+                .folder_links
+                .get((tag - 510) as usize)
+                .and_then(|&i| self.library.lists.get(i))
+            else {
+                return;
+            };
+            (list.name.clone(), language::text("Favoris").into(), "")
+        } else if tag >= 500 {
             if let Some(item) = self
                 .desk
                 .quick
@@ -567,6 +580,24 @@ impl Tv {
         } else {
             max - 6
         };
+        // Keep the overflow menu for nested lists and for vertical docks.
+        self.layout.folder_links = self
+            .library
+            .lists
+            .iter()
+            .enumerate()
+            .filter_map(|(i, l)| l.pinned.then_some(i))
+            .take(limit)
+            .collect();
+        let limit = limit - self.layout.folder_links.len();
+        let active_folder = self.desk.current == 14
+            && self
+                .desk
+                .list
+                .is_some_and(|i| self.layout.folder_links.contains(&i));
+        for i in 0..self.layout.folder_links.len() {
+            order.push(510 + i as isize)
+        }
         for i in 0..count.min(limit) {
             order.push(500 + i as isize)
         }
@@ -623,7 +654,15 @@ impl Tv {
         }
         for (i, &tag) in order.iter().enumerate() {
             let (title, sys, native) = destination(tag);
-            let item = if tag >= 500 {
+            let folder = if (510..=514).contains(&tag) {
+                let idx = self.layout.folder_links[(tag - 510) as usize];
+                let l = &self.library.lists[idx];
+                let icons = presentation::FOLDER_ICONS;
+                Some((idx, l.name.clone(), icons[l.icon % icons.len()]))
+            } else {
+                None
+            };
+            let item = if (500..=509).contains(&tag) {
                 self.desk
                     .quick
                     .get((tag - 500) as usize)
@@ -632,6 +671,7 @@ impl Tv {
                 None
             };
             let title = item.as_ref().map_or(title, |v| &v.title);
+            let title = folder.as_ref().map_or(title, |f| &f.1);
             let side = if home { 117. } else { 68. };
             let w = if home { 166. } else { 100. };
             let h = if home { 180. } else { 110. };
@@ -659,12 +699,15 @@ impl Tv {
             } else {
                 NIL
             };
-            let active = self.desk.current == tag;
+            let active = match &folder {
+                Some((idx, _, _)) => active_folder && self.desk.list == Some(*idx),
+                None => !active_folder && self.desk.current == tag,
+            };
             let name = match tag {
                 11 => "tv.fill",
                 12 => "film.fill",
                 13 => "square.stack.3d.up.fill",
-                _ => sys,
+                _ => folder.as_ref().map_or(sys, |f| f.2),
             };
             if !icon.is_null() {
                 image(surface, rect(0., 0., side, side), icon, true);
@@ -706,6 +749,10 @@ impl Tv {
                 },
                 1,
             );
+            if folder.is_some() || item.is_some() {
+                v!(l,"setText:",Obj=>string(title));
+                v!(b,"setAccessibilityLabel:",Obj=>string(title));
+            }
             center(l);
             if self.layout.vivid {
                 v!(l,"setTextColor:",Obj=>opacity(0xffffff,0.88));

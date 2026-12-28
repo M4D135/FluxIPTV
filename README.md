@@ -24,9 +24,9 @@ La branche `port/dock-iptv-parite` reprend le port initial `7c922f0` et les test
 | macOS sur puce Apple | 0.2.17 (20) | VLCKit inclus |
 | Windows x64 | 0.2.17 (20) | Installer VLC 3 en 64 bits |
 | Linux x64 | 0.2.17 (20) | Utiliser le paquet Debian avec ses dépendances ou installer libVLC 3 et ses modules |
-| Android TV | 0.2.17 (20) | [Installer l’APK signé](https://flux.estrasse.fr/tv) puis choisir le fichier avec le sélecteur système |
-| Apple TV | 0.2.29 (32) | L’IPA publique doit être signée avec un profil compatible. Les fichiers d’un NAS sont accessibles par lien direct |
-| Navigateur | 0.2.15 (18) | Extraire l’archive et ouvrir le fichier HTML |
+| Android TV | 0.2.18 (21) | [Installer l’APK signé](https://flux.estrasse.fr/tv) puis choisir le fichier avec le sélecteur système |
+| Apple TV | 0.2.30 (33) | L’IPA publique doit être signée avec un profil compatible. Les fichiers d’un NAS sont accessibles par lien direct |
+| Navigateur | 0.2.16 (19) | Extraire l’archive et ouvrir le fichier HTML |
 
 Les identifiants des applications Apple et Android en Rust restent distincts de ceux de la version historique. Sur ordinateur, Dock Player prépare la bibliothèque vidéo pendant la consultation du catalogue local. Il attend votre choix pour ouvrir la vidéo et activer le son.
 
@@ -70,6 +70,18 @@ Sur la fiche d’un film, cliquer sur le boîtier ou appuyer sur R le retourne. 
 - Le visuel des boîtiers tient en entier sur la face DVD ou VHS. Une vidéo au verso conserve son propre cadrage. L’option de masquage des images s’applique aussi aux épisodes.
 - Sur Apple TV, les quatre présentations du catalogue et les légendes sont réglables à la télécommande. Sur Android TV, l’aperçu en direct et son délai sont réglables séparément. Les fonds du Studio utilisent les images d’origine.
 - Sur le Web, les raccourcis des favoris et des pistes, l’aide des fiches et les indications du différé ont été rétablis.
+
+## Organiser la colonne du catalogue
+
+Dans **Télévision**, **Films** ou **Séries**, ouvrez **Organiser**. L’étoile garde une catégorie en tête et les flèches la déplacent parmi les autres catégories du même groupe. **Terminé** ferme l’éditeur. **Rétablir l’ordre initial** retire les épingles et les déplacements de cette rubrique. Les films, les chaînes et les épisodes gardent leur propre ordre.
+
+| Appareil | Catégories et filtres | Listes personnelles dans Favoris |
+| --- | --- | --- |
+| Mac, Windows, Linux et Web | Cliquez sur les étoiles et les flèches. Les pays et les langues cochés s’appliquent immédiatement. | Ouvrez **•••** près du nom de la liste pour la déplacer ou l’épingler au Dock. Sur le Web, utilisez un profil adulte pour organiser la colonne. |
+| Apple TV | Sélectionnez une ligne pour changer son étoile. Utilisez les flèches à droite du nom pour la déplacer. Validez les pays et les langues avec **Appliquer**. | Choisissez **Organiser** puis la liste pour l’épingler. Les flèches déplacent les listes dans leur dossier. Le Dock affiche les premières épingles et **Autres → Dossiers du dock** les regroupe toutes. |
+| Android TV | Au bord gauche de la grille, appuyez sur Gauche. Dans **Organiser**, utilisez **OK** pour l’étoile, Gauche pour monter et Droite pour descendre. Confirmez les coches avec **Appliquer les filtres**. | Sélectionnez la liste pour la déplacer ou changer son épingle. |
+
+Chaque appareil conserve ses préférences par profil, source et rubrique. Les modifications de classement ne réinitialisent pas les langues ni les pays.
 
 ## Android TV 0.2.17
 

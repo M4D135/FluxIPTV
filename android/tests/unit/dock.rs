@@ -196,3 +196,64 @@ fn historical_loupe_fit_and_overflow_boundaries() {
     assert!(s < 1. && s > 0.66 && room(s) >= 12 && room(s + 0.04) < 12);
     assert_eq!(fit(40, room), 0.66);
 }
+
+#[test]
+fn favorite_lists_reorder_by_kind_pin_and_keep_deck_and_child_permissions() {
+    use crate::house::{Deck, Selection};
+    let mut b = Browser::new(showroom(), false);
+    let mut p = Member::new("Junior", true);
+    p.allowed.insert(b.catalog.items[1].id.clone());
+    for (name, section) in [
+        ("A", Section::Favorites(Kind::Live)),
+        ("Film", Section::Favorites(Kind::Movie)),
+        ("C", Section::Favorites(Kind::Live)),
+        ("Collection", Section::Collection),
+        ("Dossier", Section::Dock),
+    ] {
+        p.folders.push(Folder {
+            name: name.into(),
+            section,
+            parent: None,
+            ids: b.catalog.items[..3]
+                .iter()
+                .map(|it| it.id.clone())
+                .collect(),
+        });
+    }
+    let deck = Selection {
+        deck: Deck::Folder(2),
+        ..Default::default()
+    };
+    deck.apply(&mut b, &p, "demo");
+    assert_eq!(b.matches, [1]);
+    assert!(!p.dock.has_folder(2, p.folders[2].section));
+    assert!(p.dock.has_folder(3, p.folders[3].section));
+    p.pin_list(2);
+    p.pin_list(3);
+    p.dock.focus = Some(Key::Folder(2));
+    assert!(p.move_list(2, -1));
+    assert!(!p.move_list(2, -1) && !p.move_list(0, 1) && !p.move_list(4, -1));
+    let mut restored: Member = serde_json::from_slice(&serde_json::to_vec(&p).unwrap()).unwrap();
+    assert_eq!(
+        restored.lists().iter().map(|e| e.0).collect::<Vec<_>>(),
+        [2, 0, 1, 3]
+    );
+    deck.apply(&mut b, &restored, "demo");
+    assert_eq!(b.matches, [1]);
+    assert_eq!(restored.folders[2].name, "C");
+    let bar = Bar::build(&b, &restored, "demo");
+    assert_eq!(
+        bar.tiles[bar.index(restored.dock.focus.as_ref())].label,
+        "C"
+    );
+    assert_eq!(bar.folders[2], [1]);
+    assert!(bar.tiles.iter().all(|tile| tile.key != Key::Folder(3)));
+    restored.folders.remove(1);
+    restored.dock.forget_folder(1);
+    assert_eq!(restored.dock.focus, Some(Key::Folder(1)));
+    assert_eq!(restored.lists()[0].1.name, "C");
+    assert_eq!(Bar::build(&b, &restored, "demo").folders[1], [1]);
+    restored.pin_list(1);
+    assert!(!restored.dock.has_folder(1, restored.folders[1].section));
+    assert_eq!(restored.dock.focus, Some(Key::Room(4)));
+}

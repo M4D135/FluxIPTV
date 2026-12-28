@@ -125,13 +125,12 @@ fn same_historical_assets_and_markup_without_a_script_or_stream_url() {
         "Profils",
         "Diagnostic",
     ];
-    capture(
-        "Reglages",
-        &draw(
-            &b,
-            Screen::Preferences("Catalogue local de démonstration", &settings, 0),
-        ),
+    let preferences = draw(
+        &b,
+        Screen::Preferences("Catalogue local de démonstration", &settings, 0),
     );
+    assert!(preferences.contains(crate::PRODUCT_VERSION));
+    capture("Reglages", &preferences);
     for (n, title) in [
         (1, "Apparence"),
         (2, "Graphismes"),
@@ -1010,7 +1009,10 @@ fn sidebar_follows_new_country_even_if_the_match_count_is_unchanged() {
     }
     let mut filters = crate::house::Selection::default();
     for (code, expected) in [("FR", "France"), ("CA", "Canada"), ("", "Tous les pays")] {
-        filters.countries = (!code.is_empty()).then(|| code.into()).into_iter().collect();
+        filters.countries = (!code.is_empty())
+            .then(|| code.into())
+            .into_iter()
+            .collect();
         filters.apply(&mut browser, &profile, "demo");
         assert_eq!(browser.matches.len(), if code.is_empty() { 24 } else { 12 });
         let page = UI {
@@ -1023,7 +1025,152 @@ fn sidebar_follows_new_country_even_if_the_match_count_is_unchanged() {
             art: &Map::new(),
             group: "",
             folder: None,
-        }.render(Screen::Catalog);
+        }
+        .render(Screen::Catalog);
         assert!(page.contains(&format!("{expected}</button>")));
     }
+}
+
+#[test]
+fn category_column_shows_visible_rows_moves_and_one_focus_even_beyond_the_first_page() {
+    use crate::house::{Folder, Section, Selection};
+    let mut p = Member::new("Junior", true);
+    let mut b = Browser::new(showroom(), false);
+    b.filter = 1;
+    for (i, it) in b.catalog.items.iter_mut().enumerate() {
+        it.group = format!("FR | Catégorie {i:02}");
+        if i != 7 {
+            p.allowed.insert(it.id.clone());
+        }
+    }
+    b.catalog.items[7].title = "Titre interdit".into();
+    p.edit_categories("demo", 1, |order| {
+        order.pin("FR | Catégorie 07");
+        order.pin("FR | Catégorie 21");
+    });
+    Selection::default().apply(&mut b, &p, "demo");
+    let art = Map::new();
+    let draw = |b: &Browser, p: &Member, group: &str, folder, screen| {
+        UI {
+            guide: None,
+            member: p,
+            browser: b,
+            scope: "demo",
+            note: "",
+            art: &art,
+            group,
+            folder,
+            bar: &Bar::build(b, p, "demo"),
+        }
+        .render(screen)
+    };
+    let page = draw(&b, &p, "", None, Screen::Catalog);
+    assert!(!page.contains("Catégorie 07") && !page.contains("Titre interdit"));
+    assert!(page.find("Catégorie 21").unwrap() < page.find("Catégorie 00").unwrap());
+    assert!(page.contains("Organiser"));
+    let selected = draw(&b, &p, "FR | Catégorie 20", None, Screen::Catalog);
+    assert!(selected.contains("FR | Catégorie 20"));
+    assert_eq!(
+        selected,
+        draw(&b, &p, "FR | Catégorie 20", None, Screen::Catalog)
+    );
+    let rows = [
+        "Terminé",
+        "Rétablir l’ordre initial",
+        "★  Cinéma & culture",
+        "★  Direct",
+        "☆  Sports <HD>",
+        "☆  Informations",
+        "☆  Concerts",
+        "☆  Découvertes",
+        "☆  Séries",
+        "☆  Tourisme",
+    ];
+    let screen = |selected| {
+        Screen::Column(Column {
+            title: "Organiser",
+            rows: &rows,
+            selected,
+            hint: "OK ★ Épingler ou désépingler    ← Monter    → Descendre",
+            editing: true,
+        })
+    };
+    let editor = draw(&b, &p, "", None, screen(4));
+    assert!(editor.contains("Sports &lt;HD&gt;"));
+    assert!(
+        editor.contains("aria-disabled='true'>↑") && editor.contains("aria-disabled='false'>↓")
+    );
+    assert_eq!(editor.matches("tv-list tv-focus").count(), 1);
+    assert!(!editor.contains("aria-selected='true'"));
+    capture("Organiser", &editor);
+    let mut dock_profile = p.clone();
+    dock_profile.settings.dock_visible = true;
+    let with_dock = draw(&b, &dock_profile, "", None, screen(4));
+    assert!(with_dock.contains("data-dock='on'") && with_dock.contains("id='dock'"));
+    capture("Organiser-Dock", &with_dock);
+    let mut movies = Browser::new(showroom(), false);
+    movies.filter = 2;
+    let mut viewer = Member::new("Maison", false);
+    viewer.settings.dock_visible = true;
+    Selection::default().apply(&mut movies, &viewer, "demo");
+    let films = draw(&movies, &viewer, "", None, Screen::Catalog);
+    assert!(films.contains("data-dock='on'") && films.contains("id='dock'"));
+    capture("Films-Dock", &films);
+    let last = draw(&b, &p, "", None, screen(9));
+    assert!(last.contains("Tourisme") && last.contains(">Terminé<"));
+    assert_eq!(
+        draw(&b, &p, "", None, screen(0))
+            .matches("tv-done tv-focus")
+            .count(),
+        1
+    );
+    let regions = crate::house::regions::Draft(vec!["FR".into(), "CA".into()]);
+    let names = ["", "DE", "CA", "ES", "US", "FR", "IT"]
+        .map(|code| regions.checkbox(crate::house::regions::COUNTRY, code, 2));
+    let mut checks = vec!["Appliquer les filtres"];
+    checks.extend(names.iter().map(String::as_str));
+    let filters=draw(&b,&p,"",None,Screen::Column(Column{
+        title:"Pays",rows:&checks,selected:3,
+        hint:"OK pour cocher ou décocher. Appliquer les filtres pour enregistrer. Retour pour annuler.",editing:false
+    }));
+    assert_eq!(filters.matches("aria-checked='true'").count(), 2);
+    assert_eq!(filters.matches("aria-checked='false'").count(), 5);
+    capture("Filtres", &filters);
+    p.folders.push(Folder {
+        section: Section::Favorites(Kind::Live),
+        name: "Sport & soirées".into(),
+        ids: vec![b.catalog.items[1].id.clone(), b.catalog.items[7].id.clone()],
+        parent: None,
+    });
+    p.pin_list(0);
+    p.settings.language = 1;
+    b.filter = 4;
+    p.library.favorites.extend(p.folders[0].ids.iter().cloned());
+    Selection::default().apply(&mut b, &p, "demo");
+    let favorites = draw(&b, &p, "", None, Screen::Catalog);
+    assert!(favorites.contains("My lists") && favorites.contains("Sport &amp; soirées"));
+    assert!(!favorites.contains("Titre interdit") && !favorites.contains("Catégorie 07"));
+    capture("MesListes", &favorites);
+    let list = draw(
+        &b,
+        &p,
+        "",
+        None,
+        Screen::Column(Column {
+            title: "Sport & soirées",
+            rows: &[
+                "Show titles",
+                "Move up",
+                "Move down",
+                "Pin to Dock",
+                "Rename",
+                "Delete",
+            ],
+            selected: 3,
+            hint: "TV channels",
+            editing: false,
+        }),
+    );
+    assert!(list.contains("Pin to Dock"));
+    capture("Liste", &list);
 }

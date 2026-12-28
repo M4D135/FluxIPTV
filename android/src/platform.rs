@@ -812,7 +812,15 @@ impl App {
                 lines[n + 2] = label.clone();
             }
             selected = Some(menu.selected % PAGE + 2);
-            lines[9] = "↑ ↓   Choisir    ← →   Page    OK   Valider    Retour   Fermer".into();
+            lines[9] = if matches!(menu.page, Page::Categories) {
+                crate::locale::label(
+                    member.settings.language,
+                    "↑ ↓   Choisir    Retour   Terminer",
+                )
+            } else {
+                "↑ ↓   Choisir    ← →   Page    OK   Valider    Retour   Fermer"
+            }
+            .into();
             lines[8] = menu.hint.clone();
         } else {
             let b = &self.browser;

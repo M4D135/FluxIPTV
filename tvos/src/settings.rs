@@ -13,6 +13,13 @@ pub const LANGS: [&str; 10] = [
     "Japonais",
 ];
 pub const CODES: [&str; 10] = ["", "fr", "en", "de", "es", "it", "pt", "nl", "ar", "ja"];
+pub fn version_label() -> String {
+    let bundle = o!(class("NSBundle"), "mainBundle");
+    let build =
+        rust_string(o!(bundle,"objectForInfoDictionaryKey:",Obj=>string("CFBundleVersion")));
+    format!("Dock Player {} · build {build}", env!("CARGO_PKG_VERSION"))
+}
+
 fn state(on: bool) -> &'static str {
     if on {
         "Oui"
@@ -746,7 +753,7 @@ impl Tv {
         for dy in [352., 522.] {
             panel(c, rect(left + 31., top + dy, 265., 1.), INK, 0.16, 0.);
         }
-        let info = format!("Dock Player {} · build 32", env!("CARGO_PKG_VERSION"));
+        let info = version_label();
         label(
             c,
             rect(left + 26., top + height - 44., 282., 32.),

@@ -1,8 +1,8 @@
-# Dock Player pour navigateur 0.2.15 (18)
+# Dock Player pour navigateur 0.2.16 (19)
 
 Avec les sources actuelles, « Vidéo ou M3U » ouvre un fichier vidéo autorisé par le navigateur. La lecture utilise une URL temporaire révoquée au changement de source. Un lien HTTP(S) direct utilise le lecteur réseau.
 
-Depuis le dossier de travail, ouvrir `outputs/windows30/web/Dock-IPTV-Web.html` dans un navigateur moderne. Aucun serveur local n’est nécessaire. Dans **Réglages → Sources**, lancer **Catalogue local de démonstration** pour tester sans abonnement. La vidéo de démonstration est une mire muette.
+Depuis le dossier de travail, ouvrir `outputs/equal33/web/Dock-IPTV-Web.html` dans un navigateur moderne. Aucun serveur local n’est nécessaire. Dans **Réglages → Sources**, lancer **Catalogue local de démonstration** pour tester sans abonnement. La vidéo de démonstration est une mire muette.
 
 ## Ce que contient le fichier
 
@@ -16,6 +16,9 @@ Le paquet complet contient aussi **deux bibliothèques JavaScript tierces conser
 - **Accueil** présente des chaînes du profil, les reprises, une sélection quotidienne, les séries suivies, les collections et les dossiers automatiques en fonction des rubriques activées. En passant sur Recherche, on retrouve les six dernières recherches ayant mené à un titre. Ces termes restent sur ce navigateur, séparés par profil et exclus des sauvegardes. « Effacer l’historique » les supprime aussi.
 - **Réglages** reprend les onze pages d’origine. Sur les petits écrans, faites défiler la rangée de rubriques horizontalement. Les flèches permettent de passer d’une rubrique à l’autre puis d’entrer dans son contenu. Pour une liste distante, la fréquence d’actualisation, la dernière date et la commande de mise à jour sont aussi accessibles depuis **Sources**. Les titres Vidéo, Réseau et Bibliothèque s’ouvrent pour afficher les commandes complémentaires. Les préférences des pistes du profil se trouvent sous Audio et sous-titres. Le code parental, l’import et l’export sont accessibles via Profils.
 - **Catalogue** propose les catégories, filtres de pays et de langues, la recherche sans accents, les critères de genre, durée, année, personne ou visionnage et les versions alternatives. La grille virtuelle prend en charge les deux axes. Les paramètres du dock permettent de modifier ordre, apparence, position et raccourcis.
+- **Organiser** se trouve à côté de **Catégories** dans les rubriques TV, Films et Séries des profils adultes. L’étoile épingle en haut. Les flèches déplacent une catégorie parmi ses voisines visibles du même groupe. **Terminé** referme l’éditeur. **Rétablir l’ordre initial** retire les épingles et les déplacements de cette rubrique, sans modifier le tri des titres ni les filtres. Les choix restent sur ce navigateur, séparés par source, rubrique et profil.
+- **Pays et langues** affiche le nombre de titres disponibles dans chaque option. Cochez plusieurs lignes pour cumuler les résultats, puis fermez le menu avec la croix ou en cliquant à côté. La première ligne efface la sélection. Les choix prennent effet dès le clic. Le bouton apparaît quand la rubrique offre plusieurs options.
+- Dans **Favoris**, un adulte ouvre **•••** près d’une liste personnelle pour la déplacer dans sa rubrique ou l’épingler au Dock. Le raccourci suit la liste après un renommage et affiche son contenu actuel. L’ordre des listes fait partie de la sauvegarde du profil. Les raccourcis restent propres à ce navigateur. Le Dock est toujours présent sur l’accueil. Pour le garder dans les autres rubriques, activez **Réglages → Dock → Afficher le dock sur les écrans**.
 - **Réglages → Apparence** reprend le Studio du client Web d’origine. Fonds et Thème proposent un choix commun et une exception par écran. « Comme tous les écrans » supprime l’exception. Revenir au thème Verre s’effectue dans ce panneau. Les 20 thèmes, les 26 fonds, les huit couleurs de sélection et les dessins d’icônes proviennent de la référence. Le diaporama accepte des intervalles de 15 ou 30 secondes, 1, 5 ou 15 minutes. Il peut mélanger les fonds et effectuer un fondu. Le préréglage Fluide utilise une seule image légère.
 - **Réglages → Dock** regroupe les emplacements, les cinq réglages de la loupe, les trois modes de sélection, l’ordre des icônes et les dossiers. La barre ajoutée dans une version intermédiaire du portage a été retirée. Les thèmes inconnus enregistrés dans les anciens profils reprennent Verre au démarrage. La case « Liquid Glass » de Graphismes est celle du client Web d’origine. Elle règle le flou des panneaux indépendamment du choix du thème.
 - **Échelle du guide** permet de lire les bulletins courts. Dans la grille, cliquer sur la durée ou appuyer sur **+** pour passer de deux heures à une heure, puis vingt et quatre minutes. **−** élargit la plage et **0** rétablit les deux heures. Le guide conserve le créneau sélectionné, sans demander à nouveau les horaires. La légende affiche le titre complet quand la case est étroite.
@@ -59,7 +62,7 @@ Depuis `parite/web`, utiliser Rust avec la cible `wasm32-unknown-unknown`, wasm-
 ```sh
 export base="$(cd ../.. && pwd)"
 export old="$base/nanolize-runs/dock/state/input/9def6735/dock"
-export out="$base/outputs/windows30/web"
+export out="$base/outputs/equal33/web"
 export logs="$base/work/rust13/web"
 export CARGO_TARGET_DIR="$base/parite/build/cargo"
 mkdir -p "$base/parite/build/web" "$logs" "$out"
@@ -80,6 +83,8 @@ construire_dock_web "$out/Dock-IPTV-Web.html"
 ```
 
 ## Vérifier
+
+Le scénario de cette version se lance depuis la racine du dossier de travail avec `bash work/equal33/web/check.sh sidebar`. Il contrôle le fichier autonome dans des profils Chrome temporaires en français et en anglais, sans accès réseau. Les essais couvrent les épingles, l’ordre, la recherche de catégories, les choix multiples, le rechargement, les listes et les rangées visibles avec le Dock permanent. Ils produisent les captures et `Web-Tests.json` dans `outputs/equal33/web`.
 
 Depuis le même terminal, avec un profil de navigateur temporaire réservé aux essais, la variante **smoke** crée uniquement des données fictives. Son résultat est indiqué par `data-check="pass"` sur le corps de la page. La distribution finale doit être reconstruite sans l’option.
 

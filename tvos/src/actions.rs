@@ -53,7 +53,7 @@ impl Tv {
             (!guide.is_empty()).then_some(guide),
         ))
     }
-    fn open_list(&mut self, idx: usize) {
+    pub fn open_list(&mut self, idx: usize) {
         self.remember_place();
         let d = &mut self.desk;
         d.nav.visit(14);
@@ -305,18 +305,11 @@ impl Tv {
         match self.desk.screen {
             Panel::Browse => self.open_title(self.matches[n], self.desk.tab == 1),
             Panel::Groups => {
-                let q = self.desk.group_query.to_lowercase();
-                self.desk.group = self
-                    .desk
-                    .groups
-                    .iter()
-                    .filter(|(s, _)| s.to_lowercase().contains(&q))
-                    .nth(n)
-                    .map(|(s, _)| s.clone());
+                self.desk.group = Some(self.desk.groups[self.desk.group_keys[n]].0.clone());
                 self.open_results(true, 100);
             }
             Panel::Facets => {
-                let code = self.desk.facets[n].0;
+                let code = self.desk.facets[self.desk.facet_rows[n]].0;
                 if !self.desk.selected_facets.remove(code) {
                     self.desk.selected_facets.insert(code.into());
                 }
@@ -457,6 +450,11 @@ impl Tv {
             }
             8 | 40 => self.back(),
             2000..=2225 if self.desk.screen == Panel::Studio => self.studio_action(tag),
+            14 if self.desk.screen == Panel::Browse && self.desk.list.is_some() => {
+                self.desk.list = None;
+                self.desk.page = 0;
+                self.switch(14)
+            }
             9..=16 | 66..=68 => self.switch(tag),
             19 => self.setup_guide(),
             21 => {
@@ -491,8 +489,6 @@ impl Tv {
             28 if self.desk.screen == Panel::Detail => self.complete_sheet(),
             30 => self.search_field(),
             31 => {
-                self.desk.group_query.clear();
-                self.refresh_groups();
                 self.go(Panel::Groups, 32);
             }
             32 => {
@@ -508,7 +504,16 @@ impl Tv {
                     .flat_map(|v| v.split(','))
                     .map(String::from)
                     .collect();
-                self.go(Panel::Facets, 363);
+                self.filter_facets(String::new());
+                self.go(Panel::Facets, 100);
+            }
+            360 if self.desk.screen == Panel::Facets => {
+                self.filter_facets(self.text(0));
+                self.draw(if self.desk.facet_rows.is_empty() {
+                    29
+                } else {
+                    100
+                });
             }
             364 => {
                 self.desk.facet = (!self.desk.selected_facets.is_empty()).then(|| {
@@ -563,7 +568,8 @@ impl Tv {
                 self.desk.group = None;
                 self.desk.list = None;
                 self.desk.facet = None;
-                self.open_results(true, 100)
+                self.open_results(true, 100);
+                self.persist()
             }
             41 | 42 => self.page(tag == 42, 100),
             50 | 52 => {
@@ -867,7 +873,8 @@ impl Tv {
             382 => self.go(Panel::ChangeParent, 375),
             385 => self.open_list(self.desk.editing),
             399 => self.confirmed(),
-            400..=449 | 460..=489 | 600..=610 => self.catalogue_action(tag),
+            400..=459 | 476..=479 => self.sidebar_action(tag),
+            460..=475 | 600..=610 => self.catalogue_action(tag),
             700..=709 => {
                 if let Some(&id) = self.layout.list.get((tag - 700) as usize) {
                     self.open_title(id, true)
@@ -887,6 +894,11 @@ impl Tv {
                 self.draw(tag)
             }
             500..=509 => self.shortcut((tag - 500) as usize),
+            510..=514 => {
+                if let Some(&idx) = self.layout.folder_links.get((tag - 510) as usize) {
+                    self.open_list(idx)
+                }
+            }
             _ => {}
         }
     }

@@ -31,12 +31,26 @@ pub fn country_name(code: &str) -> &str {
         _ => DATA.country.get(code).map_or(code, |a| &a[0]),
     }
 }
+pub fn country_name_en(code: &str) -> &str {
+    match code {
+        "" | "unclassified" => "Unknown country",
+        _ => DATA.country.get(code).map_or(code, |a| &a[1]),
+    }
+}
 pub fn language_name(code: &str) -> &str {
     match code {
         "" | "unclassified" => "Langue non identifiée",
         "vo" => "Version originale",
         "mul" => "Multilingue",
         _ => DATA.lang.get(code).map_or(code, |a| &a[0]),
+    }
+}
+pub fn language_name_en(code: &str) -> &str {
+    match code {
+        "" | "unclassified" => "Unknown language",
+        "vo" => "Original version",
+        "mul" => "Multilingual",
+        _ => DATA.lang.get(code).map_or(code, |a| &a[1]),
     }
 }
 fn region(t: &str) -> &'static str {
@@ -181,4 +195,17 @@ pub fn locale_index(c: &Catalog) -> Vec<&'static str> {
         }
     }
     result
+}
+
+#[test]
+fn picker_labels_use_the_ui_language_without_changing_provider_codes() {
+    assert_eq!(country_name("ES"), "Espagne");
+    assert_eq!(country_name_en("ES"), "Spain");
+    assert_eq!(language_name("fr"), "Français");
+    assert_eq!(language_name_en("fr"), "French");
+    assert_eq!(language_name_en("vo"), "Original version");
+    assert_eq!(language_name_en("mul"), "Multilingual");
+    assert_eq!(language_name_en("unclassified"), language_name_en(""));
+    assert_eq!(country_name_en("unclassified"), country_name_en(""));
+    assert_eq!(country_name_en("provider-code"), "provider-code");
 }

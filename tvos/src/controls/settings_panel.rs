@@ -273,7 +273,7 @@ impl Tv {
         label(
             menu,
             rect(26., 839., 282., 32.),
-            &format!("Dock Player {} · build 32", env!("CARGO_PKG_VERSION")),
+            &crate::settings::version_label(),
             17.,
             0.07,
             MUTE,

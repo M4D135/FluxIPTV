@@ -46,6 +46,102 @@ fn lists_reject_cycles_duplicates_and_fifth_level_without_losing_children() {
     assert_eq!(p.list_depth(Some(2)), Some(2));
 }
 #[test]
+fn list_order_moves_siblings_with_their_children_pins_and_selection() {
+    let mut profile = Library::default();
+    for (name, parent) in [
+        ("Films", None),
+        ("Comédies", Some(0)),
+        ("Sport", None),
+        ("Ski", Some(2)),
+        ("Concerts", None),
+        ("En famille", Some(1)),
+    ] {
+        profile.add_list(name, parent).unwrap();
+    }
+    profile.lists[2].pinned = true;
+    profile.lists[2].ids.push("exemple".into());
+    let mut active = Some(2);
+    assert_eq!(profile.reorder_list(0, -1), None);
+    assert_eq!(profile.reorder_list(1, 1), None);
+    assert_eq!(profile.reorder_list(7, 1), None);
+    let to = profile.reorder_list(2, -1).unwrap();
+    remap_list(&mut active, 2, to);
+    let mut profile = Library::from_json(&serde_json::to_string(&profile).unwrap()).unwrap();
+    assert_eq!(active, Some(0));
+    assert_eq!(profile.lists[0].name, "Sport");
+    assert!(profile.lists[0].pinned);
+    assert_eq!(profile.lists[0].ids, ["exemple"]);
+    assert_eq!(profile.lists[1].parent, Some(2));
+    assert_eq!(profile.lists[3].parent, Some(0));
+    assert_eq!(profile.lists[5].parent, Some(1));
+    assert_eq!(profile.reorder_list(0, 1), Some(2));
+    assert_eq!(profile.lists[1].parent, Some(0));
+    assert_eq!(profile.lists[3].parent, Some(2));
+}
+#[test]
+fn saved_categories_and_checkboxes_are_scoped_and_never_grant_access() {
+    let catalog = Catalog {
+        items: ["A", "B", "C", "D"]
+            .into_iter()
+            .enumerate()
+            .map(|(i, name)| Item {
+                group: name.into(),
+                ..movie(i)
+            })
+            .collect(),
+        ..Default::default()
+    };
+    let mut index = Index::from_catalog(&catalog, "a");
+    index.locales = vec!["fr", "it", "en", "en"];
+    let mut profile = Library::from_json("{}").unwrap();
+    profile.group_filter.insert("a-2".into(), "en,fr".into());
+    let order = profile.group_order.entry("a-2".into()).or_default();
+    order.pin("D");
+    assert!(order.swap(&["A", "C"], 0, 1, |s| s));
+    let mut profile = Library::from_json(&serde_json::to_string(&profile).unwrap()).unwrap();
+    let mut query = Query {
+        scope: 0,
+        tab: 2,
+        source: "a".into(),
+        text: String::new(),
+        group: None,
+        facet: profile.group_filter.get("a-2").cloned(),
+        list: None,
+    };
+    let names = |q: &Query, p: &Personal| {
+        search(&catalog, &index, p, q)
+            .groups
+            .into_iter()
+            .map(|r| r.0)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(names(&query, &profile), ["D", "C", "A"]);
+    assert_eq!(
+        search(&catalog, &index, &profile, &query).matches,
+        [0, 2, 3]
+    );
+    query.source = "b".into();
+    assert_eq!(names(&query, &profile), ["A", "C", "D"]);
+    query.source = "a".into();
+    profile.switch("Enfant", true);
+    assert!(names(&query, &profile).is_empty());
+    assert!(profile.group_filter.is_empty());
+    profile.allowed.insert(index.keys[0].clone());
+    profile
+        .group_order
+        .entry("a-2".into())
+        .or_default()
+        .pin("D");
+    assert_eq!(names(&query, &profile), ["A"]);
+    profile.switch("Principal", false);
+    profile.hidden.insert(digest("a/D"));
+    assert_eq!(names(&query, &profile), ["C", "A"]);
+    assert!(profile.migrate("a", "nouveau", &HashMap::new()));
+    assert!(profile.group_order["nouveau-2"].pinned("D"));
+    assert_eq!(profile.group_filter["nouveau-2"], "en,fr");
+    assert!(!profile.group_order.contains_key("a-2"));
+}
+#[test]
 fn profiles_restore_positions_and_kids_deny_unknown_titles() {
     let mut group = Library::default();
     let m = movie(9);

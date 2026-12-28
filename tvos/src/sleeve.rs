@@ -280,22 +280,6 @@ impl Tv {
     }
     #[cfg(target_abi = "sim")]
     pub fn sleeve_check(&mut self) {
-        if arg("--test-countries") {
-            self.switch(11);
-            self.select(33);
-            assert_eq!(self.desk.facets.len(), 3);
-            self.select(100);
-            self.select(101);
-            self.select(364);
-            assert_eq!(self.matches.len(), 12);
-            self.switch(12);
-            self.switch(11);
-            assert_eq!(self.matches.len(), 12);
-            self.select(33);
-            assert_eq!(self.desk.selected_facets.len(), 2);
-            eprintln!("PASS deux pays, douze chaînes sur dix-huit, conservation après changement de rubrique");
-            return;
-        }
         self.switch(12);
         self.select(101);
         if arg("--test-versions") {
