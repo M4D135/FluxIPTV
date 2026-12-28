@@ -16,6 +16,7 @@ use std::time::Instant;
 
 mod cadence;
 mod margin;
+mod opening;
 mod refresh;
 mod render;
 
@@ -257,7 +258,17 @@ impl Player {
         let decoder = if vlc {
             let video = o!(modal, "view");
             let frame = send!(video,"bounds";Rect);
-            let host = view(video, "UIView", frame);
+            let host = if existing.is_none()
+                && live
+                && hd
+                && settings.hardware
+                && transport.is_some()
+                && app_age < dock_tv::quality::COLD_LAUNCH
+            {
+                opening::surface(video, frame)
+            } else {
+                view(video, "UIView", frame)
+            };
             v!(video,"setBackgroundColor:",Obj=>color(0));
             let decoder = if let Some((decoder, drawable)) = existing {
                 v!(host,"addSubview:",Obj=>drawable);
@@ -618,7 +629,12 @@ impl Player {
                 bounds.w,
                 bounds.h,
             ) {
-                let output = view(host, "UIView", bounds);
+                let output = if self.live && self.transport.is_some() && !self.hd && !self.software
+                {
+                    opening::surface(host, bounds)
+                } else {
+                    view(host, "UIView", bounds)
+                };
                 v!(output,"setAutoresizingMask:",usize=>2 | 16);
                 v!(self.decoder,"setDrawable:",Obj=>output);
                 self.pending_surface = None;

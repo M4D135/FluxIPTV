@@ -31,7 +31,7 @@ fn hevc_50(decoder: Obj) -> Option<bool> {
     )
 }
 
-fn display_layer(layer: Obj, kind: Obj) -> Option<Obj> {
+pub(super) fn display_layer(layer: Obj, kind: Obj) -> Option<Obj> {
     if send!(layer,"isKindOfClass:",Obj=>kind;bool) {
         return Some(layer);
     }
@@ -109,7 +109,7 @@ impl Output {
     }
 
     // Poll asynchronously. During the handoff to the audio clock we take
-    // two phase readings 400 ms apart instead of waiting for two UI ticks.
+    // two phase readings 120 ms apart instead of waiting for two UI ticks.
     pub(super) fn poll(
         &mut self,
         decoder: Obj,
@@ -213,7 +213,7 @@ impl Output {
             if now < 2150 {
                 (now + 500).min(2150)
             } else {
-                now + 400
+                now + 120
             }
         } else {
             now.saturating_add(if adjust { 500 } else { 1000 })

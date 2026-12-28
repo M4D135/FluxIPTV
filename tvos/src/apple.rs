@@ -14,6 +14,7 @@ extern "C" {
     fn objc_getProtocol(name: *const c_char) -> Obj;
     fn objc_allocateClassPair(parent: Obj, name: *const c_char, extra: usize) -> Obj;
     fn objc_registerClassPair(class: Obj);
+    fn objc_disposeClassPair(class: Obj);
     fn class_addProtocol(class: Obj, protocol: Obj) -> bool;
     fn class_addMethod(class: Obj, sel: Obj, imp: *const (), types: *const c_char) -> bool;
     pub fn objc_autoreleasePoolPush() -> Obj;
@@ -69,9 +70,24 @@ pub fn class(name: &str) -> Obj {
 }
 
 pub fn register(parent: &str, name: &str, protocol: &str, methods: &[(&str, *const (), &str)]) {
+    assert!(try_register(parent, name, protocol, methods));
+}
+
+pub fn try_register(
+    parent: &str,
+    name: &str,
+    protocol: &str,
+    methods: &[(&str, *const (), &str)],
+) -> bool {
     unsafe {
-        let c = objc_allocateClassPair(class(parent), CString::new(name).unwrap().as_ptr(), 0);
-        assert!(!c.is_null());
+        let base = class(parent);
+        if base.is_null() {
+            return false;
+        }
+        let c = objc_allocateClassPair(base, CString::new(name).unwrap().as_ptr(), 0);
+        if c.is_null() {
+            return false;
+        }
         if !protocol.is_empty() {
             class_addProtocol(
                 c,
@@ -80,14 +96,13 @@ pub fn register(parent: &str, name: &str, protocol: &str, methods: &[(&str, *con
         }
         for &(name, imp, types) in methods {
             let cmd = sel_registerName(CString::new(name).unwrap().as_ptr());
-            assert!(class_addMethod(
-                c,
-                cmd,
-                imp,
-                CString::new(types).unwrap().as_ptr()
-            ));
+            if !class_addMethod(c, cmd, imp, CString::new(types).unwrap().as_ptr()) {
+                objc_disposeClassPair(c);
+                return false;
+            }
         }
         objc_registerClassPair(c);
+        true
     }
 }
 

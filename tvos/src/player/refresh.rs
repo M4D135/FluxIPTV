@@ -86,7 +86,8 @@ impl Refresh {
             return None;
         }
         let host = ((start - stamp + (end - start) * 0.5) * 1e6).round() as i64;
-        Some((host - time).rem_euclid(20_000) as u32)
+        // The transport PCR advanced relative to the original video PTS.
+        Some(dock_tv::quality::presentation_phase(host, time))
     }
 }
 

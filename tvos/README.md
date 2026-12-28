@@ -1,8 +1,20 @@
 # Dock Player pour tvOS
 
-Version de travail 0.2.22, build 25, pour tvOS 17 ou supérieur.
+Version de travail 0.2.23, build 26, pour tvOS 17 ou supérieur.
 
 Le code applicatif et l’outil d’assemblage sont en Rust. UIKit, SceneKit, AVKit, AVFoundation, Security et le décodeur tiers VLCKit sont appelés avec leur ABI native arm64. La version d’essai utilise son propre identifiant `com.m4d135.FluxIPTV.RustTV`. Elle ne lit pas le trousseau de la version historique.
+
+## Changements de la 0.2.23
+
+Sur le direct HEVC progressif 50p reconnu au démarrage à froid, le lecteur examine jusqu’à 8 192 paquets déjà disponibles et avance les PCR de 50 ms. La comparaison entre l’horloge de VLC et le rafraîchissement tient compte des 50 ms, soit deux cycles et demi à 50 Hz. La vitesse, les PTS audio et vidéo et le différé restent inchangés.
+
+L’analyse démarre avec les premiers octets disponibles. Si les données semblent compatibles mais sont incomplètes, le lecteur peut attendre jusqu’à 80 ms supplémentaires sur le fil de lecture. Il renonce dès qu’un paquet invalide le profil. Le recalage ponctuel demande toujours deux mesures cohérentes et un nouveau saut. L’intervalle visé entre les mesures passe à 120 ms au démarrage et la plage de phase surveillée s’étend désormais de 6 à 17 ms.
+
+Sur Apple TV 4K à 50 Hz, VLC peut renvoyer plusieurs fois la même première image avant le rafraîchissement suivant. Le lecteur transmet immédiatement la première image. Il regroupe uniquement les répétitions du même tampon de 1 920 pixels de large et 1 080 ou 1 088 lignes sans attributs de présentation particuliers, quand le temps écoulé et l’écart de présentation sont tous deux inférieurs à 20 ms. Dès qu’une condition cesse d’être remplie, tous les envois suivants passent normalement. Les compteurs de pertes restent bruts.
+
+Sur Apple TV HD à 50 Hz, le transport du direct et les PCR restent inchangés. Pour un démarrage à froid en décodage matériel, la couche peut recevoir plusieurs envois du même tampon avant sa date de présentation. Pendant au plus 1,2 s, le lecteur regroupe ceux qui portent la même date à moins de 0,1 ms près, uniquement si les deux dates sont encore futures sur l’horloge de l’appareil, avec une avance comprise entre 1 et 600 ms. Une nouvelle image passe immédiatement. Une horloge personnalisée ou la fin de la file en avance désactive ce traitement.
+
+Ce traitement dépend de l’ordre de création et de la sérialisation des appels vidéo dans la version de VLCKit embarquée. Le lecteur utilise une sous-classe Objective-C sans champ supplémentaire, appliquée uniquement à la nouvelle instance de la couche vidéo. Il conserve le chemin standard si l’enregistrement échoue ou si la classe d’origine ou sa taille diffèrent. À chaque mise à jour de VLCKit ou de tvOS, contrôler à nouveau l’attachement, les changements de chaîne, le lancement à froid et les compteurs sur appareil. La correction ne garantit pas une restitution sans perte.
 
 ## Changements de la 0.2.22
 

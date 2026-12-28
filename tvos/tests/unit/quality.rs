@@ -729,3 +729,55 @@ fn measured_phase_never_retimes_late_in_playback() {
     assert!(!p.forecast(5001, 200, 7, 16500));
     assert!(!p.restore_due(5900, true));
 }
+
+#[test]
+fn presentation_phase_corrects_half_a_cycle_and_wraps() {
+    assert_eq!(presentation_phase(1_000_000, 1_000_000), 10_000);
+    assert_eq!(presentation_phase(1_010_000, 1_000_001), 19_999);
+    assert_eq!(presentation_phase(1_010_000, 1_000_000), 0);
+    assert_eq!(presentation_phase(2_000, 11_000), 1_000);
+    assert_eq!(presentation_phase(i64::MAX, i64::MIN), 1_615);
+}
+
+#[test]
+fn only_identical_first_picture_inside_one_refresh_can_be_coalesced() {
+    assert!(opening_redraw(true, 0., 0.));
+    assert!(opening_redraw(true, 0.019_999, 0.017));
+    assert!(!opening_redraw(false, 0.001, 0.001));
+    for elapsed in [-0.001, 0.020, 0.1, f64::NAN, f64::INFINITY] {
+        assert!(!opening_redraw(true, elapsed, 0.001));
+        assert!(!opening_redraw(true, 0.001, elapsed));
+    }
+}
+
+#[test]
+fn pending_picture_must_still_be_queued_with_the_same_presentation_date() {
+    assert!(pending_redraw(true, 0.3, 0.000_002, 0.2));
+    assert!(!pending_redraw(false, 0.3, 0.000_002, 0.2));
+    assert!(!pending_redraw(true, 0.3, 0.04, 0.2));
+    assert!(!pending_redraw(true, 0.3, -0.000_001, 0.2));
+    assert!(!pending_redraw(true, 1.2, 0.000_002, 0.2));
+    for lead in [-0.05, 0., 0.000_5, 1., f64::NAN] {
+        assert!(!pending_redraw(true, 0.3, 0., lead));
+    }
+}
+
+#[test]
+fn short_sampling_window_requires_progress_and_a_new_drop() {
+    for (elapsed, frames, lost, expected) in [
+        (99, 6, 1, false),
+        (120, 3, 1, false),
+        (120, 6, 0, false),
+        (120, 6, 1, true),
+    ] {
+        let mut p = LivePhase::default();
+        assert!(!p.forecast(2170, 60, 2, 6300));
+        assert_eq!(
+            p.forecast(2170 + elapsed, 60 + frames, 2 + lost, 6302),
+            expected
+        );
+        if expected {
+            assert_eq!(p.trim_us(), 13000);
+        }
+    }
+}

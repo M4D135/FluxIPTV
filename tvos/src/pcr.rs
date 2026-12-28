@@ -1,4 +1,4 @@
-//! Align a known, stable HEVC 50p transport lead to a whole frame boundary.
+//! Align a known, stable HEVC 50p transport lead to the video output wake-up window.
 //! Probe a snapshot from Cursor::first() with a private cursor. Never wait for
 //! bytes. Apply to each copied 188-byte packet once, retaining partial reads.
 //! A DVR/reopen gets no filter. Do not start/stop a bias on a timer.
@@ -6,6 +6,8 @@ const MASK: u64 = (1 << 33) - 1;
 const STEP: u64 = 1800; // 90 kHz / 50
 const LEAD: u64 = 740 * 90;
 const N: usize = 16;
+/// Keep the second picture inside the video output’s wake-up window.
+pub const LIVE_ADVANCE_MS: i32 = 50;
 
 fn word(b: &[u8]) -> u16 {
     u16::from_be_bytes([b[0], b[1]])
@@ -152,9 +154,29 @@ pub struct PcrBias {
     active: bool,
     next_cc: Option<u8>,
 }
+pub enum Opening {
+    Incomplete,
+    Rejected,
+    Ready(PcrBias),
+}
+
 impl PcrBias {
-    /// Pass only an already available prefix at offset 0. No probing on seeks.
+    /// Pass only a prefix at offset 0. No probing on seeks.
     pub fn opening(prefix: &[u8], initial_live: bool, bias_ms: i32) -> Option<Self> {
+        Self::scan(prefix, initial_live, bias_ms, &mut false)
+    }
+
+    /// Only exhaustion of a still-plausible prefix allows another attempt.
+    pub fn probe(prefix: &[u8]) -> Opening {
+        let mut more = false;
+        match Self::scan(prefix, true, LIVE_ADVANCE_MS, &mut more) {
+            Some(clock) => Opening::Ready(clock),
+            None if more => Opening::Incomplete,
+            None => Opening::Rejected,
+        }
+    }
+
+    fn scan(prefix: &[u8], initial_live: bool, bias_ms: i32, more: &mut bool) -> Option<Self> {
         valid(initial_live && (1..=64).contains(&bias_ms.unsigned_abs()))?;
         let (mut pat, mut pmt) = (None, None);
         let (mut table_id, mut video, mut audio) = (None, None, None);
@@ -236,6 +258,7 @@ impl PcrBias {
                 valid(Some(p.id) == audio || matches!(p.id, 16..=31 | 8191))?;
             }
         }
+        *more = prefix.len() < 188 * 8192;
         None
     }
     pub fn active(&self) -> bool {

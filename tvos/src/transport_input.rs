@@ -1,7 +1,7 @@
 //! One ephemeral network task per live MPEG-TS channel. Changing position
 //! replaces only the reader and VLC decoder, never opens a second connection.
 use super::*;
-use dock_tv::pcr::PcrBias;
+use dock_tv::pcr::{Opening, PcrBias};
 use dock_tv::transport::{Cursor, Reserve};
 use std::collections::HashMap;
 use std::sync::{
@@ -26,6 +26,43 @@ struct Shared {
     wake: Condvar,
 }
 impl Shared {
+    // Called on the input worker only. If the network starts after the
+    // display is ready, wait for the same first bytes the pump would need.
+    // Once data arrives, allow only a short bounded lookahead, and only
+    // while no packet has ruled out this transport. Never consume the DVR.
+    fn opening_clock(&self, abort: &AtomicBool) -> Option<PcrBias> {
+        let mut prefix = vec![0; 188 * 8192];
+        let mut cursor = Cursor::first();
+        let mut size = 0;
+        let mut started = None;
+        while !abort.load(Ordering::Acquire) {
+            let store = self.store.lock().unwrap();
+            let count = store.read(&mut cursor, &mut prefix[size..]).ok()?;
+            if count == 0 {
+                if store.done {
+                    return None;
+                }
+                let wait = match started {
+                    None => Duration::from_millis(100),
+                    Some(at) => {
+                        Duration::from_millis(80).checked_sub(std::time::Instant::elapsed(&at))?
+                    }
+                };
+                drop(self.wake.wait_timeout(store, wait));
+                continue;
+            }
+            drop(store);
+            let at = started.get_or_insert_with(std::time::Instant::now);
+            size += count;
+            match PcrBias::probe(&prefix[..size]) {
+                Opening::Ready(clock) => return Some(clock),
+                Opening::Rejected => return None,
+                Opening::Incomplete if at.elapsed() >= Duration::from_millis(80) => return None,
+                Opening::Incomplete => (),
+            }
+        }
+        None
+    }
     fn append(&self, data: &[u8]) {
         let mut store = self.store.lock().unwrap();
         if !store.done {
@@ -108,18 +145,8 @@ impl Input {
         std::thread::spawn(move || unsafe {
             let pool = objc_autoreleasePoolPush();
             let stream = writer as Obj;
-            // The cold path already defers playback until the view is
-            // attached. Let the reserve fill in that interval. Never wait
-            // for extra network bytes or lock the reserve on the UI thread.
             let mut bias = if cold && ready.recv().is_ok() {
-                let mut prefix = vec![0; 188 * 4096];
-                let size = owner
-                    .store
-                    .lock()
-                    .unwrap()
-                    .read(&mut Cursor::first(), &mut prefix)
-                    .unwrap_or(0);
-                PcrBias::opening(&prefix[..size], true, 40)
+                owner.opening_clock(&abort)
             } else {
                 None
             };

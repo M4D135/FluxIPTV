@@ -317,7 +317,7 @@ pub fn display_rate(numerator: u32, denominator: u32, screen_hz: isize) -> Optio
     Some(if rate == 25. { 50. } else { rate as f32 })
 }
 
-const COLD_LAUNCH: std::time::Duration = std::time::Duration::from_millis(1200);
+pub const COLD_LAUNCH: std::time::Duration = std::time::Duration::from_millis(1200);
 
 /// Only a fresh full-screen TS input can start filling its existing reserve
 /// before VLC plays. Never open an extra stream for a preview or a seek.
@@ -749,7 +749,7 @@ impl LivePhase {
             || !(2150..=5000).contains(&now)
             || frames < 50
             || drops > frames
-            || !(7_000..=17_000).contains(&phase_us)
+            || !(6_000..=17_000).contains(&phase_us)
         {
             self.last = None;
             return false;
@@ -760,8 +760,8 @@ impl LivePhase {
         };
         let span = frames.saturating_sub(before);
         let loss = drops.saturating_sub(missed);
-        if !(350..=1200).contains(&now.saturating_sub(at))
-            || !(14..=70).contains(&span)
+        if !(100..=1200).contains(&now.saturating_sub(at))
+            || !(4..=70).contains(&span)
             || !(1..=span).contains(&loss)
             || phase.abs_diff(phase_us) > 800
         {
@@ -809,4 +809,26 @@ impl LivePhase {
         }
         false
     }
+}
+
+/// Only identical references to the retained opening image within one
+/// refresh interval on a 50 Hz display. Both clocks must agree.
+pub fn opening_redraw(same_buffer: bool, elapsed: f64, pts_delta: f64) -> bool {
+    same_buffer && (0.0..0.020).contains(&elapsed) && (0.0..0.020).contains(&pts_delta)
+}
+
+pub fn presentation_phase(host_us: i64, media_us: i64) -> u32 {
+    let advance_us = i64::from(crate::pcr::LIVE_ADVANCE_MS) * 1000;
+    (host_us.rem_euclid(20_000) - media_us.rem_euclid(20_000) - advance_us).rem_euclid(20_000)
+        as u32
+}
+
+/// A repeated submission of the very same buffer with the same future
+/// presentation date (allow for microsecond rounding). Stop once the
+/// original has become due or the initial live queue has drained.
+pub fn pending_redraw(same_buffer: bool, elapsed: f64, pts_delta: f64, lead: f64) -> bool {
+    same_buffer
+        && (0.0..1.2).contains(&elapsed)
+        && (0.0..0.0001).contains(&pts_delta)
+        && (0.001..0.600).contains(&lead)
 }

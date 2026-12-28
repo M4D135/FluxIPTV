@@ -82,7 +82,7 @@ fn eligible(a: &[Ts]) -> bool {
 #[test]
 fn shift_is_constant_and_reversible_across_wrap_with_reordered_video() {
     for source in [sample(MASK - 100), sample(MASK - LEAD - 7000), sample(1)] {
-        for bias in [64, -64, 1, -1] {
+        for bias in [LIVE_ADVANCE_MS, 64, -64, 1, -1] {
             let mut clock = PcrBias::opening(source.as_flattened(), true, bias).unwrap();
             let mut reverse = PcrBias::opening(source.as_flattened(), true, -bias).unwrap();
             for before in &source {
@@ -223,4 +223,26 @@ fn continuous_filter_rejects_bad_video_before_writing() {
         clock.packet(&mut next);
         assert_eq!(next, a[2]);
     }
+}
+
+#[test]
+fn retry_only_incomplete_start_and_never_relax_validation() {
+    let source = sample(MASK - 10);
+    let bytes = source.as_flattened();
+    for cut in [0, 187, 188, 376, 1024, bytes.len() - 1] {
+        assert!(matches!(PcrBias::probe(&bytes[..cut]), Opening::Incomplete));
+    }
+    assert!(matches!(PcrBias::probe(bytes), Opening::Ready(_)));
+    let mut broken = source.clone();
+    broken[0][0] = 0;
+    assert!(matches!(
+        PcrBias::probe(broken.as_flattened()),
+        Opening::Rejected
+    ));
+    broken = source;
+    broken[4][3] ^= 1;
+    assert!(matches!(
+        PcrBias::probe(broken.as_flattened()),
+        Opening::Rejected
+    ));
 }
