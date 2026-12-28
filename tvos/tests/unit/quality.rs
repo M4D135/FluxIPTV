@@ -457,11 +457,91 @@ fn cadence_read_has_a_deadline_and_only_uses_completed_metadata() {
 }
 
 #[test]
-fn no_redundant_change_on_a_fifty_hertz_window() {
+fn preflight_full_rate_video_even_on_a_fifty_hertz_window() {
+    assert_eq!(display_rate(25, 1, 50), None);
+    assert_eq!(display_rate(50_000, 1_000, 50), Some(50.));
     for rate in [25, 50] {
-        assert_eq!(display_rate(rate, 1, 50), None);
         assert_eq!(display_rate(rate, 1, 60), Some(50.));
     }
     assert_eq!(display_rate(1_000_000, 33_333, 50), Some(30.));
     assert_eq!(display_rate(60_000, 1001, 60), Some(60_000. / 1001.));
+}
+
+#[test]
+fn presentation_drops_stay_distinct_and_survive_layer_changes() {
+    let mut watch = RenderWatch::default();
+    assert_eq!(watch.dropped(), None);
+    assert!(!watch.observe(true, 500, 300, 10, 11));
+    assert_eq!(watch.dropped(), None);
+    assert!(!watch.observe(true, 1000, 900, 45, 0));
+    assert_eq!(watch.dropped(), Some(0));
+    assert!(!watch.observe(false, 1500, 1300, 70, 5));
+    assert!(!watch.observe(false, 2000, 1800, 5, 1));
+    assert_eq!(watch.dropped(), Some(6));
+    watch.replace_layer();
+    assert_eq!(watch.dropped(), None);
+    watch.replace_layer();
+    assert!(!watch.observe(false, 3000, 2800, 90, 8));
+    assert_eq!(watch.dropped(), Some(14));
+}
+
+#[test]
+fn presentation_guard_requires_persistent_loss_while_filtering() {
+    for active in [true, false] {
+        let mut watch = RenderWatch::default();
+        for t in 1..=8 {
+            assert_eq!(
+                watch.observe(active, t * 1000, t * 1000, t * 25, t * 6),
+                active && t == 8
+            );
+        }
+        watch.interrupt();
+        assert!(!watch.observe(true, 9000, 9000, 225, 54));
+    }
+}
+
+fn pressure(i: u64) -> DecodeSample {
+    DecodeSample {
+        time: i * 1000,
+        decoded: 50 * i,
+        lost: i * 15,
+        audio: i * 32,
+    }
+}
+
+#[test]
+fn pressure_needs_two_bad_windows_and_advancing_audio() {
+    let mut watch = DecodePressure::default();
+    for i in 0..=4 {
+        assert_eq!(watch.overloaded(true, pressure(i)), i == 4);
+    }
+    for i in 5..=12 {
+        assert!(!watch.overloaded(
+            true,
+            DecodeSample {
+                audio: 128,
+                ..pressure(i)
+            }
+        ));
+    }
+}
+
+#[test]
+fn discontinuities_and_transient_loss_do_not_imply_decode_pressure() {
+    for change in 0..7 {
+        let mut watch = DecodePressure::default();
+        for i in 0..=4 {
+            let mut s = pressure(i);
+            match change {
+                0 if i == 3 => s.time = 1,
+                1 if i == 3 => s.lost = 0,
+                2 if i == 3 => s.audio = 0,
+                3 if i == 3 => s.decoded = 0,
+                4 if i > 2 => s.lost = 31,
+                5 if i == 4 => s.time = 9000,
+                _ => {}
+            }
+            assert!(!watch.overloaded(change != 6 || i != 3, s));
+        }
+    }
 }

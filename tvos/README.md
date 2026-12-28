@@ -1,8 +1,16 @@
 # Dock IPTV Rust pour tvOS
 
-Version de travail 0.2.17, build 20, pour tvOS 17 ou supérieur.
+Version de travail 0.2.18, build 21, pour tvOS 17 ou supérieur.
 
 Le code applicatif et l’outil d’assemblage sont en Rust. UIKit, SceneKit, AVKit, AVFoundation, Security et le décodeur tiers VLCKit sont appelés avec leur ABI native arm64. La version d’essai utilise son propre identifiant `com.m4d135.FluxIPTV.RustTV`. Elle ne lit pas le trousseau de la version historique.
+
+## Changements de la 0.2.18
+
+Sur Apple TV HD, un écran annoncé à 50 Hz peut encore changer de mode à l’ouverture d’une vidéo 50p. Dans les mêmes conditions de lecture à la demande que la 0.2.17, le lecteur prépare maintenant ce mode avant le démarrage de VLC. Cette attente peut retarder la première image. Le raccourci pour le 25p sur écran 50 Hz reste actif. La préparation ne s’applique ni au direct ni à l’Apple TV 4K.
+
+Le bilan de lecture distingue les images perdues par VLC des sauts relevés par le moteur de rendu de tvOS. Le second chiffre, disponible sur tvOS 17.4 ou ultérieur selon la sortie utilisée, est le dernier échantillon reçu pendant la lecture. Il peut manquer en fin de lecture très courte. Les compteurs peuvent concerner les mêmes images. Ils ne s’additionnent pas. Si tvOS saute durablement des images pendant une amélioration facultative, le lecteur suspend le filtre pour cette lecture sans changer la préférence enregistrée.
+
+Sur Apple TV HD, le bilan peut signaler une surcharge du direct HEVC 1080p50 si VideoToolbox ne propose pas de décodage matériel HEVC. Il faut deux périodes consécutives d’au moins deux secondes avec au moins 40 images décodées par période, au moins 20 % de pertes rapportées au nombre d’images décodées et du son qui avance. Ce diagnostic ne modifie ni la chaîne ni la définition. Une variante H.264 peut être choisie manuellement dans la liste si le fournisseur la propose.
 
 ## Changements de la 0.2.17
 

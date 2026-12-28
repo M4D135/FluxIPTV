@@ -309,10 +309,9 @@ pub fn display_rate(numerator: u32, denominator: u32, screen_hz: isize) -> Optio
     ]
     .into_iter()
     .find(|r| (fps - r).abs() <= 0.01)?;
-    // A 50 Hz window already fits both 25p and 50p. Requesting the same
-    // mode again can blank the screen for seconds. A rounded 60 Hz reading
-    // cannot distinguish 59.94 from 60, so keep negotiating in that case.
-    if screen_hz == 50 && matches!(rate, 25. | 50.) {
+    // At 50p VLC can still trigger a mode change on a nominal 50 Hz
+    // screen. Preflight it before the first frame. Keep the 25p shortcut.
+    if screen_hz == 50 && rate == 25. {
         return None;
     }
     Some(if rate == 25. { 50. } else { rate as f32 })
@@ -533,5 +532,96 @@ impl OpeningPicture {
         // take a baseline after clock acknowledgement as the original did.
         let prior = self.vlc_at_target.replace(shown);
         shown > before_seek && (paused || prior.is_some_and(|n| shown > n))
+    }
+}
+
+/// Track the renderer independently of VLC. A replacement layer or a counter
+/// reset starts a new interval. Never treat missing data as a zero-loss sample.
+#[derive(Default)]
+pub struct RenderWatch {
+    last: Option<(u64, u64)>,
+    previous_drops: u64,
+    filter: FilterGuard,
+}
+
+impl RenderWatch {
+    pub fn dropped(&self) -> Option<u64> {
+        self.last
+            .map(|(_, drops)| self.previous_drops.saturating_add(drops))
+    }
+
+    pub fn interrupt(&mut self) {
+        self.filter.interrupt();
+    }
+
+    pub fn replace_layer(&mut self) {
+        self.previous_drops = self.dropped().unwrap_or(self.previous_drops);
+        self.last = None;
+        self.interrupt();
+    }
+
+    pub fn observe(
+        &mut self,
+        filtering: bool,
+        clock: u64,
+        position: u64,
+        total: u64,
+        drops: u64,
+    ) -> bool {
+        if total == 0 || drops > total {
+            self.interrupt();
+            return false;
+        }
+        if self.last.is_some_and(|(t, d)| total < t || drops < d) {
+            self.replace_layer();
+        }
+        self.last = Some((total, drops));
+        self.filter
+            .should_disable(filtering, clock, position, total - drops, drops)
+    }
+}
+
+/// A stopped or invalid VLC position is common under severe decode load.
+/// Use wall time and confirm that audio and video both advanced instead.
+#[derive(Clone, Copy, Default)]
+pub struct DecodeSample {
+    pub time: u64,
+    pub decoded: u64,
+    pub lost: u64,
+    pub audio: u64,
+}
+
+#[derive(Default)]
+pub struct DecodePressure {
+    previous: Option<DecodeSample>,
+    start: Option<DecodeSample>,
+    poor: bool,
+}
+
+impl DecodePressure {
+    pub fn overloaded(&mut self, playing: bool, sample: DecodeSample) -> bool {
+        if !playing {
+            *self = Self::default();
+            return false;
+        }
+        if self.previous.replace(sample).is_none_or(|p| {
+            sample.time <= p.time
+                || sample.time - p.time > 2_000
+                || sample.decoded < p.decoded
+                || sample.audio < p.audio
+                || sample.lost < p.lost
+        }) {
+            self.start = Some(sample);
+            self.poor = false;
+        }
+        let start = *self.start.get_or_insert(sample);
+        if sample.time - start.time < 2_000 {
+            return false;
+        }
+        self.start = Some(sample);
+        let decoded = sample.decoded - start.decoded;
+        let lost = sample.lost - start.lost;
+        let poor = sample.audio > start.audio && decoded >= 40 && lost.saturating_mul(5) >= decoded;
+        std::mem::replace(&mut self.poor, poor) && poor
     }
 }

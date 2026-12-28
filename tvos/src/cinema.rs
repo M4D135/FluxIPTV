@@ -953,8 +953,9 @@ impl Tv {
             "Lecture interrompue. Vérifiez la source ou changez de lecteur.".into()
         } else if p.vlc {
             format!(
-                "VLC   ·   Images perdues {}   ·   Recalages {}{}",
+                "VLC   ·   Images perdues {}{}   ·   Recalages {}{}",
                 p.lost,
+                p.rendering_summary(),
                 p.corrections,
                 if p.filter_suspended {
                     "   ·   Filtre suspendu pour préserver la fluidité"

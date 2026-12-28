@@ -15,6 +15,7 @@ use dock_tv::{
 use std::time::Instant;
 
 mod cadence;
+mod render;
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -153,6 +154,7 @@ pub struct Player {
     decode_guard: Option<FilterGuard>,
     pending_surface: Option<Obj>,
     cadence: Option<cadence::Cadence>,
+    rendering: render::Output,
     primed_audio: bool,
     pub software: bool,
 }
@@ -479,6 +481,7 @@ impl Player {
             software: vlc && !settings.hardware,
             pending_surface,
             cadence,
+            rendering: Default::default(),
             primed_audio,
             decode_guard: (vlc && settings.hardware && !live && settings.reconnect_vod)
                 .then(FilterGuard::default),
@@ -487,6 +490,7 @@ impl Player {
 
     fn interrupted(&mut self, now: u64) {
         self.vlc_clock.reset();
+        self.rendering.interrupt();
         if let Some(g) = self.filter_guard.as_mut() {
             g.interrupt();
         }
@@ -495,6 +499,10 @@ impl Player {
         }
         self.watch.interrupt(now);
         self.pictures.interrupt();
+    }
+
+    pub fn rendering_summary(&self) -> String {
+        self.rendering.summary()
     }
 
     fn elapsed(&self) -> u64 {
@@ -676,10 +684,31 @@ impl Player {
                     transport.pause_when_ready = false;
                 }
             }
-            if self.filter_guard.as_mut().is_some_and(|g| {
-                crate::enhancement::hot()
-                    || g.should_disable(playing, now, ms, stats.shown, stats.lost)
-            }) {
+            if self.hd && self.live {
+                self.rendering.decode(
+                    self.decoder,
+                    playing,
+                    dock_tv::quality::DecodeSample {
+                        time: now,
+                        decoded: stats.video,
+                        lost: stats.lost,
+                        audio: stats.audio,
+                    },
+                );
+            }
+            let render_pressure = self.ready
+                && self.rendering.poll(
+                    self.decoder,
+                    now,
+                    ms,
+                    playing && self.filter_guard.is_some(),
+                );
+            if render_pressure
+                || self.filter_guard.as_mut().is_some_and(|g| {
+                    crate::enhancement::hot()
+                        || g.should_disable(playing, now, ms, stats.shown, stats.lost)
+                })
+            {
                 v!(o!(self.decoder,"adjustFilter"),"setEnabled:",bool=>false);
                 self.filter_guard = None;
                 self.filter_suspended = true;
@@ -1654,6 +1683,7 @@ impl Player {
                 v!(key,"setValue:",Obj=>o!(class("NSNumber"),"numberWithFloat:",f32=>value));
             }
         }
+        self.rendering.interrupt();
         self.filter_guard = active.then(FilterGuard::default);
         self.filter_suspended = false;
     }
@@ -1744,6 +1774,7 @@ impl Player {
         let drawer = view(host, "UIView", send!(host,"bounds";Rect));
         v!(host,"sendSubviewToBack:",Obj=>drawer);
         retire(self.decoder);
+        self.rendering.restart();
         self.decoder = configure(replacement, drawer, media, s, self.hd, true, 0.);
         #[cfg(target_abi = "sim")]
         if crate::arg("--test-transport") {
