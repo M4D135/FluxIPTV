@@ -1,5 +1,8 @@
-//! Adapt catalogue text to the luminance of the selected backdrop.
+//! Choose text luminance from the visible backdrop and translucent controls.
+//! Opaque browser widgets and media surfaces keep their native protection.
 //! An unreadable cross-origin canvas keeps the original dark gradient.
+mod palette;
+mod surface;
 use super::*;
 use js_sys::{Array, Function, Reflect};
 use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement, HtmlImageElement};
@@ -29,20 +32,17 @@ fn stops(list: &[(f64, f64)]) -> String {
         .collect::<Vec<_>>()
         .join(",")
 }
-fn luminance(rgb: &[u8], x: f64, y: f64) -> f64 {
+fn backdrop(rgb: [f64; 3], x: f64, y: f64) -> [f64; 3] {
     let alpha = 1. - (1. - opacity(EDGE, x)) * (1. - opacity(BANDS, y));
-    let channel = |i: usize, base: f64| {
-        let v = f64::from(rgb[i]);
-        let c = (v + (v.min(base) - v) * alpha) / 255.;
-        if c <= 0.04045 {
-            c / 12.92
-        } else {
-            ((c + 0.055) / 1.055).powf(2.4)
-        }
-    };
-    0.2126 * channel(0, 18.) + 0.7152 * channel(1, 23.) + 0.0722 * channel(2, 32.)
+    let target = [18., 23., 32.];
+    std::array::from_fn(|i| rgb[i] + (rgb[i].min(target[i]) - rgb[i]) * alpha)
 }
-fn contrast(image: &HtmlImageElement) -> Option<()> {
+struct Frame {
+    w: u32,
+    h: u32,
+    data: Vec<u8>,
+}
+fn frame(image: &HtmlImageElement) -> Option<Frame> {
     let wall = element("wall");
     let rect = wall.get_bounding_client_rect();
     let w = rect.width().min(800.) as u32;
@@ -81,55 +81,13 @@ fn contrast(image: &HtmlImageElement) -> Option<()> {
         .ok()?
         .data()
         .0;
-    let light = |x: f64, y: f64| {
-        let (x, y) = (x / rect.width(), y / rect.height());
-        let left = ((x * w as f64) as u32).min(w - 1);
-        let top = ((y * h as f64) as u32).min(h - 1);
-        let at = (4 * (top * w + left)) as usize;
-        luminance(&data[at..], x, y)
-    };
-    let css = Reflect::get(&window(), &"CSS".into()).ok()?;
-    let registry = Reflect::get(&css, &"highlights".into()).ok()?;
-    let set = Reflect::get(&registry, &"set".into())
-        .ok()?
-        .dyn_into::<Function>()
-        .ok()?;
-    let constructor = Reflect::get(&window(), &"Highlight".into())
-        .ok()?
-        .dyn_into::<Function>()
-        .ok()?;
-    let spans = Array::new();
-    let range = doc().create_range().ok()?;
-    let banner = element("banner");
-    let lines = banner.children();
-    for i in 0..lines.length() {
-        let Some(text) = lines.item(i).and_then(|el| el.first_child()) else {
-            continue;
-        };
-        let mut offset = 0;
-        for ch in text.node_value().unwrap_or_default().chars().take(500) {
-            range.set_start(&text, offset).ok()?;
-            offset += ch.len_utf16() as u32;
-            range.set_end(&text, offset).ok()?;
-            let r = range.get_bounding_client_rect();
-            if r.width() == 0. {
-                continue;
-            }
-            let (x, y) = (r.left() + r.width() / 2., r.top() + r.height() / 2.);
-            let (dx, dy) = (r.width() * 0.27, r.height() * 0.24);
-            let sample = (2. * light(x, y)
-                + light(x - dx, y - dy)
-                + light(x + dx, y - dy)
-                + light(x - dx, y + dy)
-                + light(x + dx, y + dy))
-                / 6.;
-            if sample > 0.179 {
-                spans.push(&range.clone_range());
-            }
-        }
-    }
-    let marks = Reflect::construct(&constructor, &spans).ok()?;
-    set.call2(&registry, &"catalog-ink".into(), &marks).ok()?;
+    Some(Frame { w, h, data })
+}
+fn contrast(image: &HtmlImageElement) -> Option<()> {
+    let wall = element("wall");
+    let picture = frame(image)?;
+    palette::Marks::new()?;
+    surface::selected(Some(picture));
     let _ = wall.style().set_property(
         "--catalogue-shade",
         &format!(
@@ -142,6 +100,7 @@ fn contrast(image: &HtmlImageElement) -> Option<()> {
     Some(())
 }
 pub fn install() {
+    surface::install();
     let callback = Closure::<dyn Fn(Event)>::new(move |e: Event| {
         let Some(img) = e
             .target()
@@ -160,6 +119,7 @@ pub fn install() {
 }
 thread_local! {static TICKET:Cell<u32>=const{Cell::new(0)};}
 pub fn clear() {
+    surface::selected(None);
     TICKET.set(TICKET.get().wrapping_add(1));
     let wall = element("wall");
     toggle_class(&wall, "letter-ink", false);
@@ -167,6 +127,7 @@ pub fn clear() {
         img.remove()
     }
 }
+pub use surface::reload;
 impl App {
     pub fn backdrop(&self, i: usize) {
         let wall = element("wall");
@@ -226,6 +187,7 @@ impl App {
 }
 #[test]
 fn text_ink_contrast_matches_legacy_threshold() {
+    let luminance = |rgb: &[u8; 3], x, y| surface::light(backdrop(rgb.map(f64::from), x, y));
     assert!(luminance(&[255; 3], 0.5, 0.22) > 0.179);
     assert!(luminance(&[255; 3], 0.1, 0.22) < 0.179);
     assert!(luminance(&[255; 3], 0.5, 0.9) < 0.179);

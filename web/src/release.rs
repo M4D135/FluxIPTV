@@ -113,8 +113,8 @@ fn public_manifest_and_web_version_match() {
     let v: Value = serde_json::from_str(INSTALLED).unwrap();
     assert_eq!(v["version"], env!("CARGO_PKG_VERSION"));
     assert_eq!(v["channel"], "rust");
-    assert_eq!(label(), "0.2.13 (16)");
-    assert_eq!(current(), [0, 2, 13, 16]);
+    assert_eq!(label(), "0.2.15 (18)");
+    assert_eq!(current(), [0, 2, 15, 18]);
 }
 
 #[test]
@@ -129,8 +129,10 @@ fn channel_prevents_downgrades_from_the_old_web_line() {
     for (version, build, newer) in [
         ("0.2.12", 17, false),
         ("0.2.13", 16, false),
-        ("0.2.13", 17, true),
-        ("0.2.14", 1, true),
+        ("0.2.14", 99, false),
+        ("0.2.15", 18, false),
+        ("0.2.15", 19, true),
+        ("0.2.16", 1, true),
     ] {
         assert_eq!(
             rust_release(&json!({"version":version,"build":build,"channel":"rust"})).unwrap()

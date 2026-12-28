@@ -135,7 +135,7 @@ dependencies = [
 
 [[package]]
 name = "dock-web"
-version = "0.2.13"
+version = "0.2.15"
 dependencies = [
  "chrono",
  "dock-core",

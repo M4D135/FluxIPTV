@@ -122,3 +122,153 @@ body.contrast #shade{background:#000c}
 #play-feedback {position:absolute; inset:20% auto auto 50%; transform:translateX(-50%); padding:.6em 1em; background:#101115d9; border-radius:2em; max-width:90%; text-align:center; pointer-events:none}
 #play-dialog :is(#backward,#forward){touch-action:none; user-select:none; -webkit-touch-callout:none}
 #play-dialog #scrub:focus-visible {outline:var(--selection-line) solid var(--selection); outline-offset:3px}
+
+/* Each custom highlight is a run of adjacent characters of equal contrast.
+   Browser-native fields, the focus ring and vector icons retain their colours. */
+@media (forced-colors: none) {
+  ::highlight(dock-black) {color:#000;text-shadow:0 1px 2px #fff4}
+  ::highlight(dock-white) {color:#fff;text-shadow:0 1px 2px #0006}
+}
+#play-dialog .play-names, #play-dialog .key-caption {text-shadow:0 1px 2px #000,0 0 5px #000}
+@supports not selector(::highlight(dock-black)) {
+  #main,.sheet {text-shadow:0 1px 2px #000,0 0 5px #000}
+  #shade {background-color:#0007}
+}
+
+/* PlaybackSettingsView.inlineBody. Keep the two panes independently
+   scrollable and leave the keyboard focus ring inside the navigation area. */
+#settings-view {
+  --p:var(--desk-pt);
+  --inset:clamp(12px,calc(26 * var(--p)),42px);
+  --tint:#abd1f5;
+  grid-template-columns:clamp(217px,calc(324 * var(--desk-scale)),460px) minmax(0,1fr);
+  grid-template-rows:minmax(0,1fr);
+  gap:calc(18 * var(--p));
+}
+#settings-side,#preferences {
+  min-width:0;min-height:0;
+  border-radius:calc(25 * var(--p));
+  scrollbar-width:thin;
+}
+body[data-theme=glass][data-glass=on]:not(.profile-contrast):not(.contrast) #settings-view .glass {
+  background-color:rgb(9 12 18 / 40%);
+  background-image:linear-gradient(140deg,#c8e3ff0b,transparent 55%);
+  box-shadow:inset 0 1px 0 #f1f8ff30,inset 0 0 0 1px #b4cfe919,0 10px 24px #0003;
+}
+body:not(.android-tv)[data-theme=glass][data-glass=on]:not(.profile-contrast):not(.contrast) #settings-view .glass {
+  -webkit-backdrop-filter:blur(7px) saturate(1.05);
+  backdrop-filter:blur(7px) saturate(1.05);
+}
+#settings-side {
+  padding:clamp(9px,calc(13 * var(--desk-scale)),20px);
+  font-size:clamp(14px,calc(20 * var(--desk-scale)),29px);
+  gap:calc(10 * var(--p));overflow:hidden;
+}
+#settings-side .side-title {justify-content:start;flex-wrap:nowrap;gap:.45em;padding-inline:.15em}
+#settings-side .screen-navigation button {width:2em;height:2em;background:#ffffff16;padding:0}
+#settings-side .eyebrow {color:#ffc86d;letter-spacing:.1em;font-size:.88em}
+#settings-pages {
+  display:flex;flex-direction:column;min-height:0;flex:1;
+  gap:calc(5 * var(--p));padding:6px;overflow:auto;scrollbar-width:thin;
+  scroll-padding:6px;
+}
+#page-0,.settings-heading[data-page="0"] {--tint:#77e9c5}
+:is(#page-1,#page-2,#page-3,#page-4),.settings-heading:is([data-page="1"],[data-page="2"],[data-page="3"],[data-page="4"]){--tint:#cabeff}
+:is(#page-5,#page-6,#page-7),.settings-heading:is([data-page="5"],[data-page="6"],[data-page="7"]){--tint:#77dcff}
+#settings-side #settings-pages button {
+  position:relative;flex:none;justify-content:start;gap:.68em;
+  font-weight:400;text-align:start;padding:.43em .55em;
+  border:0;border-radius:.68em;min-height:2.5em;
+  background:transparent;box-shadow:none;
+}
+#settings-pages :is(#page-1,#page-5,#page-8)::before {
+  content:"";position:absolute;inset:auto .4em 100%;height:1px;
+  background:#d0dbe64a;transform:translateY(calc(-2.5 * var(--p)));
+}
+#settings-side #settings-pages button:hover {background:#fff1}
+#settings-pages .symbol:first-child,.settings-heading > .symbol {
+  color:var(--tint);
+  background-color:color-mix(in srgb,var(--tint) 13%,transparent);
+  padding:.28em;width:1.55em;height:1.55em;border-radius:.42em;
+}
+#settings-side #settings-pages button.selected {
+  font-weight:700;background:color-mix(in srgb,var(--tint) 17%,transparent)
+}
+#settings-pages .settings-check {color:var(--tint);margin-inline-start:auto;width:.9em}
+#settings-side :is(.downloads-link,.version) {margin:0;padding:.28em .65em;line-height:1.18}
+#settings-side .version {font-size:.84em;font-variant-numeric:tabular-nums}
+#preferences {
+  padding:0 var(--inset) calc(24 * var(--p));
+  font-size:clamp(14px,calc(22 * var(--desk-scale)),30px);
+  scroll-padding-block:calc(110 * var(--p)) 18px;
+  overflow-wrap:anywhere;
+}
+#preferences .settings-heading {
+  display:grid;grid-template-columns:auto minmax(0,1fr);
+  gap:3px calc(14 * var(--p));align-items:center;
+  padding:calc(20 * var(--p)) var(--inset) calc(10 * var(--p));
+  margin-inline:calc(-1 * var(--inset));
+  background:linear-gradient(90deg,color-mix(in srgb,var(--tint) 13%,transparent),transparent);
+  border-bottom:1px solid #ffffff3d;
+}
+#preferences .settings-heading > .symbol {
+  grid-row:1/3;
+  width:calc(50 * var(--p));height:calc(50 * var(--p));
+  padding:calc(11 * var(--p));border-radius:calc(13 * var(--p));
+  border:1px solid color-mix(in srgb,var(--tint) 35%,transparent)
+}
+#preferences .settings-heading p {margin:0;color:#fffd}
+#preferences .settings-heading h1 {font-weight:750;line-height:1.12}
+#preferences .advanced-settings[open] {min-width:0}
+#preferences > :not(.settings-heading) {max-width:min(100%,calc(960 * var(--p)))}
+#preferences :is(.prefs-card,.rust-panel,.source-row) {
+  min-width:0;
+  border-radius:calc(20 * var(--p));background-color:rgb(0 0 0 / 25%);
+  border:1px solid rgb(165 190 218 / 23%);
+}
+#preferences .rust-panel {padding:calc(16 * var(--p));margin-top:calc(14 * var(--p))}
+#preferences .active-source {background-color:#51d9d814;border-color:#76dfdf66}
+#preferences .active-source > div {flex:1;min-width:8rem}
+#preferences .add-source {border-style:dashed}
+#preferences :is(.prefs-choice,.setting-row,.prefs-card,.source-row,.rust-panel) > * {min-width:0}
+#preferences :is(select,input,textarea,button,fieldset) {max-width:100%;min-width:0}
+#preferences .source-row {flex-wrap:wrap}
+#preferences .source-row > span:not(.captioned-key) {flex:1}
+#preferences #list-now {width:fit-content}
+#preferences .prefs-switch {flex:none;min-width:3.3em}
+#preferences .quality-presets {grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr))}
+@media(max-width:780px) {
+  #settings-view {grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);gap:7px}
+  #settings-side {
+    display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto;
+    align-items:center;gap:0;padding:5px 7px;
+  }
+  #settings-side .side-title {min-height:38px;gap:.32em}
+  #settings-side .downloads-link,#settings-side .version {
+    grid-column:2;grid-row:1;justify-self:end;padding:2px 3px;font-size:11px
+  }
+  #settings-side .downloads-link {align-self:start}
+  #settings-side .version {align-self:end}
+  #settings-side .eyebrow {margin:.3em 0;font-size:11px;white-space:nowrap}
+  #settings-pages {
+    flex-direction:row;grid-row:2;grid-column:1/-1;min-width:0;gap:3px;
+    scrollbar-width:thin
+  }
+  #settings-side #settings-pages button {min-height:40px;padding:.4em .65em;background:#ffffff09}
+  #settings-pages button::before {display:none}
+  #preferences .settings-heading {padding-block:12px}
+  #preferences :is(.setting-row,.rust-panel label) {gap:.6em;flex-wrap:wrap}
+  #preferences .rust-panel label:not(.check) {align-items:stretch;flex-direction:column}
+  #preferences .prefs-toggle {display:grid;grid-template-columns:1fr auto}
+  #preferences :is(.prefs-card,.rust-panel,.source-row){padding:12px}
+  #preferences .source-row {gap:9px}
+  #preferences .active-source > div {flex-basis:65%}
+  #preferences .quality-presets {grid-template-columns:repeat(auto-fit,minmax(min(122px,100%),1fr))}
+  #preferences :is(button,input:not([type=checkbox]),select,summary) {min-height:38px}
+}
+@media(max-height:495px) {
+  #settings-side .version {display:none}
+  #settings-side .side-title h2 {margin-block:0}
+  #settings-side {gap:0}
+  #settings-side .downloads-link {padding-block:0}
+}

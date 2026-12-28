@@ -386,3 +386,28 @@ pub(super) fn cards(
     }
     true
 }
+
+// Keep the accessibility text and remote index in the button. The symbol is
+// decorative, using the same four groups as the desktop settings column.
+pub fn symbol(title: &str) -> (&'static str, String) {
+    let tint = match title {
+        "Sources" => "mint",
+        "Apparence" | "Graphismes" | "Dock" | "Télécommande" => "violet",
+        "Vidéo" | "Réseau" | "Audio et sous-titres" => "cyan",
+        _ => "blue",
+    };
+    let path = match title {
+        "Sources" => "M7 2h10M5 5h14M5 8h14q2 0 2 2v10q0 2-2 2H5q-2 0-2-2V10q0-2 2-2Z",
+        "Apparence" => "M12 3C0 3-2 21 13 21c7 0 1-4 3-6 2-2 6-1 6-5 0-4-5-7-10-7ZM7 10h.2M11 7h.2M16 8h.2M11 14a1.6 1.6 0 1 0 .1 0",
+        "Graphismes" => "M12 2a10 10 0 1 1-.1 0ZM6 12h1m1-4 .7.7M12 6v1m0 7 5-6M17 12h1M11 14a1 1 0 1 0 2 0 1 1 0 0 0-2 0",
+        "Dock" => "M4 4h16q2 0 2 2v12q0 2-2 2H4q-2 0-2-2V6q0-2 2-2ZM6 16h12",
+        "Télécommande" => return (tint, icon("keyboard")),
+        "Vidéo" => "M4 4h16q2 0 2 2v12q0 2-2 2H4q-2 0-2-2V6q0-2 2-2ZM10 9l5 3-5 3Z",
+        "Réseau" => "M2 8q10-8 20 0M5 12q7-6 14 0M8.5 15.5q3.5-3 7 0M12 19h.1",
+        "Audio et sous-titres" => return (tint, icon("audio")),
+        "Bibliothèque" => "M2 4h5v17H2ZM7 7h5v14H7ZM2 9h5m0 8h5M13 4l5-1 4 17-5 1Z",
+        "Diagnostic" => "M1 12h6l3-9 4 18 3-12 2 3h4",
+        _ => "M12 3a4 4 0 1 1-.1 0ZM4 21q0-7 8-7t8 7Z",
+    };
+    (tint, format!("<i class='symbol' aria-hidden='true'><svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='{path}'/></svg></i>"))
+}

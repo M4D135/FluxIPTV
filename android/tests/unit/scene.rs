@@ -953,3 +953,41 @@ fn dock_surfaces_follow_the_room_and_respect_reduced_effects() {
         }
     }
 }
+
+#[test]
+fn photo_ink_does_not_replace_focus_or_script_the_webview() {
+    let mut member = Member::new("Maison", false);
+    let b = Browser::new(showroom(), false);
+    let art = Map::new();
+    let render = |member: &Member, screen| {
+        UI {
+            guide: None,
+            bar: &Bar::build(&b, member, "demo"),
+            member,
+            browser: &b,
+            scope: "demo",
+            note: "",
+            art: &art,
+            group: "",
+            folder: None,
+        }
+        .render(screen)
+    };
+    let home = render(&member, Screen::Home(0, "Test", "20:45", None));
+    assert!(home.contains("id='tv-ink'"));
+    assert!(home.contains(";--tv-photo:url(assets/"));
+    assert!(!home.contains("<script"));
+    let menu = ["Sources", "Apparence", "Vidéo", "Bibliothèque", "Profils"];
+    for (n, name) in menu.iter().enumerate() {
+        let html = render(&member, Screen::Preferences("Test", &menu, n));
+        let body = html.split_once("<body").unwrap().1;
+        assert!(body.contains(&format!("<h1>{name}</h1>")));
+        assert_eq!(body.matches("selected tv-focus").count(), 1);
+        assert_eq!(body.matches("data-divider='true'").count(), 3);
+        assert!(!body.contains("id='tv-ink'"));
+    }
+    member.settings.contrast = true;
+    let high = render(&member, Screen::Home(0, "Test", "20:45", None));
+    assert!(high.contains("tv-high"));
+    assert!(!high.contains("id='tv-ink'"));
+}

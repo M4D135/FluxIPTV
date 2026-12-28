@@ -1,8 +1,14 @@
 # Dock Player pour tvOS
 
-Version de travail 0.2.28, build 31, pour tvOS 17 ou supérieur.
+Version de travail 0.2.29, build 32, pour tvOS 17 ou supérieur.
 
 Le code applicatif et l’outil d’assemblage sont en Rust. UIKit, SceneKit, AVKit, AVFoundation, Security et le décodeur tiers VLCKit sont appelés avec leur ABI native arm64. La version d’essai utilise son propre identifiant `com.m4d135.FluxIPTV.RustTV`. Elle ne lit pas le trousseau de la version historique.
+
+## Changements de la 0.2.29
+
+Sur l’accueil, les fiches et les menus, les libellés neutres choisissent le noir pur ou le blanc pur pour chaque caractère composé. Core Text mesure l’emplacement des lettres en gardant la police et l’alignement. Le choix dépend de cinq points du fond, avec un poids double au centre. Les accents et leur lettre restent de la même couleur.
+
+Le calcul réutilise une image réduite des décors et des panneaux de l’application. Les indicateurs colorés conservent leur teinte. Le lecteur et les aperçus vidéo ne sont jamais échantillonnés.
 
 ## Changements de la 0.2.28
 

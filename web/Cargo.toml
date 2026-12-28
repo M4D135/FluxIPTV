@@ -1,6 +1,6 @@
 [package]
 name = "dock-web"
-version = "0.2.13"
+version = "0.2.15"
 edition = "2021"
 publish = false
 
@@ -23,7 +23,7 @@ wasm-bindgen = "=0.2.130"
 wasm-bindgen-futures = "0.4"
 js-sys = "0.3"
 web-sys = {version = "0.3",features = [
-    "Document", "Window", "Event", "EventTarget", "KeyboardEvent", "MouseEvent", "PointerEvent", "Element", "Node",
+    "MutationObserver", "MutationObserverInit", "Document", "Window", "Event", "EventTarget", "KeyboardEvent", "MouseEvent", "PointerEvent", "Element", "Node",
     "NodeList","HtmlCollection","Text", "DomTokenList", "HtmlElement", "HtmlInputElement", "HtmlMediaElement", "HtmlVideoElement",
     "AbortController", "AbortSignal", "RequestCache", "RequestRedirect", "History", "Location", "Navigator", "Performance",
     "DomRect", "HtmlSelectElement", "HtmlTextAreaElement", "HtmlAnchorElement", "HtmlImageElement",

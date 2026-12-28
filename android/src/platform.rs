@@ -38,8 +38,6 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 const INK: i32 = 0xff0a1220u32 as i32;
 const CARD: i32 = 0xff15263bu32 as i32;
 const MINT: i32 = 0xff78ead0u32 as i32;
-const WHITE: i32 = 0xfff0f7ffu32 as i32;
-const DIM: i32 = 0xffabc2deu32 as i32;
 const WIDTH: usize = PAGE + 4;
 const MATCH: i32 = -1;
 
@@ -221,7 +219,7 @@ impl View {
         }
         let hud = component(env, ctx, "android/widget/TextView")?;
         int(env, &hud, "setBackgroundColor", 0xdd081529u32 as i32)?;
-        int(env, &hud, "setTextColor", MINT)?;
+        int(env, &hud, "setTextColor", -1)?;
         int(env, &hud, "setGravity", 17)?;
         int(env, &hud, "setVisibility", 8)?;
         env.call_method(&hud, "setTextSize", "(F)V", &[16f32.into()])?;
@@ -294,16 +292,6 @@ impl View {
             "(F)V",
             &[(size * config.size.clamp(100, 160) as f32 / 100.).into()],
         )?;
-        let color = if selected {
-            ink
-        } else if i == 0 {
-            mint
-        } else if config.contrast || (2..8).contains(&i) {
-            WHITE
-        } else {
-            DIM
-        };
-        int(env, row, "setTextColor", color)?;
         let bg = if selected {
             mint
         } else if (2..8).contains(&i) && !label.is_empty() {
@@ -317,6 +305,12 @@ impl View {
         } else {
             ink
         };
+        int(
+            env,
+            row,
+            "setTextColor",
+            crate::ink::native(bg as u32) as i32,
+        )?;
         let shape = env.new_object("android/graphics/drawable/GradientDrawable", "()V", &[])?;
         int(env, &shape, "setColor", bg)?;
         env.call_method(

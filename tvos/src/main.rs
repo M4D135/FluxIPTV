@@ -580,6 +580,10 @@ impl Tv {
             }
             self.demo();
             #[cfg(target_abi = "sim")]
+            if arg("--test-ink") {
+                return self.probe_ink();
+            }
+            #[cfg(target_abi = "sim")]
             if arg("--test-epg") {
                 return self.exercise_guide();
             }
@@ -1069,6 +1073,7 @@ fn main() {
     unsafe {
         let pool = objc_autoreleasePoolPush();
         register("NSObject", "DockApplication", "UIApplicationDelegate", &[]);
+        register("UILabel", "DockInkLabel", "", &[]);
         register(
             "NSObject",
             "DockScene",

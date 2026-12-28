@@ -299,8 +299,12 @@ impl App {
         let Some((kind, value)) = id.strip_prefix("pref-").and_then(|s| s.split_once('-')) else {
             return false;
         };
+        let admin = self.admin();
         let p = self.family.options();
         match kind {
+            "frequency" if admin && matches!(value, "launch" | "1" | "3" | "manual") => {
+                p.frequency = value.into()
+            }
             "device" => p.device = value.into(),
             "step" => p.step = value.parse().unwrap_or(15),
             "timeout" => p.connection.timeout = value.parse().unwrap_or(20),

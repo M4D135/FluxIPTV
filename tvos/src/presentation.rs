@@ -144,6 +144,7 @@ impl Tv {
         }
         self.layout.picture = picture;
         v!(self.wall,"setImage:",Obj=>self.background(space));
+        self.refresh_ink();
     }
     pub fn background_name(&self, which: usize, t: i64) -> Option<&'static str> {
         if let Some(plan) = self.library.settings.plan(which) {
@@ -318,6 +319,7 @@ impl Tv {
             self.focused_tag = send!(self.focus,"tag";isize);
             self.on_focus(self.focused_tag);
         }
+        self.refresh_ink();
         FOCUS.with(|f| f.set(self.focus));
         v!(self.root, "setNeedsFocusUpdate");
         v!(self.root, "updateFocusIfNeeded");

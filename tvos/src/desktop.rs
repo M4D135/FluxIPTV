@@ -19,6 +19,7 @@ pub struct Layout {
     pub headline: Vec<Obj>,
     pub rating: Option<(Obj, Obj)>,
     pub ink: banner_ink::BannerInk,
+    pub scene_ink: banner_ink::SceneInk,
     pub summary: Option<Obj>,
     pub guide_preview: Option<[Obj; 3]>,
     pub scene: Option<(Instant, usize, Obj)>,
@@ -231,6 +232,7 @@ impl Tv {
                 self.layout.clock_min = time / 60;
                 let date = format!("{}   {}", local_day(time), time_clock());
                 v!(clock,"setText:",Obj=>string(&date));
+                self.layout.scene_ink.recolor(self.canvas, clock);
             }
         }
     }
@@ -290,6 +292,8 @@ impl Tv {
                 let item = &self.catalog.items[id];
                 v!(self.banner,"setText:",Obj=>string(&item.title));
                 v!(self.subhead,"setText:",Obj=>string(&item.group));
+                self.layout.scene_ink.recolor(self.canvas, self.banner);
+                self.layout.scene_ink.recolor(self.canvas, self.subhead);
             }
             return;
         }
@@ -352,6 +356,7 @@ impl Tv {
         };
         v!(self.banner,"setText:",Obj=>if tag>=500{string(&heading)}else{ui(&heading)});
         v!(self.subhead,"setText:",Obj=>if tag>=500{string(&subtitle)}else{ui(&subtitle)});
+        let previous = self.layout.picture;
         self.layout.space = space(tag);
         self.layout.picture = self.background_name(space(tag), now());
         v!(self.wall,"setImage:",Obj=>self.background(space(tag)));
@@ -437,6 +442,17 @@ impl Tv {
                     0xceced2,
                     1,
                 );
+            }
+        }
+        if self.layout.scene_ink.ready() {
+            if self.layout.picture != previous {
+                self.refresh_ink();
+            } else {
+                self.layout.scene_ink.recolor(self.canvas, self.banner);
+                self.layout.scene_ink.recolor(self.canvas, self.subhead);
+                if let Some(label) = self.layout.summary {
+                    self.layout.scene_ink.recolor(self.canvas, label);
+                }
             }
         }
     }

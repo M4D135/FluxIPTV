@@ -24,9 +24,9 @@ La branche `port/dock-iptv-parite` reprend le port initial `7c922f0` et les test
 | macOS sur puce Apple | 0.2.15 (18) | VLCKit inclus |
 | Windows x64 | 0.2.15 (18) | Installer VLC 3 en 64 bits |
 | Linux x64 | 0.2.15 (18) | Utiliser le paquet Debian avec ses dépendances ou installer libVLC 3 et ses modules |
-| Android TV | 0.2.15 (18) | [Installer l’APK signé](https://flux.estrasse.fr/tv) puis choisir le fichier avec le sélecteur système |
-| Apple TV | 0.2.28 (31) | L’IPA publique doit être signée avec un profil compatible. Les fichiers d’un NAS sont accessibles par lien direct |
-| Navigateur | 0.2.13 (16) | Extraire l’archive et ouvrir le fichier HTML |
+| Android TV | 0.2.16 (19) | [Installer l’APK signé](https://flux.estrasse.fr/tv) puis choisir le fichier avec le sélecteur système |
+| Apple TV | 0.2.29 (32) | L’IPA publique doit être signée avec un profil compatible. Les fichiers d’un NAS sont accessibles par lien direct |
+| Navigateur | 0.2.15 (18) | Extraire l’archive et ouvrir le fichier HTML |
 
 Les identifiants des applications Apple et Android en Rust restent distincts de ceux de la version historique. Sur ordinateur, Dock Player prépare la bibliothèque vidéo pendant la consultation du catalogue local. Il attend votre choix pour ouvrir la vidéo et activer le son.
 

@@ -31,7 +31,12 @@ impl Panel {
         let mut active = self.0.borrow_mut();
         if active.is_none() {
             let panel = component(env, &v.activity, "android/widget/FrameLayout")?;
-            int(env, &panel, "setBackgroundColor", 0xc008101bu32 as i32)?;
+            int(
+                env,
+                &panel,
+                "setBackgroundColor",
+                crate::epg::native::PANEL as i32,
+            )?;
             let params = frame(env, MATCH, MATCH, 17)?;
             add(env, root, &panel, &params)?;
             *active = Some(Layer {

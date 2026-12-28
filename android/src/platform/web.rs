@@ -90,7 +90,9 @@ impl Surface {
     }
     fn render(&self, env: &mut JNIEnv, mut html: String) -> Result<()> {
         if self.legacy {
-            html = html.replacen("href='style.css'", "href='tv-compat.css'", 1);
+            html = html
+                .replacen("href='style.css'", "href='tv-compat.css'", 1)
+                .replacen(" tv-photo-ink' style=", "' style=", 1);
         }
         if self.document.unchanged(&html) {
             return int(env, &self.view, "setVisibility", 0);

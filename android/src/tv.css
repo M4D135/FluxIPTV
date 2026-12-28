@@ -190,3 +190,175 @@ body.android-tv.tv-high[data-theme=glass] #dock,
 body.android-tv.tv-high[data-theme=vivid] #dock{
  background:#000;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none
 }
+
+/* PlaybackSettingsView: the two measures are television points and Desk.pt.
+   Keep the controller's original button order, including the Profiles row. */
+body.android-tv .settings.tv-preferences {
+ --scale:var(--desk-scale); --pt:var(--desk-pt);
+ grid-template-columns:max(calc(330 * var(--scale)),15em) minmax(0,1fr);
+ gap:calc(18 * var(--pt))
+}
+.tv-preferences [data-tint=mint]{--accent:99,230,226}
+.tv-preferences [data-tint=violet]{--accent:201,186,255}
+.tv-preferences [data-tint=cyan]{--accent:100,210,255}
+.tv-preferences [data-tint=blue]{--accent:173,209,245}
+body.android-tv .tv-preferences .sidebar {
+ padding:calc(13 * var(--scale)) calc(19.75 * var(--scale));
+ gap:calc(5 * var(--pt)); border-radius:calc(25 * var(--pt))
+}
+body.android-tv .tv-preferences .side-title {
+ flex:none;justify-content:flex-start;padding:0;gap:calc(8 * var(--scale));
+ margin:0 calc(-5 * var(--pt)) calc(11 * var(--pt))
+}
+.tv-preferences .side-title .screen-navigation{display:flex;gap:calc(8 * var(--scale))}
+body.android-tv .tv-preferences .side-title button.sign-key {
+ width:calc(28 * var(--pt));height:calc(28 * var(--pt));padding:0;
+ border:0;background:#ffffff1a;box-shadow:none
+}
+.tv-preferences .side-title .sign-key .symbol{font-size:calc(19 * var(--scale))}
+body.android-tv .tv-preferences .side-title .eyebrow {
+ margin:0;color:white;font-size:max(12px,calc(21 * var(--scale)));letter-spacing:.085em
+}
+body.android-tv #main .tv-preferences .sidebar>button[data-tint] {
+ position:relative;display:flex;align-items:center;text-align:left;justify-content:flex-start;
+ flex:none;gap:calc(8.5 * var(--scale));padding:0 calc(10 * var(--scale));
+ font-size:max(12px,calc(20 * var(--scale)));font-weight:400;
+ min-height:calc(51.4 * var(--scale));line-height:1.15;
+ border:0;border-radius:calc(13 * var(--scale));background:transparent;
+ box-shadow:none;color:white
+}
+.tv-preferences .sidebar>button[data-divider=true]:before {
+ content:"";height:1px;position:absolute;top:calc(-3 * var(--pt));
+ left:calc(12 * var(--scale));right:calc(12 * var(--scale));background:#ffffff6e
+}
+body.android-tv #main .tv-preferences .sidebar>button[data-tint].selected {
+ background:rgba(var(--accent),.15);font-weight:700
+}
+body.android-tv:not(.tv-high) .tv-preferences .sidebar>button[data-tint].tv-focus {
+ background-color:rgba(var(--accent),.18)!important;color:white!important;
+ outline-offset:0!important;box-shadow:inset 0 0 0 1px #ffffff42
+}
+body.android-tv .tv-preferences .sidebar>button[data-tint]>.symbol:first-child {
+ width:calc(31 * var(--scale));height:calc(31 * var(--scale));padding:calc(5 * var(--scale));
+ border-radius:calc(8 * var(--scale));color:rgb(var(--accent));background:rgba(var(--accent),.11)
+}
+body.android-tv .tv-preferences .sidebar>button[data-tint].selected>.symbol:first-child {
+ background:rgba(var(--accent),.22)
+}
+body.android-tv .tv-preferences .sidebar>button[data-tint]>.symbol:last-child {
+ margin-left:auto;color:rgb(var(--accent));width:.72em
+}
+body.android-tv .tv-preferences .version {
+ padding:calc(6 * var(--pt)) 0 calc(2 * var(--pt)) calc(5 * var(--pt));
+ font-size:max(10px,calc(18 * var(--scale)));color:white;font-variant-numeric:tabular-nums
+}
+body.android-tv .tv-preferences .settings-panel {
+ padding-top:0;border-radius:calc(27 * var(--pt))
+}
+body.android-tv .tv-preferences .settings-heading {
+ display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;
+ gap:calc(3 * var(--pt)) calc(14 * var(--pt));
+ margin:0 calc(-26 * var(--pt)) calc(10 * var(--pt));
+ padding:calc(20 * var(--pt)) calc(26 * var(--pt)) calc(10 * var(--pt));
+ background:linear-gradient(90deg,rgba(var(--accent),.12),transparent);
+ border-bottom:1px solid #ffffff6e
+}
+.tv-preferences .settings-heading>.symbol {
+ grid-row:1/3;width:calc(50 * var(--pt));height:calc(50 * var(--pt));padding:calc(11 * var(--pt));
+ background:rgba(var(--accent),.13);color:rgb(var(--accent));border:1px solid rgba(var(--accent),.36);
+ border-radius:calc(13 * var(--pt))
+}
+.tv-preferences .settings-heading h1{font-weight:700;color:white}
+.tv-preferences .settings-heading p{margin:0;color:white}
+body.android-tv.tv-high .tv-preferences .sidebar .tv-focus .symbol{color:black!important}
+body.android-tv.tv-high .tv-preferences .settings-heading{background:#000}
+body.android-tv.tv-high .workbench.settings .glass{background:#000!important}
+@media(min-width:1000px){
+ body.android-tv .settings.tv-preferences{grid-template-columns:calc(330 * var(--scale)) minmax(0,1fr)}
+}
+@media(max-height:600px){
+ body.android-tv .tv-preferences .sidebar{gap:2px}
+ body.android-tv .tv-preferences .sidebar>button[data-tint]{min-height:5.2vh}
+}
+
+/* Keep expensive glass confined to the dock in Balanced mode. In Quality
+   use a translucent rim and retain the wallpaper texture under the panels. */
+body.android-tv[data-glass=on][data-theme=glass]:not(.tv-high) #main .workbench.settings .glass {
+ background-color:rgba(10,14,23,.73);
+ background-image:linear-gradient(150deg,#ffffff0d,transparent 35%,#ffffff04);
+ box-shadow:inset 0 1px #ffffff5e,inset 0 0 0 1px #ffffff14,inset 0 -1px #ffffff10,0 6px 21px #0003
+}
+body.android-tv[data-quality=quality][data-glass=on][data-theme=glass]:not(.tv-high) .workbench.settings .glass {
+ -webkit-backdrop-filter:saturate(1.16) blur(4px)!important;
+ backdrop-filter:saturate(1.16) blur(4px)!important
+}
+body.android-tv[data-quality=fluid] .workbench.settings .glass {
+ background:#141820!important;box-shadow:none!important;
+ -webkit-backdrop-filter:none!important;backdrop-filter:none!important
+}
+
+/* The system renderer samples the actual local image under each letter.
+   Use the same viewport crop and bottom fade as #wall and #shade. Opaque
+   panels, old engines and changing pictures keep backed text instead. */
+body.android-tv .home-name:not(.over-shelf) {
+ transform:none;height:0;display:flex;flex-direction:column;justify-content:center
+}
+body.android-tv .home-name:not(.over-shelf)>*{flex:none}
+body.android-tv .home-name>*,body.android-tv .home-group h2,body.android-tv .catalog-banner>*,
+body.android-tv .catalog-top .title-block>*,body.android-tv .home-tile.screen>strong,body.android-tv .home-tile.screen>small {
+ color:#fff;text-shadow:0 1px 3px #000,0 0 2px #000
+}
+@supports (-webkit-background-clip:text) and (filter:url(#tv-ink)) {
+ body.android-tv.tv-photo-ink .home-name>*,
+ body.android-tv.tv-photo-ink .home-group h2,
+ body.android-tv.tv-photo-ink .catalog-top .title-block>*,
+ body.android-tv.tv-photo-ink .home-tile.screen>strong,
+ body.android-tv.tv-photo-ink .home-tile.screen>small,
+ body.android-tv.tv-photo-ink .catalog-banner>h2,
+ body.android-tv.tv-photo-ink .catalog-banner>p {
+  background:#101419 var(--tv-photo) center/cover fixed no-repeat;
+  background-image:linear-gradient(0deg,#0002,transparent 50%),var(--tv-photo);
+  -webkit-background-clip:text;background-clip:text;
+  -webkit-text-fill-color:transparent;text-shadow:none;
+  filter:url(#tv-ink)
+ }
+}
+
+/* A texture cannot be read through a native player or a blurred panel.
+   Keep the chrome dark enough for solid white lettering, including over
+   a white picture. The selection outlines, badges and symbols retain hue. */
+body.android-tv {--white:#fff;--muted:#fff;--glass:#0b0e14bd;color:white}
+body.android-tv #main .glass,
+body.android-tv .pill,
+body.android-tv #desk-bar {--liquid-tint:rgba(10,14,23,.74)}
+body.android-tv #main :is(.settings,.catalog,.welcome,.tv-guide,.tv-choices) :is(h1,h2,h3,p,strong,small,.side-row,.source-row,.version,label,legend,.region,.eyebrow,.facts) {
+ color:white
+}
+body.android-tv #main :is(.settings,.catalog,.welcome,.tv-guide,.tv-choices) :is(button,input,select) {
+ color:white
+}
+body.android-tv #main :is(.settings,.catalog,.welcome,.tv-guide,.tv-choices) :is(.action-confirm,.action-cancel,select option) {
+ color:black
+}
+body.android-tv #main select option {background:white}
+body.android-tv #main :is(.settings,.catalog,.welcome,.tv-guide,.tv-choices) input::placeholder {color:white}
+body.android-tv .dock-label,body.android-tv .pill,body.android-tv .tv-note {color:white}
+body.android-tv .tv-preferences .sidebar>button[data-tint] {background-image:none!important;box-shadow:none!important}
+body.android-tv.tv-high #main .glass {background:black!important}
+body.android-tv #main :is(.channel-no,.guide-hours,.episode-name,.series-count,.badge,.quality-badge),
+body.android-tv #main .sleeve>strong,
+body.android-tv #main .desktop-guide small,
+body.android-tv #main .tv-guide footer,
+body.android-tv #main .tv-guide footer span,
+body.android-tv #main .form-row label,
+body.android-tv #main label.key-caption,
+body.android-tv #details .badge,
+body.android-tv #details .episode-name small,
+body.android-tv #details .series-count span {color:white}
+body.android-tv.tv-high #main .glass {
+ -webkit-backdrop-filter:none!important;backdrop-filter:none!important;box-shadow:none!important
+}
+body.android-tv #source-form label,
+body.android-tv #main form label,
+body.android-tv #details .series-episodes .badge,
+body.android-tv #main .series-episodes .badge {color:white!important}

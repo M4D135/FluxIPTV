@@ -18,6 +18,8 @@ mod film;
 mod house;
 #[cfg(any(test, target_os = "android"))]
 mod import;
+#[cfg(any(test, target_os = "android"))]
+mod ink;
 #[cfg(target_os = "android")]
 mod keystore;
 #[cfg(any(test, target_os = "android"))]

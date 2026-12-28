@@ -5,13 +5,13 @@ La racine et `/rust/` servent la même page. Les numéros de version sont propre
 | Plateforme | Version (build) | Répertoire sous `/telechargements/` | Empreintes dans le dépôt |
 | --- | --- | --- | --- |
 | macOS, Windows, Linux | 0.2.15 (18) | `rust-0.2.15/` | [SHA256SUMS-desktop](rust/SHA256SUMS-desktop) |
-| Android TV | 0.2.15 (18) | `rust-tv-0.2.15-0.2.28/` | [SHA256SUMS-tv](rust/SHA256SUMS-tv) |
-| Apple TV | 0.2.28 (31) | `rust-tv-0.2.15-0.2.28/` | [SHA256SUMS-tv](rust/SHA256SUMS-tv) |
-| Web | 0.2.13 (16) | `rust-0.2.13/` | [SHA256SUMS](rust/SHA256SUMS) |
+| Android TV | 0.2.16 (19) | `rust-tv-0.2.16-0.2.29/` | [SHA256SUMS-tv](rust/SHA256SUMS-tv) |
+| Apple TV | 0.2.29 (32) | `rust-tv-0.2.16-0.2.29/` | [SHA256SUMS-tv](rust/SHA256SUMS-tv) |
+| Web | 0.2.15 (18) | `rust-web-0.2.15/` | [SHA256SUMS-web](rust/SHA256SUMS-web) |
 
 Les applications de bureau consultent `/version.json`. Le lecteur Web 0.2.13 utilise encore la même URL. Après identification des anciens clients Windows, Caddy sert `/web-version.json` aux requêtes munies de l’en-tête `Origin` ou de `Sec-Fetch-Mode: cors`. L’en-tête `Vary` indique cette distinction aux caches. Le client Web reste à la version de son archive. Sur Android TV, `/android-version.json` identifie l’APK signé et `/tv` mène directement à ce fichier.
 
-Les sept paquets du lot Rust 0.2.13 restent intacts pour préserver leurs liens et leurs empreintes. La page présente six nouveaux paquets et l’archive Web du lot initial. Les anciennes applications hors Rust restent retirées.
+Les sept paquets du lot Rust 0.2.13 restent intacts pour préserver leurs liens et leurs empreintes. La page présente les sept paquets Rust actuels. Pour le lecteur Web à jour, utiliser son archive dédiée. Les copies hors ligne intégrées aux ZIP Windows et Linux sont encore en 0.2.13. Les anciennes applications hors Rust restent retirées.
 
 ## Passer de Dock IPTV 0.9.x à Dock Player sous Windows
 

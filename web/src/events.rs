@@ -151,7 +151,7 @@ impl App {
             }
             "demo" => self.demo_list(),
             "m3u" | "xtream" | "local" => self.tab(id),
-            "manual-refresh" | "refresh" => {
+            "manual-refresh" | "list-now" | "refresh" => {
                 if self.demo() {
                     self.demo_guide();
                     status("Catalogue de démonstration actualisé.")
@@ -295,7 +295,8 @@ impl App {
                 {
                     self.settings_tab = n;
                     self.settings();
-                    element("preferences").set_scroll_top(0)
+                    element("preferences").set_scroll_top(0);
+                    focus("#settings-pages [aria-current]")
                 } else if let Some(n) = index(id, "group-") {
                     if let Some(g) = self.groups.get(n) {
                         set("group", g);
@@ -725,6 +726,23 @@ impl App {
             _ => &raw,
         };
         if let Some(active) = active.as_ref() {
+            if self.mode == "settings" && active.id().starts_with("page-") {
+                let single_row = element("settings-pages").client_width() > 0
+                    && element("settings-side").offset_top() < element("preferences").offset_top();
+                let next = match (key, single_row) {
+                    ("ArrowDown", false) | ("ArrowRight", true) => active.next_element_sibling(),
+                    ("ArrowUp", false) | ("ArrowLeft", true) => active.previous_element_sibling(),
+                    ("ArrowRight", false) | ("ArrowDown", true) => {
+                        focus("#preferences :is(button:not(:disabled), select, summary, input):not([hidden])");
+                        return true;
+                    }
+                    _ => None,
+                };
+                if let Some(tab) = next {
+                    self.click(&tab.id());
+                    return true;
+                }
+            }
             if self.shelf_key(key, active, event.repeat()) || self.grid_key(key, active) {
                 return true;
             }

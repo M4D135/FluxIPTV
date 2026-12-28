@@ -281,6 +281,7 @@ impl App {
         );
         if matches!(key, "default" | "none") {
             let _ = body.style().remove_property("--wall-image");
+            ink::reload();
         } else {
             let index = self
                 .slide
@@ -709,6 +710,7 @@ fn set_picture(body: &HtmlElement, p: &Appearance, name: &str) {
     };
     let value = url.map_or_else(|| format!("var(--wall-{name})"), |s| format!("url({s})"));
     let _ = body.style().set_property("--wall-image", &value);
+    ink::reload();
 }
 
 #[cfg(test)]

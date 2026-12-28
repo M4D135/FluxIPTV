@@ -7,8 +7,7 @@ use super::{
 use crate::{browse::Browser, house::Member, locale};
 use dock_core::Kind;
 
-pub const DIM: u32 = 0xffbcd8ed;
-pub const TEXT: u32 = 0xfff6f6f8;
+pub const PANEL: u32 = 0xc008101b;
 const ACTIVE: u32 = 0xff116da4;
 const CARD: u32 = 0xff30445d;
 const LIVE: u32 = 0xff22577e;
@@ -31,7 +30,7 @@ impl Tile {
             rect,
             label: text.as_ref().chars().take(360).collect(),
             bg,
-            foreground: TEXT,
+            foreground: crate::ink::native(if bg == 0 { PANEL } else { bg }),
             focused,
             lines: 1,
             center: false,
@@ -43,7 +42,8 @@ impl Tile {
         self
     }
     fn dim(mut self) -> Self {
-        self.foreground = DIM;
+        // Preserve the hierarchy of secondary labels without using grey ink.
+        self.size *= 0.95;
         self
     }
     fn lines(mut self, n: i32) -> Self {

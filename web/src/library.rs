@@ -91,15 +91,15 @@ impl App {
         let user = self.me();
         let access = &user.preferences;
         let tabs = [
-            ("Sources", "server", "Vos abonnements et vos playlists."),
+            ("Sources", "stack", "Vos abonnements et vos playlists."),
             (
                 "Apparence",
-                "eye",
+                "wand",
                 "Studio, image du titre, thème, couleurs des écrans et fiches.",
             ),
             (
                 "Graphismes",
-                "grid",
+                "dial",
                 "Qualité et réglages graphiques de l’appareil.",
             ),
             (
@@ -109,12 +109,12 @@ impl App {
             ),
             (
                 "Télécommande",
-                "keyboard",
+                "remote",
                 "Profils, détection et affectation des touches.",
             ),
             (
                 "Vidéo",
-                "movie",
+                "playbox",
                 "Moteur de lecture et déplacements dans la vidéo.",
             ),
             ("Réseau", "globe", "Compromis entre zapping et stabilité."),
@@ -141,20 +141,20 @@ impl App {
         let buttons = styled(&title, "div", "screen-navigation", "");
         sign(&buttons, "settings-back", "back", "Retour");
         sign(&buttons, "settings-home", "home", "Accueil");
-        let wheel = icon(&title, "gear");
-        toggle_class(&wheel, "settings-symbol", true);
         styled(&title, "h2", "eyebrow", &tr("Réglages"));
+        let pages = with_id(&nav, "nav", "settings-pages", "");
+        attr(&pages, "aria-label", &tr("Réglages"));
         for (i, (name, sym, _)) in tabs.iter().enumerate() {
             if self.me().is_child && i != 9 {
                 continue;
             }
-            let b = button(&nav, &format!("page-{i}"), "");
+            let b = button(&pages, &format!("page-{i}"), "");
             icon(&b, sym);
             let _ = b.append_child(&doc().create_text_node(&tr(name)));
             if i == self.settings_tab {
                 b.set_class_name("selected");
                 attr(&b, "aria-current", "page");
-                let check = icon(&b, "check");
+                let check = icon(&b, "next");
                 toggle_class(&check, "settings-check", true)
             }
         }
@@ -168,8 +168,24 @@ impl App {
             "version",
             &format!("Dock Player {}", release::label()),
         );
-        let (name, _, subtitle) = tabs[self.settings_tab];
+        // A newly selected row gains its chevron and grows. Keep the whole row
+        // visible after replacing the navigation nodes, including on touch.
+        if let Some(active) = doc().get_element_by_id(&format!("page-{}", self.settings_tab)) {
+            let frame = pages.get_bounding_client_rect();
+            let rect = active.get_bounding_client_rect();
+            if rect.left() < frame.left() + 4. || rect.right() > frame.right() - 4. {
+                let delta = (rect.left() + rect.right() - frame.left() - frame.right()) * 0.5;
+                pages.set_scroll_left(pages.scroll_left() + delta.round() as i32);
+            }
+            if rect.top() < frame.top() + 4. || rect.bottom() > frame.bottom() - 4. {
+                let delta = (rect.top() + rect.bottom() - frame.top() - frame.bottom()) * 0.5;
+                pages.set_scroll_top(pages.scroll_top() + delta.round() as i32);
+            }
+        }
+        let (name, symbol, subtitle) = tabs[self.settings_tab];
         let header = styled(&root, "header", "settings-heading", "");
+        attr(&header, "data-page", &self.settings_tab.to_string());
+        icon(&header, symbol);
         let title = append(&header, "h1", &tr(name));
         // Keep the original groups in their order. The extra decoder,
         // reconnection and library controls remain reachable from the heading.
@@ -193,7 +209,7 @@ impl App {
         }
         match self.settings_tab {
             0 => {
-                if self.head.is_some() {
+                if let Some(head) = &self.head {
                     let source = styled(&root, "div", "source-row active-source", "");
                     icon(&source, "file");
                     let name = append(&source, "div", "");
@@ -231,6 +247,38 @@ impl App {
                     sign(&key, "manual-refresh", "refresh", "Actualiser");
                     styled(&key, "span", "key-caption", &tr("Actualiser"));
                     sign(&source, "disconnect", "trash", "Déconnecter");
+                    if self.remote_source() && !self.demo() && self.admin() {
+                        let group = cards::card(
+                            &root,
+                            "Mise à jour de la liste",
+                            "Les listes mémorisées restent disponibles hors ligne.",
+                        );
+                        cards::choice(
+                            &group,
+                            "frequency",
+                            "Fréquence",
+                            &[
+                                ("launch", "À chaque démarrage"),
+                                ("1", "1 jour"),
+                                ("3", "3 jours"),
+                                ("manual", "Manuelle"),
+                            ],
+                            &pref.frequency,
+                        );
+                        let date = (head.saved_at / 1000.) as i64;
+                        let stamp =
+                            format!("{} · {}", local_time(date, true), local_time(date, false));
+                        styled(
+                            &group,
+                            "small",
+                            "secondary-text",
+                            &tr("Dernière mise à jour : %@.").replace("%@", &stamp),
+                        );
+                        let update = button(&group, "list-now", "Mettre à jour maintenant");
+                        icon(&update, "refresh");
+                    }
+                } else {
+                    info(&root,"Aucune source pour l’instant. Ajoutez votre abonnement ou votre playlist pour retrouver vos chaînes, films et séries.");
                 }
                 let b = button(&root, "sources", "");
                 b.set_class_name("source-row add-source");

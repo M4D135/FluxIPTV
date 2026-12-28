@@ -170,7 +170,15 @@ pub fn ui(text: &str) -> Obj {
     string(&dock_tv::language::caption(text))
 }
 pub fn label(parent: Obj, frame: Rect, text: &str, size: f64, weight: f64, rgb: u32) -> Obj {
-    let label = view(parent, "UILabel", frame);
+    // Keep UIKit-owned captions, status colors and accent badges outside the
+    // adaptive palette. Only our neutral labels participate in scene sampling.
+    let [r, g, b] = [16, 8, 0].map(|shift| (rgb >> shift) & 255);
+    let class = if r.max(g).max(b) - r.min(g).min(b) <= 32 {
+        "DockInkLabel"
+    } else {
+        "UILabel"
+    };
+    let label = view(parent, class, frame);
     v!(label,"setFont:",Obj=>font(size,weight));
     v!(label,"setTextColor:",Obj=>color(rgb));
     v!(label,"setText:",Obj=>ui(text));

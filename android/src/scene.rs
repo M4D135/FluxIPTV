@@ -911,49 +911,32 @@ impl UI<'_> {
         focused: Option<usize>,
         sidebar_focus: bool,
     ) -> String {
-        let mut panel=format!("<section class='workbench settings'><aside class='sidebar glass'><div class='side-title'><div class='screen-navigation'><button class='sign-key'>{}</button><button class='sign-key'>{}</button></div>{}<h2 class='eyebrow'>Réglages</h2></div>",icon("back"),icon("home"),icon("gear").replace("class='symbol'","class='symbol settings-symbol'"));
-        if crate::locale::english(self.member.settings.language) {
-            panel = crate::locale::static_labels(&panel);
-        }
+        let mut panel = format!(
+            "<section class='workbench settings tv-preferences'><aside class='sidebar glass'><div class='side-title'><div class='screen-navigation'><button class='sign-key' aria-label='{}'>{}</button><button class='sign-key' aria-label='{}'>{}</button></div><h2 class='eyebrow'>{}</h2></div>",
+            self.t("Retour"), icon("back"), self.t("Accueil"), icon("home"), self.t("Réglages")
+        );
         for (i, key) in rows.iter().enumerate() {
-            let glyph = match *key {
-                "Sources" => "server",
-                "Apparence" => "eye",
-                "Graphismes" => "grid",
-                "Dock" => "layout",
-                "Télécommande" => "keyboard",
-                "Vidéo" => "movie",
-                "Réseau" => "globe",
-                "Audio et sous-titres" => "audio",
-                "Diagnostic" => "list",
-                _ => "folder",
+            let (tint, glyph) = preferences::symbol(key);
+            let active = i == selected;
+            let separator = i > 0 && matches!(*key, "Apparence" | "Vidéo" | "Bibliothèque");
+            let state = match (active, sidebar_focus) {
+                (true, true) => "selected tv-focus",
+                (true, false) => "selected",
+                _ => "",
             };
-            let check = if i == selected {
-                icon("check").replace("class='symbol'", "class='symbol settings-check'")
-            } else {
-                String::new()
-            };
-            let _ = write!(
-                panel,
-                "<button class='{}'>{}{}{check}</button>",
-                if selected == i {
-                    if sidebar_focus {
-                        "selected tv-focus"
-                    } else {
-                        "selected"
-                    }
-                } else {
-                    ""
-                },
-                icon(glyph),
+            let arrow = if active { icon("next") } else { String::new() };
+            let _ = write!(panel,
+                "<button class='{state}' data-tint='{tint}' data-divider='{separator}' aria-pressed='{active}'>{glyph}<span>{}</span>{arrow}</button>",
                 escape(self.t(key))
             );
         }
         let section = rows.get(selected).copied().unwrap_or_default();
         let line = match section {
             "Sources" => "Vos abonnements et vos playlists.",
-            "Apparence" => "Studio, image du titre, thème, couleurs des écrans et fiches.",
-            "Graphismes" => "Qualité et réglages graphiques de l’appareil.",
+            "Apparence" => "Langue, sélection, thème, fonds, couleurs et fiches.",
+            "Graphismes" => {
+                "Qualité selon l’appareil, comme dans un jeu, et chacun de ses réglages."
+            }
             "Dock" => "Emplacement, loupe, icônes, raccourcis et dossiers.",
             "Télécommande" => "Profils, détection et affectation des touches.",
             "Vidéo" => "Moteur de lecture et déplacements dans la vidéo.",
@@ -964,7 +947,11 @@ impl UI<'_> {
             _ => "État du lecteur, sans adresse ni mot de passe.",
         };
         let line = self.t(line);
-        let _=write!(panel,"<small class='version'>Dock Player 0.2.15 (18)</small></aside><section class='settings-panel glass'><header class='settings-heading'><h1>{}</h1><p>{line}</p></header>",escape(self.t(section)));
+        let (tint, glyph) = preferences::symbol(section);
+        let _ = write!(panel,
+            "<small class='version'>Dock Player {} · build 19</small></aside><section class='settings-panel glass'><header class='settings-heading' data-tint='{tint}'>{glyph}<h1>{}</h1><p>{}</p></header>",
+            env!("CARGO_PKG_VERSION"), escape(self.t(section)), escape(line)
+        );
         let mut cards = String::new();
         if preferences::cards(&mut cards, section, &self.member.settings, focused) {
             if crate::locale::english(self.member.settings.language) {
@@ -1106,6 +1093,26 @@ impl UI<'_> {
         let dialog = studio.map(|v| v.render(s)).unwrap_or_default();
         let theme = THEMES[choice as usize].0;
         let mut style = format!("--profile-text:{}", s.size as f32 / 100.);
+        // Clip the same local asset as #wall to exposed text. Keep a plain
+        // backed label when the photograph is moving or contrast is forced.
+        let mut sample = "";
+        let mut ink = "";
+        if let Some(id) = picture.filter(|_| {
+            !s.contrast
+                && !fade
+                && studio.is_none()
+                && (content.contains("id='room-title'")
+                    || content.contains("class='catalog-banner'"))
+        }) {
+            let url = if s.level() == 2 {
+                format!("assets/{}.jpg", WALLS[id as usize])
+            } else {
+                studio::image_path(id)
+            };
+            let _ = write!(style, ";--tv-photo:url({url})");
+            sample = "tv-photo-ink";
+            ink = crate::ink::filter();
+        }
         let pack = if let Some(pack) = studio::pack(choice) {
             let _ = write!(style, ";--pack-plate:url(assets/dock/plate-{pack}.png)");
             for (i, ic) in ["live", "movie", "series", "search", "favorites", "settings"]
@@ -1156,7 +1163,7 @@ impl UI<'_> {
         } else {
             ""
         };
-        format!("<!doctype html><html lang='{locale}'{studio_class}><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'><meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; style-src file: 'unsafe-inline'; img-src file: data:; form-action 'none'\"><link rel='stylesheet' href='style.css'><style>{}</style></head><body data-quality='{quality}' data-motion='{motion}' data-glass='{glass}' data-theme='{theme}' data-selection='{selection}' data-dock='{visible}' data-dock-position='{position}' data-magnify='{magnify}' data-focus-look='{look}' data-space='{room}' class='android-tv tv-remote {home} {pack} {high} {overlay} {hint}' style='{style}'><div id='wall' aria-hidden='true'>{wall}</div><div id='shade' aria-hidden='true'></div><main id='main'>{content}</main>{dock}{dialog}{note}</body></html>",include_str!("tv.css"))
+        format!("<!doctype html><html lang='{locale}'{studio_class}><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'><meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; style-src file: 'unsafe-inline'; img-src file: data:; form-action 'none'\"><link rel='stylesheet' href='style.css'><style>{}</style></head><body data-quality='{quality}' data-motion='{motion}' data-glass='{glass}' data-theme='{theme}' data-selection='{selection}' data-dock='{visible}' data-dock-position='{position}' data-magnify='{magnify}' data-focus-look='{look}' data-space='{room}' class='android-tv tv-remote {home} {pack} {high} {overlay} {hint} {sample}' style='{style}'>{ink}<div id='wall' aria-hidden='true'>{wall}</div><div id='shade' aria-hidden='true'></div><main id='main'>{content}</main>{dock}{dialog}{note}</body></html>",include_str!("tv.css"))
     }
 }
 fn escape_url(s: &str) -> &str {
@@ -1261,7 +1268,7 @@ fn settings(title: &str, subtitle: &str, rows: &[&str], selected: usize, hint: &
             escape(row)
         );
     }
-    let _=write!(panel,"<small class='version'>Dock Player 0.2.15</small></aside><section class='tv-choices glass'><h1>{}</h1><p class='eyebrow'>{}</p>{}<small>{}</small></section></section>",escape(title),escape(subtitle),buttons(rows,selected),escape(hint));
+    let _=write!(panel,"<small class='version'>Dock Player 0.2.16</small></aside><section class='tv-choices glass'><h1>{}</h1><p class='eyebrow'>{}</p>{}<small>{}</small></section></section>",escape(title),escape(subtitle),buttons(rows,selected),escape(hint));
     panel
 }
 #[cfg(test)]

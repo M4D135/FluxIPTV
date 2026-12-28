@@ -17,9 +17,19 @@ fn linear() -> &'static [f64; 256] {
         })
     })
 }
-pub fn dark_letter(pixels: &[u8], x: f64, y: f64, w: f64, h: f64) -> bool {
+// The two pure inks have equal contrast at sqrt(1.05 * .05) - .05.
+// Above this luminance pure black wins. Below it, pure white wins.
+fn strongest(background: f64) -> u8 {
+    if background > 0.179_128_784_747_792 {
+        0
+    } else {
+        255
+    }
+}
+
+pub fn letter_value(pixels: &[u8], x: f64, y: f64, w: f64, h: f64) -> u8 {
     if pixels.len() != BYTES {
-        return false;
+        return 255;
     }
     let table = linear();
     let luma = |u: f64, v: f64| {
@@ -36,7 +46,11 @@ pub fn dark_letter(pixels: &[u8], x: f64, y: f64, w: f64, h: f64) -> bool {
         + luma(a - dx, b + dy)
         + luma(a + dx, b + dy)
         + 2. * luma(a, b);
-    sum / 6. > 0.179
+    strongest(sum / 6.)
+}
+
+pub fn dark_letter(pixels: &[u8], x: f64, y: f64, w: f64, h: f64) -> bool {
+    letter_value(pixels, x, y, w, h) == 0
 }
 /// Measurements and coefficients from SelectionBanner and SelectionShade.
 /// Only the poster changes trigger this work, never video frames.
@@ -102,6 +116,34 @@ fn brightness(pixels: &[u8], [x, y, width, height]: [f64; 4]) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_black_and_white_are_used_on_dark_light_and_coloured_surfaces() {
+        let ramp = linear();
+        for i in 0..=10000 {
+            let background = i as f64 / 10000.;
+            let ink = strongest(background);
+            assert!(matches!(ink, 0 | 255));
+            let fg = ramp[ink as usize];
+            let ratio = (fg.max(background) + 0.05) / (fg.min(background) + 0.05);
+            let best = ((background + 0.05) / 0.05).max(1.05 / (background + 0.05));
+            assert!(ratio >= 4.5 && ratio + 1e-10 >= best);
+        }
+        for (rgb, dark) in [([0, 255, 0, 255], true), ([0, 0, 255, 255], false)] {
+            let pixels = rgb.repeat(WIDTH * HEIGHT);
+            assert_eq!(dark_letter(&pixels, 1., 2., 18., 24.), dark);
+        }
+    }
+
+    #[test]
+    fn next_letters_can_have_different_ink_on_the_same_line() {
+        let mut pixels = vec![0; BYTES];
+        for line in pixels.chunks_exact_mut(WIDTH * 4) {
+            line[WIDTH * 2..].fill(255);
+        }
+        assert!(letter_value(&pixels, 936., 200., 24., 32.) == 255);
+        assert!(letter_value(&pixels, 960., 200., 24., 32.) == 0);
+        assert_eq!(letter_value(&[], 0., 0., 1., 1.), 255);
+    }
     #[test]
     fn original_shade_floors_guard_white_sky_without_crushing_dark_areas() {
         let white = vec![255; BYTES];
