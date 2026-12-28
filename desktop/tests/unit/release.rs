@@ -71,3 +71,38 @@ fn rust_manifest_matches_the_installed_app_and_rejects_other_channels() {
     }
     assert!(number(env!("CARGO_PKG_VERSION"), BUILD + 1).unwrap() > current());
 }
+
+#[test]
+fn automatic_checks_wait_for_a_loaded_adult_profile_and_respect_opt_out() {
+    let ctx = Context::default();
+    let mut dock = Dock::default();
+    dock.desk.person.child = true;
+    dock.update_offer(&ctx);
+    assert!(dock.release.next.is_none());
+    dock.desk.person.child = false;
+    dock.desk.transient = true;
+    dock.update_offer(&ctx);
+    assert!(dock.release.next.is_none());
+    dock.desk.transient = false;
+    dock.desk.home.manual_updates = true;
+    dock.update_offer(&ctx);
+    assert!(dock.release.next.is_none());
+    let saved = serde_json::to_vec(&dock.desk.home).unwrap();
+    assert!(
+        serde_json::from_slice::<personal::Home>(&saved)
+            .unwrap()
+            .manual_updates
+    );
+    dock.desk.home.manual_updates = false;
+    dock.loading_form = true;
+    dock.update_offer(&ctx);
+    assert!(dock.release.next.is_none());
+    dock.loading_form = false;
+    let now = Instant::now();
+    dock.update_offer(&ctx);
+    let next = dock.release.next.unwrap();
+    assert!(next >= now + Duration::from_secs(5));
+    assert!(dock.release.pending.is_none());
+    dock.update_offer(&ctx);
+    assert_eq!(dock.release.next, Some(next));
+}

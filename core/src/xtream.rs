@@ -477,7 +477,7 @@ pub(super) fn episodes(
     source: &Source,
     series: &Item,
     mut get: impl FnMut(&str) -> Bytes,
-) -> Result<Vec<Item>, String> {
+) -> Result<(Vec<Item>, Option<String>), String> {
     let login = Login::new(source)?;
     let id = series
         .id
@@ -566,7 +566,50 @@ pub(super) fn episodes(
     if episodes.is_empty() {
         return Err("Aucun épisode disponible.".into());
     }
-    Ok(episodes.into_iter().map(|(_, _, item)| item).collect())
+    let trailer = movie::trailer([&data["info"], &data]);
+    Ok((
+        episodes.into_iter().map(|(_, _, item)| item).collect(),
+        trailer,
+    ))
+}
+
+#[test]
+fn series_trailer_uses_the_same_response_as_episodes() {
+    let source = Source::Xtream {
+        server: "https://tv.invalid".into(),
+        username: "test".into(),
+        password: "test".into(),
+    };
+    let series = Item {
+        id: format!("{}:series:42", source.id()),
+        kind: Kind::Series,
+        ..Default::default()
+    };
+    for (value, expected) in [
+        (
+            "abc123DEF_0",
+            Some("https://www.youtube.com/watch?v=abc123DEF_0"),
+        ),
+        (
+            "https://cdn.invalid/preview.mp4",
+            Some("https://cdn.invalid/preview.mp4"),
+        ),
+        ("file:///invalid.mp4", None),
+    ] {
+        let mut calls = 0;
+        let (items, trailer) = episodes(&source, &series, |url| {
+            calls += 1;
+            assert!(url.contains("action=get_series_info"));
+            let data = serde_json::json!({
+                "info": {"youtube_trailer": value},
+                "episodes": {"1":[{"id":7,"episode_num":1}]}
+            });
+            Ok((url.into(), data.to_string().into_bytes()))
+        })
+        .unwrap();
+        assert_eq!((calls, items.len()), (1, 1));
+        assert_eq!(trailer.as_deref(), expected);
+    }
 }
 
 pub(super) fn matches_channel(source: &Source, item: &Item, id: &str, url: &Url) -> bool {

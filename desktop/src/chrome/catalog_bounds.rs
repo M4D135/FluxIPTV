@@ -42,6 +42,100 @@ fn label(frame: &egui::FullOutput, label: &str) -> (Rect, Rect) {
         .unwrap_or_else(|| panic!("{label} absent"))
 }
 
+fn movies(ctx: &Context, across: bool) -> Dock {
+    let mut dock = Dock::new(ctx);
+    dock.catalog.items = (0..36)
+        .map(|i| Item {
+            id: format!("item-{i}"),
+            title: format!("N{i}"),
+            group: "APPLE+ MOVIES".into(),
+            kind: Kind::Movie,
+            ..Default::default()
+        })
+        .collect();
+    dock.desk.index(&dock.catalog);
+    dock.go(2);
+    dock.results = (0..36).collect();
+    dock.desk.bar = false;
+    dock.desk.zone = 0;
+    dock.desk.home.grid = true;
+    dock.desk.home.display = 0;
+    dock.desk.home.hide_bar = false;
+    dock.desk.home.horizontal = across;
+    dock.desk.home.show_titles = true;
+    dock.desk.home.zoom = 4;
+    dock
+}
+
+#[test]
+fn permanent_dock_keeps_two_rows_and_wheel_reaches_last_movie_on_both_axes() {
+    for (across, delta) in [
+        (false, egui::vec2(0., -2400.)),
+        (true, egui::vec2(0., -2400.)),
+        (true, egui::vec2(-2400., 0.)),
+    ] {
+        let ctx = Context::default();
+        let mut dock = movies(&ctx, across);
+        frame(&ctx, &mut dock, vec![]);
+        let rest = frame(&ctx, &mut dock, vec![]);
+        let span = dock.desk.columns;
+        assert!(span >= 2);
+        let first = label(&rest, "N0").0;
+        let below = if across { 1 } else { span };
+        let (second, clip) = label(&rest, &format!("N{below}"));
+        assert!(second.top() > first.bottom());
+        assert!(clip.expand(1.).contains_rect(second), "{second:?} {clip:?}");
+
+        frame(
+            &ctx,
+            &mut dock,
+            vec![egui::Event::PointerMoved(first.center())],
+        );
+        frame(
+            &ctx,
+            &mut dock,
+            vec![egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta,
+                modifiers: Default::default(),
+            }],
+        );
+        for _ in 0..5 {
+            frame(&ctx, &mut dock, vec![]);
+        }
+        let end = frame(&ctx, &mut dock, vec![]);
+        let (last, clip) = label(&end, "N35");
+        assert!(clip.expand(1.).contains_rect(last), "{last:?} {clip:?}");
+        assert_eq!(dock.desk.home.horizontal, across);
+        assert_ne!(dock.desk.cursor, 35);
+    }
+}
+
+#[test]
+fn page_keys_keep_the_last_partial_page_reachable() {
+    for across in [false, true] {
+        let ctx = Context::default();
+        let mut dock = movies(&ctx, across);
+        frame(&ctx, &mut dock, vec![]);
+        let press = |key| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Default::default(),
+        };
+        for (key, target) in [(Key::PageDown, 35), (Key::PageUp, 0)] {
+            for _ in 0..4 {
+                frame(&ctx, &mut dock, vec![press(key)]);
+            }
+            assert_eq!(dock.desk.cursor, target);
+            let out = frame(&ctx, &mut dock, vec![]);
+            let (last, clip) = label(&out, &format!("N{target}"));
+            assert!(clip.expand(1.).contains_rect(last));
+        }
+    }
+}
+
 #[test]
 fn last_row_stays_visible_when_hover_magnifies_each_dock_edge() {
     for space in 1..=3 {

@@ -65,7 +65,7 @@ impl Browser {
             (Some(_), Key::ArrowUp) => self.action = Some(0),
             (Some(_), Key::ArrowDown) => self.action = None,
             (Some(n), Key::ArrowLeft) if n > 1 => self.action = Some(n - 1),
-            (Some(n), Key::ArrowRight) if n < 5 => self.action = Some(n + 1),
+            (Some(n), Key::ArrowRight) if n < 6 => self.action = Some(n + 1),
             (None, Key::ArrowUp) if self.row => self.row = false,
             (None, Key::ArrowUp) => self.action = Some(1),
             (None, Key::ArrowDown) => self.row = true,
@@ -203,6 +203,7 @@ impl Dock {
         let mut leave = key(Key::Escape);
         let mut play = key(Key::Space);
         let mut play_clip = None;
+        let mut trailer_key = false;
         let mut mark = key(Key::V);
         let mut favorite = key(Key::F);
         if key(Key::Slash) || key(Key::S) {
@@ -226,6 +227,7 @@ impl Dock {
                 Some(3) => mark = true,
                 Some(4) => browser.synopsis = true,
                 Some(5) => browser.options = true,
+                Some(6) => trailer_key = true,
                 None if !browser.row && browser.moved => browser.row = true,
                 _ => play = true,
             }
@@ -490,6 +492,37 @@ impl Dock {
             Color::WHITE,
         ) {
             browser.options = true
+        }
+        // The episode page replaces the generic details view once seasons
+        // arrive. Keep its trailer action beside the other series controls.
+        ui.scope_builder(
+            egui::UiBuilder::new()
+                .max_rect(rect(x + 180., 189., (635. - x).max(240.), 49.))
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+            |ui| {
+                if !available {
+                    ui.disable();
+                }
+                ui.spacing_mut().item_spacing.x = 8. * k;
+                play_clip = self.trailer.control(
+                    ui,
+                    &mut self.desk,
+                    item,
+                    self.metadata.as_ref(),
+                    &self.lib,
+                    (browser.action == Some(6)).then_some(trailer_key),
+                );
+            },
+        );
+        if !self.trailer.message.is_empty() {
+            let mut job = egui::text::LayoutJob::simple_singleline(
+                self.trailer.message.clone(),
+                chrome::bold(14. * k),
+                Color::WHITE,
+            );
+            job.wrap.max_width = 445. * k;
+            job.wrap.max_rows = 1;
+            p.galley(at(230., 50.), p.layout_job(job), Color::WHITE);
         }
         let dy = if watched || self.lib.resume(&ep.id) > 0 {
             progress(
@@ -930,6 +963,7 @@ impl Dock {
         if leave {
             self.dismiss_details()
         } else if let Some(clip) = play_clip {
+            self.playing_episode = None;
             self.watch(&ctx, clip, 0);
         } else if play {
             self.episode(&ctx, index)

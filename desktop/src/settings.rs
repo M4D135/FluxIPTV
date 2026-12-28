@@ -386,13 +386,13 @@ impl Dock {
                                 }
                             }
                             _=>{
-                                ui.label(format!("{} titres · {} chargements terminés",self.catalog.items.len(),self.year));
+                                ui.label(format!("{} titres · {} {}",self.catalog.items.len(),self.year,if self.year==1 {"chargement terminé"} else {"chargements terminés"}));
                                 ui.label(format!("{} favoris · {} progressions",self.lib.favorites.len(),self.lib.history.len()));
                                 ui.label(&self.desk.diagnosis);
                                 if ui.button(desk::translated(self.desk.home.english,"Tester avec une mire")).clicked(){
                                     if let Ok(url)=fixture(){self.watch(ui.ctx(),Item{title:"Mire locale".into(),id:"local-mire".into(),kind:Kind::Movie,url,..Default::default()},0)}
                                 }
-                                self.release.panel(ui,self.desk.home.english);
+                                persist |= self.release.panel(ui,&mut self.desk.home,self.import.is_some() || self.desk.store.is_some() || self.session.is_some());
                             }
                         }
                     });

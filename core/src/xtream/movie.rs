@@ -96,7 +96,7 @@ fn youtube(url: &Url) -> Option<String> {
     video_id(&id).then_some(id)
 }
 
-fn trailer(rows: [&Value; 2]) -> Option<String> {
+pub(super) fn trailer(rows: [&Value; 2]) -> Option<String> {
     let mut fallback = None;
     for row in rows {
         for key in ["trailer_url", "youtube_trailer", "trailer"] {

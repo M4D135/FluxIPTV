@@ -437,13 +437,21 @@ pub fn load(source: &Source) -> Result<Catalog, String> {
 }
 
 pub fn episodes(source: &Source, series: &Item) -> Result<Vec<Item>, String> {
+    episodes_with_trailer(source, series).map(|(items, _)| items)
+}
+
+/// Keep the provider's optional trailer alongside its episodes without a second request.
+pub fn episodes_with_trailer(
+    source: &Source,
+    series: &Item,
+) -> Result<(Vec<Item>, Option<String>), String> {
     if !series.url.is_empty() && series.kind == Kind::Series {
-        return direct_episode(series);
+        return direct_episode(series).map(|items| (items, None));
     }
     #[cfg(feature = "network")]
     {
         let client = client()?;
-        episodes_with(source, series, |url| fetch(&client, url, MAX_LIST))
+        xtream::episodes(source, series, |url| fetch(&client, url, MAX_LIST))
     }
     #[cfg(not(feature = "network"))]
     {
@@ -495,7 +503,7 @@ pub fn episodes_with(
     if !series.url.is_empty() && series.kind == Kind::Series {
         return direct_episode(series);
     }
-    xtream::episodes(source, series, get)
+    xtream::episodes(source, series, get).map(|(items, _)| items)
 }
 
 mod m3u;

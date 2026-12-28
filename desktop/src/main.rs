@@ -3,6 +3,7 @@ mod art;
 mod assets;
 mod backdrop;
 mod case;
+mod cast;
 mod catalog_ui;
 mod chrome;
 mod clarity;
@@ -37,6 +38,7 @@ mod settings;
 mod skins;
 mod source_refresh;
 mod source_sheet;
+mod startup;
 mod storage;
 mod studio;
 mod trailer;
@@ -140,6 +142,7 @@ fn finished<T>(pending: &mut Option<Receiver<Result<T, String>>>) -> Option<Resu
 type Pending<T> = Option<Receiver<Result<T, String>>>;
 #[derive(Default)]
 struct Dock {
+    startup: Option<startup::Screen>,
     liquid: Option<liquid::Glass>,
     ink: Option<ink::Ink>,
     desk: desk::Desk,
@@ -158,7 +161,7 @@ struct Dock {
     prompt: login::Prompt,
     epg: epg::Schedules,
     schedule: Pending<Guide>,
-    season: Pending<Vec<Item>>,
+    season: Pending<(Vec<Item>, Option<String>)>,
     movie: Pending<MovieInfo>,
     metadata: Option<MovieInfo>,
     episodes: Vec<Item>,
@@ -222,7 +225,7 @@ fn taskbar_icon(cc: &eframe::CreationContext<'_>) {
     }
 }
 
-fn desktop_fonts(ctx: &Context) {
+fn desktop_fonts() -> egui::FontDefinitions {
     // Match the system fonts used by the original Mac and Electron clients.
     // Always register a bold family, even on a minimal Linux installation.
     #[cfg(target_os = "macos")]
@@ -292,13 +295,23 @@ fn desktop_fonts(ctx: &Context) {
     fonts
         .families
         .insert(egui::FontFamily::Name("heavy".into()), heavy);
-    ctx.set_fonts(fonts);
+    fonts
 }
 impl Dock {
     fn new(ctx: &Context) -> Self {
+        // Test harnesses and the demo never load the user's profile.
+        Self::with_profile(ctx, true, Ok(Default::default()), desktop_fonts())
+    }
+
+    fn with_profile(
+        ctx: &Context,
+        transient: bool,
+        loaded: Result<(Profiles, personal::Home), &'static str>,
+        fonts: egui::FontDefinitions,
+    ) -> Self {
         ctx.set_theme(egui::Theme::Dark);
         ctx.set_visuals(egui::Visuals::dark());
-        desktop_fonts(ctx);
+        ctx.set_fonts(fonts);
         ctx.style_mut(|s| {
             s.spacing.item_spacing = egui::vec2(10., 10.);
             s.spacing.button_padding = egui::vec2(12., 7.);
@@ -309,18 +322,6 @@ impl Dock {
             s.visuals.widgets.active.bg_fill = MINT;
             s.visuals.window_fill = INK;
         });
-        let transient = cfg!(test)
-            || std::env::args().any(|a| {
-                matches!(
-                    a.as_str(),
-                    "--demo" | "--preview" | "--verify-embed" | "--verify-original-epg"
-                )
-            });
-        let loaded = if transient {
-            Ok(Default::default())
-        } else {
-            storage::household()
-        };
         let damaged = loaded.is_err();
         let notice = loaded
             .as_ref()
@@ -449,7 +450,7 @@ impl Dock {
                 );
                 d.desk.preview_detail = matches!(
                     std::env::args().nth(4).as_deref(),
-                    Some("detail" | "back" | "trailer" | "collector" | "vhs" | "episodes")
+                    Some("detail" | "cast" | "back" | "trailer" | "collector" | "vhs" | "episodes")
                 );
                 d.desk.preview_space = std::env::args()
                     .nth(3)
@@ -639,7 +640,7 @@ impl Dock {
         let it = self.catalog.items[i].clone();
         match it.kind {
             Kind::Series if it.url.is_empty() => {
-                self.season = Some(task(ctx, move || dock_core::episodes(&src, &it)))
+                self.season = Some(task(ctx, move || dock_core::episodes_with_trailer(&src, &it)))
             }
             Kind::Movie => self.movie = Some(task(ctx, move || dock_core::movie_info(&src, &it))),
             _ => {}
@@ -851,7 +852,10 @@ impl Dock {
         }
         if let Some(result) = finished(&mut self.season) {
             match result {
-                Ok(v) => {
+                Ok((v, trailer)) => {
+                    if let Some(url) = trailer {
+                        self.metadata.get_or_insert_with(Default::default).trailer = Some(url);
+                    }
                     if let Some(i) = self.selected {
                         self.desk.person.observe(&self.catalog.items[i].id, &v);
                         self.desk.changed = true;
@@ -1085,6 +1089,16 @@ impl Dock {
         let w = region.width();
         let h = region.height();
         let fullscreen = item.kind != Kind::Live;
+        let demo = item.id == "demo-movie-0";
+        let names = if demo {
+            cast::demo(self.desk.preview_path.is_some() && std::env::args().nth(4).as_deref() == Some("cast"))
+        } else {
+            self.metadata.as_ref().map_or_else(Vec::new, |m| chrome::names(&m.cast, 120))
+        };
+        let strip = (fullscreen && !names.is_empty()).then(|| cast::Strip::new(region));
+        let panel_height = strip.as_ref().map_or(h - 125. * u, |row| {
+            row.bounds.top() - region.top() - 51. * u
+        });
         let year = catalog_ui::release_year(item).map(|y| y.to_string());
         let date = self
             .metadata
@@ -1103,7 +1117,7 @@ impl Dock {
             frame = frame
                 .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
                 .fixed_pos(region.min + egui::vec2(34., 39.) * u)
-                .fixed_size(egui::vec2(w * 0.36, h - 125. * u))
+                .fixed_size(egui::vec2(w * 0.36, panel_height))
                 .frame(egui::Frame::NONE);
             let p = ctx.layer_painter(egui::LayerId::background());
             // A fiche opened from home or favourites uses the selected film's own artwork.
@@ -1163,7 +1177,7 @@ impl Dock {
                         )
                     },
                 },
-                region,
+                strip.as_ref().map_or(region, |row| row.cover_screen(region)),
             );
             let hint = if self.desk.home.english {
                 "Arrows to choose  ·  Select to open  ·  Play to watch  ·  Back to close"
@@ -1221,9 +1235,7 @@ impl Dock {
             let title = title.as_str();
             // The film column shares its height with the crew and cast strip.
             // At that width the Swift layout compresses its title to the 60% floor.
-            let has_cast = item.id == "demo-movie-0"
-                || self.metadata.as_ref().is_some_and(|m| !m.cast.is_empty());
-            let nominal = if has_cast { 31.8 } else { 53. };
+            let nominal = if names.is_empty() { 53. } else { 31.8 };
             let name =
                 ui.painter()
                     .layout_no_wrap(title.into(), chrome::bold(nominal * u), Color::WHITE);
@@ -1345,14 +1357,16 @@ impl Dock {
                     self.desk.full_description = true;
                 }
                 if matches!(item.kind, Kind::Movie | Kind::Series) {
-                    self.trailer.control(
+                    if let Some(clip) = self.trailer.control(
                         ui,
                         &mut self.desk,
                         item,
                         self.metadata.as_ref(),
                         &self.lib,
-                        self.movie.is_some(),
-                    );
+                        None,
+                    ) {
+                        selected = Some(clip);
+                    }
                 }
                 if chrome::detail_key(
                     ui,
@@ -1468,18 +1482,14 @@ impl Dock {
                 .map(|m| &m.description)
                 .filter(|s| !s.is_empty())
                 .unwrap_or(&item.description);
-            let demo = item.id == "demo-movie-0";
             let info = self.metadata.as_ref();
             let director = if demo {
                 "Alexandre Laurent"
             } else {
                 info.map_or("", |m| m.director.as_str())
             };
-            let cast = if demo {
-                vec!["Camille Morel", "Gabriel Martin", "Louise Perrin"]
-            } else {
-                info.map_or_else(Vec::new, |m| chrome::names(&m.cast, 120))
-            };
+            let crew_height = if demo { 67. } else if director.is_empty() { 0. } else { 36. };
+            let crew_top = ui.min_rect().top() + panel_height - crew_height * u;
             if !self.desk.person.spoiler && (fullscreen || !desc.is_empty()) {
                 ui.add_space(-6. * u);
                 ui.spacing_mut().item_spacing.y = 5. * u;
@@ -1501,13 +1511,10 @@ impl Dock {
                     ui.available_width(),
                 );
                 job.sections[0].format.line_height = Some(33. * u);
-                let limit = if cast.is_empty() {
-                    h - 150. * u
-                } else {
-                    h * 0.67
-                };
-                job.wrap.max_rows =
-                    (((limit - ui.cursor().min.y) / (33. * u)).floor() as usize).max(3);
+                let limit = if strip.is_some() { crew_top - 10. * u } else { h - 150. * u };
+                job.wrap.max_rows = (((limit - ui.cursor().min.y) / (33. * u)).floor()
+                    as usize)
+                    .max(if strip.is_some() { 1 } else { 3 });
                 if ui
                     .add(egui::Label::new(job).sense(egui::Sense::click()))
                     .clicked()
@@ -1524,10 +1531,9 @@ impl Dock {
                     info.original_title
                 ));
             }
-            if !director.is_empty() || !cast.is_empty() {
-                ui.add_space(
-                    (h * if cast.is_empty() { 0.84 } else { 0.685 } - ui.cursor().min.y).max(10.),
-                );
+            if !director.is_empty() {
+                let top = if strip.is_some() { crew_top } else { h * 0.84 };
+                ui.add_space((top - ui.cursor().min.y).max(6. * u));
                 ui.spacing_mut().item_spacing.y = 6. * u;
                 for (kind, name) in [
                     ("Réalisation", director),
@@ -1546,114 +1552,8 @@ impl Dock {
                     });
                 }
             }
-            if !cast.is_empty() {
-                ui.add_space(7. * u);
-                ui.label(
-                    RichText::new(self.desk.t("DISTRIBUTION"))
-                        .font(chrome::bold(19. * u))
-                        .extra_letter_spacing(1.3)
-                        .color(Color::WHITE.gamma_multiply(0.85)),
-                );
-                let capacity = ((w / u - 200.) / 166.).floor().max(1.) as usize;
-                let pages = cast.len().div_ceil(capacity);
-                let id = ui.id().with(("cast", i, self.year));
-                let mut page = ctx
-                    .data(|m| m.get_temp::<usize>(id))
-                    .unwrap_or(0)
-                    .min(pages - 1);
-                // Keep cast columns outside the left text column on wide sheets.
-                let area =
-                    egui::Rect::from_min_size(ui.cursor().min, egui::vec2(w - 68. * u, 213. * u));
-                let p = ui.painter().with_clip_rect(region);
-                for (index, name) in cast.iter().skip(page * capacity).take(capacity).enumerate() {
-                    let role = if demo {
-                        ["La projectionniste", "Le musicien", "L’ancienne comédienne"][index]
-                    } else {
-                        self.trailer
-                            .extra
-                            .roles
-                            .get(*name)
-                            .map(String::as_str)
-                            .unwrap_or_default()
-                    };
-                    let role_font = egui::FontId::proportional(20. * u);
-                    let card_width = 140. * u;
-                    let role_lines = p
-                        .layout(
-                            role.into(),
-                            role_font.clone(),
-                            Color::LIGHT_GRAY,
-                            card_width,
-                        )
-                        .rows
-                        .len();
-                    let origin = area.min
-                        + egui::vec2(index as f32 * 166., if role_lines == 1 { 11. } else { -1. })
-                            * u;
-                    let r = egui::Rect::from_min_size(origin, Vec2::splat(108. * u));
-                    p.circle_filled(r.center(), 54. * u, Color::WHITE.gamma_multiply(0.13));
-                    let headshot = if demo && index == 0 {
-                        Some("demo-film-11")
-                    } else {
-                        self.trailer.extra.credits.get(*name).map(String::as_str)
-                    };
-                    if let Some((id, dims)) = headshot
-                        .filter(|_| !self.desk.home.hide_artwork)
-                        .and_then(|key| self.desk.art.get(ctx, key))
-                    {
-                        // Scale to fill the round portrait without stretching a landscape photo.
-                        let uv_size = egui::Vec2::splat(dims.min_elem()) / dims;
-                        p.add(
-                            egui::epaint::RectShape::filled(r, r.width() / 2., Color::WHITE)
-                                .with_texture(
-                                    id,
-                                    egui::Rect::from_center_size(egui::pos2(0.5, 0.5), uv_size),
-                                ),
-                        );
-                    } else {
-                        let initials = name
-                            .split_whitespace()
-                            .filter_map(|s| s.chars().next())
-                            .take(2)
-                            .collect::<String>();
-                        p.text(
-                            r.center(),
-                            egui::Align2::CENTER_CENTER,
-                            initials,
-                            chrome::bold(29. * u),
-                            Color::LIGHT_GRAY,
-                        );
-                    }
-                    let mut top = r.left_bottom() + egui::vec2(0., 6. * u);
-                    for (line, font, c) in [
-                        (*name, chrome::bold(19. * u), Color::WHITE),
-                        (role, role_font, Color::LIGHT_GRAY),
-                    ] {
-                        let mut job =
-                            egui::text::LayoutJob::simple(line.into(), font, c, card_width);
-                        job.wrap.max_rows = 2;
-                        let g = p.layout_job(job);
-                        let dy = g.size().y + 4. * u;
-                        p.galley(top, g, c);
-                        top.y += dy;
-                    }
-                }
-                ui.add_space(area.height());
-                if pages > 1 {
-                    ui.horizontal(|ui| {
-                        if ui.add_enabled(page > 0, egui::Button::new("‹")).clicked() {
-                            page -= 1;
-                        }
-                        ui.label(format!("{} / {}", page + 1, pages));
-                        if ui
-                            .add_enabled(page + 1 < pages, egui::Button::new("›"))
-                            .clicked()
-                        {
-                            page += 1;
-                        }
-                    });
-                    ctx.data_mut(|m| m.insert_temp(id, page));
-                }
+            if !fullscreen && !names.is_empty() {
+                ui.label(format!("{} · {}", self.desk.t("DISTRIBUTION"), names.join(", ")));
             }
             for (n, url) in urls.iter().enumerate().skip(1) {
                 if ui.button(format!("Essayer le flux {}", n + 1)).clicked() {
@@ -1707,6 +1607,17 @@ impl Dock {
                 }
             }
         });
+        if let Some(row) = strip {
+            let enabled = open && !self.desk.full_description && self.desk.manage.is_none() && self.resume.is_none();
+            row.show(
+                ctx,
+                egui::Id::new(("cast", i, self.year)),
+                &mut self.desk,
+                &names,
+                (!demo).then_some(&self.trailer.extra),
+                enabled,
+            );
+        }
         if open && self.desk.full_description {
             let desc = self
                 .metadata
@@ -2275,8 +2186,14 @@ impl eframe::App for Dock {
         }
     }
     fn update(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
+        if self.startup.is_some() && self.loading_profile(ctx, _frame.gl().map(AsRef::as_ref)) {
+            return;
+        }
         self.poll(ctx);
         if self.confirm_provider(ctx) {
+            return;
+        }
+        if self.startup.is_some() && self.loading_catalog(ctx) {
             return;
         }
         #[cfg(target_os = "macos")]
@@ -2289,7 +2206,7 @@ impl eframe::App for Dock {
             return;
         }
         if let Some(path) = &self.desk.preview_path {
-            if (self.loading_form || !self.catalog.items.is_empty()) && !self.desk.preview_sent {
+            if (self.startup.is_some() || self.loading_form || !self.catalog.items.is_empty()) && !self.desk.preview_sent {
                 // Loading time varies independently of mouse activity. Only
                 // capture playback once the app has presented a decoded frame.
                 let elapsed = self
@@ -2338,6 +2255,10 @@ impl eframe::App for Dock {
                     }
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
+            }
+            if let Some(screen) = &self.startup {
+                screen.preview(ctx);
+                return;
             }
         }
         if self.desk.home.remote
@@ -2398,6 +2319,7 @@ impl eframe::App for Dock {
                 return;
             }
         }
+        self.update_offer(ctx);
         self.wallpaper(ctx);
         if !chrome::locale_picker_open(ctx) {
             self.shortcuts(ctx);
@@ -2552,10 +2474,18 @@ impl eframe::App for Dock {
         if let (Some(surface), Some(gl)) = (self.liquid.take(), gl) {
             surface.destroy(gl);
         }
-        self.save_library();
+        if self.startup.is_none() {
+            self.save_library();
+        }
+        #[cfg(windows)]
+        self.release.restart();
     }
 }
 fn main() -> eframe::Result {
+    #[cfg(windows)]
+    if std::env::args().nth(1).as_deref()==Some("--verify-update") {
+        std::process::exit(if release::windows::verify_package(){0}else{1});
+    }
     if std::env::args().nth(1).as_deref() == Some("--verify-public-metadata") {
         if let Err(message) = trailer::verify_public_metadata() {
             eprintln!("{message}");
@@ -2601,17 +2531,21 @@ fn main() -> eframe::Result {
     } else {
         None
     };
-    let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png"))
-        .expect("Icône intégrée");
+    let icon = std::sync::Arc::new(
+        eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png"))
+            .expect("Icône intégrée"),
+    );
     let opts = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_icon(icon)
+            .with_icon(icon.clone())
             .with_title("Dock Player")
             .with_active(!matches!(
                 std::env::args().nth(1).as_deref(),
                 Some("--preview" | "--verify-embed" | "--verify-original-epg")
             ))
-            .with_inner_size(if cfg!(target_os = "macos") {
+            .with_inner_size(if std::env::args().nth(1).as_deref()==Some("--preview") && std::env::args().nth(4).as_deref()==Some("permanent") {
+                [1024.,576.]
+            } else if cfg!(target_os = "macos") {
                 [1440., 900.]
             } else {
                 [1280., 820.]
@@ -2625,6 +2559,9 @@ fn main() -> eframe::Result {
         Box::new(move |cc| {
             #[cfg(windows)]
             taskbar_icon(cc);
+            if let Some(boot) = startup::launch(&cc.egui_ctx, &icon) {
+                return Ok(Box::new(boot));
+            }
             let mut dock = Dock::new(&cc.egui_ctx);
             dock.liquid = cc.gl.as_deref().and_then(liquid::Glass::new);
             dock.ink = cc.gl.as_deref().and_then(|gl| ink::Ink::install(&cc.egui_ctx,gl));

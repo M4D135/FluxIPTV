@@ -28,7 +28,7 @@ jobs:
         shell: bash
     env:
       PACKAGE: ${{ matrix.package }}
-      RELEASE: https://flux.estrasse.fr/telechargements/rust-0.2.15
+      RELEASE: https://flux.estrasse.fr/telechargements/rust-0.2.16
     steps:
       - uses: actions/checkout@v4
         with:
@@ -78,6 +78,9 @@ jobs:
           Write-Host "$($symbols.Count) fonctions VLC présentes"
           $native::Free($lib)
           $native::Free($core)
+      - name: Vérifier la mise à jour Rust signée et le retour arrière dans un dossier Windows jetable
+        if: runner.os == 'Windows'
+        run: '"$APP" --verify-update'
       - name: Lecture de la mire locale, reprise et aperçu
         run: '"$APP" --verify-playback'
       - name: Choix des pistes et réouverture de la série
@@ -93,6 +96,9 @@ jobs:
         run: |
           xvfb-run -a -s '-screen 0 1600x1000x24' "$APP" --preview dock.png 0 home-films
           xvfb-run -a -s '-screen 0 1600x1000x24' "$APP" --preview fiche.png 2 detail
+          xvfb-run -a -s '-screen 0 1600x1000x24' "$APP" --preview lancement.png 0 startup
+          xvfb-run -a -s '-screen 0 1600x1000x24' "$APP" --preview distribution.png 2 cast
+          test -s lancement.png && test -s distribution.png
           for theme in 0 1 4; do
             xvfb-run -a -s '-screen 0 1600x1000x24' "$APP" --preview "dock-$theme.png" 2 "theme-$theme-0"
             test -s "dock-$theme.png"
@@ -113,6 +119,8 @@ jobs:
             dock.png
             dock-*.png
             fiche.png
+            lancement.png
+            distribution.png
             contraste.png
             couleurs.png
             sources.png

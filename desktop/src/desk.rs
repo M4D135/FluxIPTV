@@ -1523,6 +1523,19 @@ impl Dock {
                 .into(),
             ..Default::default()
         });
+        if self.desk.preview_path.is_some() && std::env::args().nth(4).as_deref()==Some("permanent") {
+            self.desk.home.hide_bar = false;
+            self.desk.home.grid = true;
+            self.desk.home.show_titles = true;
+            self.desk.home.zoom = 4;
+            let originals:Vec<_>=items.iter().filter(|m|m.kind==Kind::Movie).cloned().collect();
+            for i in originals.len()..36 {
+                let mut m=originals[i%originals.len()].clone();
+                m.id=format!("demo-movie-{i}");
+                m.title=format!("{} · {}",m.title,i+1);
+                items.push(m);
+            }
+        }
         // The large, multilingual catalogue from CatalogUISmoke.swift. Only
         // generated in the explicit visual test, never in the user's library.
         if self.desk.preview_path.is_some() && std::env::args().nth(4).as_deref() == Some("pages") {

@@ -21,9 +21,9 @@ La branche `port/dock-iptv-parite` reprend le port initial `7c922f0` et les test
 
 | Système | Version Rust | Lecture locale |
 |---|---|---|
-| macOS sur puce Apple | 0.2.15 (18) | VLCKit inclus |
-| Windows x64 | 0.2.15 (18) | Installer VLC 3 en 64 bits |
-| Linux x64 | 0.2.15 (18) | Utiliser le paquet Debian avec ses dépendances ou installer libVLC 3 et ses modules |
+| macOS sur puce Apple | 0.2.16 (19) | VLCKit inclus |
+| Windows x64 | 0.2.16 (19) | Installer VLC 3 en 64 bits |
+| Linux x64 | 0.2.16 (19) | Utiliser le paquet Debian avec ses dépendances ou installer libVLC 3 et ses modules |
 | Android TV | 0.2.16 (19) | [Installer l’APK signé](https://flux.estrasse.fr/tv) puis choisir le fichier avec le sélecteur système |
 | Apple TV | 0.2.29 (32) | L’IPA publique doit être signée avec un profil compatible. Les fichiers d’un NAS sont accessibles par lien direct |
 | Navigateur | 0.2.15 (18) | Extraire l’archive et ouvrir le fichier HTML |
@@ -70,6 +70,13 @@ Sur la fiche d’un film, cliquer sur le boîtier ou appuyer sur R le retourne. 
 - Le visuel des boîtiers tient en entier sur la face DVD ou VHS. Une vidéo au verso conserve son propre cadrage. L’option de masquage des images s’applique aussi aux épisodes.
 - Sur Apple TV, les quatre présentations du catalogue et les légendes sont réglables à la télécommande. Sur Android TV, l’aperçu en direct et son délai sont réglables séparément. Les fonds du Studio utilisent les images d’origine.
 - Sur le Web, les raccourcis des favoris et des pistes, l’aide des fiches et les indications du différé ont été rétablis.
+
+## Bureau 0.2.16
+
+- Au lancement, Dock Player affiche son icône puis indique l’ouverture du profil et de la liste de démarrage. Le bouton Annuler interrompt l’attente du catalogue. On peut alors ouvrir une autre source.
+- Dans Films et Séries, la grille réserve au Dock permanent sa place et conserve au moins deux rangées sur les formats courants en affichage standard. Utiliser la molette, le pavé tactile ou les touches Page précédente et Page suivante. Le mode horizontal accepte aussi la molette verticale.
+- La distribution a sa propre rangée sous la fiche du film. Parcourir les autres acteurs avec les flèches. Le bouton de bande-annonce reste sur la fiche des séries après le chargement des saisons. Les liens directs passent par le lecteur. Un profil adulte peut aussi rechercher le titre sur YouTube si la recherche de bandes-annonces est autorisée.
+- **Réglages → Diagnostic → Versions** permet de désactiver la recherche automatique. Sur Windows x64, Dock Player télécharge la mise à jour en arrière-plan, vérifie la signature et attend **Installer et redémarrer**. Le dossier du programme doit être accessible en écriture. Sur Mac et Linux, le lecteur signale une nouvelle version et propose la page de téléchargement. Les installations Rust antérieures à la 0.2.16 nécessitent encore un [téléchargement manuel](https://flux.estrasse.fr/rust/).
 
 ## Bureau 0.2.15
 

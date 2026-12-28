@@ -616,6 +616,20 @@ pub(super) struct Grid {
 }
 
 impl Grid {
+    // On a short window let the banner give up its spare lines before
+    // shrinking the sleeves beyond ten columns. Do not vary with hover.
+    pub fn banner_height(size: Vec2, u: f32, home: &personal::Home) -> f32 {
+        let usual = 269. * u;
+        if !home.grid || home.display == 1 {
+            return usual;
+        }
+        let grid = Self::media(size, u, home);
+        let width = ((size.x + grid.gap) / 10. - grid.gap).max(1.);
+        let two = 2. * (width * grid.height / grid.width + grid.caption) + grid.row_gap;
+        // Leave a point for pixel rounding between the banner and the grid.
+        (size.y - two - 1.).clamp(145. * u, usual)
+    }
+
     pub fn media(size: Vec2, u: f32, home: &personal::Home) -> Self {
         let list = !home.grid;
         let wide = !list && home.display == 2;
@@ -661,7 +675,9 @@ impl Grid {
             (_, _, _, true) => 210.,
             _ => 240.,
         } * u;
-        let estimate = ((size.x + gap) / (aim + gap) + 0.02).floor();
+        // CatalogCells caps the initial estimate, not the number of columns
+        // needed to fit the minimum whole rows under a permanent Dock.
+        let estimate = ((size.x + gap) / (aim + gap) + 0.02).floor().min(10.);
         let rows = if large { 1. } else { 2. };
         let max_width = ((size.y - row_gap * (rows - 1.)) / rows - caption) / ratio;
         let needed = ((size.x + gap) / (max_width.max(60. * u) + gap)).ceil();
@@ -670,7 +686,7 @@ impl Grid {
         } else {
             estimate.max(needed).max(2.)
         };
-        let columns = columns.min(10.) as usize;
+        let columns = columns as usize;
         let width = ((size.x + gap) / columns as f32 - gap).max(1.);
         let height = if list {
             (if home.compact { 88. } else { 108. }) * u
@@ -684,6 +700,26 @@ impl Grid {
             width,
             height,
             caption,
+        }
+    }
+}
+
+#[test]
+fn short_windows_use_whole_rows_even_when_swift_needs_more_than_ten_columns() {
+    let mut home = personal::Home {
+        grid: true,
+        ..Default::default()
+    };
+    for titles in [false, true] {
+        home.show_titles = titles;
+        for spacing in 0..3 {
+            home.spacing = spacing;
+            for room in [egui::vec2(1510., 690.), egui::vec2(1820., 640.)] {
+                let banner = Grid::banner_height(room, 1., &home);
+                let grid = Grid::media(room - egui::vec2(0., banner), 1., &home);
+                let height = 2. * (grid.height + grid.caption) + grid.row_gap;
+                assert!(height + banner <= room.y + 0.01);
+            }
         }
     }
 }

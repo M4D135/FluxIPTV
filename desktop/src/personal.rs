@@ -249,6 +249,7 @@ impl Person {
 #[derive(Default, Serialize, Deserialize, Clone)]
 #[serde(default)]
 pub struct Home {
+    pub manual_updates: bool,
     pub people: BTreeMap<String, Person>,
     pub lock: Option<ParentLock>,
     pub order: Vec<usize>,

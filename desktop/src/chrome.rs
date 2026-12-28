@@ -1630,8 +1630,14 @@ impl Dock {
                 if !live {
                     let it = &self.catalog.items
                         [self.results[self.desk.cursor.min(self.results.len() - 1)]];
+                    let remaining = ui.available_rect_before_wrap().intersect(ui.clip_rect());
+                    let banner = catalog_ui::Grid::banner_height(
+                        remaining.size() - egui::vec2(24. * u, ui.spacing().item_spacing.y),
+                        u,
+                        &self.desk.home,
+                    );
                     let (r, _) = ui.allocate_exact_size(
-                        egui::vec2(ui.available_width(), 269. * u),
+                        egui::vec2(ui.available_width(), banner),
                         egui::Sense::hover(),
                     );
                     let p = ui.painter_at(r);
@@ -1669,13 +1675,18 @@ impl Dock {
                         y += 33.;
                     }
                     if !self.desk.person.spoiler {
-                        let info = p.layout(
+                        let mut story = egui::text::LayoutJob::simple(
                             it.description.clone(),
                             FontId::proportional(24. * u),
                             Color::WHITE,
                             r.width().min(915. * u),
                         );
-                        wall.banner(&p, r.left_top() + egui::vec2(0., (y - 1.5) * u), info);
+                        story.wrap.max_rows = ((banner / u - y) / 30.).floor().max(1.) as usize;
+                        wall.banner(
+                            &p,
+                            r.left_top() + egui::vec2(0., (y - 1.5) * u),
+                            p.layout_job(story),
+                        );
                     }
                 } else {
                     ui.add_space(19. * u);
@@ -1746,12 +1757,39 @@ impl Dock {
         } else {
             room.y
         };
+        // Cards are painted with ui.interact, which reserves no layout space.
+        // Shrinking to content would leave the pointer a zero-width (or
+        // zero-height) scroll target, although the grid is visible.
+        ui.style_mut().always_scroll_the_only_direction = across;
+        ui.spacing_mut().scroll = egui::style::ScrollStyle::floating();
         scroll = scroll
+            .auto_shrink([false, false])
             .max_width(viewport.width())
             .max_height(height)
+            .min_scrolled_width(0.)
             .min_scrolled_height(0.)
-            .id_salt(("wall", self.desk.space, self.year, across))
-            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
+            .id_salt(("wall", self.desk.space, self.year, across));
+        if !self.desk.bar
+            && self.desk.zone == 0
+            && !ui.ctx().wants_keyboard_input()
+            && !ui.memory(|m| m.any_popup_open())
+            && self.desk.manage.is_none()
+            && self.resume.is_none()
+            && self.desk.unlock.is_none()
+        {
+            let page = ui.input(|i| {
+                i.key_pressed(Key::PageDown) as isize - i.key_pressed(Key::PageUp) as isize
+            });
+            if page != 0 {
+                self.desk.cursor = self
+                    .desk
+                    .cursor
+                    .saturating_add_signed(page * (rows * cols) as isize)
+                    .min(self.results.len().saturating_sub(1));
+                self.desk.keys = true;
+                self.desk.jump = true;
+            }
+        }
         if std::mem::take(&mut self.desk.jump) {
             // Keyboard paging lands on full rows/columns, including the
             // last incomplete group. The item order never depends on the axis.
@@ -1771,7 +1809,7 @@ impl Dock {
         // columns mounted. Switching axes keeps the same title under the cursor.
         scroll.show_viewport(ui, |ui, viewport| {
             let (start, end) = if across {
-                ui.set_width(stacks as f32 * pitch - gap + 2. * inset);
+                ui.set_width(stacks as f32 * pitch - gap + 2. * inset + 9. * u);
                 (viewport.min.x, viewport.max.x)
             } else {
                 ui.set_height(stacks as f32 * pitch - (row_pitch - full_h));
