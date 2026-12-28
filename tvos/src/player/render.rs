@@ -56,6 +56,10 @@ pub(super) struct Output {
 }
 
 impl Output {
+    pub(super) fn prime_refresh(&mut self) {
+        self.refresh.start();
+    }
+
     pub(super) fn restart(&mut self) {
         self.watch.replace_layer();
         self.pending = None;
@@ -190,9 +194,13 @@ impl Output {
                 .filter(|_| hz > 0)
                 .map(|hevc| hz == 50 && hevc);
         }
+        // The producer and timebase margins are mutually exclusive.
+        // Keep the existing one-shot VLC feedback for measured drops:
+        // it shifts the wake-up phase of the producer itself.
         let adjust = live && self.matched == Some(true);
-        self.margin.update(layer, sample, adjust);
-        if !adjust || !self.margin.active() {
+        let paced = adjust && super::opening::paced(layer);
+        self.margin.update(layer, sample, adjust && !paced);
+        if !adjust || (!paced && !self.margin.active()) {
             self.phase.rebase();
         } else if send!(decoder,"currentAudioPlaybackDelay";isize) == 0
             && sample.is_some_and(|(frames, drops)| {

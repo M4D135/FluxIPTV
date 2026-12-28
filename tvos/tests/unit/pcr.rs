@@ -479,3 +479,100 @@ fn observed_clock_restarts_do_not_rewind_or_change_the_audio_phase() {
         assert_eq!(shown - timestamp(&next[19][15..]), 3600 - audio);
     }
 }
+
+fn continuation() -> Continuation {
+    let source = segment();
+    let data = source.as_flattened();
+    let Opening::Ready(clock) = PcrBias::probe(data) else {
+        panic!()
+    };
+    Continuation::from_opening(&clock, data).unwrap()
+}
+
+#[test]
+fn live_continuation_needs_a_full_clean_response_and_is_single_use() {
+    let mut c = continuation();
+    assert!(matches!(c.receive(&[99]), Part::Pass([99])));
+    let size = 32_259_296;
+    for (status, received, clean) in [
+        (403, size, true),
+        (206, size, true),
+        (200, size, false),
+        (200, -1, true),
+        (200, 188, true),
+        (200, size - 1, true),
+    ] {
+        assert!(!c.begin(status, received, clean));
+    }
+    assert!(c.begin(200, size, true));
+    assert!(!c.begin(200, size, true));
+    assert!(matches!(c.receive(b"error"), Part::Reject));
+    let src = sample(90_000);
+    let Some(clock) = PcrBias::opening(src.as_flattened(), true, 50) else {
+        panic!()
+    };
+    assert!(Continuation::from_opening(&clock, src.as_flattened()).is_none());
+}
+
+#[test]
+fn live_continuation_checks_fresh_media_before_releasing_original_bytes() {
+    let mut next = segment();
+    let mut c = continuation();
+    assert!(c.begin(200, 32_259_296, true));
+    assert!(matches!(c.receive(next.as_flattened()), Part::Reject));
+    next[4][120] ^= 1;
+    let mut invalid = next.clone();
+    invalid[1][11] ^= 1;
+    let mut c = continuation();
+    assert!(c.begin(200, 32_259_296, true));
+    assert!(matches!(c.receive(invalid.as_flattened()), Part::Reject));
+    let mut data = next.as_flattened().to_vec();
+    data.extend_from_slice(segment().as_flattened());
+    for step in [1, 187, 188, 1024, 3030, 1_000_000] {
+        let mut c = Some(continuation());
+        assert!(c.as_mut().unwrap().begin(200, 32_259_296, true));
+        let mut out = Vec::new();
+        for piece in data.chunks(step) {
+            let Some(resume) = c.as_mut() else {
+                out.extend_from_slice(piece);
+                continue;
+            };
+            match resume.receive(piece) {
+                Part::Wait => assert!(out.is_empty()),
+                Part::Join(b) => {
+                    out.extend(b);
+                    c = None;
+                }
+                _ => panic!(),
+            }
+        }
+        assert_eq!(out, data);
+    }
+}
+
+#[test]
+fn disabling_rejoin_never_exposes_unverified_tail() {
+    let mut c = continuation();
+    c.disable();
+    assert!(!c.begin(200, 32_259_296, true));
+    assert!(matches!(c.receive(&[123]), Part::Pass([123])));
+    let mut c = continuation();
+    assert!(c.begin(200, 32_259_296, true));
+    assert!(matches!(c.receive(&[0x47]), Part::Wait));
+    c.disable();
+    assert!(c.checking());
+    assert!(matches!(c.receive(&[123]), Part::Reject));
+}
+
+#[test]
+fn bursty_probe_gets_a_bounded_extension_without_resetting_the_deadline() {
+    use std::time::Duration;
+    assert_eq!(PcrBias::probe_budget(188), Duration::from_millis(80));
+    let age = Duration::from_millis(79);
+    for size in [99_640, 422_624, 8192 * 188] {
+        assert_eq!(
+            PcrBias::probe_budget(size) - age,
+            Duration::from_millis(161)
+        );
+    }
+}

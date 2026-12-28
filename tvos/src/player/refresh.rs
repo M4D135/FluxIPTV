@@ -2,7 +2,16 @@
 //! No pixel buffers or callbacks on the VLC rendering thread.
 use super::Transport;
 use crate::apple::*;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Once;
+
+// The single tvOS display is shared by the UI and video threads. Publish
+// only its monotonic timestamp, never a borrowed Objective-C object.
+static LAST_REFRESH: AtomicU64 = AtomicU64::new(0);
+
+pub(super) fn reference() -> f64 {
+    f64::from_bits(LAST_REFRESH.load(Ordering::Relaxed))
+}
 
 #[link(name = "QuartzCore", kind = "framework")]
 extern "C" {
@@ -18,6 +27,11 @@ pub(super) struct Refresh(pub(super) Obj);
 // tick or touching audio on the VLC render thread. A detached link cannot
 // drive a replacement player, even if a callback is already in flight.
 extern "C" fn refresh(_: Obj, _: Obj, link: Obj) {
+    let stamp = send!(link,"timestamp";f64);
+    let next = send!(link,"targetTimestamp";f64);
+    if (0.0199..=0.0201).contains(&(next - stamp)) {
+        LAST_REFRESH.store(stamp.to_bits(), Ordering::Relaxed);
+    }
     crate::with_tv(|tv| {
         let Some(p) = tv.player.as_mut() else { return };
         let now = p.elapsed();
@@ -45,18 +59,8 @@ extern "C" fn refresh(_: Obj, _: Obj, link: Obj) {
 }
 
 impl Refresh {
-    pub(super) fn sample(&mut self, decoder: Obj, now: u64, enabled: bool) -> Option<u32> {
-        if !enabled || !(1000..=5000).contains(&now) {
-            if !self.0.is_null() {
-                *self = Self::default();
-            }
-            return None;
-        }
-        // The bridge belongs to VLCKit, and may be absent on another build.
+    pub(super) fn start(&mut self) {
         if self.0.is_null() {
-            if !send!(decoder,"respondsToSelector:",Obj=>sel("libVLCMediaPlayer\0");bool) {
-                return None;
-            }
             static INSTALL: Once = Once::new();
             INSTALL.call_once(|| {
                 register(
@@ -71,6 +75,26 @@ impl Refresh {
             self.0 = o!(link, "retain");
             v!(target, "release");
             v!(link,"addToRunLoop:forMode:",Obj=>o!(class("NSRunLoop"),"mainRunLoop"),Obj=>unsafe{NSRunLoopCommonModes});
+        }
+    }
+
+    pub(super) fn sample(&mut self, decoder: Obj, now: u64, enabled: bool) -> Option<u32> {
+        // The first scheduled picture can precede VLC's track metadata.
+        if now <= 5000 && (!enabled || now < 1000) {
+            return None;
+        }
+        if now > 5000 {
+            if !self.0.is_null() {
+                *self = Self::default();
+            }
+            return None;
+        }
+        // The bridge belongs to VLCKit, and may be absent on another build.
+        if self.0.is_null() {
+            if !send!(decoder,"respondsToSelector:",Obj=>sel("libVLCMediaPlayer\0");bool) {
+                return None;
+            }
+            self.start();
             return None;
         }
         let stamp = send!(self.0,"timestamp";f64);

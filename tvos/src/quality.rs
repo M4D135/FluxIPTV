@@ -853,3 +853,56 @@ pub fn avc_redraw(same: bool, age: f64, elapsed: f64, delta: f64, lead: f64) -> 
     (lead.abs() < 0.05 && opening_redraw(same, elapsed, delta))
         || (elapsed > 0.020 && immediate(lead + elapsed) && immediate(lead + delta))
 }
+
+/// A refresh after the demuxer ran out of packets may use a *new* host
+/// timestamp every ~80 ms. Only coalesce an immediate redraw after the
+/// retained image was already due, or a duplicate with the same deadline.
+/// An earlier or later scheduled picture must always reach the renderer.
+pub fn live_redraw(same: bool, delta: f64, lead: f64) -> bool {
+    if !same || !delta.is_finite() || !lead.is_finite() {
+        return false;
+    }
+    let current = lead + delta;
+    let pending = delta.abs() < 0.0001 && (0.001..2.0).contains(&lead) && current > 0.001;
+    let immediate = (-0.010..=0.).contains(&current) && (0.020..10.).contains(&delta);
+    pending || immediate
+}
+
+/// Align a scheduled picture to halfway between two refreshes. Only the
+/// short-lived startup display link supplies a fresh reference.
+pub fn refresh_margin_us(pts: f64, now: f64, refresh: f64) -> Option<i64> {
+    if refresh <= 0.0
+        || !(0.0..0.080).contains(&(now - refresh))
+        || !(0.001..0.150).contains(&(pts - now))
+    {
+        return None;
+    }
+    let phase = ((pts - refresh) * 1_000_000.).round() as i64;
+    let minimum = 22_000;
+    Some(minimum + (10_000 - phase - minimum).rem_euclid(20_000))
+}
+
+/// VLC can rebase its deadlines when audio takes over. Follow the
+/// closest refresh without stepping backwards by an entire frame.
+/// Ignore sub-0.1 ms jitter and slew by at most 1 ms per new picture.
+pub fn follow_refresh_us(previous: i64, target: i64) -> i64 {
+    let drift = (target - previous + 10_000).rem_euclid(20_000) - 10_000;
+    if drift.abs() < 100 {
+        return previous;
+    }
+    let nearest = previous + drift;
+    let goal = if (16_000..=48_000).contains(&nearest) {
+        nearest
+    } else {
+        target
+    };
+    previous + (goal - previous).clamp(-1_000, 1_000)
+}
+
+/// On Apple TV HD the first scheduled AVC picture may already be late
+/// at the audio handoff. Keep the extra headroom through that burst,
+/// then give back 1 ms per 40 ms of presentation time, not per callback.
+pub fn avc_margin_us(age: f64) -> i64 {
+    let returning = (age - 1.2).clamp(0., 2.24);
+    56_000 - (returning * 25_000.).round() as i64
+}

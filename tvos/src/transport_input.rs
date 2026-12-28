@@ -1,7 +1,7 @@
-//! One ephemeral network task per live MPEG-TS channel. Changing position
+//! One ephemeral session per live MPEG-TS channel. Changing position
 //! replaces only the reader and VLC decoder, never opens a second connection.
 use super::*;
-use dock_tv::pcr::{Opening, PcrBias};
+use dock_tv::pcr::{Continuation, Opening, Part, PcrBias};
 use dock_tv::transport::{Cursor, Reserve};
 use std::collections::HashMap;
 use std::sync::{
@@ -23,6 +23,10 @@ extern "C" {
 }
 struct Shared {
     store: Mutex<Reserve>,
+    continuation: Mutex<Option<Continuation>>,
+    // The main-thread video callback must not wait for a DVR write or
+    // mistake a contended mutex for a non-AVC programme.
+    avc: AtomicBool,
     wake: Condvar,
 }
 impl Shared {
@@ -45,7 +49,7 @@ impl Shared {
                 let wait = match started {
                     None => Duration::from_millis(100),
                     Some(at) => {
-                        Duration::from_millis(80).checked_sub(std::time::Instant::elapsed(&at))?
+                        PcrBias::probe_budget(size).checked_sub(std::time::Instant::elapsed(&at))?
                     }
                 };
                 drop(self.wake.wait_timeout(store, wait));
@@ -55,9 +59,13 @@ impl Shared {
             let at = started.get_or_insert_with(std::time::Instant::now);
             size += count;
             match PcrBias::probe(&prefix[..size]) {
-                Opening::Ready(clock) => return Some(clock),
+                Opening::Ready(clock) => {
+                    *self.continuation.lock().unwrap() =
+                        Continuation::from_opening(&clock, &prefix[..size]);
+                    return Some(clock);
+                }
                 Opening::Rejected => return None,
-                Opening::Incomplete if at.elapsed() >= Duration::from_millis(80) => return None,
+                Opening::Incomplete if at.elapsed() >= PcrBias::probe_budget(size) => return None,
                 Opening::Incomplete => (),
             }
         }
@@ -67,6 +75,7 @@ impl Shared {
         let mut store = self.store.lock().unwrap();
         if !store.done {
             store.append(data);
+            self.avc.store(store.avc(), Ordering::Release);
             self.wake.notify_all();
         }
     }
@@ -83,19 +92,74 @@ fn session(key: Obj) -> Option<Arc<Shared>> {
         .get(&(key as usize))
         .and_then(Weak::upgrade)
 }
-extern "C" fn chunk(observer: Obj, _: Obj, _: Obj, _: Obj, data: Obj) {
+fn http_status(task: Obj) -> isize {
+    let reply = o!(task, "response");
+    if send!(reply,"isKindOfClass:",Obj=>class("NSHTTPURLResponse");bool) {
+        send!(reply,"statusCode";isize)
+    } else {
+        0
+    }
+}
+
+extern "C" fn chunk(observer: Obj, _: Obj, _: Obj, task: Obj, data: Obj) {
     if let Some(state) = session(observer) {
         let n = send!(data,"length";usize);
         let bytes = send!(data,"bytes";*const u8);
         if !bytes.is_null() && n > 0 {
-            state.append(unsafe { std::slice::from_raw_parts(bytes, n) });
+            let data = unsafe { std::slice::from_raw_parts(bytes, n) };
+            let part = {
+                let mut slot = state.continuation.lock().unwrap();
+                let part = slot.as_mut().map_or(Part::Pass(data), |guard| {
+                    if guard.checking() && http_status(task) != 200 {
+                        Part::Reject
+                    } else {
+                        guard.receive(data)
+                    }
+                });
+                if matches!(part, Part::Join(_) | Part::Reject) {
+                    *slot = None;
+                }
+                part
+            };
+            match part {
+                Part::Wait => (),
+                Part::Pass(data) => state.append(data),
+                Part::Join(bytes) => state.append(&bytes),
+                Part::Reject => {
+                    state.end();
+                    v!(task, "cancel");
+                }
+            }
         }
     }
 }
-extern "C" fn complete(observer: Obj, _: Obj, _: Obj, _: Obj, _: Obj) {
-    if let Some(state) = session(observer) {
-        state.end();
+extern "C" fn complete(observer: Obj, _: Obj, network: Obj, task: Obj, error: Obj) {
+    let Some(state) = session(observer) else {
+        return;
+    };
+    let status = http_status(task);
+    let count = send!(task,"countOfBytesReceived";i64);
+    let request = o!(task, "originalRequest");
+    let retry = !request.is_null()
+        && state
+            .continuation
+            .lock()
+            .unwrap()
+            .as_mut()
+            .is_some_and(|guard| guard.begin(status, count, error.is_null()));
+    if retry {
+        // Drop removes the observer under this same lock before invalidating
+        // the session. Never create a task on an invalidated NSURLSession.
+        let sessions = SESSIONS.lock().unwrap();
+        if sessions.contains_key(&(observer as usize)) {
+            let next = o!(network,"dataTaskWithRequest:",Obj=>request);
+            if !next.is_null() {
+                v!(next, "resume");
+                return;
+            }
+        }
     }
+    state.end();
 }
 fn spool() -> (Option<std::fs::File>, u64) {
     use std::os::unix::fs::OpenOptionsExt;
@@ -170,6 +234,9 @@ impl Input {
                     let (consumed, output) = if let Some(clock) = bias.as_mut().filter(|_| !end) {
                         let batch = clock.rewrite(&mut chunk[..available], &mut scratch);
                         if !clock.active() {
+                            if let Some(guard) = owner.continuation.lock().unwrap().as_mut() {
+                                guard.disable();
+                            }
                             active.store(false, Ordering::Release);
                             bias = None;
                         }
@@ -270,6 +337,8 @@ impl Transport {
         let (file, cap) = spool();
         let shared = Arc::new(Shared {
             store: Mutex::new(Reserve::new(file, cap, s.unlimited_live)),
+            continuation: Mutex::new(None),
+            avc: AtomicBool::new(false),
             wake: Condvar::new(),
         });
         let mut observer = NIL;
@@ -328,7 +397,7 @@ impl Transport {
         })
     }
     pub fn avc(&self) -> bool {
-        self.shared.store.try_lock().is_ok_and(|store| store.avc())
+        self.shared.avc.load(Ordering::Acquire)
     }
 
     pub fn aligned(&self) -> bool {

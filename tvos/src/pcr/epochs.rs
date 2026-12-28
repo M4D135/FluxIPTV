@@ -208,3 +208,99 @@ impl Timeline {
         Some(())
     }
 }
+
+/// A segmented live response can finish cleanly even though the viewer
+/// hasn't stopped. Permit one continuation on the same session. Never
+/// concatenate an error page, another programme or the same opening again.
+pub struct Continuation {
+    pat: Vec<u8>,
+    pmt: Vec<u8>,
+    first: Vec<u8>,
+    checking: Option<Vec<u8>>,
+    disabled: bool,
+    probe_at: usize,
+}
+
+pub enum Part<'a> {
+    Pass(&'a [u8]),
+    Wait,
+    Join(Vec<u8>),
+    Reject,
+}
+
+impl Continuation {
+    const PREFIX: usize = 16 * 188;
+    const LIMIT: usize = 8192 * 188;
+
+    pub fn from_opening(clock: &PcrBias, bytes: &[u8]) -> Option<Self> {
+        clock.epochs.as_ref()?;
+        Some(Self {
+            pat: clock.pat.clone(),
+            pmt: clock.pmt.clone(),
+            first: bytes.get(4 * 188..Self::PREFIX)?.to_vec(),
+            checking: None,
+            disabled: false,
+            probe_at: Self::PREFIX,
+        })
+    }
+
+    pub fn begin(&mut self, status: isize, received: i64, clean: bool) -> bool {
+        if self.disabled
+            || self.checking.is_some()
+            || !clean
+            || status != 200
+            || received < Self::LIMIT as i64
+            || received % 188 != 0
+        {
+            return false;
+        }
+        self.checking = Some(Vec::new());
+        true
+    }
+
+    /// If the clock becomes unreliable while a second response is
+    /// being verified, don't pass its tail as ordinary live input.
+    pub fn disable(&mut self) {
+        self.disabled = true;
+    }
+
+    pub fn checking(&self) -> bool {
+        self.checking.is_some()
+    }
+
+    /// The delegate serializes chunks. Holding the prefix here keeps bytes
+    /// out of both the DVR and the decoder until the two headers agree.
+    pub fn receive<'a>(&mut self, data: &'a [u8]) -> Part<'a> {
+        let Some(buf) = &mut self.checking else {
+            return Part::Pass(data);
+        };
+        if self.disabled {
+            return Part::Reject;
+        }
+        let n = data.len().min(Self::LIMIT - buf.len());
+        buf.extend_from_slice(&data[..n]);
+        if buf.first().is_some_and(|sync| *sync != 0x47) {
+            return Part::Reject;
+        }
+        if buf.len() < self.probe_at {
+            return Part::Wait;
+        }
+        match PcrBias::probe(buf) {
+            Opening::Incomplete if buf.len() < Self::LIMIT => {
+                self.probe_at = (buf.len() * 2).min(Self::LIMIT);
+                Part::Wait
+            }
+            Opening::Ready(next)
+                if next.epochs.is_some()
+                    && self.pat == next.pat
+                    && self.pmt == next.pmt
+                    && self.first != buf[4 * 188..Self::PREFIX] =>
+            {
+                let mut prefix = std::mem::take(buf);
+                prefix.extend_from_slice(&data[n..]);
+                Part::Join(prefix)
+            }
+            _ => Part::Reject,
+        }
+    }
+}

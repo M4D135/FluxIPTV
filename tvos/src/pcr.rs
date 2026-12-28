@@ -3,6 +3,7 @@
 //! bytes. Apply to each copied 188-byte packet once, retaining partial reads.
 //! A DVR/reopen gets no filter. Do not start/stop a bias on a timer.
 mod epochs;
+pub use epochs::{Continuation, Part};
 
 const MASK: u64 = (1 << 33) - 1;
 const STEP: u64 = 1800; // 90 kHz / 50
@@ -187,6 +188,12 @@ impl PcrBias {
     /// Pass only a prefix at offset 0. No probing on seeks.
     pub fn opening(prefix: &[u8], initial_live: bool, bias_ms: i32) -> Option<Self> {
         Self::scan(prefix, initial_live, bias_ms, &mut false, false)
+    }
+
+    /// Absolute deadline from the first byte. A plausible stream arriving
+    /// in short bursts may need more than one 80 ms window for 16 pictures.
+    pub fn probe_budget(bytes: usize) -> std::time::Duration {
+        std::time::Duration::from_millis(if bytes >= 64 * 1024 { 240 } else { 80 })
     }
 
     /// Only exhaustion of a still-plausible prefix allows another attempt.

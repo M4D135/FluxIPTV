@@ -1,8 +1,21 @@
 # Dock Player pour tvOS
 
-Version de travail 0.2.24, build 27, pour tvOS 17 ou supérieur.
+Version de travail 0.2.25, build 28, pour tvOS 17 ou supérieur.
 
 Le code applicatif et l’outil d’assemblage sont en Rust. UIKit, SceneKit, AVKit, AVFoundation, Security et le décodeur tiers VLCKit sont appelés avec leur ABI native arm64. La version d’essai utilise son propre identifiant `com.m4d135.FluxIPTV.RustTV`. Elle ne lit pas le trousseau de la version historique.
+
+## Changements de la 0.2.25
+
+Sur les directs MPEG-TS en 1080 avec décodage matériel à 50 Hz, le lecteur réserve du temps à la couche vidéo pour présenter les images. Il remplace la date de présentation dans une copie légère qui partage les pixels avec VLC. Les références audio et les dates du tampon original sont préservées. Un réglage audio manuel présent à l’ouverture, une autre base de temps, des métadonnées de présentation particulières ou un échec de copie laissent passer le tampon d’origine.
+
+- Sur Apple TV 4K avec le profil HEVC 50p reconnu, le lecteur relève le rafraîchissement matériel au démarrage. Il vise le milieu de l’intervalle entre deux rafraîchissements et choisit une marge initiale de 22 à 42 ms. Pendant les cinq premières secondes du lecteur, la marge suit la transition vers l’horloge audio par corrections de 1 ms au plus par image, entre 16 et 48 ms. Le lecteur garde ensuite la dernière valeur obtenue. En attendant une mesure exploitable, il utilise 36 ms. Il ne cumule pas cette marge avec le décalage de la base de temps. La correction ponctuelle du réveil de VLC via le délai audio reste disponible si les compteurs confirment des pertes répétées.
+- Sur Apple TV HD en H.264, la vue peut identifier le codec même pendant une écriture dans la réserve. La marge de 56 ms couvre les 1,2 premières secondes, puis revient à zéro en 2,24 s. Elle évolue selon les dates des images pour préserver leur espacement lors des arrivées groupées.
+
+Les marges retardent la présentation vidéo par rapport aux dates fournies par VLC. Les compteurs de pertes et la position de lecture ne mesurent pas la synchronisation physique entre l’écran et les haut-parleurs.
+
+Lors d’un manque de données HEVC, le lecteur regroupe les renvois du même tampon déjà arrivé à échéance et les répétitions d’une même date future. Il laisse passer chaque nouveau tampon. Pour un début de flux compatible mais incomplet, la fenêtre de détection passe de 80 à 240 ms dès que 64 Kio ont été reçus. Le délai se mesure depuis le premier octet, sans redémarrage du chronomètre.
+
+Pour les directs HEVC segmentés reconnus, une réponse HTTP 200 terminée proprement après au moins 8 192 paquets entiers peut être suivie d’une seule requête sur la même session. La réponse suivante doit aussi être un succès HTTP 200, commencer par un redémarrage valide et présenter les mêmes tables de programme et un début de média différent. Le préfixe reste en attente pendant les vérifications, avant toute écriture dans le différé ou remise à VLC. Cette reprise ne reconstitue pas les données absentes du flux. Une erreur réseau ou HTTP ne déclenche pas ce mécanisme.
 
 ## Changements de la 0.2.24
 

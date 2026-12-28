@@ -815,3 +815,90 @@ fn avc_refresh_must_follow_host_on_both_submissions() {
     assert!(!avc_redraw(true, dt, dt, delta, lead - 0.020));
     assert!(!avc_redraw(true, 1.3, dt, delta, lead));
 }
+
+#[test]
+fn hevc_waiting_for_more_data_keeps_the_same_pending_picture() {
+    // Measured on 50p during recovery: frame at 14.356401, resubmitted
+    // five times as its host deadline moved a few microseconds earlier.
+    for i in 1..=5 {
+        let d = -(i as f64) * 0.000001;
+        let lead = 0.506 - i as f64 * 0.085;
+        assert!(live_redraw(true, d, lead));
+        assert!(live_redraw(true, -d, lead));
+        assert!(!live_redraw(false, d, lead));
+    }
+    assert!(!live_redraw(true, -0.000001, 0.0002));
+    assert!(!live_redraw(true, 0.000101, 0.25));
+    assert!(!live_redraw(true, 0.020, 0.25));
+}
+
+#[test]
+fn hevc_immediate_refresh_cannot_swallow_a_distinct_or_retimed_picture() {
+    for delay in [0.085, 0.426, 4.009, 5.701] {
+        assert!(live_redraw(true, delay, -delay - 0.0003));
+        assert!(!live_redraw(false, delay, -delay - 0.0003));
+        assert!(!live_redraw(true, delay, -delay + 0.005));
+        assert!(!live_redraw(true, delay, -delay - 0.015));
+    }
+    for delta in [f64::NAN, f64::INFINITY, -0.085, 0.015, 11.] {
+        assert!(!live_redraw(true, delta, -delta));
+    }
+    assert!(!live_redraw(true, 0.085, f64::NAN));
+}
+
+#[test]
+fn refresh_margin_uses_only_recent_host_scheduled_pictures() {
+    for tick in 0..20_000 {
+        let t = 5000.0 + tick as f64 / 1e6;
+        let delay = refresh_margin_us(t + 0.040, t, 5000.).unwrap();
+        assert!((22_000..42_000).contains(&delay));
+        assert_eq!((tick + delay) % 20_000, 10_000);
+    }
+    for (pts, now, stamp) in [
+        (2., 2., 1.99),
+        (1.8, 2., 1.99),
+        (2.03, 2., 1.8),
+        (2.03, 2., 2.01),
+        (3., 2., 1.99),
+        (2.03, 2., f64::NAN),
+        (f64::INFINITY, 2., 1.99),
+        (2.03, f64::NAN, 1.99),
+    ] {
+        assert_eq!(refresh_margin_us(pts, now, stamp), None);
+    }
+}
+
+#[test]
+fn avc_handoff_preserves_order_through_the_first_burst() {
+    // At 25p the first scheduled picture arrived 25.5 ms late, followed
+    // by the next picture just 5.5 ms later. Keep both deadlines distinct.
+    assert!(avc_margin_us(0.9) - 25_500 > 20_000);
+    assert_eq!(avc_margin_us(0.9), avc_margin_us(0.94));
+    for n in 0..100 {
+        let age = n as f64 * 0.04;
+        let spacing = 40_000 + avc_margin_us(age + 0.04) - avc_margin_us(age);
+        assert!((39_000..=40_000).contains(&spacing));
+    }
+    assert_eq!(avc_margin_us(3.), 11_000);
+    assert_eq!(avc_margin_us(3.44), 0);
+    assert_eq!(avc_margin_us(300.), 0);
+}
+
+#[test]
+fn hevc_audio_handoff_realigns_without_a_full_refresh_jump() {
+    // Measured deadlines moved from +1.5 to +4.7 ms at audio handoff.
+    let mut margin = 30_213;
+    for _ in 0..4 {
+        margin = follow_refresh_us(margin, 27_013);
+    }
+    assert_eq!(margin, 27_013);
+    assert_eq!(follow_refresh_us(margin, margin + 99), margin);
+    assert_eq!(follow_refresh_us(22_100, 41_900), 21_900);
+    for last in (16_000..=48_000).step_by(100) {
+        for target in (22_000..42_000).step_by(100) {
+            let next = follow_refresh_us(last, target);
+            assert!((16_000..=48_000).contains(&next));
+            assert!(next.abs_diff(last) <= 1_000);
+        }
+    }
+}

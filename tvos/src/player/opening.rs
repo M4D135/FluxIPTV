@@ -1,4 +1,4 @@
-//! Coalesce the redundant redraws of the initial decoded picture.
+//! Schedule decoded live pictures and coalesce redundant refreshes.
 //! VLCKit owns the video view. It adds it to our drawable on the main
 //! thread before publishing its layer to the serialized video output.
 use super::Transport;
@@ -48,6 +48,58 @@ static WHEN: u8 = 1;
 static HD: u8 = 2;
 static AVC: u8 = 3;
 static LAST: u8 = 4;
+static MARGIN: u8 = 5;
+static LOCKED: u8 = 6;
+
+#[repr(C)]
+#[derive(Default)]
+struct SampleTiming {
+    duration: super::Time,
+    pts: super::Time,
+    dts: super::Time,
+}
+
+#[link(name = "CoreMedia", kind = "framework")]
+extern "C" {
+    fn CMSampleBufferGetNumSamples(sample: Obj) -> isize;
+    fn CMSampleBufferGetSampleTimingInfo(sample: Obj, index: isize, out: *mut SampleTiming) -> i32;
+    fn CMSampleBufferCreateCopyWithNewTiming(
+        allocator: Obj,
+        sample: Obj,
+        count: isize,
+        timing: *const SampleTiming,
+        out: *mut Obj,
+    ) -> i32;
+}
+
+// Copy timing only. VLC owns the original sample, including the timestamps
+// used to identify redraws. Both samples share the decoded pixel buffer.
+unsafe fn presentation(sample: Obj, margin_us: i64) -> Obj {
+    let mut time = SampleTiming::default();
+    if CMSampleBufferGetNumSamples(sample) != 1
+        || CMSampleBufferGetSampleTimingInfo(sample, 0, &mut time) != 0
+        || time.dts.flags & 1 != 0
+        || time.pts.flags & 0x1d != 1
+        || time.pts.epoch != 0
+        || time.pts.scale < 1000
+    {
+        return NIL;
+    }
+    let Some(value) = time
+        .pts
+        .value
+        .checked_add((i64::from(time.pts.scale) * margin_us + 500_000) / 1_000_000)
+    else {
+        return NIL;
+    };
+    time.pts.value = value;
+    let mut copy = NIL;
+    if CMSampleBufferCreateCopyWithNewTiming(NIL, sample, 1, &time, &mut copy) == 0 {
+        copy
+    } else {
+        NIL
+    }
+}
 
 // VLCKit serializes enqueue on this layer. Retaining the first sample
 // until the next distinct frame prevents recycling of its pixel buffer.
@@ -55,15 +107,21 @@ extern "C" fn enqueue(layer: Obj, cmd: Obj, sample: Obj) {
     unsafe {
         let start = objc_getAssociatedObject(layer, &WHEN);
         let first = objc_getAssociatedObject(layer, &FIRST);
-        if start.is_null() || !first.is_null() {
+        let paced = !objc_getAssociatedObject(layer, &MARGIN).is_null();
+        let mut copy = NIL;
+        if (paced && objc_getAssociatedObject(layer, &AVC).is_null())
+            || start.is_null()
+            || !first.is_null()
+        {
             let time = CACurrentMediaTime();
             let image = CMSampleBufferGetImageBuffer(sample);
             let plain = CMSampleBufferGetSampleAttachmentsArray(sample, 0).is_null();
             let pts = CMSampleBufferGetPresentationTimeStamp(sample);
             let hd = !objc_getAssociatedObject(layer, &HD).is_null();
             let avc = !objc_getAssociatedObject(layer, &AVC).is_null();
+            let hevc = !avc && !hd;
             let valid = plain
-                && (!avc || (pts.epoch == 0 && o!(layer, "controlTimebase").is_null()))
+                && (!(avc || paced) || (pts.epoch == 0 && o!(layer, "controlTimebase").is_null()))
                 && !image.is_null()
                 && pts.flags & 0x1d == 1
                 && pts.scale > 0
@@ -80,7 +138,7 @@ extern "C" fn enqueue(layer: Obj, cmd: Obj, sample: Obj) {
                 if valid && (avc || !hd || queued) {
                     objc_setAssociatedObject(layer, &FIRST, sample, 1);
                 }
-            } else {
+            } else if !first.is_null() {
                 let age = time - send!(start,"doubleValue";f64);
                 let original = CMSampleBufferGetPresentationTimeStamp(first);
                 let same = valid
@@ -112,6 +170,7 @@ extern "C" fn enqueue(layer: Obj, cmd: Obj, sample: Obj) {
                         )
                 } else {
                     dock_tv::quality::opening_redraw(same, age, delta)
+                        || dock_tv::quality::live_redraw(same, delta, original.seconds() - time)
                 };
                 if duplicate {
                     return;
@@ -124,19 +183,62 @@ extern "C" fn enqueue(layer: Obj, cmd: Obj, sample: Obj) {
                         objc_setAssociatedObject(layer, &LAST, timestamp, 1);
                     }
                     sample
-                } else if !avc && queued && (0.0..1.2).contains(&age) {
+                } else if (hevc && valid && paced) || (!avc && queued && (0.0..1.2).contains(&age))
+                {
                     sample
                 } else {
                     NIL
                 };
                 objc_setAssociatedObject(layer, &FIRST, next, 1);
             }
+            if paced && valid {
+                let locked = objc_getAssociatedObject(layer, &LOCKED);
+                let margin_us = if avc {
+                    let age = if start.is_null() {
+                        0.
+                    } else {
+                        pts.seconds() - send!(start,"doubleValue";f64)
+                    };
+                    dock_tv::quality::avc_margin_us(age)
+                } else {
+                    let previous = send!(locked,"longLongValue";i64);
+                    let target = dock_tv::quality::refresh_margin_us(
+                        pts.seconds(),
+                        time,
+                        super::refresh::reference(),
+                    );
+                    match target {
+                        Some(us) => {
+                            let us = if locked.is_null() {
+                                us
+                            } else {
+                                dock_tv::quality::follow_refresh_us(previous, us)
+                            };
+                            if us != previous {
+                                let delay = o!(class("NSNumber"),"numberWithLongLong:",i64=>us);
+                                objc_setAssociatedObject(layer, &LOCKED, delay, 1);
+                            }
+                            us
+                        }
+                        None if locked.is_null() => 36_000,
+                        None => previous,
+                    }
+                };
+                if margin_us > 0 {
+                    copy = presentation(sample, margin_us);
+                }
+            }
         }
         let mut info = Super {
             object: layer,
             parent: base_layer(),
         };
-        objc_msgSendSuper(&mut info, cmd, sample);
+        if copy.is_null() {
+            objc_msgSendSuper(&mut info, cmd, sample);
+        } else {
+            objc_msgSendSuper(&mut info, cmd, copy);
+            super::CFRelease(copy);
+        }
     }
 }
 
@@ -158,7 +260,7 @@ extern "C" fn added(host: Obj, cmd: Obj, child: Obj) {
         return;
     }
     crate::with_tv(|tv| {
-        let Some(p) = tv.player.as_ref() else { return };
+        let Some(p) = tv.player.as_mut() else { return };
         let Some(transport) = p.transport.as_ref() else {
             return;
         };
@@ -186,10 +288,26 @@ extern "C" fn added(host: Obj, cmd: Obj, child: Obj) {
                         1,
                     );
                 }
+                let timed = (p.hd && avc) || (!p.hd && !avc && transport.aligned());
+                if timed && p.delay_us == 0 && o!(layer, "controlTimebase").is_null() {
+                    if !avc {
+                        p.rendering.prime_refresh();
+                    }
+                    objc_setAssociatedObject(
+                        layer,
+                        &MARGIN,
+                        o!(class("NSNumber"),"numberWithBool:",bool=>true),
+                        1,
+                    );
+                }
                 object_setClass(layer, kind);
             }
         }
     });
+}
+
+pub(super) fn paced(layer: Obj) -> bool {
+    unsafe { !objc_getAssociatedObject(layer, &MARGIN).is_null() }
 }
 
 pub(super) fn surface(host: Obj, frame: Rect) -> Obj {
