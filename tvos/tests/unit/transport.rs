@@ -170,3 +170,31 @@ fn long_programme_tables_cannot_exhaust_memory_when_unlimited() {
     index.reset_points();
     assert_eq!(index.index_size, 0);
 }
+
+#[test]
+fn wrapped_hot_block_spills_in_order_and_a_failed_write_expires_it() {
+    let mut store = Reserve::new(Some(file()), 1, false);
+    store.hot_limit = BLOCK;
+    store.tail = VecDeque::with_capacity(2 * BLOCK);
+    let len = store.tail.capacity();
+    store.tail.resize(len, 0x11);
+    store.tail.drain(..len - 37);
+    store.tail.resize(2 * BLOCK, 0x22);
+    assert_eq!(store.tail.as_slices().0.len(), 37);
+    store.append(&[]);
+    let mut cursor = Cursor::first();
+    let mut bytes = vec![0; BLOCK];
+    assert_eq!(store.read(&mut cursor, &mut bytes).unwrap(), BLOCK);
+    assert!(bytes[..37].iter().all(|&b| b == 0x11));
+    assert!(bytes[37..].iter().all(|&b| b == 0x22));
+
+    store.file = Some(File::open("/dev/null").unwrap());
+    store.tail.resize(2 * BLOCK, 0x33);
+    store.append(&[]);
+    assert!(store.file.is_none());
+    assert_eq!(store.floor, store.start);
+    assert!(store.read(&mut cursor, &mut bytes).is_err());
+    cursor.offset = store.floor;
+    assert_eq!(store.read(&mut cursor, &mut bytes).unwrap(), BLOCK);
+    assert!(bytes.iter().all(|&b| b == 0x33));
+}

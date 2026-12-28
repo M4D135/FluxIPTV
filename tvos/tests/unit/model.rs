@@ -557,3 +557,25 @@ fn legacy_appearance_is_visible_and_reset_preserves_playback_and_dock() {
     assert!(s.custom_themes.is_empty() && s.custom_backdrops.is_empty() && s.slides.is_empty());
     assert_eq!((s.edge, s.skip, s.cache), (2, 30, 700));
 }
+
+#[test]
+fn automatic_live_fallback_uses_vlc_transport_even_with_one_retry() {
+    let hls = "https://media.invalid/live/a/b/123.m3u8";
+    let ts = "https://media.invalid/live/a/b/123.ts";
+    for (a, b, vlc) in [(hls, ts, false), (ts, hls, true)] {
+        let urls = [a.to_owned(), b.to_owned()];
+        let order = [(a, vlc), (b, !vlc), (a, !vlc), (b, vlc)];
+        for retries in 0..4 {
+            let mut r = Routes::live(&urls, vlc, retries);
+            for (url, engine) in &order[..=retries] {
+                assert_eq!(r.pop(), Some((url.to_string(), *engine)));
+            }
+            assert!(r.pop().is_none());
+        }
+    }
+    for second in [ts.replace("123", "124"), format!("{ts}?id=4")] {
+        let mut r = Routes::live(&[hls.into(), second], false, 1);
+        r.pop();
+        assert_eq!(r.pop(), Some((hls.to_owned(), true)));
+    }
+}

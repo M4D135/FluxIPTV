@@ -25,6 +25,17 @@ pub enum Engine {
     Android,
 }
 impl Engine {
+    // The VLC sharpen filter requires CPU frames. Never let a saved VOD
+    // preference switch live TV from hardware to software decoding.
+    pub fn vlc_options(self, kind: Kind, enhance: bool) -> (bool, bool, bool) {
+        let sharpen = enhance && kind != Kind::Live;
+        (
+            self != Self::Software && !sharpen,
+            self == Self::Hardware && !sharpen,
+            sharpen,
+        )
+    }
+
     pub fn next(self) -> Self {
         match self {
             Self::Auto => Self::Hardware,

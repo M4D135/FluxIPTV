@@ -1,8 +1,18 @@
 # Dock IPTV Rust pour tvOS
 
-Version de travail 0.2.18, build 21, pour tvOS 17 ou supérieur.
+Version de travail 0.2.19, build 22, pour tvOS 17 ou supérieur.
 
 Le code applicatif et l’outil d’assemblage sont en Rust. UIKit, SceneKit, AVKit, AVFoundation, Security et le décodeur tiers VLCKit sont appelés avec leur ABI native arm64. La version d’essai utilise son propre identifiant `com.m4d135.FluxIPTV.RustTV`. Elle ne lit pas le trousseau de la version historique.
+
+## Changements de la 0.2.19
+
+En direct Xtream, le lecteur automatique associe HLS à AVPlayer et MPEG-TS à VLC dès le premier nouvel essai disponible, dans l’ordre du format choisi. Les deux adresses doivent désigner la même chaîne. Si le temps de lecture avance pendant trois secondes sans première image avec AVPlayer, le lecteur peut passer à l’essai suivant. Cette détection exclut les pauses, l’attente de données et la lecture externe.
+
+Sur Apple TV HD et 4K, la surveillance de VLC vérifie aussi la progression des images du direct lorsque l’horodatage de la source saute ou recule. Après douze secondes sans nouvelle image, le lecteur peut rouvrir le direct dans la limite des essais configurés. Une cadence faible avec des images qui continuent à défiler ne déclenche pas ce mécanisme. Le flux reste à sa définition d’origine, y compris si le décodage logiciel du HEVC est trop lent.
+
+Au lancement à froid sur Apple TV 4K, si le décodage matériel est activé et qu’un direct MPEG-TS démarre en plein écran avec VLC, le téléchargement commence immédiatement. VLC attend que la surface soit attachée et que 1,2 seconde se soit écoulée depuis le lancement de l’application. La première image peut arriver plus tard. Ce délai ne se répète pas à chaque changement de chaîne. Les aperçus et les reprises dans la réserve restent immédiats.
+
+La réserve du direct écrit ses blocs de 1 Mio directement depuis la mémoire circulaire vers le fichier temporaire, sans recopier chaque bloc dans une allocation intermédiaire. Les octets MPEG-TS, l’index de reprise et la taille de l’historique sont conservés.
 
 ## Changements de la 0.2.18
 

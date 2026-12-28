@@ -267,16 +267,21 @@ impl Session {
             let elapsed = self.tick();
             self.first.get_or_insert(elapsed);
             let improve = self.enhanced && frame.h < 720 && !self.live();
-            frame.rgba(&mut self.pixels, improve);
-            if self.detail && !self.live() && frame.h < 720 && frame.w <= 1280 {
-                let start = Instant::now();
-                self.filter.apply(&mut self.pixels, frame.w);
-                if start.elapsed() > Duration::from_millis(6) {
-                    self.detail = false;
-                    self.message = "Netteté suspendue pour préserver la fluidité".into();
+            let detail = self.detail && !self.live() && frame.h < 720 && frame.w <= 1280;
+            let image = if improve || detail {
+                frame.rgba(&mut self.pixels, improve);
+                if detail {
+                    let start = Instant::now();
+                    self.filter.apply(&mut self.pixels, frame.w);
+                    if start.elapsed() > Duration::from_millis(6) {
+                        self.detail = false;
+                        self.message = "Netteté suspendue pour préserver la fluidité".into();
+                    }
                 }
-            }
-            let image = ColorImage::from_rgba_premultiplied([frame.w, frame.h], &self.pixels);
+                ColorImage::from_rgba_premultiplied([frame.w, frame.h], &self.pixels)
+            } else {
+                frame.image()
+            };
             if let Some(tex) = self.texture.as_mut() {
                 tex.set(image, TextureOptions::LINEAR)
             } else {

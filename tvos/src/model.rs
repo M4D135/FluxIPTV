@@ -828,6 +828,37 @@ pub struct Routes {
     software: bool,
 }
 impl Routes {
+    /// In automatic live mode, try the other transport with its matching
+    /// decoder before trying the unfavoured decoder on the same container.
+    /// Only accept a pair already generated for this exact channel.
+    pub fn live(urls: &[String], vlc: bool, retries: usize) -> Self {
+        let [first, second] = urls else {
+            return Self::new(urls, vlc, retries);
+        };
+        let (first_ext, second_ext) = if vlc {
+            (".ts", ".m3u8")
+        } else {
+            (".m3u8", ".ts")
+        };
+        let Some(stem) = first.strip_suffix(first_ext) else {
+            return Self::new(urls, vlc, retries);
+        };
+        if second.strip_suffix(second_ext) != Some(stem)
+            || !stem.contains("/live/")
+            || stem.contains(['?', '#'])
+        {
+            return Self::new(urls, vlc, retries);
+        }
+        let mut routes = Self::default();
+        for n in 0..=retries.min(5) {
+            let index = n % 2;
+            routes
+                .queue
+                .push_back((urls[index].clone(), vlc ^ matches!(n % 4, 1 | 2)));
+        }
+        routes
+    }
+
     pub fn new(urls: &[String], vlc: bool, retries: usize) -> Self {
         let mut queue = VecDeque::new();
         if !urls.is_empty() {

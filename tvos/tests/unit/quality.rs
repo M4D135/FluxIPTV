@@ -545,3 +545,37 @@ fn discontinuities_and_transient_loss_do_not_imply_decode_pressure() {
         }
     }
 }
+
+#[test]
+fn live_opening_only_counts_continuous_playback_without_a_picture() {
+    let mut watch = LiveOpening::default();
+    for i in 0..=6 {
+        assert_eq!(watch.no_picture(i * 500, 77. + i as f64 / 2., true), i == 6);
+    }
+    for (at, value, playing) in [
+        (3500, 81., false),
+        (4000, 0., true),
+        (4500, 100., true),
+        (5000, 100., true),
+        (5500, 99., true),
+        (6000, f64::NAN, true),
+        (9000, 101., true),
+    ] {
+        assert!(!watch.no_picture(at, value, playing));
+    }
+}
+
+#[test]
+fn live_transport_prepares_only_during_4k_hardware_cold_launch() {
+    use std::time::Duration;
+    let cold = Duration::from_millis(1199);
+    assert!(defer_live_transport(false, true, cold));
+    assert!(!defer_live_transport(
+        false,
+        true,
+        Duration::from_millis(1200)
+    ));
+    assert!(!defer_live_transport(true, true, cold));
+    assert!(!defer_live_transport(false, false, cold));
+    assert!(!defer_live_transport(true, false, cold));
+}

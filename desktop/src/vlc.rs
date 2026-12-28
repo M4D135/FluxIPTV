@@ -163,15 +163,38 @@ pub struct Picture {
     bytes: Vec<Block>,
 }
 impl Picture {
-    pub fn rgba(&self, out: &mut Vec<u8>, enhance: bool) {
-        out.clear();
+    fn rows(&self) -> impl Iterator<Item = &[u8]> {
         // RV32 on a little-endian host is B,G,R,X. Never sample row padding.
         let pixels = unsafe {
             std::slice::from_raw_parts(self.bytes.as_ptr().cast::<u8>(), self.bytes.len() * 32)
         };
+        pixels
+            .chunks_exact(self.pitch)
+            .take(self.h)
+            .map(|row| &row[..self.w * 4])
+    }
+
+    /// Convert into egui's final texture storage in a single pass.
+    pub fn image(&self) -> eframe::egui::ColorImage {
+        use eframe::egui::{Color32, ColorImage};
+        let mut pixels = Vec::with_capacity(self.w * self.h);
+        for row in self.rows() {
+            pixels.extend(
+                row.chunks_exact(4)
+                    .map(|p| Color32::from_rgb(p[2], p[1], p[0])),
+            );
+        }
+        ColorImage {
+            size: [self.w, self.h],
+            pixels,
+        }
+    }
+
+    pub fn rgba(&self, out: &mut Vec<u8>, enhance: bool) {
+        out.clear();
         out.reserve(self.w * self.h * 4);
-        for row in pixels.chunks_exact(self.pitch).take(self.h) {
-            for p in row[..self.w * 4].chunks_exact(4) {
+        for row in self.rows() {
+            for p in row.chunks_exact(4) {
                 let adjust = |v: u8| {
                     if enhance {
                         ((v as i32 - 128) * 106 / 100 + 128).clamp(0, 255) as u8
@@ -472,5 +495,28 @@ impl Drop for Player {
             (self.api.media_release)(self.media);
             (self.api.release)(self.instance);
         }
+    }
+}
+
+#[cfg(test)]
+mod picture_tests {
+    use super::*;
+    #[test]
+    fn direct_texture_matches_rgb_conversion_without_padding_or_alpha() {
+        let mut bytes = vec![Block([0xa5; 32]); 32];
+        bytes[0].0[..8].copy_from_slice(&[0x01, 0x24, 0xfa, 0, 0x14, 0x03, 0x80, 0x11]);
+        bytes[1].0[..8].copy_from_slice(&[0x80, 0x00, 0x12, 4, 0, 0xff, 0x23, 0xff]);
+        let frame = Picture {
+            w: 2,
+            h: 2,
+            pitch: 32,
+            bytes,
+        };
+        let mut old = Vec::new();
+        frame.rgba(&mut old, false);
+        let image = frame.image();
+        assert_eq!(image.size, [2, 2]);
+        assert_eq!(image.pixels[0].to_array(), [0xfa, 0x24, 1, 255]);
+        assert!(image == eframe::egui::ColorImage::from_rgba_premultiplied([2, 2], &old));
     }
 }

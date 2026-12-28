@@ -254,16 +254,23 @@ impl Reserve {
                 i += 1;
             }
         }
-        self.tail.extend(self.remainder.drain(..i));
+        self.tail.extend(&self.remainder[..i]);
+        self.remainder.drain(..i);
         while self.tail.len() >= self.hot_limit + BLOCK {
-            let block = self.tail.drain(..BLOCK).collect::<Vec<_>>();
-            if self
-                .file
-                .as_ref()
-                .is_some_and(|f| f.write_all_at(&block, self.start % self.capacity).is_err())
-            {
-                self.file = None;
+            // Evict directly from the ring while the reader is locked out.
+            // Both the file and the write position are block aligned.
+            if let Some(file) = &self.file {
+                let (front, back) = self.tail.as_slices();
+                let n = front.len().min(BLOCK);
+                let at = self.start % self.capacity;
+                let result = file
+                    .write_all_at(&front[..n], at)
+                    .and_then(|_| file.write_all_at(&back[..BLOCK - n], at + n as u64));
+                if result.is_err() {
+                    self.file = None;
+                }
             }
+            self.tail.drain(..BLOCK);
             self.start += BLOCK as u64;
             self.floor = self.floor.max(if self.file.is_some() {
                 self.start.saturating_sub(self.capacity)

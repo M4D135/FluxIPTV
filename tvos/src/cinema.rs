@@ -125,7 +125,15 @@ impl Tv {
             },
             self.library.engine,
         );
-        self.cinema.routes = Routes::new(&urls, vlc, retries);
+        self.cinema.routes = if live
+            && self.library.engine == 0
+            && self.replay.is_none()
+            && item.id.contains(":live:")
+        {
+            Routes::live(&urls, vlc, retries)
+        } else {
+            Routes::new(&urls, vlc, retries)
+        };
         self.cinema.resume = resume;
         self.cinema.timeline =
             (!live && !from_start).then(|| editions::Timeline::saved(&self.library, key));
@@ -223,6 +231,7 @@ impl Tv {
                 self.root,
                 &item,
                 player::Start {
+                    app_age: self.launched.elapsed(),
                     id: key,
                     vlc,
                     settings: &settings,
@@ -402,7 +411,11 @@ impl Tv {
             }
         }
         let p = self.player.as_mut().unwrap();
-        let mut state = p.tick(self.root, self.launched.elapsed());
+        let can_switch_live = self.library.engine == 0
+            && self.replay.is_none()
+            && !self.smoke
+            && self.cinema.routes.more();
+        let mut state = p.tick(self.root, self.launched.elapsed(), can_switch_live);
         #[cfg(target_abi = "sim")]
         if arg("--test-epg")
             && self.replay.is_some()

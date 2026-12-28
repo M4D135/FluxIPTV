@@ -111,6 +111,7 @@ pub struct Player {
     timeout: u32,
     stall: u32,
     monitor: Stall,
+    live_opening: dock_tv::quality::LiveOpening,
     pub tray: Obj,
     hud_keys: Vec<Obj>,
     pub live_panel: Obj,
@@ -168,6 +169,7 @@ pub enum Status {
 }
 
 pub struct Start<'a> {
+    pub app_age: std::time::Duration,
     pub id: String,
     pub vlc: bool,
     pub settings: &'a Options,
@@ -190,6 +192,7 @@ fn vlc_time(time: Obj, duration_ms: u64) -> Option<u64> {
 impl Player {
     pub fn start(root: Obj, item: &Item, request: Start<'_>) -> Option<Self> {
         let Start {
+            app_age,
             id,
             vlc,
             settings,
@@ -261,7 +264,10 @@ impl Player {
                 v!(o!(decoder,"audio"),"setMuted:",bool=>false);
                 decoder
             } else {
-                if dock_tv::quality::defer_vlc_start(hd, live, settings.hardware) {
+                let cold_live = live
+                    && transport.is_some()
+                    && dock_tv::quality::defer_live_transport(hd, settings.hardware, app_age);
+                if cold_live || dock_tv::quality::defer_vlc_start(hd, live, settings.hardware) {
                     // The modal owns this view until the player is dropped.
                     v!(host,"setAutoresizingMask:",usize=>2 | 16);
                     pending_surface = Some(host);
@@ -272,7 +278,15 @@ impl Player {
                         resume,
                     ) && prime_audio_at_start();
                 }
-                vlc_decoder(host, url, settings, hd, live, resume, &mut transport)
+                vlc_decoder(
+                    pending_surface.is_none().then_some(host),
+                    url,
+                    settings,
+                    hd,
+                    live,
+                    resume,
+                    &mut transport,
+                )
             };
             overlay = label(
                 video,
@@ -396,11 +410,12 @@ impl Player {
         } else {
             NIL
         };
-        let cadence = if pending_surface.is_some() && settings.display_match && resume == 0. {
-            cadence::Cadence::begin(root, decoder, url)
-        } else {
-            None
-        };
+        let cadence =
+            if !live && pending_surface.is_some() && settings.display_match && resume == 0. {
+                cadence::Cadence::begin(root, decoder, url)
+            } else {
+                None
+            };
         let tray = view(host, "UIView", send!(host,"bounds";Rect));
         v!(tray,"setUserInteractionEnabled:",bool=>false);
         v!(tray,"setHidden:",bool=>true);
@@ -436,6 +451,7 @@ impl Player {
             timeout: settings.timeout,
             stall: settings.stall,
             monitor: Default::default(),
+            live_opening: Default::default(),
             tracks: Default::default(),
             requested,
             initialised: [false; 2],
@@ -574,7 +590,12 @@ impl Player {
         (stamp.scale > 0 && stamp.flags & 0x1d == 1).then(|| stamp.seconds())
     }
 
-    pub fn tick(&mut self, root: Obj, app_age: std::time::Duration) -> Status {
+    pub fn tick(
+        &mut self,
+        root: Obj,
+        app_age: std::time::Duration,
+        can_switch_live: bool,
+    ) -> Status {
         if o!(root, "presentedViewController") != self.modal {
             return Status::Closed;
         }
@@ -737,7 +758,9 @@ impl Player {
                     return Status::Software;
                 }
             }
-            if self.hd && self.ready && self.resume == 0. && clock.is_some() {
+            // Check live video progress on 4K too, even if the broadcaster's
+            // clock is temporarily invalid. VOD correction remains HD-only.
+            if self.ready && self.resume == 0. && (self.live || (self.hd && clock.is_some())) {
                 let allow_resync =
                     !guarded || dock_tv::quality::auto_resync_allowed(ms, self.vlc_clock.held());
                 let sample = Sample {
@@ -820,7 +843,19 @@ impl Player {
                 // first picture arrives. Its adaptive buffer can grow again.
                 v!(media,"setPreferredForwardBufferDuration:",f64=>0.);
             }
-            self.paused = send!(self.decoder,"timeControlStatus";isize) == 0;
+            let control = send!(self.decoder,"timeControlStatus";isize);
+            self.paused = control == 0;
+            if can_switch_live
+                && self.live
+                && !self.ready
+                && self.live_opening.no_picture(
+                    now,
+                    self.position,
+                    control == 2 && !send!(self.decoder,"isExternalPlaybackActive";bool),
+                )
+            {
+                return Status::Failed;
+            }
             if self.ready && self.paused && self.length > 0. && self.position + 0.12 >= self.length
             {
                 return if self.live {
@@ -1308,7 +1343,7 @@ fn prime_audio_at_start() -> bool {
 }
 
 fn vlc_decoder(
-    host: Obj,
+    host: Option<Obj>,
     url: Obj,
     settings: &Options,
     hd: bool,
@@ -1328,7 +1363,7 @@ fn vlc_decoder(
 }
 fn configure(
     decoder: Obj,
-    host: Obj,
+    host: Option<Obj>,
     media: Obj,
     settings: &Options,
     hd: bool,
@@ -1362,7 +1397,7 @@ fn configure(
             v!(media,"addOption:",Obj=>string(option));
         }
     }
-    let pending = dock_tv::quality::defer_vlc_start(hd, live, settings.hardware);
+    let pending = host.is_none();
     if !live {
         // VLCKit reads both intervals when playback starts. Keep the
         // interpolated position close to the latest decoder update.
@@ -1371,7 +1406,7 @@ fn configure(
             v!(decoder,"setTimeChangeUpdateInterval:",f64=>0.10);
         }
     }
-    if !pending {
+    if let Some(host) = host {
         v!(decoder,"setDrawable:",Obj=>host);
     }
     v!(decoder,"setMedia:",Obj=>media);
@@ -1466,7 +1501,15 @@ impl Preview {
             if live {
                 transport = Transport::start(&route, url, settings);
             }
-            let decoder = vlc_decoder(surface, url, settings, false, live, 0., &mut transport);
+            let decoder = vlc_decoder(
+                Some(surface),
+                url,
+                settings,
+                false,
+                live,
+                0.,
+                &mut transport,
+            );
             v!(o!(decoder,"audio"),"setMuted:",bool=>muted);
             (decoder, surface)
         } else {
@@ -1775,7 +1818,8 @@ impl Player {
         v!(host,"sendSubviewToBack:",Obj=>drawer);
         retire(self.decoder);
         self.rendering.restart();
-        self.decoder = configure(replacement, drawer, media, s, self.hd, true, 0.);
+        self.vlc_clock.reset();
+        self.decoder = configure(replacement, Some(drawer), media, s, self.hd, true, 0.);
         #[cfg(target_abi = "sim")]
         if crate::arg("--test-transport") {
             eprintln!("LECTEUR nouvelle sortie, position visée {target:?}");

@@ -383,14 +383,12 @@ impl Player {
             )?
         };
         self.media = Some(env.new_global_ref(&media)?);
+        let (hardware, force, sharpen) = engine.vlc_options(play.item.kind, m.library.enhance);
         env.call_method(
             &media,
             "setHWDecoderEnabled",
             "(ZZ)V",
-            &[
-                (engine != Engine::Software && !m.library.enhance).into(),
-                (engine == Engine::Hardware && !m.library.enhance).into(),
-            ],
+            &[hardware.into(), force.into()],
         )?;
         let prefs = &m.settings;
         let cache = (prefs.cache + u32::from(play.retries) * 1000).min(10000);
@@ -403,7 +401,7 @@ impl Player {
         if play.position > 0 && play.item.kind != Kind::Live {
             opts.push(format!(":start-time={:.3}", play.position as f64 / 1000.))
         }
-        if m.library.enhance {
+        if sharpen {
             opts.extend([":video-filter=sharpen".into(), ":sharpen-sigma=0.12".into()]);
         }
         for (key, v) in [

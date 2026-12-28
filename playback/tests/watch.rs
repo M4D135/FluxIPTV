@@ -68,3 +68,32 @@ mod tests {
         assert_eq!(l.resume("id"), 0);
     }
 }
+
+#[test]
+fn live_video_freeze_survives_media_clock_resets_without_seeking() {
+    use dock_playback::*;
+    for frozen in [false, true] {
+        let mut watch = Watch::default();
+        for t in (0..=12000).step_by(500) {
+            let frame = Sample {
+                clock: t,
+                position: (t + 8000) % 10000,
+                frames: 40 + if frozen { 0 } else { t / 20 },
+                audio: t / 20,
+                lost: 0,
+                duration: 0,
+                live: true,
+                playing: true,
+                seekable: true,
+            };
+            assert_eq!(
+                watch.read(frame),
+                if frozen && t == 12000 {
+                    Action::Reopen
+                } else {
+                    Action::Hold
+                }
+            );
+        }
+    }
+}

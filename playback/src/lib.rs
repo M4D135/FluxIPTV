@@ -96,8 +96,10 @@ impl Watch {
         if let Some(last) = self.last {
             if s.clock <= last.clock
                 || s.clock - last.clock > 2000
-                || s.position < last.position
-                || s.position - last.position > 3000
+                || s.live != last.live
+                // A live PCR can jump, wrap or disappear while audio continues.
+                // A jump is not a user seek and cannot prove that video resumed.
+                || (!s.live && (s.position < last.position || s.position - last.position > 3000))
                 || s.frames < last.frames
                 || s.audio < last.audio
                 || s.lost < last.lost
@@ -116,7 +118,7 @@ impl Watch {
         self.last = Some(s);
         let b = *self.from.get_or_insert(s);
         let elapsed = s.clock - b.clock;
-        let advanced = s.position - b.position;
+        let advanced = s.position.saturating_sub(b.position);
         let shown = s.frames - b.frames;
         if elapsed < 3000 {
             return Action::Hold;

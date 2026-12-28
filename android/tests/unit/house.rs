@@ -321,3 +321,29 @@ fn rapid_zaps_cancel_when_returning_to_the_current_stream_and_revalidate_the_slo
     list.matches.truncate(1);
     assert!(last.target(&list).is_none());
 }
+
+#[test]
+fn live_sharpen_does_not_override_decoder_or_change_vod() {
+    for enhance in [false, true] {
+        assert_eq!(
+            Engine::Auto.vlc_options(Kind::Live, enhance),
+            (true, false, false)
+        );
+        assert_eq!(
+            Engine::Hardware.vlc_options(Kind::Live, enhance),
+            (true, true, false)
+        );
+        assert_eq!(
+            Engine::Software.vlc_options(Kind::Live, enhance),
+            (false, false, false)
+        );
+    }
+    assert_eq!(
+        Engine::Auto.vlc_options(Kind::Movie, true),
+        (false, false, true)
+    );
+    assert_eq!(
+        Engine::Hardware.vlc_options(Kind::Episode, false),
+        (true, true, false)
+    );
+}

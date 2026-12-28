@@ -317,7 +317,15 @@ pub fn display_rate(numerator: u32, denominator: u32, screen_hz: isize) -> Optio
     Some(if rate == 25. { 50. } else { rate as f32 })
 }
 
-/// Avoid contending with cold tvOS launch on the A8. Measure from app setup,
+const COLD_LAUNCH: std::time::Duration = std::time::Duration::from_millis(1200);
+
+/// Only a fresh full-screen TS input can start filling its existing reserve
+/// before VLC plays. Never open an extra stream for a preview or a seek.
+pub fn defer_live_transport(hd: bool, hardware: bool, app_age: std::time::Duration) -> bool {
+    !hd && hardware && app_age < COLD_LAUNCH
+}
+
+/// Avoid contending with cold tvOS launch. Measure from app setup,
 /// not from Play, so browsing and subsequent selections incur no extra delay.
 pub fn vlc_surface_ready(
     app_age: std::time::Duration,
@@ -325,7 +333,7 @@ pub fn vlc_surface_ready(
     width: f64,
     height: f64,
 ) -> bool {
-    app_age >= std::time::Duration::from_millis(1200) && attached && width >= 32. && height >= 32.
+    app_age >= COLD_LAUNCH && attached && width >= 32. && height >= 32.
 }
 
 /// VLCTime.value is a signed NSNumber. Reject invalid timestamps before
@@ -623,5 +631,31 @@ impl DecodePressure {
         let lost = sample.lost - start.lost;
         let poor = sample.audio > start.audio && decoded >= 40 && lost.saturating_mul(5) >= decoded;
         std::mem::replace(&mut self.poor, poor) && poor
+    }
+}
+
+/// AVPlayer may advance the audio clock indefinitely without making its
+/// live video layer ready. Do not count startup buffering or a timeline jump.
+#[derive(Default)]
+pub struct LiveOpening {
+    last: Option<(u64, f64)>,
+    advancing: u64,
+}
+impl LiveOpening {
+    pub fn no_picture(&mut self, now: u64, position: f64, playing: bool) -> bool {
+        if !playing || !position.is_finite() || position < 0. {
+            *self = Self::default();
+            return false;
+        }
+        if let Some((then, old)) = self.last.replace((now, position)) {
+            let dt = now.saturating_sub(then);
+            let progress = (position - old) * 1000.;
+            if dt == 0 || dt > 2000 || progress <= 0. || (progress - dt as f64).abs() > 500. {
+                self.advancing = 0;
+            } else {
+                self.advancing += dt;
+            }
+        }
+        self.advancing >= 3000
     }
 }
