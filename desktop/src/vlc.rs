@@ -119,6 +119,23 @@ fn local_file(url: &str) -> bool {
         .is_some_and(|path| !path.is_empty() && !path.starts_with('/'))
 }
 
+// A short pause between the first two pictures can otherwise make VLC
+// discard the next one. Only local files may catch up by presenting it.
+// Network streams and live readers keep their existing low-latency policy.
+fn playback_options(local: bool) -> (&'static [&'static CStr], Option<&'static CStr>) {
+    const OPTIONS: [&CStr; 4] = [
+        c"--quiet",
+        c"--no-video-title-show",
+        c"--no-snapshot-preview",
+        c"--no-drop-late-frames",
+    ];
+    if local {
+        (&OPTIONS, None)
+    } else {
+        (&OPTIONS[..3], Some(c":drop-late-frames"))
+    }
+}
+
 fn cached<T>(
     slot: &Mutex<Option<Arc<T>>>,
     open: impl FnOnce() -> Result<T, String>,
@@ -353,11 +370,8 @@ impl Player {
         } else {
             Arc::new(Api::open()?)
         };
-        let args = [
-            c"--quiet".as_ptr(),
-            c"--no-video-title-show".as_ptr(),
-            c"--no-snapshot-preview".as_ptr(),
-        ];
+        let (options, media_option) = playback_options(local);
+        let args: Vec<_> = options.iter().map(|arg| arg.as_ptr()).collect();
         unsafe {
             let instance = (api.new)(args.len() as i32, args.as_ptr());
             if instance.is_null() {
@@ -382,7 +396,9 @@ impl Player {
             let cache =
                 CString::new(format!(":network-caching={}", cache.clamp(500, 12000))).unwrap();
             (api.media_add_option)(media, cache.as_ptr());
-            (api.media_add_option)(media, c":drop-late-frames".as_ptr());
+            if let Some(option) = media_option {
+                (api.media_add_option)(media, option.as_ptr());
+            }
             if reader.is_some() {
                 (api.media_add_option)(media, c":demux=ts".as_ptr());
                 (api.media_add_option)(media, c":file-caching=300".as_ptr());
@@ -557,6 +573,30 @@ mod picture_tests {
             "dock-demo://transport",
         ] {
             assert!(!local_file(url));
+        }
+    }
+
+    #[test]
+    fn local_episodes_keep_late_frames_without_changing_live_or_network_playback() {
+        let (args, media) = playback_options(local_file("file:///C:/Films/Episode.mp4"));
+        assert_eq!(args.last(), Some(&c"--no-drop-late-frames"));
+        assert!(media.is_none());
+        for url in [
+            "",
+            "file://nas/film.mp4",
+            "https://host/film.mkv",
+            "http://host/tv.ts",
+        ] {
+            let (network, media) = playback_options(local_file(url));
+            assert_eq!(
+                network,
+                [
+                    c"--quiet",
+                    c"--no-video-title-show",
+                    c"--no-snapshot-preview"
+                ]
+            );
+            assert_eq!(media, Some(c":drop-late-frames"));
         }
     }
 
