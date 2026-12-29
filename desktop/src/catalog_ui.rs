@@ -606,7 +606,14 @@ impl Grid {
     // On a short window let the banner give up its spare lines before
     // shrinking the sleeves beyond ten columns. Do not vary with hover.
     pub fn banner_height(size: Vec2, u: f32, home: &personal::Home) -> f32 {
-        let usual = 269. * u;
+        let usual = if home.display == 2 && home.grid {
+            // At 16:10 the two landscape rows are shorter than the sleeves.
+            // Retain the three-column layout on small windows.
+            let grid = Self::media(size, u, home);
+            (size.y - 2. * grid.height - grid.row_gap - 1.).clamp(145. * u, 338. * u)
+        } else {
+            269. * u
+        };
         if !home.grid || home.display == 1 {
             return usual;
         }
@@ -769,7 +776,9 @@ impl Dock {
             let label = if h.english { "Rating" } else { "Note" };
             facts.push(format!("{label} {:.1}", f32::from(rating) / 1000.));
         }
-        if facts.is_empty() {
+        if let Some(genre)=item.genre.as_deref().filter(|s|!s.trim().is_empty()){
+            facts.push(genre.into());
+        } else if facts.is_empty() {
             facts.push(item.group.clone());
         }
         let title = self.desk.person.caption(item);
@@ -785,6 +794,7 @@ impl Dock {
             item.logo
                 .strip_prefix("demo-film-")
                 .and_then(|s| s.parse::<usize>().ok())
+                .filter(|n| *n < 4)
                 .and_then(|n| {
                     self.desk
                         .art

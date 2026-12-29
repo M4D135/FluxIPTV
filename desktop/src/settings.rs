@@ -1,4 +1,5 @@
 use super::*;
+mod panels;
 mod sources;
 use desk::{NAMES, THEMES};
 use personal::ParentLock;
@@ -302,20 +303,26 @@ impl Dock {
                 if !self.notice.is_empty(){ui.horizontal_wrapped(|ui|{ui.colored_label(MINT,&self.notice);if ui.small_button("×").clicked(){self.notice.clear()}});}
                 egui::ScrollArea::vertical().id_salt(("settings",n)).show(ui,|ui|{
                     ui.set_width(ui.available_width().max(120.));
-                    if n == 4 && !child {
-                        self.sources(ui);
-                        return;
-                    }
-                    if n==1&&!child{
-                        ui.horizontal_top(|ui|{
-                            ui.add_space(34.*u);
-                            ui.vertical(|ui|{
-                                ui.add_space(4.*u);
-                                ui.set_width((ui.available_width()-143.*u).max(280.*u));
-                                self.appearance(ui);
+                    if !child && matches!(n, 1 | 2 | 4 | 7 | 8 | 11) {
+                        ui.horizontal_top(|ui| {
+                            ui.add_space(34. * u);
+                            ui.vertical(|ui| {
+                                let available = ui.available_width();
+                                let inset = (143. * u).min((available - 510.).max(0.));
+                                ui.set_width((available - inset).max(1.));
+                                ui.add_space(4. * u);
+                                ui.spacing_mut().item_spacing.y = 12. * u;
+                                persist |= match n {
+                                    2 => self.dock_settings(ui),
+                                    4 => { self.sources(ui); false },
+                                    7 => self.graphics_settings(ui),
+                                    8 => self.remote_settings(ui),
+                                    11 => self.diagnostic_settings(ui),
+                                    _ => { self.appearance(ui); false },
+                                };
                             });
                         });
-                        return
+                        return;
                     }
                     let panel=egui::Frame::NONE.inner_margin((23.*u) as i8).outer_margin(10).corner_radius(17.).fill(Color::from_black_alpha(95)).stroke(egui::Stroke::new(1.,Color::from_white_alpha(40)));
                     let before=(self.desk.home.grid,self.desk.person.still,self.desk.person.contrast);
@@ -324,8 +331,6 @@ impl Dock {
                         ui.set_width(ui.available_width());
                         if child{self.preferences(ui);return}
                         match n{
-                            0=>self.preferences(ui),
-                            1|2=>self.appearance(ui),
                             3=>{ui.horizontal_wrapped(|ui|{
                                 if ui.button(desk::translated(self.desk.home.english,"Famille et contrôle parental")).clicked(){self.desk.settings=5}
                                 if ui.button(desk::translated(self.desk.home.english,"Sauvegarde et transfert")).clicked(){self.desk.settings=6}
@@ -334,27 +339,6 @@ impl Dock {
                             });ui.separator();self.shelves(ui)},
                             5=>self.family(ui),
                             6=>self.transfer(ui),
-                            7=>{
-                                ui.checkbox(&mut self.desk.person.contrast,desk::translated(self.desk.home.english,"Contraste élevé"));ui.checkbox(&mut self.desk.person.still,desk::translated(self.desk.home.english,"Réduire les animations"));
-                                ui.checkbox(&mut self.desk.home.grid,desk::translated(self.desk.home.english,"Afficher les jaquettes en grille"));
-                                let home = &mut self.desk.home;
-                                ui.add_space(12.);
-                                ui.heading(if home.english {"Backdrop shading"}else{"Assombrissement"});
-                                ui.horizontal_wrapped(|ui|{
-                                    for (level,fr,en) in backdrop::Shade::LEVELS {
-                                        persist|=ui.selectable_value(&mut home.shade,level,if home.english{en}else{fr}).changed();
-                                    }
-                                });
-                                ui.label(if home.english {"Applies to movie and series backgrounds."}else{"Pour le fond des films et des séries du catalogue."});
-                                persist |= ui.checkbox(&mut home.show_titles,desk::translated(home.english,"Titres sous les jaquettes")).changed();
-                                persist |= grouping::choices(ui,home,true,true);
-                            }
-                            8=>{
-                                ui.checkbox(&mut self.desk.home.remote,desk::translated(self.desk.home.english,"Télécommande à l’écran"));ui.heading(desk::translated(self.desk.home.english,"Retour"));
-                                ui.horizontal_wrapped(|ui|{ui.selectable_value(&mut self.desk.home.back_mode,0,"Remonter à la barre");ui.selectable_value(&mut self.desk.home.back_mode,1,"Quitter l’écran");ui.selectable_value(&mut self.desk.home.back_mode,2,"Montrer le plan");});
-                                ui.label(desk::translated(self.desk.home.english,"Tab et Maj+Tab parcourent les zones. Commande et les flèches vont à la recherche, à la barre, à la colonne et au contenu."));
-                                ui.label(desk::translated(self.desk.home.english,"Maintenir Échap ramène à l’accueil."));
-                            }
                             9=>{
                                 ui.add(egui::Slider::new(&mut self.desk.home.cache,0..=12000).step_by(250.).suffix(" ms").text(desk::translated(self.desk.home.english,"Tampon réseau")));
                                 ui.label(desk::translated(self.desk.home.english,"0 pour le choix automatique. Le changement s’applique au prochain flux."));
@@ -385,15 +369,7 @@ impl Dock {
                                     persist=true;
                                 }
                             }
-                            _=>{
-                                ui.label(format!("{} titres · {} {}",self.catalog.items.len(),self.year,if self.year==1 {"chargement terminé"} else {"chargements terminés"}));
-                                ui.label(format!("{} favoris · {} progressions",self.lib.favorites.len(),self.lib.history.len()));
-                                ui.label(&self.desk.diagnosis);
-                                if ui.button(desk::translated(self.desk.home.english,"Tester avec une mire")).clicked(){
-                                    if let Ok(url)=fixture(){self.watch(ui.ctx(),Item{title:"Mire locale".into(),id:"local-mire".into(),kind:Kind::Movie,url,..Default::default()},0)}
-                                }
-                                persist |= self.release.panel(ui,&mut self.desk.home,self.import.is_some() || self.desk.store.is_some() || self.session.is_some());
-                            }
+                            _ => self.preferences(ui),
                         }
                     });
                     self.settings_glass(ui,slot,surface.response.rect.shrink(10.),17.);
@@ -466,7 +442,7 @@ impl Dock {
                     )),
             );
         }
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut p.audio)
                     .hint_text(desk::translated(self.desk.home.english, "Langue audio"))
@@ -524,104 +500,15 @@ impl Dock {
     fn appearance(&mut self, ui: &mut Ui) {
         let u = chrome::unit(ui.ctx().screen_rect().size());
         let h = &mut self.desk.home;
-        if self.desk.settings == 2 {
-            ui.heading(desk::translated(h.english, "Disposition du dock"));
-            ui.horizontal(|ui| {
-                for (i, name) in ["Bas", "Haut", "Gauche", "Droite"].iter().enumerate() {
-                    ui.selectable_value(&mut h.edge, i, desk::translated(h.english, name));
-                }
-            });
-            ui.checkbox(
-                &mut h.hide_bar,
-                desk::translated(h.english, "Masquer le dock hors de l’accueil"),
-            );
-            ui.checkbox(
-                &mut h.recent_off,
-                desk::translated(h.english, "Masquer les titres récents"),
-            );
-            ui.heading(desk::translated(h.english, "Agrandissement au survol"));
-            ui.horizontal_wrapped(|ui| {
-                for (i, label) in ["Aucun", "Léger", "Normal", "Fort", "Maximal"]
-                    .into_iter()
-                    .enumerate()
-                {
-                    ui.selectable_value(&mut h.zoom, i, desk::translated(h.english, label));
-                }
-            });
-            ui.heading(desk::translated(h.english, "Sélection"));
-            ui.horizontal_wrapped(|ui| {
-                for (i, label) in ["Contour", "Halo", "Soulevé"].into_iter().enumerate() {
-                    ui.selectable_value(&mut h.focus, i, desk::translated(h.english, label));
-                }
-            });
-            ui.label(desk::translated(
-                h.english,
-                "Glissez les icônes du dock pour les réordonner.",
-            ));
-            if ui
-                .button(desk::translated(h.english, "Rétablir l’ordre"))
-                .clicked()
-            {
-                h.order = (1..=6).collect();
-            }
-        } else {
+        {
             let en = h.english;
             let tx = |s: &'static str| desk::translated(en, s);
-            let panel = egui::Frame::NONE
-                .inner_margin((23. * u) as i8)
-                .corner_radius(26. * u)
-                .fill(Color::from_black_alpha(84))
-                .stroke(egui::Stroke::new(1., Color::WHITE.gamma_multiply(0.13)));
+            let panel = panels::frame(u);
             let caption = |ui: &mut Ui, title: &'static str, help: &'static str| {
-                ui.set_width(ui.available_width());
-                ui.spacing_mut().item_spacing = egui::vec2(12., 9.) * u;
-                ui.label(
-                    RichText::new(tx(title))
-                        .font(chrome::bold(28. * u))
-                        .color(Color::WHITE),
-                );
-                ui.label(
-                    RichText::new(tx(help))
-                        .size(22. * u)
-                        .color(Color::WHITE.gamma_multiply(0.8)),
-                );
-                ui.add_space(3. * u);
-                ui.separator();
-                ui.add_space(3. * u);
+                panels::caption(ui, u, tx(title), tx(help));
             };
             let choice = |ui: &mut Ui, title: &'static str, active: bool, check: bool| {
-                let title = tx(title);
-                let name = if check && active {
-                    format!("{title}  ✓")
-                } else {
-                    title.into()
-                };
-                let cyan = Color::from_rgb(83, 211, 242);
-                ui.add(
-                    egui::Button::new(RichText::new(name).font(if check {
-                        chrome::bold(19. * u)
-                    } else if active {
-                        chrome::bold(21. * u)
-                    } else {
-                        egui::FontId::proportional(21. * u)
-                    }))
-                    .corner_radius(23. * u)
-                    .min_size(egui::vec2(80., if check { 41. } else { 47. }) * u)
-                    .fill(if active {
-                        cyan.gamma_multiply(0.34)
-                    } else {
-                        Color::WHITE.gamma_multiply(0.08)
-                    })
-                    .stroke(egui::Stroke::new(
-                        1.,
-                        if active {
-                            cyan
-                        } else {
-                            Color::WHITE.gamma_multiply(0.18)
-                        },
-                    )),
-                )
-                .clicked()
+                panels::choice(ui, u, tx(title), active, check)
             };
             let try_studio = |ui: &mut Ui, art: &mut art::Art| {
                 let title = tx("Essayer en plein écran");
@@ -844,7 +731,7 @@ impl Dock {
                     "La télécommande dessinée sur le catalogue, et son allure.",
                 );
                 ui.checkbox(&mut h.remote, tx("Afficher la télécommande virtuelle"));
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     if choice(ui, "Noire tactile", !h.silver_remote, false) {
                         h.silver_remote = false;
                     }

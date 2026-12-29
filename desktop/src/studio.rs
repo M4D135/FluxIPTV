@@ -355,6 +355,13 @@ impl Studio {
         self.full_since = Some(Instant::now());
     }
 
+    pub fn preview_theme(&mut self, home: &Home, theme: usize) {
+        self.begin(home, true);
+        let family = group(theme);
+        self.row = 2 + family;
+        self.first_row = self.row;
+        self.columns[self.row] = theme - FAMILIES[family].1;
+    }
     pub fn demo(&mut self, home: &Home, themes: bool) {
         self.begin(home, themes);
         if themes {

@@ -389,6 +389,13 @@ impl Tv {
                 1.3,
                 0.,
             );
+            // The sixth face reaches the movie sleeve. Keep the entire
+            // strip below the case, even with no genre or date badges.
+            let cast_top = if people.len() > 5 || pages > 1 {
+                861.
+            } else {
+                y + 483.
+            };
             let mut start = 42.;
             if pages > 1 {
                 start += 66.;
@@ -402,7 +409,7 @@ impl Tv {
                         page + 1 < pages,
                     ),
                 ] {
-                    let area = rect(x, y + 507., 48., 64.);
+                    let area = rect(x, cast_top + 8., 48., 64.);
                     if available {
                         self.glyph(area, tag, title, icon);
                     } else {
@@ -425,30 +432,31 @@ impl Tv {
                     .filter_map(|s| s.chars().next())
                     .collect::<String>()
                     .to_uppercase();
-                panel(c, rect(x, y + 483., 78., 78.), 0xffffff, 0.14, 39.);
+                panel(c, rect(x, cast_top, 78., 78.), 0xffffff, 0.14, 39.);
                 center(label(
                     c,
-                    rect(x, y + 483., 78., 78.),
+                    rect(x, cast_top, 78., 78.),
                     &initials,
                     28.,
                     0.22,
                     0xe6e6e6,
                 ));
                 if let Some(link) = self.sleeve.faces.get(name) {
-                    let photo = image(c, rect(x, y + 483., 78., 78.), NIL, false);
+                    let photo = image(c, rect(x, cast_top, 78., 78.), NIL, false);
                     v!(o!(photo,"layer"),"setCornerRadius:",f64=>39.);
                     self.art.show(photo, link);
                 }
                 let credit = literal_lines(
                     c,
-                    rect(x, y + 565., 148., 48.),
+                    rect(x, cast_top + 82., 148., 48.),
                     name,
                     18.,
                     0.26,
                     0xffffff,
                     2,
                 );
-                v!(credit, "sizeToFit");
+                v!(credit,"setAdjustsFontSizeToFitWidth:",bool=>false);
+                v!(credit,"setLineBreakMode:",isize=>4);
             }
         }
         // An unavailable arrow never captures focus at a page boundary.
@@ -462,7 +470,7 @@ impl Tv {
             });
         }
         if !self.inline_video() {
-            self.sheet_cover(&item, &info.release_date, 1302., 46., 766.);
+            self.sheet_cover(&item, &info.release_date, 1302., 37., 817.);
         }
         let note = lines(c, rect(147., 1001., 1620., 50.), "", 20., 0.04, 0xb7b7b7, 1);
         center(note);

@@ -5,6 +5,7 @@ mod column;
 pub use column::Column;
 mod episodes;
 mod film;
+mod loading;
 mod preferences;
 pub mod studio;
 mod timeline;
@@ -827,8 +828,39 @@ impl UI<'_> {
         focused: Option<usize>,
         sidebar_focus: bool,
     ) -> String {
+        let mut panel = self.preferences_shell(rows, selected, sidebar_focus);
+        let section = rows.get(selected).copied().unwrap_or_default();
+        let mut cards = String::new();
+        if preferences::cards(&mut cards, section, &self.member.settings, focused) {
+            if crate::locale::english(self.member.settings.language) {
+                cards = crate::locale::static_labels(&cards);
+            }
+            panel.push_str(&cards);
+            panel.push_str("</section></section>");
+            return panel;
+        }
+        if section == "Sources" {
+            let items = &self.browser.catalog.items;
+            if !items.is_empty() {
+                let count = |kind| items.iter().filter(|i| i.kind == kind).count();
+                let _=write!(panel,"<div class='source-row active-source'>{}<div><strong>{}</strong> <span class='badge cyan'>ACTIVE</span><small>{}{} chaînes · {} films · {} série{}</small></div><span class='captioned-key'><button class='sign-key'>{}</button><span class='key-caption'>Actualiser</span></span><button class='sign-key'>{}</button></div>",icon("file"),escape(source),if self.scope=="demo"{"Vidéo ou M3U · "}else{""},count(Kind::Live),count(Kind::Movie),count(Kind::Series),if count(Kind::Series)>1{"s"}else{""},icon("refresh"),icon("trash"));
+            }
+            let _=write!(panel,"<button class='source-row add-source'>{}<span><strong>Ajouter une source</strong><small>Xtream Codes, lien M3U ou fichier M3U</small></span>{}</button><small class='note'>Les identifiants restent sur cet appareil, dans le stockage choisi pour chaque source.</small>",icon("plus"),icon("next"));
+        } else {
+            let _ = write!(
+                panel,
+                "<button class='source-row add-source'>{}<strong>Ouvrir {}</strong>{}</button>",
+                icon("gear"),
+                escape(self.t(section)),
+                icon("next")
+            );
+        }
+        panel.push_str("</section></section>");
+        panel
+    }
+    fn preferences_shell(&self, rows: &[&str], selected: usize, sidebar_focus: bool) -> String {
         let mut panel = format!(
-            "<section class='workbench settings tv-preferences'><aside class='sidebar glass'><div class='side-title'><div class='screen-navigation'><button class='sign-key' aria-label='{}'>{}</button><button class='sign-key' aria-label='{}'>{}</button></div><h2 class='eyebrow'>{}</h2></div>",
+            "<section class='workbench settings tv-preferences' data-section='{selected}'><aside class='sidebar glass'><div class='side-title'><div class='screen-navigation'><button class='sign-key' aria-label='{}'>{}</button><button class='sign-key' aria-label='{}'>{}</button></div><h2 class='eyebrow'>{}</h2></div>",
             self.t("Retour"), icon("back"), self.t("Accueil"), icon("home"), self.t("Réglages")
         );
         for (i, key) in rows.iter().enumerate() {
@@ -868,32 +900,6 @@ impl UI<'_> {
             "<small class='version'>{}</small></aside><section class='settings-panel glass'><header class='settings-heading' data-tint='{tint}'>{glyph}<h1>{}</h1><p>{}</p></header>",
             crate::PRODUCT_VERSION, escape(self.t(section)), escape(line)
         );
-        let mut cards = String::new();
-        if preferences::cards(&mut cards, section, &self.member.settings, focused) {
-            if crate::locale::english(self.member.settings.language) {
-                cards = crate::locale::static_labels(&cards);
-            }
-            panel.push_str(&cards);
-            panel.push_str("</section></section>");
-            return panel;
-        }
-        if section == "Sources" {
-            let items = &self.browser.catalog.items;
-            if !items.is_empty() {
-                let count = |kind| items.iter().filter(|i| i.kind == kind).count();
-                let _=write!(panel,"<div class='source-row active-source'>{}<div><strong>{}</strong> <span class='badge cyan'>ACTIVE</span><small>{}{} chaînes · {} films · {} série{}</small></div><span class='captioned-key'><button class='sign-key'>{}</button><span class='key-caption'>Actualiser</span></span><button class='sign-key'>{}</button></div>",icon("file"),escape(source),if self.scope=="demo"{"Vidéo ou M3U · "}else{""},count(Kind::Live),count(Kind::Movie),count(Kind::Series),if count(Kind::Series)>1{"s"}else{""},icon("refresh"),icon("trash"));
-            }
-            let _=write!(panel,"<button class='source-row add-source'>{}<span><strong>Ajouter une source</strong><small>Xtream Codes, lien M3U ou fichier M3U</small></span>{}</button><small class='note'>Les identifiants restent sur cet appareil, dans le stockage choisi pour chaque source.</small>",icon("plus"),icon("next"));
-        } else {
-            let _ = write!(
-                panel,
-                "<button class='source-row add-source'>{}<strong>Ouvrir {}</strong>{}</button>",
-                icon("gear"),
-                escape(self.t(section)),
-                icon("next")
-            );
-        }
-        panel.push_str("</section></section>");
         panel
     }
     #[cfg(test)]
@@ -931,6 +937,14 @@ impl UI<'_> {
             &screen,
             Screen::Source(..) | Screen::Welcome(..) | Screen::Focused(..) | Screen::Loading(..)
         );
+        let full_screen = matches!(
+            &screen,
+            Screen::Loading(_)
+                | Screen::Episodes(_)
+                | Screen::Details(..)
+                | Screen::Typing(..)
+                | Screen::Studio(..)
+        );
         let catalog_view = matches!(
             &screen,
             Screen::Catalog | Screen::Column(_) | Screen::Quick(..)
@@ -948,42 +962,147 @@ impl UI<'_> {
             "Profils",
             "Diagnostic",
         ];
-        let (room,home,focus,mut content)=match screen{
-       Screen::Welcome(f)=>("accueil","room-home is-welcome",f,intro(f.is_none())),
-       Screen::Home(i,source,clock,shelf)=>("accueil","room-home",Some(i),self.home(i,source,clock,shelf)),
-       Screen::Fan(i,source,clock,rows,sel)=>("accueil","room-home",Some(i),self.fan(i,source,clock,rows,sel)),
-       Screen::Order(rows,sel)=>("reglages","",None,self.order(rows,sel)),
-       Screen::Quick(i,fan)=>{
-           let mut content=self.catalog();
-           if let Some((rows,sel))=fan {content.push_str(&self.fan_items(i,rows,sel));}
-           (if self.folder.is_some(){"favoris"}else{ROOMS[room(self.browser)].0},"",Some(i),content)
-       }
-       Screen::Timeline(grid,label)=>("direct","",None,self.timeline(grid,label)),
-       Screen::Guide(channel,now,label)=>("direct","",None,self.programme_guide(channel,now,label)),
-       Screen::Episodes(series)=>("series","",None,self.episodes(series)),
-       Screen::Column(column)=>(if self.folder.is_some(){"favoris"}else{ROOMS[room(self.browser)].0},"",None,self.catalog_panel(None, Some(column))),
-       Screen::Catalog=>(if self.folder.is_some(){"favoris"}else{ROOMS[room(self.browser)].0},"",None,self.catalog()),
-       Screen::Preferences(source,rows,selected)=>("reglages","",None,self.preferences(source,rows,selected)),
-       Screen::Studio(_)=>("reglages","",None,self.preferences_panel("",&settings_rows,1,None,false)),
-       Screen::Focused(title,index)=>{
-           let current=settings_rows.iter().position(|k|*k==title).unwrap_or_default();
-           ("reglages","",None,self.preferences_panel("",&settings_rows,current,Some(index),false))
-       }
-       Screen::Versions(rows,selected,recovery)=>("films","",None,self.versions(rows,selected,recovery)),
-       Screen::Settings(title,subtitle,rows,selected,hint)=>("reglages","",None,settings(title,subtitle,rows,selected,hint)),
-       Screen::Details(title,subtitle,rows,selected,hint,metadata)=>(ROOMS[room(self.browser)].0,"",None,self.film(title,subtitle,rows,selected,hint,metadata)),
-       Screen::Source(format,sel)=>("reglages","",None,source_form(format,sel,None)),
-       Screen::Options(format,sel,options)=>("reglages","",None,source_form(format,sel,Some(options))),
-       Screen::Loading(status)=>("accueil","",None,format!("<section class='welcome'><div class='list-panel glass'><h2>{}</h2><progress></progress><p>{}</p></div></section>",escape(self.t(status)),self.t("Retour   Annuler le chargement"))),
-       Screen::Typing(title,input,e)=>{
-          let mut keyboard=format!("<section class='welcome'><div class='glass tv-typing'><h2>{}</h2><p>{}</p>",escape(title),escape(input));
-          for row in 0..6{keyboard.push_str("<div>");for col in 0..if row==5{5}else{13}{
-             let _=write!(keyboard,"<button class='{}'>{}</button>",if (e.row,e.col)==(row,col){"tv-focus"}else{""},escape(&e.label(row,col)));
-          }keyboard.push_str("</div>");}
-          keyboard.push_str("<small>Lecture   Valider     Menu   Coller     Retour   Annuler</small></div></section>");
-          ("reglages","",None,keyboard)
-       }
-    };
+        let (room, home, focus, mut content) = match screen {
+            Screen::Welcome(f) => ("accueil", "room-home is-welcome", f, intro(f.is_none())),
+            Screen::Home(i, source, clock, shelf) => (
+                "accueil",
+                "room-home",
+                Some(i),
+                self.home(i, source, clock, shelf),
+            ),
+            Screen::Fan(i, source, clock, rows, sel) => (
+                "accueil",
+                "room-home",
+                Some(i),
+                self.fan(i, source, clock, rows, sel),
+            ),
+            Screen::Order(rows, sel) => ("reglages", "", None, self.order(rows, sel)),
+            Screen::Quick(i, fan) => {
+                let mut content = self.catalog();
+                if let Some((rows, sel)) = fan {
+                    content.push_str(&self.fan_items(i, rows, sel));
+                }
+                (
+                    if self.folder.is_some() {
+                        "favoris"
+                    } else {
+                        ROOMS[room(self.browser)].0
+                    },
+                    "",
+                    Some(i),
+                    content,
+                )
+            }
+            Screen::Timeline(grid, label) => ("direct", "", None, self.timeline(grid, label)),
+            Screen::Guide(channel, now, label) => (
+                "direct",
+                "",
+                None,
+                self.programme_guide(channel, now, label),
+            ),
+            Screen::Episodes(series) => ("series", "", None, self.episodes(series)),
+            Screen::Column(column) => (
+                if self.folder.is_some() {
+                    "favoris"
+                } else {
+                    ROOMS[room(self.browser)].0
+                },
+                "",
+                None,
+                self.catalog_panel(None, Some(column)),
+            ),
+            Screen::Catalog => (
+                if self.folder.is_some() {
+                    "favoris"
+                } else {
+                    ROOMS[room(self.browser)].0
+                },
+                "",
+                None,
+                self.catalog(),
+            ),
+            Screen::Preferences(source, rows, selected) => (
+                "reglages",
+                "",
+                None,
+                self.preferences(source, rows, selected),
+            ),
+            Screen::Studio(_) => (
+                "reglages",
+                "",
+                None,
+                self.preferences_panel("", &settings_rows, 1, None, false),
+            ),
+            Screen::Focused(title, index) => {
+                let current = settings_rows
+                    .iter()
+                    .position(|k| *k == title)
+                    .unwrap_or_default();
+                (
+                    "reglages",
+                    "",
+                    None,
+                    self.preferences_panel("", &settings_rows, current, Some(index), false),
+                )
+            }
+            Screen::Versions(rows, selected, recovery) => {
+                ("films", "", None, self.versions(rows, selected, recovery))
+            }
+            Screen::Settings(title, subtitle, rows, selected, hint) => {
+                // Secondary settings pages keep their section in the fixed sidebar.
+                // Only the actual native commands belong in the detail pane.
+                let contents = if let Some(index) = settings_rows
+                    .iter()
+                    .position(|name| *name == title || self.t(name) == title)
+                {
+                    let mut page = self.preferences_shell(&settings_rows, index, false);
+                    let _=write!(page,"<section class='prefs-card command-page'><p>{}</p>{}<small>{}</small></section></section></section>",escape(subtitle),buttons(rows,selected),escape(hint));
+                    page
+                } else {
+                    settings(title, subtitle, rows, selected, hint)
+                };
+                ("reglages", "", None, contents)
+            }
+            Screen::Details(title, subtitle, rows, selected, hint, metadata) => (
+                ROOMS[room(self.browser)].0,
+                "",
+                None,
+                self.film(title, subtitle, rows, selected, hint, metadata),
+            ),
+            Screen::Source(format, sel) => ("reglages", "", None, source_form(format, sel, None)),
+            Screen::Options(format, sel, options) => (
+                "reglages",
+                "",
+                None,
+                source_form(format, sel, Some(options)),
+            ),
+            Screen::Loading(status) => ("accueil", "", None, self.loading(status)),
+            Screen::Typing(title, input, e) => {
+                let mut keyboard = format!(
+                    "<section class='welcome'><div class='glass tv-typing'><h2>{}</h2><p>{}</p>",
+                    escape(title),
+                    escape(input)
+                );
+                for row in 0..6 {
+                    keyboard.push_str("<div>");
+                    for col in 0..if row == 5 { 5 } else { 13 } {
+                        let _ = write!(
+                            keyboard,
+                            "<button class='{}'>{}</button>",
+                            if (e.row, e.col) == (row, col) {
+                                "tv-focus"
+                            } else {
+                                ""
+                            },
+                            escape(&e.label(row, col))
+                        );
+                    }
+                    keyboard.push_str("</div>");
+                }
+                keyboard.push_str("<small>Lecture   Valider     Menu   Coller     Retour   Annuler</small></div></section>");
+                ("reglages", "", None, keyboard)
+            }
+        };
         if english && translatable {
             content = crate::locale::static_labels(&content);
         }
@@ -1081,14 +1200,18 @@ impl UI<'_> {
         };
         let quick = home.is_empty() && focus.is_some();
         let overlay = if quick { "remote-dock-open" } else { "" };
-        let dock = if studio.is_some() || home.is_empty() && !s.dock_visible && !quick {
+        let dock = if full_screen || home.is_empty() && !s.dock_visible && !quick {
             String::new()
         } else {
             self.dock(focus, !home.is_empty())
         };
         let quality = ["quality", "balanced", "fluid"][s.level() as usize];
         let glass = if s.glass { "on" } else { "off" };
-        let visible = if s.dock_visible || quick { "on" } else { "off" };
+        let visible = if !full_screen && (s.dock_visible || quick) {
+            "on"
+        } else {
+            "off"
+        };
         let position = match s.dock_side {
             1 => "leading",
             2 => "trailing",

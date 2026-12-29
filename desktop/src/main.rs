@@ -19,6 +19,7 @@ mod ink;
 mod liquid;
 mod live;
 mod login;
+mod loading;
 mod magnifier;
 mod media;
 mod multitrack;
@@ -27,6 +28,7 @@ mod original;
 mod personal;
 mod player_ui;
 mod preview;
+mod preview_scenes;
 mod quick;
 mod recovery;
 mod release;
@@ -407,10 +409,15 @@ impl Dock {
                     Some("wide") => d.desk.home.display = 2,
                     Some("list") => d.desk.home.grid = false,
                     Some("large") => d.desk.home.display = 1,
-                    Some("airy") => {
-                        d.desk.home.spacing = 1;
-                        d.desk.home.show_titles = true;
-                    }
+                    Some("airy") => d.desk.home.spacing = 1,
+                    Some("spaced") => d.desk.home.spacing = 2,
+                    Some("names") => d.desk.home.show_titles = true,
+                    Some("wide-compact") => {d.desk.home.display = 2;d.desk.home.compact = true;}
+                    Some("list-compact") => {d.desk.home.grid = false;d.desk.home.compact = true;}
+                    Some("shade-strong") => d.desk.home.shade = backdrop::Shade::Strong,
+                    Some("shade-none") => d.desk.home.shade = backdrop::Shade::None,
+                    Some("studio-phosphor") => d.studio.preview_theme(&d.desk.home,14),
+                    Some("studio-store") => d.studio.open_shelf(&d.desk.home,false),
                     Some("horizontal") => {
                         d.desk.home.spacing = 2;
                         d.desk.home.horizontal = true;
@@ -737,6 +744,9 @@ impl Dock {
                         } else {
                             self.desk.preview_space
                         });
+                        if self.desk.preview_path.is_some() {
+                            self.preview_scene(&std::env::args().nth(4).unwrap_or_default());
+                        }
                         if self.desk.preview_path.is_some() && self.desk.preview_space == 5
                             && std::env::args().nth(4).as_deref() == Some("lists")
                         {
@@ -2235,7 +2245,7 @@ impl eframe::App for Dock {
         if self.confirm_provider(ctx) {
             return;
         }
-        if self.startup.is_some() && self.loading_catalog(ctx) {
+        if self.pending_account(ctx) || (self.startup.is_some() && self.loading_catalog(ctx)) {
             return;
         }
         #[cfg(target_os = "macos")]
@@ -2268,7 +2278,12 @@ impl eframe::App for Dock {
                     eprintln!("Capture annulée, le fond des réglages n’a pas été chargé.");
                     std::process::exit(1);
                 }
-                if ready && !self.desk.preview_waiting_wall && elapsed >= Duration::from_secs(2) {
+                let settle = if self.desk.preview_play || self.studio.open || self.desk.preview_detail {
+                    Duration::from_secs(2)
+                } else {
+                    Duration::from_millis(950)
+                };
+                if ready && !self.desk.preview_waiting_wall && elapsed >= settle {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default()));
                     self.desk.preview_sent = true
                 }
@@ -2302,6 +2317,9 @@ impl eframe::App for Dock {
                 screen.preview(ctx);
                 return;
             }
+        }
+        if self.desk.preview_path.is_some() && self.loading_fixture(ctx) {
+            return;
         }
         if self.desk.home.remote
             && self.desk.unlock.is_none()

@@ -638,7 +638,9 @@ impl Dock {
         let region = ctx.screen_rect();
         let p = ctx.layer_painter(egui::LayerId::background());
         p.rect_filled(region, 0, INK);
-        let section = if space == 0 {
+        let section = if space == 0 && self.desk.rail.open() {
+            0
+        } else if space == 0 {
             self.desk
                 .home
                 .order
@@ -1607,6 +1609,11 @@ impl Dock {
                 .into(),
             ..Default::default()
         });
+        if self.desk.preview_path.is_some() && std::env::args().nth(4).as_deref() == Some("languages-column") {
+            for (i,item) in items.iter_mut().enumerate().filter(|(_, it)| it.kind!=Kind::Live) {
+                item.title.insert_str(0, if i % 3 == 0 {"EN - "} else {"FR - "});
+            }
+        }
         if self.desk.preview_path.is_some() && std::env::args().nth(4).as_deref()==Some("permanent") {
             self.desk.home.hide_bar = false;
             self.desk.home.grid = true;
@@ -1622,7 +1629,7 @@ impl Dock {
         }
         // The large, multilingual catalogue from CatalogUISmoke.swift. Only
         // generated in the explicit visual test, never in the user's library.
-        if self.desk.preview_path.is_some() && matches!(std::env::args().nth(4).as_deref(), Some("pages" | "filters" | "organize")) {
+        if self.desk.preview_path.is_some() && matches!(std::env::args().nth(4).as_deref(), Some("pages" | "filters" | "organize" | "large" | "wide" | "list" | "list-compact" | "wide-compact" | "airy" | "spaced" | "names" | "group-year" | "group-letter" | "films-folded")) {
             let groups = [
                 "FR - LES DERNIERS AJOUTS",
                 "FR - HORREUR",

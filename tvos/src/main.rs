@@ -15,10 +15,13 @@ mod detail;
 mod enhancement;
 mod episodes;
 mod facet_picker;
+#[cfg(target_abi = "sim")]
+mod gallery_check;
 mod guide_grid;
 #[cfg(target_abi = "sim")]
 mod guide_probe;
 mod inspector;
+mod loading;
 #[cfg(target_abi = "sim")]
 mod media_probe;
 mod panels;
@@ -32,6 +35,7 @@ mod sidebar_check;
 mod sleeve;
 mod source;
 mod studio;
+mod surface;
 mod transport_input;
 mod vault;
 mod zapping;
@@ -427,6 +431,10 @@ impl Tv {
     }
     fn tick(&mut self) {
         player::drain_retired();
+        #[cfg(target_abi = "sim")]
+        if arg("--test-gallery") {
+            return self.gallery_check();
+        }
         self.cache_tick();
         #[cfg(target_abi = "sim")]
         if arg("--test-epg")
@@ -514,6 +522,9 @@ impl Tv {
         {
             self.selection = 0;
             self.begin_test_video();
+        }
+        if self.pending.is_some() && loading::is_list(&self.note) && self.storage.take_counts() {
+            self.draw(40);
         }
         if let Some(rx) = &self.pending {
             match rx.try_recv() {
@@ -644,12 +655,12 @@ impl Tv {
                 legacy["settings"]["liquid_glass"] = true.into();
                 self.library = Library::from_json(&legacy.to_string()).unwrap();
                 self.home();
-                assert!(self.layout.plate.is_some_and(|r| r.h == 226.));
+                assert!(self.layout.plate.is_some_and(|r| r.h == 218.));
                 assert_eq!(self.layout.dock.len(), 6);
                 assert!(!serde_json::to_string(&self.library)
                     .unwrap()
                     .contains("liquid_glass"));
-                eprintln!("PASS ancienne préférence supprimée, dock d’origine avec six destinations et hauteur 226");
+                eprintln!("PASS ancienne préférence supprimée, dock d’origine avec six destinations et hauteur 218");
                 if arg("--dock-settings") {
                     self.switch(16);
                     self.desk.section = 3;
@@ -897,7 +908,7 @@ impl Tv {
                 {
                     let bounds = send!(self.control(950),"bounds";Rect);
                     let width = bounds.w;
-                    assert!((bounds.h - 766.).abs() < 0.5);
+                    assert!((bounds.h - 817.).abs() < 0.5);
                     let want = if arg("--vhs") { 1.86 } else { 2.14 } * bounds.h / 3.;
                     assert!((width - want).abs() < 0.5);
                     eprintln!("PASS boîtier de fiche largeur {width:.2}");

@@ -429,6 +429,13 @@ impl Tv {
                 self.desk.reorder = dest;
             }
             268 => s.order = DESTINATIONS.to_vec(),
+            870..=874 => s.edge = (tag - 870) as usize,
+            875..=879 => s.loupe = (tag - 875) as usize,
+            880..=882 => s.focus = (tag - 880) as usize,
+            890..=892 => s.preview = (tag - 890) as usize,
+            893..=895 => s.spacing = (tag - 893) as usize,
+            896..=897 => s.layout = (tag - 896) as usize,
+            898..=899 => s.hide_sidebar = tag == 899,
             _ => return,
         }
         if self.player.is_none() {
@@ -507,7 +514,7 @@ impl Tv {
         ];
         let swatches = [
             (
-                705.,
+                645.,
                 "Le thème habille",
                 &["Dock et fenêtres", "Dock seulement", "Fenêtres"][..],
                 850,
@@ -678,7 +685,18 @@ impl Tv {
             self.draw(800 + n as isize);
             return;
         }
-        let tag = [60, 830, 206, 241, 203, 53, 201, 214, 24, 60][n];
+        let tag = [
+            60,
+            830,
+            890 + (self.library.settings.preview % 3) as isize,
+            870 + (self.library.settings.edge % 5) as isize,
+            203,
+            53,
+            201,
+            214,
+            24,
+            60,
+        ][n];
         self.focus_tag(tag);
     }
     fn section_header(&mut self) {
@@ -688,17 +706,17 @@ impl Tv {
         let edge = self.library.settings.edge % 5;
         let left = if edge == 2 { 192. } else { 69. };
         let right = if edge == 3 { 1728. } else { 1851. };
-        let top = if edge == 1 { 180. } else { 55. };
-        let height = if edge == 0 || edge == 1 { 834. } else { 960. };
-        let x = left + 355.;
+        let top = if edge == 1 { 166. } else { 35. };
+        let height = if edge == 0 || edge == 1 { 864. } else { 994. };
+        let x = left + 345.;
         let w = right - x;
-        chrome(
+        let skin = self.window_skin();
+        surface::plate(
             c,
             rect(left, top, 327., height),
-            0x141112,
-            0.41,
             31.,
-            !is_hd(),
+            skin,
+            surface::Surface::Window,
         );
         self.glyph(
             rect(left + 12., top + 13., 38., 38.),
@@ -762,7 +780,13 @@ impl Tv {
             0.07,
             0xb0abb0,
         );
-        let panel_title = chrome(c, rect(x, top, w, height), 0x291716, 0.29, 32., !is_hd());
+        let panel_title = surface::plate(
+            c,
+            rect(x, top, w, height),
+            32.,
+            skin,
+            surface::Surface::Window,
+        );
         gradient(
             panel_title,
             rect(0., 0., w, 120.),
@@ -814,7 +838,7 @@ impl Tv {
             "playpause.fill",
         );
         let body = x + 35.;
-        let width = w - 133.;
+        let width = w - 106.;
         let y = top + 137.;
         if section == 0 {
             let surface = panel(c, rect(body, y, width, 140.), 0, 0.51, 25.);
@@ -1117,10 +1141,10 @@ impl Tv {
                 v!(line,"setText:",Obj=>string(&format!("{}{}",language::caption(title),if selected{"  ✓"}else{""})));
                 dx += width + 9.;
             }
-            let y = y + 213.;
-            let surface = panel(c, rect(body, y, width, 256.), 0, 0.36, 26.);
+            let y = y + 201.;
+            let surface = panel(c, rect(body, y, width, 226.), 0, 0.36, 26.);
             stroke(surface, INK, 0.13, 1.);
-            panel(surface, rect(23., 109., width - 46., 1.), INK, 0.18, 0.);
+            panel(surface, rect(23., 97., width - 46., 1.), INK, 0.18, 0.);
             label(
                 c,
                 rect(body + 23., y + 20., 650., 42.),
@@ -1133,7 +1157,7 @@ impl Tv {
             let pitch = ((width - 46.) / 8.).min(135.);
             for (i, (name, col)) in COLORS.iter().enumerate() {
                 let b = self.hit(
-                    rect(body + 23. + i as f64 * pitch, y + 128., pitch - 10., 103.),
+                    rect(body + 23. + i as f64 * pitch, y + 107., pitch - 10., 103.),
                     820 + i as isize,
                     name,
                 );
@@ -1172,7 +1196,6 @@ impl Tv {
                     1,
                 ));
             }
-            let y = y + 32.;
             let backdrop = panel(c, rect(body, y + 245., width, 311.), 0, 0.36, 26.);
             stroke(backdrop, INK, 0.13, 1.);
             panel(backdrop, rect(23., 109., width - 46., 1.), INK, 0.18, 0.);
@@ -1217,51 +1240,12 @@ impl Tv {
             self.canvas = root;
             return;
         }
+        if section == 2 || section == 3 {
+            self.display_options(section, body, y, width);
+            return;
+        }
         let s = &self.library.settings;
         let choices = match section {
-            2 => vec![
-                (
-                    206,
-                    format!(
-                        "Aperçu du direct     ·     {}",
-                        ["Automatique", "Actif", "Inactif"][s.preview % 3]
-                    ),
-                ),
-                (
-                    207,
-                    format!("Délai de l’aperçu     ·     {} s", s.preview_seconds()),
-                ),
-                (240, "Marges du téléviseur".into()),
-                (239, "Espacement des vignettes".into()),
-                (238, "Sens de défilement".into()),
-                (243, "Replier le volet gauche".into()),
-            ],
-            3 => vec![
-                (241, "Ordre des destinations".into()),
-                (
-                    234,
-                    format!(
-                        "Emplacement     ·     {}",
-                        ["Bas", "Haut", "Gauche", "Droite", "Masqué"][s.edge % 5]
-                    ),
-                ),
-                (235, format!("Loupe     ·     {}/5", s.loupe % 5 + 1)),
-                (
-                    236,
-                    format!(
-                        "Sélection     ·     {}",
-                        ["Contour", "Halo", "Soulevé"][s.focus % 3]
-                    ),
-                ),
-                (
-                    208,
-                    format!(
-                        "Titres récents dans le dock     ·     {}",
-                        state(s.show_recent)
-                    ),
-                ),
-                (202, "Thème et fonds".into()),
-            ],
             4 => vec![
                 (203, "Mode souris, pointeur et touches".into()),
                 (250, format!("Mode souris     ·     {}", state(s.pointer))),
@@ -1376,16 +1360,220 @@ impl Tv {
             ],
         };
         for (i, (tag, text)) in choices.iter().enumerate() {
-            self.line_choice(
-                rect(
-                    body,
-                    y + if section == 3 { 83. } else { 96. } * i as f64,
-                    width,
-                    if section == 3 { 69. } else { 78. },
+            let y = y + 93. * i as f64;
+            let name = text.split_once("     ·     ");
+            let b = self.hit(rect(body, y, width, 78.), *tag, text);
+            let surface = panel(b, rect(0., 0., width, 78.), 0, 0.43, 19.);
+            stroke(surface, INK, 0.16, 1.);
+            let accent = tint[section];
+            image(
+                b,
+                rect(23., 23., 32., 32.),
+                symbol(SECTIONS[section].1, accent),
+                true,
+            );
+            if let Some((key, value)) = name {
+                lines(b, rect(74., 0., width - 551., 78.), key, 24., 0.22, INK, 1);
+                let label = panel(b, rect(width - 466., 15., 411., 48.), accent, 0.12, 24.);
+                center(lines(
+                    label,
+                    rect(12., 0., 387., 48.),
+                    value,
+                    21.,
+                    0.32,
+                    INK,
+                    1,
+                ));
+            } else {
+                lines(b, rect(74., 0., width - 148., 78.), text, 24., 0.22, INK, 1);
+            }
+            image(
+                b,
+                rect(width - 40., 28., 21., 22.),
+                symbol("chevron.right", INK),
+                true,
+            );
+        }
+    }
+
+    fn display_options(&mut self, section: usize, x: f64, y: f64, w: f64) {
+        let s = &self.library.current.settings;
+        let dock = section == 3;
+        let edge = s.edge % 5;
+        let entries: &[(&str, isize, usize, &[&str])] = if dock {
+            &[
+                (
+                    "Loupe",
+                    875,
+                    s.loupe % 5,
+                    &["Aucune", "Légère", "Normale", "Forte", "Maximale"],
                 ),
-                text,
+                (
+                    "Sélection",
+                    880,
+                    s.focus % 3,
+                    &["Contour", "Halo", "Soulevé"],
+                ),
+            ]
+        } else {
+            &[
+                (
+                    "Aperçu du direct",
+                    890,
+                    s.preview % 3,
+                    &["Automatique", "Actif", "Inactif"],
+                ),
+                (
+                    "Espacement des vignettes",
+                    893,
+                    s.spacing % 3,
+                    &["Compact", "Normal", "Large"],
+                ),
+                (
+                    "Sens de défilement",
+                    896,
+                    s.layout % 2,
+                    &["Vertical", "Horizontal"],
+                ),
+                (
+                    "Replier le volet gauche",
+                    898,
+                    usize::from(s.hide_sidebar),
+                    &["Non", "Oui"],
+                ),
+            ]
+        };
+        let recent = state(s.show_recent);
+        let delay = format!("{} s", s.preview_seconds());
+        let overscan = s.overscan % 4;
+        let c = self.canvas;
+        if dock {
+            let frame = panel(c, rect(x, y, w, 242.), 0, 0.42, 22.);
+            stroke(frame, INK, 0.15, 1.);
+            label(
+                frame,
+                rect(24., 10., w - 48., 44.),
+                "Emplacement",
+                26.,
+                0.34,
+                INK,
+            );
+            let pitch = (w - 32.) / 5.;
+            for (i, name) in ["Bas", "Haut", "Gauche", "Droite", "Masqué"]
+                .iter()
+                .enumerate()
+            {
+                let b = self.hit(
+                    rect(x + 20. + pitch * i as f64, y + 65., pitch - 10., 156.),
+                    870 + i as isize,
+                    name,
+                );
+                let on = i == edge;
+                let width = pitch - 10.;
+                let tile = panel(
+                    b,
+                    rect(0., 0., width, 156.),
+                    INK,
+                    if on { 0.14 } else { 0.055 },
+                    15.,
+                );
+                stroke(
+                    tile,
+                    if on { desktop::TEAL } else { INK },
+                    if on { 1. } else { 0.22 },
+                    1.5,
+                );
+                let tv = panel(tile, rect((width - 124.) / 2., 17., 124., 81.), 0, 0.53, 7.);
+                stroke(tv, INK, 0.6, 1.);
+                if i < 4 {
+                    let bar = match i {
+                        0 => rect(27., 64., 70., 9.),
+                        1 => rect(27., 8., 70., 9.),
+                        2 => rect(8., 13., 9., 55.),
+                        _ => rect(107., 13., 9., 55.),
+                    };
+                    panel(tv, bar, INK, 1., 4.);
+                } else {
+                    image(tv, rect(47., 26., 30., 30.), symbol("eye.slash", INK), true);
+                }
+                center(lines(
+                    b,
+                    rect(6., 105., width - 12., 42.),
+                    name,
+                    21.,
+                    0.2,
+                    INK,
+                    1,
+                ));
+                if on {
+                    v!(b,"setAccessibilityTraits:",u64=>1|1<<3);
+                }
+            }
+        }
+        let offset = if dock { 261. } else { 0. };
+        for (row, &(title, first, selection, values)) in entries.iter().enumerate() {
+            let top = y + offset + row as f64 * 110.;
+            let frame = panel(c, rect(x, top, w, 96.), 0, 0.43, 20.);
+            stroke(frame, INK, 0.15, 1.);
+            lines(frame, rect(22., 0., 320., 96.), title, 22., 0.3, INK, 1);
+            let pitch = ((w - 365.) / values.len() as f64).min(219.);
+            for (i, name) in values.iter().enumerate() {
+                let b = self.hit(
+                    rect(x + 348. + pitch * i as f64, top + 22., pitch - 12., 52.),
+                    first + i as isize,
+                    name,
+                );
+                let on = selection == i;
+                let tint = if on { desktop::TEAL } else { INK };
+                stroke(
+                    panel(
+                        b,
+                        rect(0., 0., pitch - 12., 52.),
+                        tint,
+                        if on { 0.29 } else { 0.08 },
+                        26.,
+                    ),
+                    tint,
+                    if on { 0.94 } else { 0.2 },
+                    1.5,
+                );
+                center(lines(
+                    b,
+                    rect(4., 0., pitch - 20., 52.),
+                    name,
+                    20.,
+                    if on { 0.4 } else { 0.18 },
+                    INK,
+                    1,
+                ));
+                if on {
+                    v!(b,"setAccessibilityTraits:",u64=>1|1<<3);
+                }
+                v!(b,"setAccessibilityLabel:",Obj=>string(&format!("{} · {}",language::text(title),language::text(name))));
+            }
+        }
+        let top = y + offset + entries.len() as f64 * 110.;
+        let more = if dock {
+            vec![
+                (241, "Ordre des destinations".to_string()),
+                (202, "Thème et fonds".to_string()),
+                (
+                    208,
+                    format!("Titres récents dans le dock     ·     {recent}"),
+                ),
+            ]
+        } else {
+            vec![
+                (207, format!("Délai de l’aperçu     ·     {delay}")),
+                (240, format!("Marges du téléviseur     ·     {overscan}")),
+            ]
+        };
+        for (i, (tag, title)) in more.iter().enumerate() {
+            self.line_choice(
+                rect(x, top + i as f64 * 68., w, 56.),
+                title,
                 *tag,
-                SECTIONS[section].1,
+                "chevron.right",
                 desktop::TEAL,
                 false,
             );

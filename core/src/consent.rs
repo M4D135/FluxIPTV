@@ -78,8 +78,17 @@ fn sign_in(
 /// Like load(), except an interactive caller can approve a provider's new
 /// origin at login. Return the effective source for subsequent streams/guide.
 pub fn load_interactive(
+    source: Source,
+    confirm: impl FnMut(&str, &str) -> bool,
+) -> Result<(Source, Catalog), String> {
+    load_interactive_progress(source, confirm, |_| true)
+}
+
+/// Returning false from the observer prevents the next batch from starting.
+pub fn load_interactive_progress(
     mut source: Source,
     confirm: impl FnMut(&str, &str) -> bool,
+    progress: impl FnMut(CatalogStep) -> bool,
 ) -> Result<(Source, Catalog), String> {
     if !matches!(source, Source::Xtream { .. }) {
         return load(&source).map(|catalog| (source, catalog));
@@ -113,15 +122,20 @@ pub fn load_interactive(
     }
     let mut account = Some(account);
     let other = client()?;
-    let cat = load_with(&source, |url| {
-        if let Some(data) = account.take() {
-            if url != api.as_str() {
-                return Err(BLOCKED.into());
+    let cat = xtream::catalog_progress(
+        &source,
+        false,
+        |url| {
+            if let Some(data) = account.take() {
+                if url != api.as_str() {
+                    return Err(BLOCKED.into());
+                }
+                return Ok((url.to_owned(), data));
             }
-            return Ok((url.to_owned(), data));
-        }
-        fetch(&other, url, MAX_LIST)
-    })?;
+            fetch(&other, url, MAX_LIST)
+        },
+        progress,
+    )?;
     Ok((source, cat))
 }
 

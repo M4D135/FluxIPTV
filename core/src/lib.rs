@@ -354,7 +354,15 @@ fn client() -> Result<reqwest::blocking::Client, String> {
 #[cfg(feature = "network")]
 mod consent;
 #[cfg(feature = "network")]
-pub use consent::load_interactive;
+pub use consent::{load_interactive, load_interactive_progress};
+
+/// No credentials, URLs or provider response bodies cross this boundary.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CatalogStep {
+    Reading(Kind),
+    Complete(Kind, usize),
+    Unavailable(Kind),
+}
 
 #[cfg(feature = "network")]
 fn client_with(policy: reqwest::redirect::Policy) -> Result<reqwest::blocking::Client, String> {

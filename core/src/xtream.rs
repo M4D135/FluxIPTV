@@ -302,8 +302,18 @@ fn http_status(message: &str) -> Option<u16> {
 pub(super) fn catalog(
     source: &Source,
     live_only: bool,
-    mut get: impl FnMut(&str) -> Bytes,
+    get: impl FnMut(&str) -> Bytes,
 ) -> Result<Catalog, String> {
+    catalog_progress(source, live_only, get, |_| true)
+}
+
+pub(super) fn catalog_progress(
+    source: &Source,
+    live_only: bool,
+    mut get: impl FnMut(&str) -> Bytes,
+    mut observe: impl FnMut(super::CatalogStep) -> bool,
+) -> Result<Catalog, String> {
+    use super::CatalogStep;
     let login = Login::new(source)?;
     let account = json(
         &login
@@ -345,6 +355,9 @@ pub(super) fn catalog(
     ] {
         if live_only && kind != Kind::Live {
             break;
+        }
+        if !observe(CatalogStep::Reading(kind)) {
+            return Err("Chargement annulé.".into());
         }
         let mut groups = HashMap::new();
         if let Err(e) = login.request(&mut get, categories, &[]).and_then(|data| {
@@ -443,6 +456,14 @@ pub(super) fn catalog(
                 });
             })
         });
+        let step = if result.is_ok() {
+            CatalogStep::Complete(kind, items.len() - before)
+        } else {
+            CatalogStep::Unavailable(kind)
+        };
+        if !observe(step) {
+            return Err("Chargement annulé.".into());
+        }
         if let Err(e) = result {
             items.truncate(before);
             if let Some(code) = http_status(&e) {
@@ -829,3 +850,36 @@ fn fetch_guide(
 
 mod movie;
 pub use movie::{movie_info, movie_info_with, MovieInfo};
+
+#[test]
+fn interactive_catalog_reports_parsed_counts_and_stops_before_the_next_batch() {
+    use super::CatalogStep::{Complete, Reading};
+    let src = Source::Xtream {
+        server: "https://tv.invalid".into(),
+        username: "test".into(),
+        password: "test".into(),
+    };
+    let mut steps = Vec::new();
+    let mut calls = 0;
+    let result = catalog_progress(
+        &src,
+        false,
+        |_| {
+            calls += 1;
+            let response = match calls {
+                1 => r#"{"user_info":{"auth":1}}"#,
+                2 => "[]",
+                3 => r#"[{"name":"TV","stream_id":1},{"name":"TV","stream_id":1}]"#,
+                _ => panic!("A cancelled import must not request the movies"),
+            };
+            Ok(("https://tv.invalid".into(), response.as_bytes().to_vec()))
+        },
+        |step| {
+            steps.push(step);
+            !matches!(step, Complete(..))
+        },
+    );
+    assert!(result.is_err());
+    assert_eq!(steps, [Reading(Kind::Live), Complete(Kind::Live, 1)]);
+    assert_eq!(calls, 3);
+}

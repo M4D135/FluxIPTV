@@ -43,6 +43,10 @@ pub(super) fn cards(
                     .unwrap_or_default(),
                 6,
             ));
+            if selected.is_some_and(|n| n >= 7) {
+                out.clear();
+                out.push_str("<section class='prefs-card'><h2>Icônes et raccourcis</h2><hr>");
+            }
             let _=write!(out,"<button class='source-row {}'>{}Dossiers du Dock</button><button class='source-row {}'>{}Dock par défaut</button></section>",focus(7),icon("folder"),focus(8),icon("refresh"));
         }
         "Dock" => {
@@ -62,7 +66,11 @@ pub(super) fn cards(
             ] {
                 let _=write!(out,"<button data-position='{key}' aria-pressed='{}'><span class='position-screen'></span><span>{label}</span></button>",position==key);
             }
-            out.push_str("</fieldset></section><section class='prefs-card'><h2>Loupe et sélection</h2><p>L’icône sous la télécommande, le clavier ou le pointeur grandit, et ses voisines un peu moins.</p><hr>");
+            out.push_str("</fieldset></section>");
+            if selected.is_some_and(|n| n >= 2) {
+                out.clear();
+            }
+            out.push_str("<section class='prefs-card'><h2>Loupe et sélection</h2><p>L’icône sous la télécommande, le clavier ou le pointeur grandit, et ses voisines un peu moins.</p><hr>");
             out.push_str(&choice(
                 "Agrandissement",
                 &["Aucune", "Légère", "Normale", "Forte", "Maximale"],
@@ -93,7 +101,9 @@ pub(super) fn cards(
                     }
                 );
             }
-            out.push_str("</select></label><h2>Studio d’apparence</h2>");
+            out.push_str(
+                "</select></label><h2>Studio d’apparence</h2><div class='appearance-actions'>",
+            );
             for (i, title, glyph) in [(1, "Fonds", "eye"), (2, "Thème", "grid")] {
                 let _ = write!(
                     out,
@@ -102,7 +112,7 @@ pub(super) fn cards(
                     icon(glyph)
                 );
             }
-            let _=write!(out,"<section class='prefs-card'><h2>Couleur de la sélection</h2><p>Le cadre de la chaîne, de la jaquette ou du bouton sélectionnés, sur tous les écrans.</p><hr><fieldset class='prefs-choice selection-colors {}' aria-label='Couleur de la sélection'>",focus(3));
+            let _=write!(out,"</div><section class='prefs-card'><h2>Couleur de la sélection</h2><p>Le cadre de la chaîne, de la jaquette ou du bouton sélectionnés, sur tous les écrans.</p><hr><fieldset class='prefs-choice selection-colors {}' aria-label='Couleur de la sélection'>",focus(3));
             for (n, (label, c)) in [
                 ("Rouge", "#ff3338"),
                 ("Orange", "#ff8f1f"),
@@ -380,6 +390,15 @@ pub(super) fn cards(
             ));
             out.push_str("<p class='secondary-text'>Les connexions IPTV vont directement du navigateur au fournisseur. Les adresses HTTP et HTTPS sont acceptées. Le fournisseur doit autoriser les requêtes depuis Dock Player.</p></section>");
             let _=write!(out,"<span class='captioned-key'><button class='sign-key'>{}</button><span class='key-caption'>Actualiser la source</span></span>",icon("refresh"));
+        }
+        "Diagnostic" => {
+            out.push_str("<section class='prefs-card'><h2>Diagnostic</h2><p>Aucun identifiant ni aucune adresse n’est inscrit dans les diagnostics.</p><hr>");
+            out.push_str(&checkbox(
+                "Afficher les compteurs en lecture",
+                s.diagnose,
+                0,
+            ));
+            let _=write!(out,"<button class='source-row {}'>{}Réactiver VLC après un échec</button><button class='source-row {}'>{}Aide et crédits</button></section>",focus(1),icon("refresh"),focus(2),icon("file"));
         }
         "Profils" => {
             let _=write!(out,"<span class='captioned-key'><button class='sign-key accent'>{}</button><span class='key-caption'>Gérer les profils</span></span>",icon("folder"));

@@ -472,7 +472,7 @@ fn historical_episode_scene_focus_and_spoiler_protection() {
     let view = draw(&member);
     assert!(view.contains("Reprendre à 0:02:10"));
     assert!(view.contains(&item.description));
-    assert_eq!(view.matches("aria-current=").count(), 6);
+    assert_eq!(view.matches("<button aria-current=").count(), 6);
     assert!(view.contains("class='episode-shelf'"));
     assert!(view.contains("assets/demo/wide-"));
     assert_eq!(view.matches("aria-current='true'").count(), 1);
@@ -1185,4 +1185,189 @@ fn category_column_shows_visible_rows_moves_and_one_focus_even_beyond_the_first_
     );
     assert!(list.contains("Pin to Dock"));
     capture("Liste", &list);
+}
+
+#[test]
+fn television_visual_matrix_uses_real_catalogue_states_and_all_packaged_themes() {
+    let mut p = Member::new("Maison", false);
+    p.settings.dock_visible = true;
+    let art = Map::new();
+    let mut b = Browser::new(showroom(), false);
+    let draw = |b: &Browser, member: &Member, screen| {
+        UI {
+            guide: None,
+            bar: &Bar::build(b, member, "demo"),
+            member,
+            browser: b,
+            scope: "demo",
+            note: "",
+            art: &art,
+            group: "",
+            folder: None,
+        }
+        .render(screen)
+    };
+    let save = |label: &str, body: &str| {
+        assert!(!body.contains("<script") && !body.contains("https://"));
+        capture(label, body);
+    };
+    for (i, key) in [(1, "home-films"), (2, "home-series")] {
+        save(
+            key,
+            &draw(
+                &b,
+                &p,
+                Screen::Home(
+                    i,
+                    "Catalogue local de démonstration",
+                    "samedi 26 décembre  20:26",
+                    None,
+                ),
+            ),
+        );
+    }
+    b.filter = 1;
+    b.refresh(&p.library);
+    for (i, (theme, _)) in THEMES.iter().enumerate() {
+        p.settings.theme = i as u8;
+        let catalog = draw(&b, &p, Screen::Catalog);
+        assert!(catalog.contains(&format!("data-theme='{theme}'")));
+        assert!(catalog.contains("id='dock'"));
+        save(&format!("dock-theme-{theme}"), &catalog);
+        let loading = draw(&b, &p, Screen::Loading("Lecture du catalogue local…"));
+        assert!(loading.contains("Lecture du catalogue local…"));
+        assert_eq!(loading.matches("class='load-step'").count(), 4);
+        assert!(loading.contains("class='cancel-load'"));
+        assert!(!loading.contains("id='dock'"));
+        assert!(!loading.contains("data-state='ready'"));
+        save(&format!("loading-theme-{theme}"), &loading);
+        if matches!(i, 10 | 14) {
+            let studio = studio::Studio::new(&p.settings, true);
+            save(
+                if i == 10 {
+                    "studio-dock"
+                } else {
+                    "studio-dock-phosphore"
+                },
+                &draw(&b, &p, Screen::Studio(studio)),
+            );
+        }
+    }
+    p.settings.theme = 0;
+    for (name, status) in [
+        ("loading-guide", "Ouverture du guide TV et des replays…"),
+        ("loading-ondemand", "Chargement de la fiche du film…"),
+        ("loading-catalog", "Réception et indexation de la liste…"),
+        ("loading", "Recherche des saisons et des épisodes…"),
+        ("loading-settings", "Actualisation de la source…"),
+        ("loading-form", "Lecture du fichier M3U…"),
+    ] {
+        save(name, &draw(&b, &p, Screen::Loading(status)));
+    }
+    b.filter = 2;
+    b.refresh(&p.library);
+    for (name, side, top) in [
+        ("bottom", 0, false),
+        ("top", 0, true),
+        ("leading", 1, false),
+        ("trailing", 2, false),
+    ] {
+        p.settings.dock_side = side;
+        p.settings.dock_top = top;
+        let catalog = draw(&b, &p, Screen::Catalog);
+        assert!(catalog.contains(&format!("data-dock-position='{name}'")));
+        save(&format!("dock-{name}"), &catalog);
+    }
+    p.settings.dock_side = 0;
+    for (section, index, key) in [
+        ("Apparence", 0, "settings-appearance"),
+        ("Dock", 0, "settings-dock"),
+        ("Graphismes", 0, "settings-graphics"),
+    ] {
+        save(key, &draw(&b, &p, Screen::Focused(section, index)));
+    }
+    let mut gallery = studio::Studio::new(&p.settings, false);
+    for _ in 0..4 {
+        gallery.key(22, &mut p.settings);
+    }
+    save("studio-vitrine", &draw(&b, &p, Screen::Studio(gallery)));
+    let series = showroom().items.pop().unwrap();
+    let mut episodes = Browser::new(
+        dock_core::Catalog {
+            items: showroom_episodes(),
+            guide_url: None,
+        },
+        true,
+    );
+    episodes.selected = 1;
+    p.settings.dock_visible = false;
+    save(
+        "series-seasons",
+        &draw(&episodes, &p, Screen::Episodes(&series)),
+    );
+}
+
+#[test]
+fn television_settings_preview_and_every_remote_focus() {
+    let b = Browser::new(showroom(), false);
+    let mut p = Member::new("Maison", false);
+    p.settings.dock_visible = true;
+    let art = Map::new();
+    let ui = UI {
+        guide: None,
+        bar: &Bar::build(&b, &p, "demo"),
+        member: &p,
+        browser: &b,
+        scope: "demo",
+        note: "",
+        art: &art,
+        group: "",
+        folder: None,
+    };
+    let names = [
+        "Sources",
+        "Apparence",
+        "Graphismes",
+        "Dock",
+        "Télécommande",
+        "Vidéo",
+        "Réseau",
+        "Audio et sous-titres",
+        "Bibliothèque",
+        "Profils",
+        "Diagnostic",
+    ];
+    let diagnostic = ui.render(Screen::Preferences(
+        "Catalogue local de démonstration",
+        &names,
+        10,
+    ));
+    assert!(
+        diagnostic.contains("Diagnostic")
+            && diagnostic.contains("Afficher les compteurs en lecture")
+    );
+    capture("settings-diagnostic", &diagnostic);
+    capture(
+        "settings-keyboard",
+        &ui.render(Screen::Focused(names[4], 0)),
+    );
+    for (section, rows) in [
+        (1, 7),
+        (2, 6),
+        (3, 9),
+        (4, 5),
+        (5, 5),
+        (6, 5),
+        (7, 5),
+        (10, 3),
+    ] {
+        for i in 0..rows {
+            let html = ui.render(Screen::Focused(names[section], i));
+            let main = html.split_once("<main").unwrap().1;
+            assert!(main.contains("tv-focus"), "section {section}, index {i}");
+            if std::env::var_os("DOCK_ANDROID_FOCUS").is_some() {
+                capture(&format!("menu-{section}-{i}"), &html);
+            }
+        }
+    }
 }

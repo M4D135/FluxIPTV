@@ -74,7 +74,26 @@ impl UI<'_> {
                     ""
                 }
             };
-            let _=write!(html,"<div class='guide-row'><button class='{}' aria-current='{}'>{}</button><div class='guide-track'>",row_focus(0),grid.channels[slot]==self.browser.selected,self.title(it));
+            let _=write!(html,"<div class='guide-row'><button class='{}' aria-current='{}'><span class='guide-logo'>{}",row_focus(0),grid.channels[slot]==self.browser.selected,slot+1);
+            // The guide reuses the visible channel artwork from the catalogue.
+            // No provider fetch, no playback request and no remote URL in HTML.
+            if self.member.settings.visuals {
+                if let Some(src) = self
+                    .art
+                    .get(&it.id)
+                    .map(String::as_str)
+                    .or_else(|| image(&it.logo))
+                    .map(escape_url)
+                    .filter(|s| !s.is_empty())
+                {
+                    let _ = write!(html, "<img src='{src}' alt=''>");
+                }
+            }
+            let _ = write!(html, "</span><strong>{}</strong>", self.title(it));
+            if self.member.library.favorites.contains(&it.id) {
+                html.push_str("<span class='guide-star'>★</span>");
+            }
+            html.push_str("</button><div class='guide-track'>");
             let list = guide.rows(it, now, false);
             let mut shown = false;
             for (i, c) in cells(list.unwrap_or_default(), grid.start).enumerate() {

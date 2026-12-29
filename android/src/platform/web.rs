@@ -368,7 +368,7 @@ impl App {
                 Page::Appearance if m.selected < 7 && !member.child => {
                     Screen::Focused(&m.title, m.selected)
                 }
-                Page::DockPreferences => Screen::Focused(&m.title, m.selected),
+                Page::DockPreferences | Page::Diagnostic => Screen::Focused(&m.title, m.selected),
                 Page::Graphics if m.selected < 6 => Screen::Focused(&m.title, m.selected),
                 Page::Network | Page::Remote | Page::Sound if m.selected < 5 => {
                     Screen::Focused(&m.title, m.selected)

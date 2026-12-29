@@ -24,7 +24,13 @@ impl UI<'_> {
         let hidden = |ep: &Item| self.member.settings.spoilers && !self.member.completed(&ep.id);
         let title = |label: &str| {
             if let Some(value) = label.strip_prefix("Saison ") {
-                format!("{} {}", self.t("Saison"), escape(value))
+                format!(
+                    "{} {}",
+                    self.t("Saison"),
+                    value
+                        .parse::<u32>()
+                        .map_or_else(|_| escape(value), |v| v.to_string())
+                )
             } else {
                 escape(label)
             }
@@ -57,8 +63,8 @@ impl UI<'_> {
                 );
             }
         }
-        let _=write!(panel,"<div class='detail-top'><button class='sign-key' aria-label='{}'>{}</button><span class='show-label'>{} {}</span></div><aside class='detail-poster'>{}</aside>",
-        self.t("Retour"),icon("back"), icon("series"),self.t("Série"),self.cover(series,false,""));
+        let _=write!(panel,"<div class='detail-top'><button class='sign-key' aria-label='{}'>{}</button><span class='show-label'>{} {}</span></div><aside class='detail-poster'><strong>{}</strong>{}</aside>",
+        self.t("Retour"),icon("back"), icon("series"),self.t("Série"),self.title(series),self.cover(series,false,""));
         let _ = write!(
             panel,
             "<section class='episode-copy'><h1>{}</h1><div class='tags'>",
@@ -77,25 +83,34 @@ impl UI<'_> {
                 book.length.div_ceil(60000)
             );
         }
-        let _=write!(panel,"<span class='badge'>{}</span></div><div class='inline'><button class='sign-key accent'>{}</button><strong>OK　{label}</strong><button class='sign-key'>{}</button></div><h2>{} · {} {number}</h2><strong>{}</strong><p>{}</p><small>{}</small></section>",
-        escape(&crate::film::detail_tags(series,None)),icon("play"),icon("ellipsis"),title(name),self.t("Épisode"),
+        for value in crate::film::detail_tags(series, None)
+            .split('·')
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+        {
+            let _ = write!(panel, "<span class='badge'>{}</span>", escape(value));
+        }
+        let _=write!(panel,"</div><div class='inline'><button class='sign-key accent'>{}</button><strong>OK　{label}</strong><button class='sign-key'>{}</button></div><h2>{} · {} {number}</h2><strong>{}</strong><p>{}</p><small>{}</small></section>",
+        icon("play"),icon("ellipsis"),title(name),self.t("Épisode"),
         if hidden(it){String::new()}else{self.title(it)},
         if hidden(it){self.t("Synopsis masqué").to_owned()}else{escape(&it.description)},
         self.t("← → Épisodes · ↑ ↓ Saisons · OK maintenu pour les options"));
         panel.push_str("<div class='episode-tabs'>");
         for i in visible_items(current, seasons.len(), 10) {
             let (season_name, _, size) = &seasons[i];
+            let total = if i == current {
+                format!("{number}/{count}")
+            } else {
+                size.to_string()
+            };
             let _ = write!(
                 panel,
-                "<button aria-pressed='{}'><strong>{}</strong><span>{size}</span></button>",
+                "<button aria-pressed='{}'><strong>{}</strong><span>{total}</span></button>",
                 i == current,
                 title(season_name)
             );
         }
-        let _ = write!(
-            panel,
-            "<small>{number} / {count}</small></div><div class='episode-shelf'>"
-        );
+        panel.push_str("</div><div class='episode-shelf'>");
         for index in b.episode_range() {
             let ep = &b.catalog.items[index];
             let selected = index == cursor;

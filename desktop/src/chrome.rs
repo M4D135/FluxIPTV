@@ -428,6 +428,9 @@ impl Dock {
             self.go(6);
             return;
         }
+        if self.desk.rail.open() {
+            return;
+        }
         if self.catalog.items.is_empty() {
             ui.add_space(137. * u);
             self.first_run(ui);
@@ -630,7 +633,7 @@ impl Dock {
         };
         let image = if live {
             let height = if catalog {
-                r.width() * 9. / 16.
+                (r.height() - 49. * u).max(1.).min(r.width() * 9. / 16.)
             } else {
                 (r.height() - shelf::caption(u, text)).max(1.)
             };
@@ -1110,6 +1113,47 @@ impl Dock {
                         ui.set_width(304. * u);
                         ui.spacing_mut().item_spacing = Vec2::splat(6. * u);
                         ui.add_space(14. * u);
+                        let english = self.desk.home.english;
+                        let label = |code: &str| {
+                            if code.is_empty() {
+                                if live {
+                                    desk::translated(english, "Tous les pays").into()
+                                } else {
+                                    desk::translated(english, "Toutes les langues").into()
+                                }
+                            } else if code == "unclassified" {
+                                desk::translated(english, "Non classé").into()
+                            } else if live {
+                                dock_core::country_name(code).to_owned()
+                            } else {
+                                dock_core::language_name(code).to_owned()
+                            }
+                        };
+                        let menu = locale_picker::popup_id();
+                        if ui
+                            .data_mut(|d| d.remove_temp::<bool>(menu.with("open")))
+                            .unwrap_or(false)
+                            || (self.desk.preview_path.is_some()
+                                && matches!(
+                                    std::env::args().nth(4).as_deref(),
+                                    Some("filters" | "languages-column")
+                                ))
+                        {
+                            ui.memory_mut(|m| m.open_popup(menu));
+                        }
+                        if ui.memory(|m| m.is_popup_open(menu)) {
+                            if locale_picker::column(
+                                ui,
+                                &mut self.desk.locale,
+                                &self.desk.totals,
+                                label,
+                            ) {
+                                self.desk.remember_locale();
+                                self.group.clear();
+                                changed = true;
+                            }
+                            return;
+                        }
                         ui.horizontal(|ui| {
                             if self.nav_icon(ui, 7, "Retour", 38. * u) {
                                 self.back()
@@ -1191,42 +1235,15 @@ impl Dock {
                         );
                         if self.desk.totals.len() > 1 || live || !self.desk.locale.is_empty() {
                             ui.add_space(if live { 4. } else { 7. } * u);
-                            let english = self.desk.home.english;
-                            let label = |code: &str| {
-                                if code.is_empty() {
-                                    if live {
-                                        desk::translated(english, "Tous les pays").into()
-                                    } else {
-                                        desk::translated(english, "Toutes les langues").into()
-                                    }
-                                } else if code == "unclassified" {
-                                    desk::translated(english, "Non classé").into()
-                                } else if live {
-                                    dock_core::country_name(code).to_owned()
-                                } else {
-                                    dock_core::language_name(code).to_owned()
-                                }
-                            };
                             let picker = egui::Button::new("")
                                 .fill(text.gamma_multiply(0.1))
                                 .corner_radius(13. * u)
                                 .min_size(egui::vec2(ui.available_width(), 46. * u));
                             let selector = ui.add(picker);
-                            if self.desk.preview_path.is_some()
-                                && std::env::args().nth(4).as_deref() == Some("filters")
-                            {
-                                ui.memory_mut(|m| m.open_popup(locale_picker::popup_id()));
-                            }
-                            if locale_picker::show(
-                                ui,
-                                &selector,
-                                &mut self.desk.locale,
-                                &self.desk.totals,
-                                label,
-                            ) {
-                                self.desk.remember_locale();
-                                self.group.clear();
-                                changed = true;
+                            if selector.clicked() {
+                                selector.surrender_focus();
+                                ui.data_mut(|d| d.insert_temp(menu.with("open"), true));
+                                ui.ctx().request_repaint();
                             }
                             let selected =
                                 label(self.desk.locale.first().map_or("", String::as_str));
@@ -1694,7 +1711,16 @@ impl Dock {
             let height = if list {
                 90. * u
             } else {
-                width * 9. / 16. + 49. * u
+                // Keep a full fourth channel row above a magnified dock if
+                // only the padding around the logos needs to contract. The
+                // two caption lines always keep their original height.
+                let picture = width * 9. / 16.;
+                let four = (room.y - 3. * 14. * u) / 4. - 49. * u;
+                if !across && four >= picture * 0.88 {
+                    four.min(picture) + 49. * u
+                } else {
+                    picture + 49. * u
+                }
             };
             catalog_ui::Grid {
                 columns,

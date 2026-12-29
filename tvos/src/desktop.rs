@@ -624,11 +624,7 @@ impl Tv {
         if count > limit || folders {
             order.push(69);
         }
-        let skin = if s.skin_scope % 3 == 2 {
-            THEMES[0]
-        } else {
-            self.theme()
-        };
+        let skin = self.dock_skin();
         let n = order.len() as f64;
         let plate = if home {
             let width = (1248. + (n - 6.) * 154.).min(1760.);
@@ -652,11 +648,12 @@ impl Tv {
         self.layout.plate = Some(plate);
         self.layout.vivid = skin.0 == "Couleurs";
         if skin.0 != "Sans fond" {
-            let bar = dock_glass(
+            let bar = surface::plate(
                 c,
                 plate,
                 if home { 59. } else { 33. },
-                !is_hd() || matches!(skin.0, "Verre" | "Couleurs"),
+                skin,
+                surface::Surface::Dock,
             );
             if home && is_hd() {
                 stroke(bar, INK, 0.075, 1.);
@@ -777,7 +774,9 @@ impl Tv {
                 title,
                 if home { 19.5 } else { 18. },
                 0.32,
-                if self.layout.vivid {
+                if surface::dock_ink(skin) != INK {
+                    surface::dock_ink(skin)
+                } else if self.layout.vivid {
                     0xffffff
                 } else if active {
                     palette(tag)

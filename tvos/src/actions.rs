@@ -883,6 +883,12 @@ impl Tv {
             840..=869 if self.desk.screen == Panel::Settings && self.desk.section == 1 => {
                 self.appearance_action(tag)
             }
+            870..=882 if self.desk.screen == Panel::Settings && self.desk.section == 3 => {
+                self.setting(tag)
+            }
+            890..=899 if self.desk.screen == Panel::Settings && self.desk.section == 2 => {
+                self.setting(tag)
+            }
             800..=809 => self.settings_section((tag - 800) as usize),
             830..=832 => {
                 language_choice(Some((tag - 830) as usize));

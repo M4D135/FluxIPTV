@@ -1,8 +1,14 @@
 # Dock Player pour tvOS
 
-Version de travail 0.2.31, build 34, pour tvOS 17 ou supérieur.
+Version de travail 0.2.32, build 35, pour tvOS 17 ou supérieur.
 
 Le code applicatif et l’outil d’assemblage sont en Rust. UIKit, SceneKit, AVKit, AVFoundation, Security et le décodeur tiers VLCKit sont appelés avec leur ABI native arm64. La version d’essai utilise son propre identifiant `com.m4d135.FluxIPTV.RustTV`. Elle ne lit pas le trousseau de la version historique.
+
+## Changements de la 0.2.32
+
+Les thèmes habillent aussi les fenêtres du catalogue, les réglages et le chargement. Pendant l’ouverture d’une liste, la barre indique que la requête est en cours. Les totaux proviennent du catalogue reçu. Le guide reste disponible à la demande. Le bouton central annule la demande.
+
+Dans **Réglages** puis **Dock**, sélectionnez directement le bord souhaité, la loupe et le mode de sélection. Dans **Graphismes**, choisissez les aperçus, l’espacement, le sens de défilement et la visibilité du volet. Le Studio présente dix thèmes par page. En mode liste, le catalogue présente jusqu’à dix titres par page. La distribution étendue laisse libre le bas du boîtier.
 
 ## Changements de la 0.2.31
 

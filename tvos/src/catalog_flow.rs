@@ -5,6 +5,8 @@ use catalog_cache::{Cache, Origin, Staged};
 use std::collections::HashMap;
 #[derive(Default)]
 pub struct Storage {
+    reports: Option<Receiver<[usize; 4]>>,
+    pub counts: Option<[usize; 4]>,
     writes: HashMap<String, Receiver<Option<Staged>>>,
     background: Option<Receiver<Reply>>,
     origin: Option<Origin>,
@@ -13,7 +15,17 @@ pub struct Storage {
     failed: bool,
 }
 impl Storage {
+    pub fn take_counts(&mut self) -> bool {
+        if let Some(counts) = self.reports.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            self.counts = Some(counts);
+            self.reports = None;
+            return true;
+        }
+        false
+    }
     pub fn reset(&mut self) {
+        self.reports = None;
+        self.counts = None;
         self.background = None;
         self.origin = None;
         self.saved = 0;
@@ -68,7 +80,7 @@ impl Tv {
         self.busy("Actualisation de la liste…", request);
     }
     fn request_list(
-        &self,
+        &mut self,
         mut entry: vault::Saved,
         force: bool,
         use_cache: bool,
@@ -94,6 +106,14 @@ impl Tv {
         } else {
             None
         };
+        // Each foreground load has a distinct receiver. A cancelled
+        // worker cannot update the counter of a later request.
+        let reports = use_cache.then(|| {
+            let (tx, rx) = channel();
+            self.storage.reports = Some(rx);
+            self.storage.counts = None;
+            tx
+        });
         task(move || {
             let result = catalog_cache::load(cache.as_ref(), frequency, force, now(), || {
                 dock_core::load(&entry.source)
@@ -101,6 +121,9 @@ impl Tv {
             .map(|list| {
                 let c = &list.catalog;
                 let index = Index::from_catalog(c, &source_id);
+                if let Some(tx) = reports {
+                    let _ = tx.send(index.kind_count);
+                }
                 let ids = entry
                     .legacy
                     .as_deref()

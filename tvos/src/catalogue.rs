@@ -33,11 +33,11 @@ impl Tv {
         let left = if edge == 2 { 192. } else { 44. };
         let right = if edge == 3 { 1728. } else { 1876. };
         let top = match edge {
-            1 => 183.,
-            4 => 49.,
-            _ => 55.,
+            1 => 173.,
+            4 => 38.,
+            _ => 40.,
         };
-        let bottom = if edge == 0 { 890. } else { 1050. };
+        let bottom = if edge == 0 { 898. } else { 1050. };
         let x = left + if opt.hide_sidebar { 86. } else { 345. };
         let live = self.desk.tab == 1 || matches!(self.desk.tab, 0 | 4) && self.search_scope() == 1;
         let (columns, rows) = if live {
@@ -120,7 +120,8 @@ impl Tv {
         let left = g.left + 13.;
         let top = g.top + 13.;
         let small = s.hide_sidebar;
-        chrome(
+        let skin = self.window_skin();
+        surface::plate(
             self.canvas,
             rect(
                 g.left,
@@ -128,10 +129,9 @@ impl Tv {
                 if small { 73. } else { 329. },
                 g.bottom - g.top,
             ),
-            0x101217,
-            if is_hd() { 0.56 } else { 0.15 },
             32.,
-            !is_hd(),
+            skin,
+            surface::Surface::Window,
         );
         self.glyph(rect(left, top, 39., 39.), 8, "Retour", "chevron.left");
         self.glyph(
@@ -435,14 +435,13 @@ impl Tv {
             340.
         };
         let field_w = if tab == 0 { 492. } else { 597. };
-        let lane = panel(
+        surface::plate(
             self.canvas,
             rect(start, y + 10., field_w, 52.),
-            0x141722,
-            0.41,
             24.,
+            self.window_skin(),
+            surface::Surface::Small,
         );
-        stroke(lane, 0x93d4ff, 0.25, 1.5);
         let facets = matches!(tab, 1..=3) && self.library.settings.hide_sidebar;
         self.input(
             0,
@@ -557,7 +556,12 @@ impl Tv {
                 if !self.art.hide_posters {
                     if item.url == "demo" || item.id == "demo_series" {
                         let scene = panel(landscape, rect(0., 0., 1920., 1080.), 0, 0., 0.);
-                        demo::scenery(scene, usize::from(item.kind == Kind::Movie));
+                        let index = item
+                            .id
+                            .trim_start_matches("demo")
+                            .parse::<usize>()
+                            .unwrap_or(0);
+                        demo::scenery(scene, index);
                         scale(scene, w / 1920.);
                         v!(scene,"setCenter:",Point=>Point{x:w/2.,y:h/2.});
                     } else if !item.logo.is_empty() {
@@ -569,7 +573,8 @@ impl Tv {
                 (14., h - 69.)
             }
             CatalogLook::List => {
-                let card = panel(button, area, 0x151b26, 0.8, 15.);
+                let card = panel(button, area, 0x09090d, 0.57, 15.);
+                stroke(card, INK, 0.12, 1.);
                 let sleeve = (h - 14.) / 1.5;
                 tile(card, item, rect(7., 7., sleeve, h - 14.), &mut self.art);
                 (sleeve + 25., h / 2. - 32.)
@@ -626,6 +631,15 @@ impl Tv {
         };
         let demo = self.source_id == "demo";
         let search = self.desk.tab == 0;
+        if g.live && !matches!(self.window_skin().0, "Verre" | "Couleurs" | "Sans fond") {
+            surface::plate(
+                c,
+                rect(g.x - 6., g.top, g.right - g.x + 6., g.bottom - g.top),
+                28.,
+                self.window_skin(),
+                surface::Surface::Window,
+            );
+        }
         if !g.live {
             let posters = self.library.settings.artwork;
             let backdrop = panel(
@@ -652,7 +666,7 @@ impl Tv {
                 self.layout.ink.update(art, &[], true);
             }
             if let Some(&id) = self.matches.get(self.desk.page * slots) {
-                let y = g.top + if search { 82. } else { 73. };
+                let y = g.top + if search { 82. } else { 68. };
                 let extra_line = search || self.library.settings.edge % 5 == 4;
                 for (offset, h, size, weight, lines_n) in [
                     (0., 32., 18., 0.46, 1),
@@ -735,7 +749,7 @@ impl Tv {
             } else if self.library.settings.edge % 5 == 4 {
                 364.
             } else {
-                336.
+                321.
             };
         let height = g.bottom - top + if g.live { 2. } else { -7. };
         let has_next = (self.desk.page + 1) * slots < self.matches.len();

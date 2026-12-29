@@ -11,6 +11,8 @@ struct Request {
 pub(super) struct Prompt {
     requests: Option<Receiver<Request>>,
     current: Option<Request>,
+    pub(super) steps: Option<Receiver<dock_core::CatalogStep>>,
+    pub(super) progress: loading::Progress,
 }
 
 impl Dock {
@@ -25,7 +27,10 @@ impl Dock {
     ) {
         self.notice.clear();
         let (send, requests) = channel();
+        let (report, steps) = channel();
         self.prompt = Prompt {
+            steps: Some(steps),
+            progress: Default::default(),
             requests: Some(requests),
             current: None,
         };
@@ -35,22 +40,30 @@ impl Dock {
             if let Some(files) = media::selected(&source) {
                 return files.map(|catalog| (source, catalog));
             }
-            dock_core::load_interactive(source, |from, to| {
-                let (answer, rx) = channel();
-                if send
-                    .send(Request {
-                        from: from.into(),
-                        to: to.into(),
-                        answer,
-                    })
-                    .is_err()
-                {
-                    return false;
-                }
-                wake.request_repaint();
-                // Closing the window, switching profiles or cancelling drops the sender.
-                rx.recv().unwrap_or(false)
-            })
+            dock_core::load_interactive_progress(
+                source,
+                |from, to| {
+                    let (answer, rx) = channel();
+                    if send
+                        .send(Request {
+                            from: from.into(),
+                            to: to.into(),
+                            answer,
+                        })
+                        .is_err()
+                    {
+                        return false;
+                    }
+                    wake.request_repaint();
+                    // Closing the window, switching profiles or cancelling drops the sender.
+                    rx.recv().unwrap_or(false)
+                },
+                |step| {
+                    let active = report.send(step).is_ok();
+                    wake.request_repaint();
+                    active
+                },
+            )
         }));
     }
 

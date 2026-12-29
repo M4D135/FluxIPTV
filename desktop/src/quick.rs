@@ -186,13 +186,23 @@ pub struct Rail {
     pub chosen: Option<usize>,
     pub manage: Option<usize>,
     opened: Option<Instant>,
+    anchor: Option<Rect>,
     drag: Option<usize>,
 }
 impl Rail {
+    pub(super) fn preview_folder(&mut self, more: bool) {
+        self.chosen = self.visible.iter().position(|e| {
+            matches!(
+                (&e.dest, more),
+                (Destination::More, true) | (Destination::Folder(_), false)
+            )
+        });
+    }
     pub fn open(&self) -> bool {
         !self.path.is_empty()
     }
     pub fn close(&mut self) {
+        self.anchor = None;
         self.path.clear();
         self.pages.clear();
         self.cursor = 0;
@@ -528,8 +538,8 @@ impl Dock {
         let Some(parent) = self.desk.rail.path.last().cloned() else {
             return;
         };
-        let (name, mut rows) = match parent {
-            Destination::More => ("Autres".to_string(), self.desk.rail.more.clone()),
+        let mut rows = match parent {
+            Destination::More => self.desk.rail.more.clone(),
             Destination::Folder(n) => {
                 let Some(s) = self.desk.person.shelves.get(n) else {
                     self.desk.rail.close();
@@ -546,7 +556,7 @@ impl Dock {
                     .collect();
                 entries.extend(s.items.iter().filter_map(|id| self.title_entry(id, false)));
                 entries.push(Entry::new(Destination::List(n), "Ouvrir la liste entière"));
-                (s.title.clone(), entries)
+                entries
             }
             _ => return,
         };
@@ -565,72 +575,92 @@ impl Dock {
                 &format!("Page suivante   {} / {pages}", *page + 1),
             ))
         }
-        let k = chrome::unit(ctx.screen_rect().size());
+        let screen = ctx.screen_rect();
+        let edge = if self.desk.space == 0 {
+            0
+        } else {
+            self.desk.home.edge
+        };
+        let anchor = rail.anchor.unwrap_or_else(|| {
+            Rect::from_center_size(screen.center_bottom() - vec2(0., 60.), Vec2::splat(56.))
+        });
+        let fan = Fan::layout(screen, anchor, edge, entries.len());
+        let k = fan.scale;
         let key = |key| !opening && ctx.input(|i| i.key_pressed(key));
         if key(Key::Escape) || key(Key::ArrowLeft) {
             rail.up();
             return;
         }
         let dx = key(Key::ArrowDown) as isize - key(Key::ArrowUp) as isize;
+        let dx = if fan.bottom_up { -dx } else { dx };
         rail.cursor =
             (rail.cursor as isize + dx).rem_euclid(entries.len().max(1) as isize) as usize;
         let mut action = None;
         let age = rail.opened.map_or(1., |t| t.elapsed().as_secs_f32());
-        let popup = egui::Modal::new(egui::Id::new("dock-folder"))
+        let id = egui::Id::new("dock-folder");
+        let popup = egui::Modal::new(id)
+            .area(
+                egui::Modal::default_area(id).anchor(Align2::LEFT_TOP, fan.bounds.min - screen.min),
+            )
+            .backdrop_color(Color::TRANSPARENT)
             .frame(egui::Frame::NONE)
             .show(ctx, |ui| {
-                let width = 460. * k;
-                ui.set_width(width);
-                ui.horizontal(|ui| {
-                    if ui.button("‹ Retour").clicked() {
-                        action = Some(Destination::Up);
-                    }
-                    ui.heading(&name);
-                });
+                ui.set_min_size(fan.bounds.size());
                 for (j, e) in entries.iter().enumerate() {
-                    let (id, r) = ui.allocate_space(vec2(width, 76. * k));
                     let ratio = if self.desk.person.still {
                         1.
                     } else {
                         ((age - j as f32 * 0.025) * 6.).clamp(0., 1.)
                     };
                     if ratio < 1. {
-                        ctx.request_repaint()
+                        ctx.request_repaint();
                     }
-                    let r = r.translate(vec2(
-                        ((entries.len() - j) as f32 * 0.4).sin() * 32. * k,
-                        (1. - ratio) * 40. * k,
+                    let row = fan.row(j).translate(vec2(
+                        0.,
+                        (1. - ratio) * if fan.bottom_up { 32. } else { -32. } * k,
                     ));
-                    let response = ui.interact(r, id, Sense::click());
-                    let on = response.hovered() || rail.cursor == j;
+                    let response = ui
+                        .interact(row, id.with(j), Sense::click())
+                        .on_hover_cursor(egui::CursorIcon::PointingHand);
+                    let on = response.hovered() || (self.desk.keys && rail.cursor == j);
                     let p = ui.painter();
+                    let offset = if fan.start { 1. } else { -1. };
+                    let origin = if fan.start {
+                        row.left_center()
+                    } else {
+                        row.right_center()
+                    };
+                    let tile = Rect::from_center_size(
+                        origin + vec2(offset * 29. * k, 0.),
+                        Vec2::splat(54. * k),
+                    );
+                    e.paint(&mut self.desk.art, p, tile, on, 0);
+                    let mut job = egui::text::LayoutJob::simple(
+                        e.title.clone(),
+                        chrome::bold(17. * k),
+                        Color::WHITE,
+                        row.width() - 106. * k,
+                    );
+                    job.wrap.max_rows = 1;
+                    let text = p.layout_job(job);
+                    let center = origin + vec2(offset * (84. * k + text.size().x / 2.), 0.);
+                    let label =
+                        Rect::from_center_size(center, vec2(text.size().x + 28. * k, 36. * k));
                     p.rect(
-                        r,
-                        17. * k,
-                        Color::from_black_alpha(220),
+                        label,
+                        15. * k,
+                        Color::from_black_alpha(217),
                         Stroke::new(
                             if on { 2. } else { 1. },
                             if on {
                                 MINT
                             } else {
-                                Color::from_white_alpha(12)
+                                Color::from_white_alpha(48)
                             },
                         ),
                         StrokeKind::Inside,
                     );
-                    let tile = Rect::from_center_size(
-                        r.left_center() + vec2(39., 0.) * k,
-                        Vec2::splat(56. * k),
-                    );
-                    e.paint(&mut self.desk.art, p, tile, on, 0);
-                    let title = truncate(&e.title, 32);
-                    p.text(
-                        r.left_center() + vec2(83., 0.) * k,
-                        Align2::LEFT_CENTER,
-                        title,
-                        chrome::bold(21. * k),
-                        Color::WHITE,
-                    );
+                    p.galley(center - text.size() / 2., text, Color::WHITE);
                     if response.clicked()
                         || (j == rail.cursor && (key(Key::Enter) || key(Key::ArrowRight)))
                     {
@@ -646,11 +676,94 @@ impl Dock {
         }
     }
 }
-fn truncate(s: &str, n: usize) -> String {
-    if s.chars().count() > n {
-        format!("{}…", s.chars().take(n - 1).collect::<String>())
-    } else {
-        s.into()
+// Keep the first shortcut next to its folder, opening into the window.
+struct Fan {
+    bounds: Rect,
+    scale: f32,
+    start: bool,
+    bottom_up: bool,
+}
+impl Fan {
+    fn layout(screen: Rect, anchor: Rect, edge: usize, count: usize) -> Self {
+        let safe = screen.shrink(5.);
+        let bottom_up = edge != 1;
+        let start = edge == 2 || (edge < 2 && anchor.center().x < screen.center().x);
+        let y = match edge {
+            0 => anchor.top() - 8.,
+            1 => anchor.bottom() + 24.,
+            _ => safe.bottom(),
+        };
+        let available = if bottom_up {
+            y - safe.top()
+        } else {
+            safe.bottom() - y
+        };
+        let height = 68. * count.max(1) as f32;
+        let scale = chrome::unit(screen.size())
+            .min(available.max(1.) / height)
+            .min(safe.width() / 360.)
+            .max(0.01);
+        let size = vec2(360., height) * scale;
+        let x = match edge {
+            2 => anchor.right() + 12.,
+            3 => anchor.left() - 12. - size.x,
+            _ => {
+                anchor.center().x
+                    - if start {
+                        29. * scale
+                    } else {
+                        size.x - 29. * scale
+                    }
+            }
+        };
+        let top = match edge {
+            0 => y - size.y,
+            1 => y,
+            _ => anchor.center().y - size.y / 2.,
+        };
+        let min = egui::pos2(x, top).max(safe.min).min(safe.max - size);
+        Self {
+            bounds: Rect::from_min_size(min, size),
+            scale,
+            start,
+            bottom_up,
+        }
+    }
+    fn row(&self, n: usize) -> Rect {
+        let height = 68. * self.scale;
+        let y = if self.bottom_up {
+            self.bounds.bottom() - height * (n + 1) as f32
+        } else {
+            self.bounds.top() + height * n as f32
+        };
+        Rect::from_min_size(
+            egui::pos2(self.bounds.left(), y),
+            vec2(self.bounds.width(), height),
+        )
+    }
+}
+#[test]
+fn dock_fans_fit_every_edge_and_keep_the_first_shortcut_nearest_the_plate() {
+    for size in [vec2(680., 400.), vec2(1024., 768.), vec2(1440., 900.)] {
+        let screen = Rect::from_min_size(egui::Pos2::ZERO, size);
+        for (edge, xy) in [
+            vec2(size.x - 54., size.y - 64.),
+            vec2(46., 52.),
+            vec2(46., size.y - 124.),
+            vec2(size.x - 46., size.y - 124.),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let tile = Rect::from_center_size(xy.to_pos2(), Vec2::splat(48.));
+            let fan = Fan::layout(screen, tile, edge, 8);
+            for j in 0..8 {
+                let row = fan.row(j);
+                assert!(screen.contains_rect(row));
+                assert!(!row.intersects(tile));
+            }
+            assert_eq!(fan.row(0).top() > fan.row(1).top(), edge != 1);
+        }
     }
 }
 impl desk::Desk {
@@ -669,6 +782,11 @@ impl desk::Desk {
         let Some(e) = self.rail.visible.get(n) else {
             return;
         };
+        // Recompute on every layout pass. A zoom or window resize moves
+        // the folder even while its fan is still open.
+        if self.rail.chosen == Some(n) || self.rail.path.first() == Some(&e.dest) {
+            self.rail.anchor = Some(tile);
+        }
         let idx = self.home.order.len() + n;
         let r = tile.expand(tile.width() * 0.13);
         let response = ui

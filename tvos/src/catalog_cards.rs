@@ -19,7 +19,7 @@ impl CatalogLook {
             Self::Sleeves => (if matches!(edge, 2 | 3) { 6 } else { 7 }, 2),
             Self::Large => (if edge == 0 { 5 } else { 4 }, 1),
             Self::Wide => (4, 2),
-            Self::List => (2, 3),
+            Self::List => (2, 5),
         };
         (cols, if expanded { 1 } else { rows })
     }
@@ -106,7 +106,7 @@ mod tests {
 
     #[test]
     fn cards_fit_their_page_with_full_focus_targets() {
-        for (look, count) in CatalogLook::ALL.into_iter().zip([2, 1, 2, 3]) {
+        for (look, count) in CatalogLook::ALL.into_iter().zip([2, 1, 2, 5]) {
             for edge in 0..5 {
                 for spacing in 0..3 {
                     for expanded in [false, true] {
@@ -124,7 +124,10 @@ mod tests {
                                 assert!((h / w - 1.5).abs() < 1e-8);
                             }
                             CatalogLook::Wide => assert!((h / w - 9. / 16.).abs() < 1e-8),
-                            CatalogLook::List => assert_eq!(h, 112.),
+                            CatalogLook::List => {
+                                assert_eq!(h, if expanded { 112. } else { 69. });
+                                assert!(h >= 64., "title and facts must fit on separate lines");
+                            }
                         }
                     }
                 }

@@ -85,6 +85,9 @@ pub fn space(tag: isize) -> usize {
 }
 impl Tv {
     pub fn scene(&self) -> usize {
+        if self.pending.is_some() && loading::is_list(&self.note) {
+            return 6;
+        }
         match self.desk.screen {
             Panel::Home => 6,
             Panel::Studio => self.desk.theme_space % 7,
@@ -113,6 +116,7 @@ impl Tv {
         };
         let room = asset(&format!("Backdrops/{name}.jpg"));
         if self.desk.screen == Panel::Settings
+            && matches!(self.window_skin().0, "Fumé" | "Givre")
             && !is_hd()
             && !unsafe { UIAccessibilityIsReduceTransparencyEnabled() }
         {
@@ -280,17 +284,8 @@ impl Tv {
         );
         self.zone_label = NIL;
         if self.pending.is_some() {
-            label(c, rect(110., 85., 430., 65.), "Dock Player", 46., 0.6, INK);
-            lines(
-                c,
-                rect(385., 373., 1310., 108.),
-                &self.note,
-                51.,
-                0.45,
-                INK,
-                2,
-            );
-            self.card(rect(385., 552., 425., 84.), "Annuler", 40, false);
+            v!(self.status,"setHidden:",bool=>true);
+            self.loading_panel();
         } else if form {
             self.connection()
         } else if home {

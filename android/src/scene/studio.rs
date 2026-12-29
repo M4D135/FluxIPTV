@@ -419,6 +419,87 @@ impl Studio {
     }
 }
 
+// Keep the description paired with the same theme index as THEMES.
+const FINISH: [(&str, &str); THEMES.len()] = [
+    (
+        "Verre transparent et lumière diffuse.",
+        "Clear glass and soft light.",
+    ),
+    (
+        "Icônes en couleur sous le verre.",
+        "Colour icons under glass.",
+    ),
+    (
+        "Verre sombre et reflets discrets.",
+        "Dark glass with subtle reflections.",
+    ),
+    (
+        "Contours lumineux sur fond noir.",
+        "Bright outlines on black.",
+    ),
+    (
+        "Les icônes flottent sur le fond.",
+        "Icons float over the background.",
+    ),
+    (
+        "Boutons en relief et ombres douces.",
+        "Raised buttons with soft shadows.",
+    ),
+    (
+        "Formes arrondies et couleurs minérales.",
+        "Rounded shapes and mineral colours.",
+    ),
+    (
+        "Verre dépoli et lumière froide.",
+        "Frosted glass and cool light.",
+    ),
+    (
+        "Relief brillant et couleurs saturées.",
+        "Glossy highlights and saturated colours.",
+    ),
+    (
+        "Horizon bleu et collines vertes.",
+        "Blue skyline and green hills.",
+    ),
+    (
+        "Gris en relief, bouton actif, pixels de 1995.",
+        "Raised grey buttons and 1995 pixels.",
+    ),
+    (
+        "Huit couleurs franches, sans dégradé.",
+        "Eight solid colours without gradients.",
+    ),
+    ("Bleu, blanc, rouge et noir.", "Blue, white, red and black."),
+    (
+        "Barre en relief sur fond vert.",
+        "Raised controls over a green background.",
+    ),
+    (
+        "Vert sur noir, gros pixels, vidéo inverse.",
+        "Green on black, chunky pixels, reverse video.",
+    ),
+    (
+        "Tubes lumineux et dégradés violets.",
+        "Bright tubes and purple gradients.",
+    ),
+    (
+        "Verre fumé, couleurs profondes.",
+        "Smoked glass and deep colours.",
+    ),
+    (
+        "Lignes dorées et noir laqué.",
+        "Golden lines and glossy black.",
+    ),
+    (
+        "Verre ambré et lumière chaude.",
+        "Amber glass and warm light.",
+    ),
+    (
+        "Bleu profond et reflets de porcelaine.",
+        "Deep blue and porcelain reflections.",
+    ),
+];
+
 fn preview(out: &mut String, n: u8) {
     let theme = THEMES[n as usize].0;
     let style = pack(n).map_or_else(String::new, |id| {
@@ -428,9 +509,14 @@ fn preview(out: &mut String, n: u8) {
         out,
         "<span class='theme-preview' data-theme='{theme}' aria-hidden='true' {style}>"
     );
-    for room in ROOMS.iter().take(4) {
+    for room in ROOMS {
         if let Some(id) = pack(n) {
-            let _ = write!(out, "<img alt='' src='assets/dock/{id}-{}.png'>", room.3);
+            let asset = match room.3 {
+                "gear" => "settings",
+                "star" => "favorites",
+                name => name,
+            };
+            let _ = write!(out, "<img alt='' src='assets/dock/{id}-{asset}.png'>");
         } else {
             let _ = write!(
                 out,
@@ -447,16 +533,31 @@ impl Studio {
     pub fn render(self, s: &Settings) -> String {
         use Focus::*;
         let translate = |label| escape(crate::locale::label(s.language, label));
-        let bg = s
-            .first_picture(self.scope)
+        let english = crate::locale::english(s.language);
+        let description = |n: u8| {
+            let pair = FINISH[n as usize];
+            if english {
+                pair.1
+            } else {
+                pair.0
+            }
+        };
+        // Preview the focused picture without touching persisted selection.
+        let picture = match (self.themes, self.at(self.index)) {
+            (false, Some(id @ 1..=26)) if self.focus == Grid => Some(id),
+            (_, _) if s.default_wall(self.scope) && self.themes => Some(3),
+            (false, Some(0)) if self.focus == Grid => Some(25),
+            _ => s.first_picture(self.scope),
+        };
+        let bg = picture
             .map(|id| {
                 format!(
-                    "linear-gradient(0deg,#090a0deb,#090a0d66),url(assets/walls/{}.jpg)",
+                    "linear-gradient(0deg,#000 2%,#0007 70%,#0006),url(assets/walls/{}.jpg)",
                     WALLS[id as usize]
                 )
             })
             .unwrap_or_else(|| "none".into());
-        let mut out=format!("<dialog open class='studio' aria-label='{}' style='background-image:{bg}'><nav class='studio-tabs'><strong>Studio</strong>",translate("Studio d’apparence"));
+        let mut out=format!("<dialog open class='studio' aria-label='{}' style='background-image:{bg}'><nav class='studio-tabs'><strong>{} Studio</strong>",translate("Studio d’apparence"),icon("eye"));
         let focus = |f: Focus| if f == self.focus { "tv-focus" } else { "" };
         for (i, (label, glyph)) in [("Fonds", "eye"), ("Thème", "grid")]
             .into_iter()
@@ -489,18 +590,28 @@ impl Studio {
         }
         let shelf = if self.themes { "theme" } else { "art" };
         out.push_str("</nav>");
+        let title = translate(self.choice(self.index).1);
+        let _ = write!(
+            out,
+            "<section class='style-preview' data-mode='{shelf}'><div><h2>{title}</h2>"
+        );
         if self.themes {
+            let theme = self.theme(s);
             let _ = write!(
                 out,
-                "<section class='style-preview'><div><h2>{}</h2><small>{}</small></div>",
-                translate(self.choice(self.index).1),
+                "<p>{}</p><small>{}</small></div>",
+                description(theme),
                 translate(SCOPES[self.scope])
             );
-            preview(&mut out, self.theme(s));
-            out.push_str("</section>");
+            preview(&mut out, theme);
         } else {
-            let _ = write!(out, "<h2>{}</h2>", translate(SCOPES[self.scope]));
+            let _ = write!(
+                out,
+                "<small>{}</small></div>",
+                translate(SCOPES[self.scope])
+            );
         }
+        out.push_str("</section>");
         let _=write!(out,"<div class='studio-choices' data-shelf='{shelf}' style='grid-template-columns:repeat({},minmax(0,1fr))'>",self.cols());
         let selected = s.choice(self.scope, self.themes);
         let slides = self.controls(s);
@@ -508,21 +619,12 @@ impl Studio {
         // No JS in this WebView. Slide the grid viewport with the D-pad and
         // keep its navigation geometry in sync with the native controller.
         let cols = self.cols();
-        // Keep the original four-row grid until the remote brings the last
-        // row above the sticky confirmation button. The slide controls need
-        // two rows of their own when they receive focus.
-        let first = if self.themes {
-            ((self.index / cols).saturating_sub(1))
-                .min((self.count().div_ceil(cols)).saturating_sub(2))
-                * cols
-        } else if slides && matches!(self.focus, Controls(_) | Done) {
-            2 * cols
-        } else if !self.themes && self.index / cols >= 3 {
-            cols
-        } else {
-            0
-        };
-        for i in if self.themes { 0 } else { first }..self.count() {
+        // A two-row viewport follows the native grid. Keep the final partial
+        // row at the bottom, including the per-room inheritance tile.
+        let first = ((self.index / (2 * cols)) * 2)
+            .min(self.count().div_ceil(cols).saturating_sub(2))
+            * cols;
+        for i in 0..self.count() {
             let (id, label) = self.choice(i);
             let value = self.at(i);
             let chosen = selected == value
@@ -530,7 +632,7 @@ impl Studio {
                     && value
                         .is_some_and(|id| (1..=26).contains(&id) && look.pictures.contains(&id));
             let active = if i == self.index { focus(Grid) } else { "" };
-            let offscreen = if self.themes && !(first..first + cols * 2).contains(&i) {
+            let offscreen = if !(first..first + cols * 2).contains(&i) {
                 " hidden"
             } else {
                 ""
@@ -551,14 +653,19 @@ impl Studio {
                     _ => "layout",
                 }));
             }
-            let _ = write!(out, "{}</button>", translate(label));
+            let _ = write!(out, "<strong>{}</strong>", translate(label));
+            if self.themes {
+                if let Some(theme) = value {
+                    let _ = write!(out, "<small>{}</small>", description(theme));
+                }
+            }
+            out.push_str("</button>");
         }
         out.push_str("</div>");
         if slides {
             let _ = write!(
                 out,
-                "<section class='studio-slides' {}><h3>{}</h3>",
-                if first == 0 { "hidden" } else { "" },
+                "<section class='studio-slides'><h3>{}</h3>",
                 translate("Diaporama")
             );
             for (i, (label, options, at)) in [

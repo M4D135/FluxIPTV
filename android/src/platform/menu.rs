@@ -1994,7 +1994,7 @@ impl App {
             return Ok(());
         }
         if self.waiting.is_some() {
-            if key == 4 {
+            if key == 4 || (fresh && matches!(key, 23 | 66)) {
                 let movie = self.loading.contains("film");
                 self.waiting = None;
                 self.restoring = None;

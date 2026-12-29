@@ -248,13 +248,12 @@ impl Dock {
             // A disconnected import has no worker left to wake the window.
             ctx.request_repaint_after(Duration::from_millis(250));
         }
-        if screen.draw(ctx, self.desk.person.still)
-            || ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape))
-        {
+        let english = screen.english;
+        if self.draw_loading(ctx, &loading::Progress::cached()) {
             self.import = None;
             self.refresh.cancel();
             self.prompt = Default::default();
-            self.notice = if screen.english {
+            self.notice = if english {
                 "Loading cancelled."
             } else {
                 "Chargement annulé."

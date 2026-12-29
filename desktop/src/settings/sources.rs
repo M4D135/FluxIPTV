@@ -11,7 +11,7 @@ fn card(active: bool) -> Frame {
         .inner_margin(16)
         .corner_radius(19.)
         .fill(if active {
-            CYAN.gamma_multiply(0.10)
+            Color::from_rgba_unmultiplied(19, 70, 88, 52)
         } else {
             Color::from_black_alpha(65)
         })
@@ -24,15 +24,19 @@ fn card(active: bool) -> Frame {
             },
         ))
 }
-fn button(ui: &mut Ui, title: &str, tint: Color) -> bool {
-    ui.add(
-        egui::Button::new(RichText::new(title).font(chrome::bold(14.)).color(tint))
-            .fill(tint.gamma_multiply(0.105))
-            .stroke(Stroke::NONE)
-            .corner_radius(15.)
-            .min_size(vec2(76., 33.)),
-    )
-    .clicked()
+fn button(ui: &mut Ui, art: &mut art::Art, symbol: usize, title: &str, tint: Color) -> bool {
+    let label = RichText::new(title).font(chrome::bold(14.)).color(tint);
+    let button = match art.symbol(ui.ctx(), symbol) {
+        Some((texture, size)) => {
+            let image = egui::Image::new((texture, size * (15. / size.max_elem()))).tint(tint);
+            egui::Button::image_and_text(image, label)
+        }
+        None => egui::Button::new(label),
+    };
+    ui.add(button.fill(tint.gamma_multiply(0.105))
+        .stroke(Stroke::new(1., tint.gamma_multiply(0.16)))
+        .corner_radius(15.).min_size(vec2(76., 33.)))
+        .on_hover_text(title).clicked()
 }
 fn summary(src: &SavedSource, counts: Option<[usize; 4]>, en: bool) -> String {
     let kind = if src.provider {
@@ -87,8 +91,7 @@ impl Dock {
                 ..Default::default()
             });
         }
-        let margin = (25. * chrome::unit(ui.ctx().screen_rect().size())) as i8;
-        Frame::NONE.inner_margin(egui::Margin::symmetric(margin, 8)).show(ui,|ui|{
+        ui.scope(|ui|{
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing=vec2(9.,14.);
             if busy { ui.horizontal(|ui|{ui.spinner();ui.label(t("Chargement…","Loading…"));}); }
@@ -100,22 +103,27 @@ impl Dock {
                 ui.push_id(&src.id, |ui| {
                     let active=self.desk.person.active_source==src.id;
                     let slot=ui.painter().add(egui::Shape::Noop);
-            let surface=card(active).show(ui,|ui|{
+                    let surface=card(active).show(ui,|ui|{
                         ui.set_width(ui.available_width());
                         ui.spacing_mut().item_spacing=vec2(8.,7.);
-                        let inline=ui.available_width()>=745.;
+                        let inline=ui.available_width()>=780.;
                         ui.horizontal(|ui|{
                             self.source_icon(ui,if src.provider{21}else{9},active);
-                            let width=(ui.available_width()-if inline{304.}else{0.}).max(100.);
+                            let width=(ui.available_width()-if inline{378.}else{0.}).max(100.);
                             ui.allocate_ui_with_layout(vec2(width,52.),egui::Layout::top_down(egui::Align::Min),|ui|{
                                 ui.set_width(width);
                                 ui.horizontal(|ui|{
+                                    let title_width = (ui.available_width()-if active { 86. } else { 0. }).max(32.);
+                                    let title = RichText::new(&src.name).font(chrome::bold(18.)).color(Color::WHITE);
+                                    ui.allocate_ui_with_layout(vec2(title_width,22.),egui::Layout::top_down(egui::Align::Min),|ui|{
+                                        ui.set_width(title_width);
+                                        ui.add(egui::Label::new(title).truncate()).on_hover_text(&src.name);
+                                    });
                                     if active {
                                         Frame::NONE.fill(CYAN.gamma_multiply(0.16)).inner_margin(egui::Margin::symmetric(7,3)).corner_radius(12.).show(ui,|ui|{
                                             ui.label(RichText::new("ACTIVE").font(chrome::bold(11.)).extra_letter_spacing(1.).color(CYAN));
                                         });
                                     }
-                                    ui.add(egui::Label::new(RichText::new(&src.name).font(chrome::bold(18.))).truncate()).on_hover_text(&src.name);
                                 });
                                 ui.label(RichText::new(summary(&src,active.then_some(self.desk.counts),en)).size(14.).color(MUTED));
                             });
@@ -128,7 +136,7 @@ impl Dock {
             }
             if !self.desk.transient {self.refresh_card(ui);}
             let slot=ui.painter().add(egui::Shape::Noop);
-            let add=card(false).show(ui, |ui| {
+            let add=card(false).fill(Color::from_white_alpha(12)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui|{
                     self.source_icon(ui,18,true);
@@ -202,24 +210,25 @@ impl Dock {
                         .font(chrome::bold(14.)),
                 );
                 ui.horizontal_wrapped(|ui| {
-                    if button(ui, t("Annuler", "Cancel"), Color::WHITE) {
+                    if button(ui, &mut self.desk.art, 82, t("Annuler", "Cancel"), Color::WHITE) {
                         self.desk.pending_delete = None;
                     }
-                    if button(ui, t("Supprimer", "Remove"), RED) {
+                    if button(ui, &mut self.desk.art, 69, t("Supprimer", "Remove"), RED) {
                         self.remove_source(&src.id);
                     }
                 });
                 return;
             }
             ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().button_padding.x = 9.;
                 if active {
-                    if button(ui, t("Actualiser", "Refresh"), CYAN) {
+                    if button(ui, &mut self.desk.art, 8, t("Actualiser", "Refresh"), CYAN) {
                         self.refresh_active(ui.ctx());
                     }
-                } else if button(ui, t("Utiliser", "Use"), CYAN) {
+                } else if button(ui, &mut self.desk.art, 11, t("Utiliser", "Use"), CYAN) {
                     self.saved_source(ui.ctx(), src.id.clone())
                 }
-                if button(ui, t("Modifier", "Edit"), Color::WHITE) {
+                if button(ui, &mut self.desk.art, 77, t("Modifier", "Edit"), Color::WHITE) {
                     match storage::edit(&src.id) {
                         Ok(source) => {
                             self.desk.name = src.name.clone();
@@ -233,7 +242,7 @@ impl Dock {
                         Err(e) => self.notice = e,
                     }
                 }
-                if button(ui, t("Supprimer", "Remove"), RED) {
+                if button(ui, &mut self.desk.art, 69, t("Supprimer", "Remove"), RED) {
                     self.desk.pending_delete = Some(src.id.clone());
                 }
             });
