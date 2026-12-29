@@ -234,13 +234,14 @@ dependencies = [
 
 [[package]]
 name = "dock-tv"
-version = "0.2.34"
+version = "0.2.35"
 dependencies = [
  "block2",
  "chrono",
  "dock-core",
  "dock-playback",
  "flate2",
+ "objc2",
  "reqwest",
  "ring",
  "serde",

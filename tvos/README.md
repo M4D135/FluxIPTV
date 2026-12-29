@@ -1,8 +1,16 @@
 # Dock Player pour tvOS
 
-Version de travail 0.2.33, build 36, pour tvOS 17 ou supérieur.
+Version de travail 0.2.35, build 38, pour tvOS 17 ou supérieur.
 
 Le code applicatif et l’outil d’assemblage sont en Rust. UIKit, SceneKit, AVKit, AVFoundation, Security et le décodeur tiers VLCKit sont appelés avec leur ABI native arm64. La version d’essai utilise son propre identifiant `com.m4d135.FluxIPTV.RustTV`. Elle ne lit pas le trousseau de la version historique.
+
+## Changements de la 0.2.35
+
+L’accueil pouvait se fermer au démarrage ou lors du passage de Télévision à Films et Séries. Quand la sélection change, les images en cours de chargement restent disponibles pour le Dock et la nouvelle rangée. Les vignettes retirées ne reçoivent plus de réponse tardive.
+
+## Changements de la 0.2.34
+
+Les dossiers des Docks latéraux s’ouvrent horizontalement vers le centre de l’écran. Le bouton Retour ramène à la vignette du dossier.
 
 ## Changements de la 0.2.33
 
@@ -293,6 +301,7 @@ Les autres scénarios utilisent les mêmes vues et les mêmes lecteurs que le cl
 | `--test-languages` | Deux langues cochées, huit films sur douze après relecture du profil |
 | `--test-organize` | Étoile, flèches, limites de groupe, ordre initial et ordre retrouvé après relecture |
 | `--test-shelf` | Accueil, recherche ou rubrique ciblée avec `--movies`, `--series` ou `--pins` |
+| `--test-artwork-lifetime` | Sur simulateur isolé, réception tardive d’un logo partagé entre le Dock et la rangée après plusieurs changements de sélection. Vérifie aussi une vue libérée et une nouvelle demande après éviction du cache. |
 | `--test-video --test-hud --tracks` | Accès au sélecteur des pistes par les touches de direction |
 | `--test-list-order` | Liste ouverte déplacée et épinglée, sélection et contenu conservés |
 | `--test-trailer` | Lecture dans la fiche avec le lecteur d’aperçu AVPlayer. Ajouter `--automatic --return-cover` pour l’ouverture après cinq secondes et le retour à l’affiche |

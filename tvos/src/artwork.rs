@@ -1,5 +1,7 @@
 //! A small, bounded thumbnail queue. Network and image decompression never run on the UI thread.
 use crate::apple::*;
+use objc2::rc::{Retained, Weak};
+use objc2::runtime::AnyObject;
 use reqwest::blocking::Client;
 use std::collections::{HashMap, VecDeque};
 use std::io::Read;
@@ -87,7 +89,9 @@ pub struct Artwork {
     pub hide_posters: bool,
     pending: VecDeque<String>,
     running: HashMap<String, Receiver<Option<Thumbnail>>>,
-    destinations: HashMap<String, Vec<Obj>>,
+    // UIKit can tear down part of a screen between queuing a logo and
+    // receiving it. Never keep a borrowed UIImageView across run-loop turns.
+    destinations: HashMap<String, Vec<Weak<AnyObject>>>,
     cache: VecDeque<(String, Option<Thumbnail>)>,
 }
 impl Artwork {
@@ -100,20 +104,26 @@ impl Artwork {
         self.cache.clear();
         self.running.clear();
     }
-    pub fn replace(&mut self, view: Obj, url: &str) {
-        for views in self.destinations.values_mut() {
-            views.retain(|v| *v != view)
-        }
-        self.pending.retain(|key| {
-            self.destinations
-                .get(key)
-                .is_some_and(|targets| !targets.is_empty())
+    pub fn detach(&mut self, root: Obj) {
+        self.destinations.retain(|_, views| {
+            views.retain(|target| {
+                target.load().is_some_and(|live| {
+                    let view = Retained::as_ptr(&live).cast_mut().cast();
+                    view != root && !send!(view,"isDescendantOfView:",Obj=>root;bool)
+                })
+            });
+            !views.is_empty()
         });
+        self.pending
+            .retain(|key| self.destinations.contains_key(key));
+    }
+    pub fn replace(&mut self, view: Obj, url: &str) {
+        self.detach(view);
         v!(view,"setImage:",Obj=>NIL);
         self.show(view, url);
     }
     pub fn show(&mut self, view: Obj, url: &str) {
-        if url.is_empty() {
+        if url.is_empty() || view.is_null() {
             return;
         }
         if let Some((_, im)) = self.cache.iter().find(|(k, _)| k == url) {
@@ -126,7 +136,9 @@ impl Artwork {
         if targets.is_empty() && !self.running.contains_key(url) {
             self.pending.push_back(url.into())
         }
-        targets.push(view);
+        // SAFETY: show is called on the main thread with a live image view
+        // owned by its superview. Only the zeroing weak reference escapes.
+        targets.push(Weak::new(unsafe { &*view.cast::<AnyObject>() }));
     }
     pub fn tick(&mut self) {
         self.running.retain(|url, rx| {
@@ -135,9 +147,12 @@ impl Artwork {
                 Err(std::sync::mpsc::TryRecvError::Empty) => return true,
                 _ => None,
             };
-            if let Some(im) = &im {
-                for &v in self.destinations.get(url).into_iter().flatten() {
-                    v!(v,"setImage:",Obj=>im.0 as Obj);
+            // Consume registrations on success and failure. After cache
+            // eviction, another request for this URL must be able to start.
+            if let (Some(targets), Some(im)) = (self.destinations.remove(url), &im) {
+                for live in targets.iter().filter_map(Weak::load) {
+                    let view = Retained::as_ptr(&live).cast_mut().cast();
+                    v!(view,"setImage:",Obj=>im.0 as Obj);
                 }
             }
             self.cache.push_back((url.clone(), im));
@@ -157,4 +172,63 @@ impl Artwork {
             });
         }
     }
+}
+
+// Exercise the real UIKit shelf with a delayed, local response. The normal
+// demo draws its own posters and would never reach the download queue.
+#[cfg(target_abi = "sim")]
+pub fn check_delivery(tv: &mut crate::Tv) {
+    crate::vault::isolated_bundle();
+    const LOGO: &str = "fixture:shared-logo";
+    let mut items = crate::demo::items();
+    for item in &mut items {
+        if item.kind == crate::Kind::Live {
+            item.url = "fixture:channel".into();
+            item.logo = LOGO.into();
+        }
+    }
+    let catalog = crate::Catalog {
+        items,
+        guide_url: None,
+    };
+    let index = crate::Index::from_catalog(&catalog, &tv.source_id);
+    tv.install(catalog, index);
+    let dock = image(tv.control(11), rect(0., 0., 12., 12.), NIL, true);
+    tv.art.show(dock, LOGO);
+    assert_eq!(tv.art.pending.pop_front().as_deref(), Some(LOGO));
+    let (tx, rx) = channel();
+    tv.art.running.insert(LOGO.into(), rx);
+    for tag in [11, 11, 12, 13, 11] {
+        tv.focus_tag(tag);
+        let expected = if tag == 11 {
+            1 + tv.layout.list.len()
+        } else {
+            1
+        };
+        assert_eq!(tv.art.destinations[LOGO].len(), expected);
+        assert!(tv.art.pending.is_empty());
+    }
+    // Even teardown outside update_home must not leave a dangling receiver.
+    let transient = o!(class("UIImageView"), "new");
+    tv.art.show(transient, LOGO);
+    v!(transient, "release");
+    assert!(tv.art.destinations[LOGO].last().unwrap().load().is_none());
+    let current = tv.art.destinations[LOGO][1].load().unwrap();
+    let logo = symbol("star.fill", 0xffffff);
+    assert!(!logo.is_null());
+    tx.send(Some(Thumbnail(o!(logo, "retain") as usize)))
+        .unwrap();
+    tv.art.tick();
+    assert!(tv.art.destinations.is_empty());
+    assert_eq!(o!(dock, "image"), logo);
+    assert_eq!(
+        o!(Retained::as_ptr(&current).cast_mut().cast(), "image"),
+        logo
+    );
+    tv.art.cache.clear();
+    tv.art.show(dock, LOGO);
+    assert_eq!(tv.art.pending.front().map(String::as_str), Some(LOGO));
+    tv.art.clear();
+    tv.demo();
+    eprintln!("PASS accueil, logo partagé, vue libérée, relance après éviction");
 }

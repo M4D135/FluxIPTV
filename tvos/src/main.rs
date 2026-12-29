@@ -607,6 +607,10 @@ impl Tv {
             }
             self.demo();
             #[cfg(target_abi = "sim")]
+            if arg("--test-artwork-lifetime") {
+                return artwork::check_delivery(self);
+            }
+            #[cfg(target_abi = "sim")]
             if arg("--test-shelf") {
                 let tag = if arg("--movies") {
                     12

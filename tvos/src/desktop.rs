@@ -384,6 +384,9 @@ impl Tv {
         self.preview = None;
         self.buttons.retain(|&(t, b)| {
             if t >= 700 {
+                // Focus can rebuild the shelf while the dock still needs
+                // the same logos. Withdraw just this button's image views.
+                self.art.detach(b);
                 v!(b, "removeFromSuperview");
                 false
             } else {
