@@ -67,9 +67,7 @@ pub struct Desk {
     pub facet_query: String,
     pub facet_rows: Vec<usize>,
     pub selected_facets: std::collections::BTreeSet<String>,
-    pub assign: Vec<bool>,
-    pub assign_fav: bool,
-    pub assign_dock: bool,
+    pub assign_create: Option<isize>,
     pub pin_target: Option<String>,
     pub new_pin: bool,
     pub attempts: u8,
@@ -337,14 +335,14 @@ impl Tv {
             .map(|(i, _)| i)
             .collect()
     }
-    pub fn open_title(&mut self, id: usize, immediate: bool) {
+    pub fn prepare_title(&mut self, id: usize) -> bool {
         let Some(i) = self.catalog.items.get(id) else {
-            return;
+            return false;
         };
         if !self.library.permits(&self.source_id, i) {
             self.note = "Titre non autorisé dans ce profil.".into();
             self.draw(8);
-            return;
+            return false;
         }
         self.episode = None;
         self.replay = None;
@@ -354,6 +352,13 @@ impl Tv {
         self.fetch_info = None;
         self.episodes.clear();
         self.selection = id;
+        true
+    }
+    pub fn open_title(&mut self, id: usize, immediate: bool) {
+        if !self.prepare_title(id) {
+            return;
+        }
+        let i = &self.catalog.items[id];
         if i.kind == Kind::Movie {
             if let Some(src @ Source::Xtream { .. }) = self.source.clone() {
                 let item = i.clone();

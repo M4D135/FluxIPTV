@@ -173,7 +173,9 @@ impl Tv {
     pub fn draw(&mut self, tag: isize) {
         let host = o!(self.root, "view");
         let bounds = send!(host,"bounds";Rect);
-        let picker = self.desk.screen == Panel::Facets && self.pending.is_none();
+        let picker =
+            matches!(self.desk.screen, Panel::Facets | Panel::Assign) && self.pending.is_none();
+        let preserve = picker || self.desk.stack.iter().any(|entry| entry.0 == Panel::Assign);
         let background = self.layout.picker_background;
         // A tick in a long list must not rebuild the grid or reload artwork.
         // Leave the catalogue in its original superview, outside the focus tree.
@@ -187,11 +189,11 @@ impl Tv {
             v!(self.canvas,"setUserInteractionEnabled:",bool=>false);
             v!(self.canvas,"setAccessibilityElementsHidden:",bool=>true);
             v!(self.cursor_view, "removeFromSuperview");
-        } else if !picker && !background.is_null() {
+        } else if !preserve && !background.is_null() {
             v!(background, "removeFromSuperview");
         }
         self.layout = Default::default();
-        if picker {
+        if preserve {
             self.layout.picker_background = if opening { self.canvas } else { background };
         }
         self.layout.ink.shade = selection_ink::Shade(self.library.settings.shade);
@@ -221,7 +223,12 @@ impl Tv {
             self.status = NIL;
             self.zone_label = NIL;
             v!(c,"setAccessibilityViewIsModal:",bool=>true);
-            self.facet_picker();
+            if self.desk.screen == Panel::Assign {
+                v!(self.menu,"setEnabled:",bool=>true);
+                self.assignment_sheet();
+            } else {
+                self.facet_picker();
+            }
             return self.finish_draw(false);
         }
         let scene = self.scene();
@@ -375,7 +382,7 @@ impl Tv {
         let f = field(self.canvas, area, hint, value, secret);
         if matches!(
             self.desk.screen,
-            Panel::Browse | Panel::Groups | Panel::Guide | Panel::Facets
+            Panel::Browse | Panel::Groups | Panel::Guide | Panel::Facets | Panel::Assign
         ) {
             v!(f,"addTarget:action:forControlEvents:",Obj=>self.root,Obj=>sel("searchReturn:\0"),usize=>1<<19);
         }

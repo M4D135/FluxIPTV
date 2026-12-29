@@ -1,8 +1,14 @@
 # Dock Player pour tvOS
 
-Version de travail 0.2.35, build 38, pour tvOS 17 ou supérieur.
+Version de travail 0.2.36, build 39, pour tvOS 17 ou supérieur.
 
 Le code applicatif et l’outil d’assemblage sont en Rust. UIKit, SceneKit, AVKit, AVFoundation, Security et le décodeur tiers VLCKit sont appelés avec leur ABI native arm64. La version d’essai utilise son propre identifiant `com.m4d135.FluxIPTV.RustTV`. Elle ne lit pas le trousseau de la version historique.
+
+## Changements de la 0.2.36
+
+- La sélection d’une saison ou d’un épisode attend la fin du déplacement de la sélection par tvOS avant de renouveler les vignettes. Cela évite un retour brutal à l’accueil de l’Apple TV.
+- Maintenez OK pendant 0,7 seconde sur un titre pour ouvrir « Favoris, listes et dock » au-dessus du catalogue. Les cases prennent effet immédiatement. Créez une liste ou un dossier du dock depuis ce panneau. Retour ou la croix le ferme.
+- Le test `--test-focus` fait déplacer la sélection par UIKit dans les réglages, les saisons et les épisodes. Sur le simulateur isolé, `--test-assignment` vérifie le panneau, le retour au titre et l’accès à la centième liste.
 
 ## Changements de la 0.2.35
 

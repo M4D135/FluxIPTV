@@ -263,17 +263,7 @@ impl Tv {
                     idx
                 };
                 let l = &self.library.lists[n];
-                let marker = if self.desk.screen == Panel::Assign {
-                    if self.desk.assign.get(n) == Some(&true) {
-                        "✓  "
-                    } else {
-                        "○  "
-                    }
-                } else if l.pinned {
-                    "◆  "
-                } else {
-                    ""
-                };
+                let marker = if l.pinned { "◆  " } else { "" };
                 format!("{marker}{}   ·   {}", l.name, l.ids.len())
             }
         }
@@ -447,45 +437,6 @@ impl Tv {
                     self.desk.editing == 1,
                 );
             }
-            Panel::Assign => {
-                self.card(
-                    rect(91., 189., 360., 71.),
-                    "Favori",
-                    370,
-                    self.desk.assign_fav,
-                );
-                self.card(
-                    rect(474., 189., 395., 71.),
-                    "Épingler au dock",
-                    371,
-                    self.desk.assign_dock,
-                );
-                self.card(rect(892., 189., 430., 71.), "Enregistrer", 372, true);
-                self.card(rect(1345., 189., 463., 71.), "Annuler", 40, false);
-                self.input(
-                    0,
-                    rect(91., 918., 573., 64.),
-                    "Nom de la nouvelle liste",
-                    "",
-                    false,
-                    29,
-                );
-                self.card(rect(688., 918., 307., 64.), "Créer et cocher", 365, false);
-                if self.item().kind != Kind::Live {
-                    self.card(
-                        rect(1398., 918., 183., 64.),
-                        "Déjà vu",
-                        59,
-                        self.library.watched.contains(&self.catalog_key()),
-                    );
-                }
-                if !self.library.child && self.library.others.values().any(|p| p.child) {
-                    self.card(rect(1598., 918., 226., 64.), "Accès enfants", 280, false);
-                }
-                if self.desk.versions.len() > 1 {
-                    self.card(rect(1020., 918., 357., 64.), "Version à lire", 373, false);
-                }
-            }
             Panel::ChangeParent => {
                 self.card(rect(91., 189., 490., 71.), "À la racine du dock", 375, true);
             }
@@ -596,7 +547,6 @@ impl Tv {
                         && !self.source_id.is_empty()
                         && self.source_id != "demo"
                 }
-                Panel::Assign => self.desk.assign.get(idx) == Some(&true),
                 Panel::Versions => self
                     .library
                     .film_choices

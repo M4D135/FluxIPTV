@@ -3,6 +3,7 @@
 mod apple;
 mod actions;
 mod artwork;
+mod assignment;
 mod banner_ink;
 mod catalog_flow;
 mod catalogue;
@@ -607,6 +608,10 @@ impl Tv {
             }
             self.demo();
             #[cfg(target_abi = "sim")]
+            if arg("--test-assignment") {
+                return self.check_assignment();
+            }
+            #[cfg(target_abi = "sim")]
             if arg("--test-artwork-lifetime") {
                 return artwork::check_delivery(self);
             }
@@ -988,7 +993,7 @@ impl Tv {
         self.select(23);
         self.select(370);
         self.select(371);
-        self.select(372);
+        self.select(40);
         self.back();
         self.switch(14);
         assert!(self.matches.len() == 1 && self.library.pinned.len() == 1);
@@ -1172,6 +1177,11 @@ fn main() {
                     "B@:@",
                 ),
                 ("deferredFocus:", remote::deferred as *const (), "v@:@"),
+                (
+                    "applyNativeFocus:",
+                    remote::apply_native_focus as *const (),
+                    "v@:@",
+                ),
                 ("searchReturn:", remote::search as *const (), "v@:@"),
                 (
                     "didUpdateFocusInContext:withAnimationCoordinator:",

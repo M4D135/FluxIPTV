@@ -81,15 +81,10 @@ impl Tv {
             self.open_episodes();
         }
     }
-    fn save_assignment(&mut self) {
+    fn toggle_assignment_pin(&mut self) {
         let key = self.catalog_key();
-        if self.desk.assign_fav != self.library.data.favorites.contains(&key) {
-            self.library.data.favorite(&key);
-        }
-        if self.desk.assign_dock != self.library.pinned.contains(&key) {
-            self.library.toggle_pin(key.clone());
-        }
-        if self.desk.assign_dock && self.episode.is_some() {
+        self.library.toggle_pin(key.clone());
+        if self.library.pinned.contains(&key) && self.episode.is_some() {
             let id = item_key(&self.source_id, self.item());
             if let Some(row) = self.episode.and_then(|n| self.episodes.get(n)) {
                 self.library.remember_episode(self.source.as_ref(), row);
@@ -98,13 +93,8 @@ impl Tv {
         } else {
             self.library.episode_pins.remove(&key);
         }
-        for (l, on) in self.library.lists.iter_mut().zip(&self.desk.assign) {
-            if l.ids.contains(&key) != *on {
-                l.toggle(key.clone());
-            }
-        }
         self.persist();
-        self.back()
+        self.draw(371)
     }
     fn update_parent(&mut self, parent: Option<usize>) {
         if !self.library.move_list(self.desk.editing, parent) {
@@ -340,7 +330,9 @@ impl Tv {
                 self.go(Panel::Programme, 355);
             }
             Panel::Assign => {
-                self.desk.assign[n] = !self.desk.assign[n];
+                let key = self.catalog_key();
+                self.library.lists[n].toggle(key);
+                self.persist();
                 self.draw(tag)
             }
             Panel::Profiles => {
@@ -471,15 +463,7 @@ impl Tv {
                 self.go(Panel::Lists, 29)
             }
             23 => {
-                let key = self.catalog_key();
-                self.desk.assign_fav = self.library.data.favorites.contains(&key);
-                self.desk.assign_dock = self.library.pinned.contains(&key);
-                self.desk.assign = self
-                    .library
-                    .lists
-                    .iter()
-                    .map(|l| l.ids.contains(&key))
-                    .collect();
+                self.desk.assign_create = None;
                 self.desk.versions = if self.item().kind == Kind::Movie && self.replay.is_none() {
                     self.index.editions_for(
                         &self.catalog,
@@ -675,6 +659,9 @@ impl Tv {
                 self.draw(tag)
             }
             69 => self.open_fan(tag, None),
+            100..=199 if self.desk.screen == Panel::Assign => {
+                self.choose((tag - 100) as usize, tag)
+            }
             100..=139 => {
                 let slots = self.slots();
                 let p = if self.desk.screen == Panel::Browse {
@@ -817,21 +804,33 @@ impl Tv {
                 };
                 self.library.lists[idx].pinned = tag == 366;
                 if self.desk.screen == Panel::Assign {
-                    self.desk.assign.push(true)
+                    let key = self.catalog_key();
+                    self.library.lists[idx].toggle(key);
+                    self.desk.assign_create = None;
+                    self.persist();
+                    return self.draw(100 + idx as isize);
                 }
                 self.persist();
                 self.desk.extra_page = idx / PAGE;
                 self.draw(100 + (idx % PAGE) as isize)
             }
+            368 | 369 if self.desk.screen == Panel::Assign => {
+                let action = if tag == 368 { 365 } else { 366 };
+                self.desk.assign_create =
+                    (self.desk.assign_create != Some(action)).then_some(action);
+                self.draw(if self.desk.assign_create.is_some() {
+                    29
+                } else {
+                    tag
+                })
+            }
             370 => {
-                self.desk.assign_fav = !self.desk.assign_fav;
+                let key = self.catalog_key();
+                self.library.data.favorite(&key);
+                self.persist();
                 self.draw(370)
             }
-            371 => {
-                self.desk.assign_dock = !self.desk.assign_dock;
-                self.draw(371)
-            }
-            372 => self.save_assignment(),
+            371 => self.toggle_assignment_pin(),
             375 => self.update_parent(None),
             376 => {
                 if let Some(n) = self.desk.folder {

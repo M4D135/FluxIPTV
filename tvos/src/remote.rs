@@ -14,6 +14,7 @@ pub fn install(root: Obj) -> Obj {
     let long = gesture(host, root, "holdPlay:\0", "UILongPressGestureRecognizer", 6);
     v!(short,"requireGestureRecognizerToFail:",Obj=>long);
     let hold = gesture(host, root, "holdOK:\0", "UILongPressGestureRecognizer", 4);
+    v!(hold,"setMinimumPressDuration:",f64=>0.7);
     let pan = gesture(host, root, "wander:\0", "UIPanGestureRecognizer", -1);
     let tap = gesture(host, root, "tapPointer:\0", "UITapGestureRecognizer", 4);
     v!(tap,"requireGestureRecognizerToFail:",Obj=>hold);
@@ -21,7 +22,7 @@ pub fn install(root: Obj) -> Obj {
     pointer(false);
     gesture(host, root, "back:\0", "UITapGestureRecognizer", 5)
 }
-pub extern "C" fn focus(_: Obj, _: Obj, ctx: Obj, _: Obj) {
+pub extern "C" fn focus(root: Obj, _: Obj, ctx: Obj, _: Obj) {
     let view = o!(ctx, "nextFocusedView");
     if view.is_null() {
         return;
@@ -29,7 +30,24 @@ pub extern "C" fn focus(_: Obj, _: Obj, ctx: Obj, _: Obj) {
     with_tv(|tv| {
         if tv.player.is_none() && tv.buttons.iter().any(|v| v.1 == view) {
             tv.focus = view;
-            tv.on_focus(send!(view,"tag";isize))
+            tv.focused_tag = send!(view,"tag";isize);
+            FOCUS.with(|f| f.set(view));
+            // A season, an episode or a settings section may rebuild the
+            // entire canvas. UIKit forbids removing the focused view while
+            // it is notifying focus environments. The selector retains view
+            // only until delivery on the next turn of the main run loop.
+            v!(root,"performSelector:withObject:afterDelay:",Obj=>sel("applyNativeFocus:\0"),Obj=>view,f64=>0.);
+        }
+    });
+}
+pub extern "C" fn apply_native_focus(root: Obj, _: Obj, view: Obj) {
+    with_tv(|tv| {
+        if tv.root != root || tv.player.is_some() || tv.focus != view {
+            return;
+        }
+        let system = o!(class("UIFocusSystem"),"focusSystemForEnvironment:",Obj=>root);
+        if o!(system, "focusedItem") == view && tv.buttons.iter().any(|v| v.1 == view) {
+            tv.on_focus(tv.focused_tag);
         }
     });
 }
@@ -91,27 +109,8 @@ pub extern "C" fn hold_ok(_: Obj, _: Obj, g: Obj) {
         if let Some(i) = tv.library.settings.order.iter().position(|t| *t == tag) {
             tv.desk.reorder = i;
             tv.go(Panel::Reorder, 260 + i as isize);
-        } else if (100..140).contains(&tag) && tv.desk.screen == Panel::Browse {
-            let n = tv.desk.page * tv.slots() + (tag - 100) as usize;
-            if let Some(&id) = tv.matches.get(n) {
-                tv.open_title(id, false);
-                if tv.desk.screen == Panel::Detail && tv.item().kind != Kind::Live {
-                    tv.select(23)
-                }
-            }
-        } else if (700..710).contains(&tag) {
-            if let Some(&id) = tv.layout.list.get((tag - 700) as usize) {
-                tv.open_title(id, false)
-            }
-        } else if matches!(
-            tv.desk.screen,
-            Panel::Detail | Panel::Episodes | Panel::Case
-        ) {
-            tv.select(23)
-        } else if (500..=509).contains(&tag) {
-            if let Some(&id) = tv.desk.quick.get((tag - 500) as usize) {
-                tv.open_title(id, false);
-            }
+        } else {
+            tv.assign_focused(tag)
         }
     })
 }
@@ -146,6 +145,26 @@ pub extern "C" fn tap_pointer(_: Obj, _: Obj, _: Obj) {
     })
 }
 impl Tv {
+    pub fn assign_focused(&mut self, tag: isize) {
+        // Keep the grid underneath. Opening a detail first loses the user's
+        // original focus and starts a metadata request behind the sheet.
+        let target = match (self.desk.screen, tag) {
+            (Panel::Browse, 100..=139) => self
+                .matches
+                .get(self.desk.page * self.slots() + (tag - 100) as usize),
+            (Panel::Home, 700..=709) => self.layout.list.get((tag - 700) as usize),
+            (Panel::Home | Panel::Browse | Panel::Settings, 500..=509) => {
+                self.desk.quick.get((tag - 500) as usize)
+            }
+            (Panel::Detail | Panel::Episodes | Panel::Case, _) => return self.select(23),
+            _ => return,
+        };
+        if let Some(&id) = target {
+            if self.prepare_title(id) {
+                self.select(23);
+            }
+        }
+    }
     fn can_navigate(&self) -> bool {
         self.pending.is_none()
             && self.player.is_none()
@@ -215,6 +234,9 @@ impl Tv {
             self.reveal_appearance(button);
         }
         self.focused_tag = tag;
+        if self.desk.screen == Panel::Assign {
+            return self.reveal_assignment(button);
+        }
         self.desk.zone = self.zone_for(tag);
         if (100..140).contains(&tag) && self.desk.screen == Panel::Browse {
             self.desk.remembered_tag = tag
@@ -340,12 +362,26 @@ pub extern "C" fn search(_: Obj, _: Obj, f: Obj) {
                 Panel::Groups => tv.select(361),
                 Panel::Facets => tv.select(360),
                 Panel::Guide => tv.select(1001),
+                Panel::Assign => {
+                    if let Some(action) = tv.desk.assign_create {
+                        tv.select(action)
+                    }
+                }
                 _ => {}
             }
         }
     })
 }
 impl Tv {
+    // Leave the actual selection to UIKit, after the timer's borrow of APP
+    // ends. focus_tag() would apply the change before didUpdateFocus fires.
+    fn test_system_focus(&self, tag: isize) {
+        let view = self.control(tag);
+        assert!(!view.is_null());
+        FOCUS.with(|f| f.set(view));
+        v!(self.root, "setNeedsFocusUpdate");
+    }
+
     pub fn test_focus(&mut self) {
         if self.recorded {
             return;
@@ -403,12 +439,18 @@ impl Tv {
             }
             4 => self.back(),
             5 => self.switch(16),
-            6 => self.focus_tag(801),
-            7 => self.switch(13),
+            6 => self.test_system_focus(801),
+            7 => {
+                assert_eq!(self.desk.section, 1);
+                self.switch(13);
+            }
             8 => self.select(100),
             9 => self.select(50),
-            10 => self.focus_tag(901),
-            11 => self.focus_tag(941),
+            10 => self.test_system_focus(901),
+            11 => {
+                assert_eq!(self.episode, Some(16));
+                self.test_system_focus(941);
+            }
             12 => {
                 assert_eq!(self.episode, Some(17));
                 self.select(941);
