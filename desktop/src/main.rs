@@ -37,6 +37,7 @@ mod remote;
 mod retro;
 mod series;
 mod session;
+mod sleep;
 mod settings;
 mod skins;
 mod source_refresh;
@@ -184,6 +185,10 @@ struct Dock {
     sort: bool,
     priority: usize,
     timer: Option<Instant>,
+    player_settings: bool,
+    sleep_minutes: u64,
+    sleep_episodes: usize,
+    remaining_episodes: Option<usize>,
     playing_episode: Option<usize>,
     episode_picker: Option<series::Browser>,
     series: series::Browser,
@@ -352,6 +357,8 @@ impl Dock {
             .cloned()
             .unwrap_or_default();
         let mut d = Self {
+            sleep_minutes: 30,
+            sleep_episodes: 1,
             lib: profiles.library().clone(),
             profiles,
             damaged,
@@ -459,7 +466,7 @@ impl Dock {
                     matches!(std::env::args().nth(4).as_deref(), Some("live"));
                 d.desk.preview_play = matches!(
                     std::env::args().nth(4).as_deref(),
-                    Some("keys-player" | "player-banner" | "keys-zap" | "keys-episode-banner" | "player-episode-paused" | "play" | "delayed" | "zap" | "languages" | "live-play" | "guide-play" | "episodes")
+                    Some("video-settings" | "keys-player" | "player-banner" | "keys-zap" | "keys-episode-banner" | "player-episode-paused" | "play" | "delayed" | "zap" | "languages" | "live-play" | "guide-play" | "episodes")
                 );
                 d.desk.preview_detail = matches!(
                     std::env::args().nth(4).as_deref(),
@@ -873,6 +880,7 @@ impl Dock {
                                 self.lib.volume = 0;
                                 self.watch(ctx, it, 0);
                                 self.desk.channel_bar = mode == "zap";
+                                self.player_settings = mode == "video-settings";
                                 self.desk.show_channel = matches!(mode.as_str(), "keys-zap" | "player-banner");
                                 if mode == "keys-player" { self.desk.transport_focus = Some(33); }
                                 if mode == "guide-play" {
@@ -1128,7 +1136,8 @@ impl Dock {
         if let Some(v) = self.desk.muted.take() {
             self.lib.volume = v;
         }
-        self.timer = None;
+        self.cancel_sleep();
+        self.player_settings = false;
         if self.full {
             self.full = false;
             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
@@ -1726,6 +1735,23 @@ impl Dock {
         self.desk.art.poll(ctx);
         let s = self.session.as_mut().unwrap();
         let ended = s.update(ctx, &self.lib);
+        let finished_episode = ended && s.item.kind == Kind::Episode;
+        if self.sleep_due(Instant::now(), finished_episode) {
+            self.close_video(ctx);
+            return;
+        }
+        let toggle = !ctx.wants_keyboard_input() && ctx.input(|i| i.key_pressed(Key::S));
+        if toggle && (self.player_settings || (self.desk.flyout == 0 && !self.desk.channel_bar)) {
+            self.player_settings = !self.player_settings;
+            self.desk.settings = 0;
+            self.desk.stay = Some(Instant::now());
+        }
+        if self.player_settings && !ended && self.session.as_ref().is_some_and(|s| !s.error) {
+            self.playback_settings(ctx);
+            return;
+        }
+        self.player_settings = false;
+        let s = self.session.as_mut().unwrap();
         if self.desk.preview_play && s.item.kind == Kind::Episode && s.texture.is_some() && !s.paused && s.position > 0 {
             s.pause();
         }
@@ -1913,8 +1939,7 @@ impl Dock {
             }
             s.player.sound(self.lib.volume, self.lib.delay_ms);
         }
-        let expired = self.timer.is_some_and(|t| Instant::now() >= t);
-        let mut close = (escape && !in_list && !options) || ended || expired;
+        let mut close = (escape && !in_list && !options) || ended;
         let mut pause = !s.error
             && !ctx.wants_keyboard_input()
             && ctx.input(|i| {
@@ -1949,6 +1974,7 @@ impl Dock {
             && ctx.input(|i| i.key_pressed(Key::P));
         let mut next_episode = None;
         let mut banner_play = None;
+        let mut sleep_choice = None;
         if self.desk.flyout != 33 {
             ctx.data_mut(|d| d.remove::<(usize, usize)>(egui::Id::new("tracks-focus")));
         }
@@ -2093,10 +2119,15 @@ impl Dock {
                             }
                         });
                     }
+                    if ui.button(if en { "Playback settings and timer (S)" } else { "Réglages vidéo et minuterie (S)" }).clicked() {
+                        self.desk.flyout = 0;
+                        self.desk.settings = 0;
+                        self.player_settings = true;
+                    }
                     ui.label(desk::translated(self.desk.home.english,"Arrêt automatique"));
                     ui.horizontal(|ui|for min in [0,15,30,60,90]{
                         if ui.button(if min==0{"Non".into()}else{format!("{min} min")}).clicked(){
-                            self.timer=(min>0).then(||Instant::now()+Duration::from_secs(min*60));self.desk.flyout=0;
+                            sleep_choice=Some(min);self.desk.flyout=0;
                         }
                     });
                                     if pill(ui,"Diagnostic",s.show_stats){s.show_stats = !s.show_stats;}
@@ -2110,7 +2141,8 @@ impl Dock {
                     s.stats.0,s.stats.2,s.stats.1,s.watch.resyncs,s.attempts));
             }
             if !s.message.is_empty(){ui.label(&s.message);}
-            if let Some(t)=self.timer{ui.label(format!("Arrêt dans {}",time(t.saturating_duration_since(Instant::now()).as_millis() as u64)));}
+            if let Some(t)=self.timer{ui.label(format!("{} {}",if en {"Stop in"}else{"Arrêt dans"},time(t.saturating_duration_since(Instant::now()).as_millis() as u64)));}
+            if let Some(n)=self.remaining_episodes{ui.label(format!("{} {n}",if en {"Episodes left"}else{"Épisodes restants"}));}
             ui.add_space(4.);
         });
             }
@@ -2208,7 +2240,7 @@ impl Dock {
                 as usize;
             switch = Some(self.desk.playing_group[self.desk.zap_cursor])
         }
-        if let Some((n, at)) = banner_play.filter(|_| !expired) {
+        if let Some((n, at)) = banner_play {
             if let Some(item) = self.choose_episode(n) {
                 self.save_library();
                 self.watch(ctx, item, at);
@@ -2216,8 +2248,7 @@ impl Dock {
             return;
         }
         if let Some(n) = next_episode {
-            self.close_video(ctx);
-            self.episode(ctx, n);
+            self.switch_episode(ctx, n);
             return;
         }
         if retry || switch.is_some() {
@@ -2243,6 +2274,9 @@ impl Dock {
         if pause {
             s.pause()
         }
+        if let Some(minutes) = sleep_choice {
+            self.set_sleep_minutes(minutes);
+        }
         if (toggle_mini || full) && !close {
             if let Some(previous) = self.mini.take() {
                 self.full = previous.restore(ctx);
@@ -2260,16 +2294,17 @@ impl Dock {
             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.full));
         }
         if close {
-            let next = if ended && !expired && self.desk.person.autoplay {
+            let next = if ended && self.desk.person.autoplay {
                 self.playing_episode
                     .map(|i| i + 1)
                     .filter(|i| *i < self.episodes.len())
             } else {
                 None
             };
-            self.close_video(ctx);
             if let Some(n) = next {
-                self.episode(ctx, n);
+                self.switch_episode(ctx, n);
+            } else {
+                self.close_video(ctx);
             }
         } else if self.saved.is_none_or(|t| t.elapsed().as_secs() >= 30) {
             self.save_library();
@@ -2589,7 +2624,8 @@ impl eframe::App for Dock {
                     self.watch(ctx, item, 0)
                 }
                 if pill(ui, "Annuler", false) || ctx.input(|i| i.key_pressed(Key::Escape)) {
-                    self.resume = None
+                    self.resume = None;
+                    self.cancel_sleep();
                 }
             });
         }

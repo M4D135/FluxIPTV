@@ -20,9 +20,9 @@ La branche `port/dock-iptv-parite` reprend le port initial `7c922f0` et les test
 
 | Système | Version Rust | Lecture locale |
 |---|---|---|
-| macOS sur puce Apple | 0.2.20 (23) | VLCKit inclus |
-| Windows x64 | 0.2.20 (23) | Installer VLC 3 en 64 bits |
-| Linux x64 | 0.2.20 (23) | Utiliser le paquet Debian avec ses dépendances ou installer libVLC 3 et ses modules |
+| macOS sur puce Apple | 0.2.21 (24) | VLCKit inclus |
+| Windows x64 | 0.2.21 (24) | Installer VLC 3 en 64 bits |
+| Linux x64 | 0.2.21 (24) | Utiliser le paquet Debian avec ses dépendances ou installer libVLC 3 et ses modules |
 | Android TV | 0.2.21 (24) | [Installer l’APK signé](https://flux.estrasse.fr/tv) puis choisir le fichier avec le sélecteur système |
 | Apple TV | 0.2.33 (36) | L’IPA publique doit être signée avec un profil compatible. Les fichiers d’un NAS sont accessibles par lien direct |
 

@@ -68,7 +68,7 @@
 7:normal:epg
 7:guide-search:epg-search
 7:guide-detail:epg-detail
-6:video-settings:video-settings
+1:video-settings:video-settings
 6:remote-settings:remote-settings
 6:audio-settings:audio-settings
 6:library-settings:library-settings

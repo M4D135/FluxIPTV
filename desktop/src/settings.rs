@@ -1,6 +1,7 @@
 use super::*;
 mod panels;
 mod sources;
+mod timer;
 use desk::{NAMES, THEMES};
 use personal::ParentLock;
 
@@ -140,7 +141,14 @@ impl Dock {
             (11, "Diagnostic", 30),
         ];
         let child = self.desk.person.child;
-        if child {
+        let playing = self.player_settings;
+        let sound = (self.lib.volume, self.lib.delay_ms);
+        // PlaybackSettingsView leaves source, Dock and remote management
+        // outside the movie. Keep the library visible but never leave the
+        // playing item through a library action or profile switch.
+        let visible = |n| (!playing || !matches!(n, 2 | 4 | 8)) && (!child || n == 0);
+        let allowed = |n| !playing || matches!(n, 0 | 1 | 7..=11);
+        if child || !allowed(self.desk.settings) {
             self.desk.settings = 0;
         }
         use crate::type_line::Line;
@@ -150,14 +158,17 @@ impl Dock {
         let screen = ui.ctx().screen_rect();
         let safe = self.desk.catalog_bounds.unwrap_or(screen);
         let mut bounds = ui.available_rect_before_wrap().intersect(safe);
-        bounds.min.x = bounds.min.x.max(safe.left() + 28. * u + 24. * pt);
-        bounds.max.x = bounds.max.x.min(safe.right() - 28. * u - 24. * pt);
-        bounds.min.y = bounds.min.y.max(safe.top() + 24. * u);
-        bounds.max.y = bounds.max.y.min(screen.bottom() - 20. * u);
+        if !playing {
+            bounds.min.x = bounds.min.x.max(safe.left() + 28. * u + 24. * pt);
+            bounds.max.x = bounds.max.x.min(safe.right() - 28. * u - 24. * pt);
+            bounds.min.y = bounds.min.y.max(safe.top() + 24. * u);
+            bounds.max.y = bounds.max.y.min(screen.bottom() - 20. * u);
+        }
         if bounds.width() < 450. * u || bounds.height() < 190. * u {
             return;
         }
-        let ui = &mut ui.new_child(egui::UiBuilder::new().max_rect(bounds));
+        let ui = &mut ui.new_child(egui::UiBuilder::new().max_rect(bounds)
+            .layout(egui::Layout::top_down(egui::Align::Min)));
         ui.set_clip_rect(ui.clip_rect().intersect(bounds));
         let tint = |n| match n {
             4 => Color::from_rgb(99, 230, 226),
@@ -172,7 +183,7 @@ impl Dock {
             }
         };
         let mut moved = false;
-        if !child && !ui.ctx().wants_keyboard_input() && !self.desk.bar {
+        if !child && !ui.ctx().wants_keyboard_input() && (playing || !self.desk.bar) {
             let delta = ui.input(|s| {
                 s.key_pressed(Key::ArrowDown) as isize - s.key_pressed(Key::ArrowUp) as isize
             });
@@ -182,8 +193,14 @@ impl Dock {
                     .iter()
                     .position(|(id, _, _)| *id == self.desk.settings)
                     .unwrap_or_default();
-                self.desk.settings =
-                    panels[(index as isize + delta).rem_euclid(panels.len() as isize) as usize].0;
+                for step in 1..=panels.len() {
+                    let i = (index as isize + delta * step as isize).rem_euclid(panels.len() as isize);
+                    let page = panels[i as usize].0;
+                    if visible(page) && allowed(page) {
+                        self.desk.settings = page;
+                        break;
+                    }
+                }
             }
         }
         let mut persist = false;
@@ -210,45 +227,62 @@ impl Dock {
             side.set_clip_rect(nav.intersect(ui.clip_rect()));
             side.spacing_mut().item_spacing = vec2(8. * u, 12. * pt);
             side.add_space(1.);
-            side.horizontal(|ui| {
-                let back = ui.next_auto_id();
-                if self.nav_icon(ui, 7, self.desk.t("Retour"), 28. * pt) { self.back() }
-                if let Some(response) = ui.ctx().read_response(back) {
-                    if self.settings_preview("keys-settings-edge") || (!self.desk.bar && !ui.ctx().wants_keyboard_input() && ui.input(|i|i.key_pressed(Key::ArrowLeft))) {
-                        response.request_focus();
+            if playing {
+                side.horizontal(|ui| {
+                    let label = self.desk.t("Réglages").to_uppercase();
+                    let at = ui.available_rect_before_wrap().left_top() + vec2(8. * u, 14. * pt);
+                    Line {size:(21.*u).max(11.), weight:0.3, tracking:1.5}.paint(
+                        ui.painter(),at,Align2::LEFT_CENTER,&label,Color::from_rgb(255,195,99),ui.available_width()-40.*pt);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui| {
+                        if self.nav_icon(ui,69,self.desk.t("Fermer"),28.*pt) {
+                            self.player_settings = false;
+                        }
+                    });
+                });
+                if !self.player_settings { return; }
+            } else {
+                side.horizontal(|ui| {
+                    let back = ui.next_auto_id();
+                    if self.nav_icon(ui, 7, self.desk.t("Retour"), 28. * pt) { self.back() }
+                    if let Some(response) = ui.ctx().read_response(back) {
+                        if self.settings_preview("keys-settings-edge") || (!self.desk.bar && !ui.ctx().wants_keyboard_input() && ui.input(|i|i.key_pressed(Key::ArrowLeft))) {
+                            response.request_focus();
+                        }
+                        if response.has_focus() {
+                            ui.painter().circle_stroke(response.rect.center(), response.rect.width()/2.,Stroke::new(2.,chrome::selection(self.desk.home.selection)));
+                        }
                     }
-                    if response.has_focus() {
-                        ui.painter().circle_stroke(response.rect.center(), response.rect.width()/2.,Stroke::new(2.,chrome::selection(self.desk.home.selection)));
-                    }
-                }
-                if self.nav_icon(ui, 0, self.desk.t("Accueil"), 28. * pt) { self.go(0) }
-                Line {size: (21. * u).max(11.), weight: 0.3, tracking: 1.5}.paint(
-                    ui.painter(), ui.available_rect_before_wrap().left_center(),
-                    Align2::LEFT_CENTER, &self.desk.t("Réglages").to_uppercase(),
-                    Color::from_rgb(255, 195, 99), ui.available_width(),
-                );
-            });
-            if self.desk.space != 6 { return }
+                    if self.nav_icon(ui, 0, self.desk.t("Accueil"), 28. * pt) { self.go(0) }
+                    Line {size: (21. * u).max(11.), weight: 0.3, tracking: 1.5}.paint(
+                        ui.painter(), ui.available_rect_before_wrap().left_center(),
+                        Align2::LEFT_CENTER, &self.desk.t("Réglages").to_uppercase(),
+                        Color::from_rgb(255, 195, 99), ui.available_width(),
+                    );
+                });
+                if self.desk.space != 6 { return }
+            }
             let footer = Line {size: (18. * u).max(10.), weight: 0., tracking: 0.};
             let version = format!("Dock Player {} · build {}", env!("CARGO_PKG_VERSION"), release::BUILD);
             let footer_rect = footer.paint(side.painter(), nav.left_bottom() + vec2(10., -2.) * pt,
                 Align2::LEFT_BOTTOM, &version, Color::from_white_alpha(173), nav.width() - 20. * pt);
             let height = (footer_rect.top() - 12. * pt - side.next_widget_position().y).max(1.);
-            egui::ScrollArea::vertical().id_salt("setting_sidebar").max_height(height).show(&mut side, |ui| {
+            egui::ScrollArea::vertical().id_salt(("setting_sidebar",playing)).max_height(height).show(&mut side, |ui| {
                 ui.spacing_mut().item_spacing.y = 5. * pt;
                 ui.add_space(4. * pt);
                 for (n, title, icon) in panels {
-                    if child && n != 0 { continue }
+                    if !visible(n) { continue }
+                    let enabled = allowed(n);
                     let selected = self.desk.settings == n;
                     let ink = tint(n);
-                    let (cell, response) = ui.allocate_exact_size(vec2(ui.available_width(), 51.4 * u), egui::Sense::click());
+                    let (cell, response) = ui.allocate_exact_size(vec2(ui.available_width(), 51.4 * u),
+                        if enabled {egui::Sense::click()} else {egui::Sense::hover()});
                     let row = cell.shrink2(vec2(5. * pt, 0.));
                     let p = ui.painter();
-                    if !child && matches!(n, 1 | 0 | 3) {
+                    if !child && matches!(n, 1 | 0 | 3) && !(playing && n==1) {
                         let sep = row.shrink2(vec2(12. * u, 0.)).translate(vec2(0., -3. * pt));
                         p.line_segment([sep.left_top(), sep.right_top()], Stroke::new(1., Color::from_white_alpha(110)));
                     }
-                    if selected || response.hovered() {
+                    if selected || (enabled && response.hovered()) {
                         p.rect_filled(row, 13. * u, ink.gamma_multiply(if selected { 0.15 } else { 0.08 }));
                     }
                     let center = row.left_center() + vec2(24. * u, 0.);
@@ -258,12 +292,16 @@ impl Dock {
                     let label = self.desk.t(title);
                     Line {size: (20. * u).max(11.), weight: if selected { 0.4 } else { 0. }, tracking: 0.}.paint(
                         p, row.left_center() + vec2(48. * u, 0.), Align2::LEFT_CENTER,
-                        label, Color::WHITE, row.width() - if selected { 77. * u } else { 60. * u });
+                        label, if enabled { Color::WHITE } else { Color::WHITE.gamma_multiply(0.65) }, row.width() - if selected { 77. * u } else { 60. * u });
                     if selected {
                         draw_icon(p, self.desk.art.symbol(ui.ctx(), 10), row.right_center() - vec2(17. * u, 0.), 14. * u, ink);
                         if moved { response.scroll_to_me(None); }
                     }
-                    if response.on_hover_text(label).clicked() { self.desk.settings = n; }
+                    if !enabled {
+                        response.on_hover_text(if self.desk.home.english {"Available outside playback"} else {"Disponible hors lecture"});
+                    } else if response.on_hover_text(label).clicked() {
+                        self.desk.settings = n;
+                    }
                 }
                 ui.add_space(4. * pt);
             });
@@ -311,7 +349,7 @@ impl Dock {
                 let hints = Rect::from_center_size(r.right_center() + vec2(-26. * pt - 71. * u, 5. * pt), vec2(142., 43.) * u);
                 let mut hint_ui = ui.new_child(egui::UiBuilder::new().max_rect(hints));
                 Self::layout_menu(&mut hint_ui,u,|ui|{
-                        ui.label(desk::translated(self.desk.home.english,"Tab · Passer au dock"));
+                        if !playing { ui.label(desk::translated(self.desk.home.english,"Tab · Passer au dock")); }
                         ui.label(desk::translated(self.desk.home.english,"↑ ↓ · Changer de rubrique"));
                         ui.label(desk::translated(self.desk.home.english,"Échap · Retour"));
                         if !child && ui.button(desk::translated(self.desk.home.english,"Télécommande")).clicked(){
@@ -329,17 +367,19 @@ impl Dock {
                     style.text_styles.insert(TextStyle::Small, FontId::proportional((18. * u).max(12.)));
                 }
                 if !self.notice.is_empty(){ui.horizontal_wrapped(|ui|{ui.colored_label(MINT,&self.notice);if ui.small_button("×").clicked(){self.notice.clear()}});}
-                egui::ScrollArea::vertical().id_salt(("settings",n)).show(ui,|ui|{
+                egui::ScrollArea::vertical().id_salt(("settings",n,playing)).show(ui,|ui|{
                     ui.set_width(ui.available_width().max(120.));
                     if !child && matches!(n, 0 | 1 | 2 | 4 | 7 | 8 | 11) {
                         ui.horizontal_top(|ui| {
                             ui.add_space(34. * u);
                             ui.vertical(|ui| {
                                 let available = ui.available_width();
-                                let inset = (143. * u).min((available - 510.).max(0.));
+                                let inset = (if playing { 26. * pt } else { 143. * u }).min((available - 510.).max(0.));
                                 ui.set_width((available - inset).max(1.));
                                 ui.add_space(4. * u);
-                                ui.spacing_mut().item_spacing.y = 12. * u;
+                                if n != 1 {
+                                    ui.spacing_mut().item_spacing.y = if playing { 16. * pt } else { 12. * u };
+                                }
                                 persist |= match n {
                                     0 => self.video_settings(ui),
                                     2 => self.dock_settings(ui),
@@ -353,6 +393,7 @@ impl Dock {
                         });
                         return;
                     }
+                    if child && playing { self.sleep_settings(ui); }
                     let panel=egui::Frame::NONE.inner_margin((23.*u) as i8).outer_margin(10).corner_radius(17.).fill(Color::from_black_alpha(95)).stroke(egui::Stroke::new(1.,Color::from_white_alpha(40)));
                     let before=(self.desk.home.grid,self.desk.person.still,self.desk.person.contrast);
                     let slot=ui.painter().add(egui::Shape::Noop);
@@ -406,6 +447,13 @@ impl Dock {
                 });
             });
         });
+        if playing && sound != (self.lib.volume, self.lib.delay_ms) {
+            if sound.0 != self.lib.volume { self.desk.muted = None; }
+            if let Some(session) = &self.session {
+                session.player.sound(self.lib.volume, self.lib.delay_ms);
+            }
+            persist |= !ui.input(|s| s.pointer.any_down());
+        }
         if persist || ui.input(|i| i.pointer.any_released() || i.key_released(Key::Enter)) {
             self.save_library()
         }
@@ -536,12 +584,14 @@ impl Dock {
             let tx = |s: &'static str| desk::translated(en, s);
             let panel = panels::frame(u);
             let caption = |ui: &mut Ui, title: &'static str, help: &'static str| {
-                panels::caption(ui, u, tx(title), tx(help));
+                panels::appearance_caption(ui, u, tx(title), tx(help));
             };
             let choice = |ui: &mut Ui, title: &'static str, active: bool, check: bool| {
                 panels::choice(ui, u, tx(title), active, check)
             };
+            let playing = self.player_settings;
             let try_studio = |ui: &mut Ui, art: &mut art::Art| {
+                if playing { return false; }
                 let title = tx("Essayer en plein écran");
                 ui.horizontal(|ui| {
                     let (r, response) =
@@ -716,7 +766,7 @@ impl Dock {
                 if ui.checkbox(&mut covers,tx("Afficher les jaquettes")).changed(){h.hide_artwork = !covers;}
                 let mut lookup = !h.no_trailer_search;
                 if ui.checkbox(&mut lookup,tx("Chercher les bandes-annonces en ligne")).changed(){h.no_trailer_search = !lookup;}
-                if !self.desk.transient && !self.desk.person.child {
+                if !playing && !self.desk.transient && !self.desk.person.child {
                     let t = |fr: &'static str, eng: &'static str| if en { eng } else { fr };
                     ui.weak(t("La recherche en ligne transmet le titre, l’année, les identifiants du film et les noms des interprètes aux services de fiches et de bandes-annonces. La clé TMDB facultative est conservée dans le trousseau de cet appareil.",
                         "Online searches share the title, year, movie IDs and cast names with metadata and trailer services. Your optional TMDB key is stored in this device’s keychain."));

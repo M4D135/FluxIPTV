@@ -12,11 +12,10 @@ pub(super) fn frame(u: f32) -> Frame {
         .inner_margin((23. * u) as i8)
         .corner_radius(26. * u)
         .fill(Color::from_black_alpha(84))
-        .stroke(Stroke::new(1., Color::WHITE.gamma_multiply_u8(34)))
+        .stroke(Stroke::new(1., Color::WHITE.gamma_multiply(0.13)))
 }
-pub(super) fn caption(ui: &mut Ui, u: f32, title: &str, description: &str) {
+fn heading(ui: &mut Ui, u: f32, title: &str, description: &str) {
     ui.set_width(ui.available_width());
-    ui.spacing_mut().item_spacing = vec2(12., 6.) * u;
     ui.label(
         RichText::new(title)
             .font(chrome::bold((28. * u).max(16.)))
@@ -27,10 +26,21 @@ pub(super) fn caption(ui: &mut Ui, u: f32, title: &str, description: &str) {
             .size((22. * u).max(13.))
             .color(SECONDARY),
     );
+}
+pub(super) fn caption(ui: &mut Ui, u: f32, title: &str, description: &str) {
+    ui.spacing_mut().item_spacing = vec2(12., 6.) * u;
+    heading(ui, u, title, description);
     ui.add_space(7. * u);
     ui.separator();
     ui.add_space(7. * u);
     ui.spacing_mut().item_spacing.y = 11. * u;
+}
+pub(super) fn appearance_caption(ui: &mut Ui, u: f32, title: &str, description: &str) {
+    ui.spacing_mut().item_spacing = vec2(12., 9.) * u;
+    heading(ui, u, title, description);
+    ui.add_space(3. * u);
+    ui.separator();
+    ui.add_space(3. * u);
 }
 pub(super) fn choice(ui: &mut Ui, u: f32, title: &str, active: bool, check: bool) -> bool {
     let name = if check && active {
@@ -52,7 +62,7 @@ pub(super) fn choice(ui: &mut Ui, u: f32, title: &str, active: bool, check: bool
             .fill(if active {
                 CYAN.gamma_multiply(0.34)
             } else {
-                Color::WHITE.gamma_multiply_u8(21)
+                Color::WHITE.gamma_multiply(0.08)
             })
             .stroke(Stroke::new(
                 1.,
@@ -65,7 +75,7 @@ pub(super) fn choice(ui: &mut Ui, u: f32, title: &str, active: bool, check: bool
     )
     .clicked()
 }
-fn line(ui: &mut Ui, u: f32, title: &str) {
+pub(super) fn line(ui: &mut Ui, u: f32, title: &str) {
     ui.label(
         RichText::new(title)
             .font(chrome::bold((22. * u).max(13.)))
@@ -261,12 +271,19 @@ impl Dock {
     pub(super) fn video_settings(&mut self, ui: &mut Ui) -> bool {
         let u = chrome::unit(ui.ctx().screen_rect().size());
         let en = self.desk.home.english;
+        if self.player_settings {
+            self.sleep_settings(ui);
+        }
         let changed = frame(u)
             .show(ui, |ui| {
                 caption(
                     ui,
                     u,
-                    if en { "Playback" } else { "Lecture" },
+                    if en {
+                        "Playback and decoding"
+                    } else {
+                        "Lecture et décodage"
+                    },
                     if en {
                         "Choose how to skip and continue watching videos."
                     } else {
@@ -694,13 +711,15 @@ impl Dock {
                 format!("{buffer} ms")
             };
             ui.label(format!("{name} · {value}"));
-            if choice(
-                ui,
-                u,
-                t("Tester avec une mire", "Play test pattern"),
-                false,
-                false,
-            ) {
+            if !self.player_settings
+                && choice(
+                    ui,
+                    u,
+                    t("Tester avec une mire", "Play test pattern"),
+                    false,
+                    false,
+                )
+            {
                 if let Ok(url) = fixture() {
                     self.watch(
                         ui.ctx(),
@@ -747,6 +766,9 @@ impl Dock {
                 ui.label(&self.desk.diagnosis);
             }
         });
+        if self.player_settings {
+            return false;
+        }
         frame(u)
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
