@@ -319,10 +319,10 @@ pub fn display_rate(numerator: u32, denominator: u32, screen_hz: isize) -> Optio
 
 pub const COLD_LAUNCH: std::time::Duration = std::time::Duration::from_millis(1200);
 
-/// Only a fresh full-screen TS input can start filling its existing reserve
-/// before VLC plays. Never open an extra stream for a preview or a seek.
-pub fn defer_live_transport(hd: bool, hardware: bool, app_age: std::time::Duration) -> bool {
-    !hd && hardware && app_age < COLD_LAUNCH
+/// Both new 4K TS inputs and muted previews can start filling their own
+/// reserve before VLC plays. A promotion or DVR seek keeps the same input.
+pub fn prepare_live_transport(hd: bool, hardware: bool) -> bool {
+    !hd && hardware
 }
 
 /// Avoid contending with cold tvOS launch. Measure from app setup,
@@ -705,6 +705,14 @@ pub struct LiveInput {
     idle: u64,
 }
 impl LiveInput {
+    pub fn waiting(&self) -> bool {
+        self.idle >= 1500
+    }
+
+    pub fn resample_due(&self) -> bool {
+        (400..5000).contains(&self.idle)
+    }
+
     pub fn stalled(
         &mut self,
         now: u64,
@@ -1072,10 +1080,25 @@ pub fn avc_locked_margin_us(age: f64, extra: i64) -> i64 {
 
 /// On 4K a scheduled AVC picture may arrive a refresh late at audio
 /// takeover. Return the entire margin afterwards, without a clock step.
-pub fn avc_4k_margin_us(age: f64) -> i64 {
+pub fn avc_4k_margin_us(age: f64, extra: i64) -> i64 {
     // A cold callback arrived 35.4 ms late. Reserve two display
     // intervals for that picture before giving the margin back.
-    76_000 - ((age - 1.2).clamp(0., 3.04) * 25_000.).round() as i64
+    // The 4K margin is exactly one 50 Hz interval above the HD
+    // handoff margin. Release both parts on a single 1 ms/frame slope.
+    let margin = 76_000 + extra.clamp(0, 13_000);
+    (margin - ((age - 1.2).clamp(0., 3.56) * 25_000.).round() as i64).max(0)
+}
+
+/// At audio takeover the 4K can deliver three different AVC pictures
+/// in 12 ms. Spread those submissions on the serial consumer. Keep two
+/// refreshes in hand and never sleep on an anomalous clock jump.
+pub fn avc_4k_submit_wait_us(pts: f64, now: f64) -> u64 {
+    let lead = ((pts - now) * 1_000_000.).round() as i64;
+    if (48_000..=148_000).contains(&lead) {
+        (lead - 48_000).min(48_000) as u64
+    } else {
+        0
+    }
 }
 
 /// At 50 Hz allow two refreshes plus the HD layer's ~12 ms handoff.

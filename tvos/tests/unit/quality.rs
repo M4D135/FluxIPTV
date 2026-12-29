@@ -566,18 +566,17 @@ fn live_opening_only_counts_continuous_playback_without_a_picture() {
 }
 
 #[test]
-fn live_transport_prepares_only_during_4k_hardware_cold_launch() {
-    use std::time::Duration;
-    let cold = Duration::from_millis(1199);
-    assert!(defer_live_transport(false, true, cold));
-    assert!(!defer_live_transport(
-        false,
-        true,
-        Duration::from_millis(1200)
-    ));
-    assert!(!defer_live_transport(true, true, cold));
-    assert!(!defer_live_transport(false, false, cold));
-    assert!(!defer_live_transport(true, false, cold));
+fn live_ts_clock_probe_is_independent_of_catalogue_loading_time() {
+    assert!(prepare_live_transport(false, true));
+    assert!(!prepare_live_transport(true, true));
+    assert!(!prepare_live_transport(false, false));
+    assert!(!prepare_live_transport(true, false));
+    for age in [0, 1199, 1200, 3500, 100000] {
+        assert_eq!(
+            vlc_surface_ready(std::time::Duration::from_millis(age), true, 1920., 1080.),
+            age >= 1200
+        );
+    }
 }
 
 #[test]
@@ -972,14 +971,14 @@ fn avc_worker_limits_wait_to_one_refresh_and_preserves_late_submissions() {
 
 #[test]
 fn avc_4k_handoff_recovers_the_observed_late_frame_then_returns_to_zero() {
-    assert!(avc_4k_margin_us(0.84) - 35_365 >= 40_000);
-    assert_eq!(avc_4k_margin_us(1.2), 76_000);
+    assert!(avc_4k_margin_us(0.84, 0) - 35_365 >= 40_000);
+    assert_eq!(avc_4k_margin_us(1.2, 0), 76_000);
     for n in 0..110 {
         let age = n as f64 / 25.;
-        assert!((0..=1_000).contains(&(avc_4k_margin_us(age) - avc_4k_margin_us(age + 0.04))));
+        assert!((0..=1_000).contains(&(avc_4k_margin_us(age, 0) - avc_4k_margin_us(age + 0.04, 0))));
     }
-    assert_eq!(avc_4k_margin_us(4.24), 0);
-    assert_eq!(avc_4k_margin_us(60.), 0);
+    assert_eq!(avc_4k_margin_us(4.24, 0), 0);
+    assert_eq!(avc_4k_margin_us(60., 0), 0);
 }
 
 #[test]
@@ -1245,8 +1244,10 @@ fn live_input_needs_five_seconds_without_audio_or_video_progress() {
     for n in 0..10 {
         assert!(!input.stalled(500 * n, 1522, 1527, 750, true));
     }
+    assert!(input.waiting());
     assert!(input.stalled(5000, 1522, 1527, 750, true));
     assert!(!input.stalled(5500, 1523, 1527, 750, true));
+    assert!(!input.waiting());
     for n in 12..100 {
         assert!(!input.stalled(500 * n, 1523, 1527, 750 + n / 7, true));
     }
@@ -1269,4 +1270,56 @@ fn live_input_discards_opening_pause_reset_and_suspend() {
     for n in 160..190 {
         assert!(!input.stalled(3000 * n, 100, 19, 9, true));
     }
+}
+
+#[test]
+fn avc_4k_handoff_centres_the_deadline_and_returns_one_ms_per_frame() {
+    for offset in [-0.002, 0., 0.002] {
+        let pts = 100.004 + offset;
+        let extra = avc_handoff_extra_us(pts, 100.001, 100., 0.92);
+        assert!((7000..=13000).contains(&extra));
+        let margin = |frame: u32| avc_4k_margin_us(1.2 + 0.04 * f64::from(frame), extra);
+        assert_eq!(
+            (((pts - 100.) * 1e6).round() as i64 + margin(0)) % 20000,
+            10000
+        );
+        for n in 0..95 {
+            assert!((0..=1000).contains(&(margin(n) - margin(n + 1))));
+        }
+        assert_eq!(margin(90), 0);
+    }
+}
+
+#[test]
+fn avc_4k_submissions_preserve_distinct_pictures_at_audio_handoff() {
+    // Measured deadlines and callback dates on 4K after an 819 ms hold.
+    let mut sent = 0_f64;
+    for (date, at, expected) in [
+        (0.89562, 0.84920, 0.84920),
+        (0.93562, 0.85086, 0.88762),
+        (0.97562, 0.86115, 0.92762),
+    ] {
+        sent = sent.max(at);
+        sent += avc_4k_submit_wait_us(date, sent) as f64 / 1e6;
+        assert!((sent - expected).abs() < 1e-6);
+    }
+    for date in [0., 1.5, f64::INFINITY, f64::NAN] {
+        assert_eq!(avc_4k_submit_wait_us(date, 1.), 0);
+    }
+}
+
+#[test]
+fn refresh_is_reacquired_before_the_first_picture_after_input_starvation() {
+    let mut input = LiveInput::default();
+    for now in [0, 100, 399, 400, 900, 1400] {
+        assert!(!input.stalled(now, 34, 30, 8, true));
+        assert_eq!(input.resample_due(), now >= 400);
+        assert!(!input.waiting());
+    }
+    assert!(!input.stalled(1900, 40, 36, 10, true));
+    assert!(!input.resample_due());
+    assert!(!input.stalled(2500, 40, 36, 10, true));
+    assert!(input.resample_due());
+    assert!(!input.stalled(3000, 40, 36, 10, false));
+    assert!(!input.resample_due());
 }

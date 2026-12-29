@@ -52,6 +52,7 @@ pub(super) enum Timing {
     Immediate,
     Movie,
     Avc,
+    Avc4k,
     Hevc,
 }
 
@@ -101,6 +102,7 @@ fn start() -> Option<Feeder> {
                         let wait = match picture.timing {
                             Timing::Immediate => 0,
                             Timing::Movie => dock_tv::quality::movie_submit_wait_us(pts, now),
+                            Timing::Avc4k => dock_tv::quality::avc_4k_submit_wait_us(pts, now),
                             Timing::Avc => dock_tv::quality::avc_submit_wait_us(pts, now),
                             Timing::Hevc => dock_tv::quality::hevc_submit_wait_us(pts, now),
                         };

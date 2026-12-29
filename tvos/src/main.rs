@@ -617,6 +617,9 @@ impl Tv {
                     &self.library.settings,
                     self.library.engine,
                 );
+                if self.preview.as_mut().is_some_and(player::Preview::prepare) {
+                    self.schedule_resume();
+                }
             }
         }
     }

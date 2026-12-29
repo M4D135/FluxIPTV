@@ -3,6 +3,8 @@
 //! bytes. Apply to each copied 188-byte packet once, retaining partial reads.
 //! A DVR/reopen gets no filter. Do not start/stop a bias on a timer.
 mod aac;
+mod cuts;
+pub use cuts::{Cuts, LOOKAHEAD};
 mod epochs;
 pub use epochs::{Continuation, Part};
 
@@ -186,6 +188,10 @@ pub enum Opening {
 }
 
 impl PcrBias {
+    pub fn segmented(&self) -> bool {
+        self.epochs.is_some()
+    }
+
     /// Pass only a prefix at offset 0. No probing on seeks.
     pub fn opening(prefix: &[u8], initial_live: bool, bias_ms: i32) -> Option<Self> {
         Self::scan(prefix, initial_live, bias_ms, &mut false, false)

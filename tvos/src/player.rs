@@ -116,6 +116,7 @@ pub struct Player {
     live_opening: dock_tv::quality::LiveOpening,
     live_picture: dock_tv::quality::LivePicture,
     live_input: dock_tv::quality::LiveInput,
+    retried_transport: bool,
     pub tray: Obj,
     hud_keys: Vec<Obj>,
     pub live_panel: Obj,
@@ -313,6 +314,7 @@ impl Player {
             // still. Give it the guarded layer without the cold-start wait.
             let warm_live = existing.is_none()
                 && live
+                && hd
                 && settings.hardware
                 && transport.is_some()
                 && app_age >= dock_tv::quality::COLD_LAUNCH;
@@ -330,15 +332,26 @@ impl Player {
                 v!(o!(decoder,"audio"),"setMuted:",bool=>false);
                 decoder
             } else {
-                let cold_live = live
+                // The TS reader, not the age of the app, determines whether
+                // we need a clock probe. A populated library routinely takes
+                // longer than the cold launch budget to become interactive.
+                let prepare_live = live
                     && transport.is_some()
-                    && dock_tv::quality::defer_live_transport(hd, settings.hardware, app_age);
+                    && dock_tv::quality::prepare_live_transport(hd, settings.hardware);
+                if live && crate::arg("--trace-live") {
+                    eprintln!(
+                        "DP PROBE age={} prep={} cache={}",
+                        app_age.as_millis(),
+                        prepare_live as u8,
+                        settings.cache
+                    );
+                }
                 let wait_hd = cold_hd && {
                     let screen = o!(o!(o!(root, "view"), "window"), "screen");
                     send!(screen,"maximumFramesPerSecond";isize) == 50
                 };
                 if local_movie
-                    || cold_live
+                    || prepare_live
                     || wait_hd
                     || dock_tv::quality::defer_vlc_start(hd, live, settings.hardware)
                 {
@@ -547,6 +560,7 @@ impl Player {
             live_opening: Default::default(),
             live_picture: Default::default(),
             live_input: Default::default(),
+            retried_transport: false,
             tracks: Default::default(),
             requested,
             initialised: [false; 2],
@@ -896,18 +910,44 @@ impl Player {
                 if crate::arg("--trace-live") {
                     let video = o!(o!(self.decoder, "videoTracks"), "firstObject");
                     let hevc = send!(video,"codec";u32).to_le_bytes() == *b"hevc";
+                    let info = o!(video, "video");
+                    let fps = send!(info,"frameRate";u32)
+                        .checked_div(send!(info,"frameRateDenominator";u32))
+                        .unwrap_or_default();
+                    let hz = send!(o!(o!(o!(self.modal,"view"),"window"),"screen"),"maximumFramesPerSecond";isize);
+                    let (rx, done, aligned, avc) = self
+                        .transport
+                        .as_ref()
+                        .map(Transport::diagnostics)
+                        .unwrap_or_default();
+                    let demux = stats.bytes;
+                    let cc = stats.discontinuous;
                     let size = send!(self.decoder,"videoSize";Point);
                     let (_, frames, drops) = metrics.unwrap_or_default();
-                    eprintln!("DP LIVE t={now} vlc=1 hevc={} w={} h={} state={state} transport={} visible={} decoded={} shown={} lost={} audio={} audio_lost={} frames={frames} drops={drops}",
+                    eprintln!("DP LIVE t={now} vlc=1 hevc={} w={} h={} state={state} transport={} visible={} decoded={} shown={} lost={} audio={} audio_lost={} frames={frames} drops={drops} rx={rx} done={done} aligned={aligned} avc={avc} fps={fps} hz={hz} demux={demux} discontinuities={cc}",
                         hevc as u8,size.x as u32,size.y as u32,self.transport.is_some() as u8,visible as u8,stats.video,stats.shown,stats.lost,stats.audio,stats.lost_audio);
                 }
-                if self.transport.is_some()
-                    && self
-                        .live_input
-                        .stalled(now, stats.video, stats.shown, stats.audio, playing)
+                if self
+                    .live_input
+                    .stalled(now, stats.video, stats.shown, stats.audio, playing)
                     && !crate::arg("--test-transport")
                 {
-                    return self.direct_live();
+                    if self.transport.is_some() {
+                        return self.direct_live();
+                    }
+                    // If the direct VLC fallback also runs dry, use the
+                    // remaining routes of this channel, within its retry budget.
+                    if self.retried_transport && can_switch_live {
+                        return Status::Failed;
+                    }
+                }
+                // Acquire a fresh display timestamp while waiting for
+                // network data. At the first new frame a UI tick is too late.
+                if live_margin
+                    && self.live_input.resample_due()
+                    && self.transport.as_ref().is_some_and(Transport::aligned)
+                {
+                    self.rendering.prepare_resume(now);
                 }
                 if self.live_picture.missing(
                     now,
@@ -1016,8 +1056,24 @@ impl Player {
                     free && self.ready && playing && send!(self.live_panel,"isHidden";bool),
                 );
             let show = free && !self.live && (now < self.overlay_until || state == 3);
-            v!(self.overlay,"setHidden:",bool=>!(show || warn));
-            if warn {
+            let waiting = self.live
+                && free
+                && send!(self.live_panel,"isHidden";bool)
+                && (!self.ready || self.live_input.waiting())
+                && !self.paused;
+            v!(self.overlay,"setHidden:",bool=>!(show || warn || waiting));
+            if waiting {
+                let message = if self.ready && self.retried_transport {
+                    "Signal instable · Essayez une autre version de cette chaîne."
+                } else if self.ready {
+                    "Direct interrompu · En attente du signal…"
+                } else if self.retried_transport {
+                    "Reconnexion au direct…"
+                } else {
+                    "Ouverture de la vidéo…"
+                };
+                v!(self.overlay,"setText:",Obj=>ui(message));
+            } else if warn {
                 v!(self.overlay,"setText:",Obj=>ui("HEVC 1080p50 trop exigeant pour cette Apple TV. Essayez la même chaîne en H.264 (AVC)."));
             } else if show && self.ready {
                 let pos = if self.live {
@@ -1053,11 +1109,32 @@ impl Player {
             self.paused = control == 0;
             let visible = self.live && send!(self.live_layer,"isReadyForDisplay";bool);
             if self.live && crate::arg("--trace-live") {
+                let event = o!(o!(o!(media, "accessLog"), "events"), "lastObject");
+                let drops = send!(event,"numberOfDroppedVideoFrames";isize);
+                let stalls = send!(event,"numberOfStalls";isize);
+                let measured = !event.is_null() && drops >= 0 && stalls >= 0;
+                let detail = if measured {
+                    format!(" av_drops={drops} av_stalls={stalls}")
+                } else {
+                    String::new()
+                };
                 eprintln!(
-                    "DP LIVE t={now} vlc=0 state={control} visible={} position={}",
+                    "DP LIVE t={now} vlc=0 state={control} visible={} position={}{detail}",
                     visible as u8,
                     (self.position * 1000.) as u64
                 );
+            }
+            if can_switch_live
+                && self.live
+                && !self.ready
+                && now >= 6500
+                && !send!(self.decoder,"isExternalPlaybackActive";bool)
+                && control == 0
+                && self.position > 0.
+            {
+                // A failed HLS handoff may advance briefly and then stop
+                // without ever exposing a video surface.
+                return Status::Failed;
             }
             if can_switch_live
                 && self.live
@@ -1360,7 +1437,11 @@ impl Drop for Player {
                 let session = o!(class("AVAudioSession"), "sharedInstance");
                 send!(session,"setActive:withOptions:error:",bool=>false,usize=>1,Obj=>NIL;bool);
             }
-            retire(std::mem::replace(&mut self.decoder, NIL));
+            // Unbound TS players never started. Their normal release
+            // below must not wait for a stopped event that cannot arrive.
+            if self.pending_surface.is_none() || !o!(self.decoder, "media").is_null() {
+                retire(std::mem::replace(&mut self.decoder, NIL));
+            }
         } else {
             v!(self.decoder, "pause");
             v!(if self.live{self.live_layer}else{self.modal},"setPlayer:",Obj=>NIL);
@@ -1673,6 +1754,7 @@ pub(super) fn configure(
 pub struct Preview {
     pub decoder: Obj,
     drawable: Obj,
+    preparing: bool,
     vlc: bool,
     id: String,
     url: String,
@@ -1751,6 +1833,7 @@ impl Preview {
             bounds.h - if live && picture.is_null() { 68. } else { 0. },
         );
         let mut transport = None;
+        let mut preparing = false;
         let (decoder, drawable) = if vlc {
             let surface = o!(view(host, "UIView", frame), "retain");
             v!(surface,"setUserInteractionEnabled:",bool=>false);
@@ -1758,8 +1841,10 @@ impl Preview {
             if live {
                 transport = Transport::start(&route, url, settings);
             }
+            preparing = transport.is_some()
+                && dock_tv::quality::prepare_live_transport(crate::is_hd(), settings.hardware);
             let decoder = vlc_decoder(
-                Some(surface),
+                (!preparing).then_some(surface),
                 url,
                 settings,
                 false,
@@ -1767,6 +1852,10 @@ impl Preview {
                 0.,
                 &mut transport,
             );
+            if preparing && transport.is_none() {
+                preparing = false;
+                v!(decoder,"setDrawable:",Obj=>surface);
+            }
             v!(o!(decoder,"audio"),"setMuted:",bool=>muted);
             (decoder, surface)
         } else {
@@ -1787,16 +1876,37 @@ impl Preview {
             v!(o!(host,"layer"),"addSublayer:",Obj=>layer);
             (decoder, layer)
         };
-        v!(decoder, "play");
+        if !preparing {
+            v!(decoder, "play");
+        }
         Some(Self {
             decoder,
             drawable,
+            preparing,
             vlc,
             id: item.id.clone(),
             url: route,
             transport,
         })
     }
+    // A promoted preview keeps its input, so it must run the same probe.
+    pub fn prepare(&mut self) -> bool {
+        if self.preparing {
+            if self
+                .transport
+                .as_mut()
+                .is_some_and(|t| !t.prepare_reader(self.decoder))
+            {
+                return true;
+            }
+            self.preparing = false;
+            v!(self.decoder,"setDrawable:",Obj=>self.drawable);
+            v!(o!(self.decoder,"audio"),"setMuted:",bool=>true);
+            v!(self.decoder, "play");
+        }
+        false
+    }
+
     pub fn showing(&self, item: &Item) -> bool {
         self.id == item.id
     }
@@ -1841,7 +1951,11 @@ impl Drop for Preview {
         }
         if self.vlc {
             self.transport = None;
-            retire(std::mem::replace(&mut self.decoder, NIL));
+            // A cancelled, unbound preview has never played. It cannot
+            // signal VLC's stopped state to the retirement queue.
+            if !self.preparing {
+                retire(std::mem::replace(&mut self.decoder, NIL));
+            }
             v!(self.drawable, "removeFromSuperview");
         } else {
             v!(self.decoder, "pause");
@@ -2087,8 +2201,9 @@ impl Player {
             *stage = 2;
         }
     }
-    // Consume this transport before reconnecting. The new decoder uses
-    // VLC's own network input on a fresh drawable, at most once per route.
+    // Consume the old session first. A working HEVC stream that ran dry
+    // gets one fresh protected input, then the original direct fallback.
+    // Neither a seek nor a new decoder replenishes the retry budget.
     fn direct_live(&mut self) -> Status {
         let Some(previous) = self.transport.take() else {
             return Status::Failed;
@@ -2098,15 +2213,26 @@ impl Player {
         }
         let url = o!(class("NSURL"),"URLWithString:",Obj=>string(&previous.url));
         let options = previous.options.clone();
+        let retry = self.ready
+            && options.reconnect_live
+            && previous.hevc()
+            && !self.retried_transport
+            && dock_tv::quality::prepare_live_transport(self.hd, options.hardware);
+        let route = previous.url.clone();
         drop(previous);
         if url.is_null() {
             return Status::Failed;
+        }
+        if retry {
+            self.retried_transport = true;
+            self.transport = Transport::start(&route, url, &options);
         }
         self.restart_live(url, &options, None);
         Status::Active
     }
     fn restart_live(&mut self, url: Obj, s: &Options, target: Option<f64>) {
         let replacement = o!(class("VLCMediaPlayer"), "new");
+        let mut prepared = false;
         let media = if let Some(sec) = target {
             let Some(media) = self
                 .transport
@@ -2117,7 +2243,15 @@ impl Player {
                 return;
             };
             media
+        } else if let Some(media) = self
+            .transport
+            .as_mut()
+            .and_then(|t| t.media(replacement, None, true))
+        {
+            prepared = true;
+            media
         } else {
+            self.transport = None;
             o!(class("VLCMedia"),"mediaWithURL:",Obj=>url)
         };
         let host = o!(self.modal, "view");
@@ -2132,7 +2266,13 @@ impl Player {
         self.filter_guard = None;
         self.filter_pending = false;
         self.vlc_clock.reset();
-        self.decoder = configure(replacement, Some(drawer), media, s, self.hd, true, 0.);
+        self.decoder = if prepared {
+            v!(drawer,"setAutoresizingMask:",usize=>2 | 16);
+            self.pending_surface = Some(drawer);
+            replacement
+        } else {
+            configure(replacement, Some(drawer), media, s, self.hd, true, 0.)
+        };
         #[cfg(target_abi = "sim")]
         if crate::arg("--test-transport") {
             eprintln!("LECTEUR nouvelle sortie, position visée {target:?}");
@@ -2146,7 +2286,14 @@ impl Player {
         if target.is_none() {
             self.window = Window::default();
         }
-        v!(self.decoder, "play");
+        if prepared {
+            v!(self.overlay,"setText:",Obj=>ui("Reconnexion au direct…"));
+            if send!(self.tray,"isHidden";bool) && send!(self.live_panel,"isHidden";bool) {
+                v!(self.overlay,"setHidden:",bool=>false);
+            }
+        } else {
+            v!(self.decoder, "play");
+        }
     }
     pub fn move_live(&mut self, offset: i32) {
         if !self.live || !self.window.ready() || !self.ready {

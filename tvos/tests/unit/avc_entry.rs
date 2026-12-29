@@ -170,3 +170,24 @@ fn old_entry_is_invalid_after_a_clock_reset() {
     store.append(&packet);
     assert!(store.avc_entry().is_none());
 }
+
+#[test]
+fn an_initial_request_before_bytes_arrive_can_still_use_a_verified_access_point() {
+    let packets = stream(37);
+    let mut store = reserve(&[]);
+    assert!(store.checking_avc_entry());
+    assert!(store.avc_entry().is_none());
+    store.append(packets[..40].as_flattened());
+    assert!(store.checking_avc_entry());
+    assert!(store.avc_entry().is_none());
+    store.append(&packets[40]);
+    assert!(!store.checking_avc_entry());
+    assert_eq!(store.avc_entry().unwrap().offset, 39 * PACKET as u64);
+    let rejected = reserve(&stream(8));
+    assert!(!rejected.checking_avc_entry());
+    assert!(rejected.avc_entry().is_none());
+    let mut ended = reserve(&packets[..3]);
+    ended.done = true;
+    assert!(!ended.checking_avc_entry());
+    assert!(ended.avc_entry().is_none());
+}

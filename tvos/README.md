@@ -1,8 +1,16 @@
 # Dock Player pour tvOS
 
-Version de travail 0.3.1, build 43, pour tvOS 17 ou supérieur.
+Version de travail 0.3.2, build 54, pour tvOS 17 ou supérieur.
 
 Le code applicatif et l’outil d’assemblage sont en Rust. UIKit, SceneKit, AVKit, AVFoundation, Security et le décodeur tiers VLCKit sont appelés avec leur ABI native arm64. La version d’essai utilise son propre identifiant `com.m4d135.FluxIPTV.RustTV`. Elle ne lit pas le trousseau de la version historique.
+
+## Changements de la 0.3.2
+
+- **Direct sur Apple TV 4K**. La préparation du flux MPEG-TS avec décodage matériel fonctionne aussi après le chargement du catalogue et pour les aperçus. Le lecteur analyse l’horloge et l’audio dans la réserve du direct avant de démarrer VLC. L’attente supplémentaire de remplissage HEVC se termine dès que la réserve atteint sa cible et dure au plus trois secondes.
+- **Ruptures HEVC 50 images/s**. Sur un programme HEVC et AAC compatible, le lecteur peut raccorder un saut commun de 3,2 ou 6,4 secondes en vérifiant la cadence, l’horloge et les deux pistes. Le son ou l’image peuvent arriver en premier. La correction porte sur la copie fournie au décodeur. Elle conserve le décalage entre les pistes et laisse intacte la réserve du différé. Elle ne reconstitue aucune image absente de la source.
+- **Sortie à 50 Hz**. Au démarrage, le lecteur vérifie pendant au plus 180 ms supplémentaires si les premiers paquets H.264 contiennent une image décodable indépendamment. Les images H.264 rapprochées au démarrage passent par une file de présentation pour éviter de les envoyer simultanément à tvOS. Si le signal HEVC s’interrompt, le lecteur peut mesurer à nouveau le rythme de l’écran avant la reprise.
+- **Interruption du direct**. Quand le son et l’image cessent de progresser, un message signale l’attente dans le lecteur. Si la reconnexion est activée, après cinq secondes de blocage en lecture active, une chaîne HEVC qui avait démarré peut bénéficier d’un nouvel essai avec préparation avant les autres solutions de repli. La reconnexion remplace la réserve du différé. Si la réception reste instable, le lecteur suggère une autre version de la chaîne. Vous gardez le choix du flux.
+- **Diagnostic**. Avec `--trace-live`, les compteurs d’entrée, de décodage et d’affichage distinguent les interruptions de réception, les pertes VLC et les sauts tvOS. Pour comparer le conteneur HLS de la même chaîne, `--probe-hls` s’utilise avec `--probe-live` sans modifier les préférences enregistrées. Les compteurs ne mesurent pas la synchronisation à la sortie HDMI.
 
 ## Changements de la 0.3.1
 

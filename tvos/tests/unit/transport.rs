@@ -24,6 +24,7 @@ fn old_bytes_roll_over_on_disk_recent_bytes_stay_in_memory() {
         store.append(&vec![n; BLOCK]);
     }
     store.append(&[0; PACKET - 1]);
+    assert_eq!(store.received(), (5 * BLOCK + PACKET - 1) as u64);
     assert_eq!(store.floor, 2 * BLOCK as u64);
     assert_eq!(store.start, 4 * BLOCK as u64);
     let mut pos = Cursor::first();
@@ -120,7 +121,7 @@ fn fragmented_programme_tables_require_unbroken_packet_counters() {
     index.psi(&packet, 4096, &pmt[9..]);
     assert_eq!(index.video, Some(256));
     assert_eq!(index.pmt.len(), 2 * PACKET);
-    assert!(index.avc);
+    assert!(index.avc && !index.hevc);
     // A replacement PMT can reuse the video PID with another codec.
     let mut hevc = vec![0];
     hevc.extend_from_slice(&pmt);
@@ -128,7 +129,10 @@ fn fragmented_programme_tables_require_unbroken_packet_counters() {
     packet[1] = 0x50;
     index.psi(&packet, 4096, &hevc);
     assert_eq!(index.video, Some(256));
-    assert!(!index.avc);
+    assert!(!index.avc && index.hevc);
+    hevc[13] = 0x1b;
+    index.psi(&packet, 4096, &hevc);
+    assert!(index.avc && !index.hevc);
 }
 
 fn video_index() -> Index {
@@ -272,4 +276,14 @@ fn live_reader_outlasts_a_buffered_segment_without_unbounded_idle() {
     for stall in 5..=90 {
         assert!((stall..=90).contains(&network_idle_secs(stall)));
     }
+}
+
+#[test]
+fn opening_reserve_uses_programme_time_but_bounds_even_a_dead_feed() {
+    assert!(!wait_for_live_head(3000, 40, 3000, false));
+    assert!(!wait_for_live_head(16000, 50, 3000, true));
+    assert!(wait_for_live_head(5200, 50, 3000, true));
+    assert!(!wait_for_live_head(5200, 3000, 3000, true));
+    assert!(!wait_for_live_head(600, 3000, 60000, true));
+    assert!(!wait_for_live_head(0, 0, 0, true));
 }

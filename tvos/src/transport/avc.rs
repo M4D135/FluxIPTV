@@ -37,6 +37,10 @@ pub(super) struct Opening {
 }
 
 impl Opening {
+    pub(super) fn checking(&self) -> bool {
+        !self.stopped
+    }
+
     pub(super) fn entry(&self) -> Option<&Cursor> {
         self.candidate.as_ref().filter(|_| self.stopped)
     }

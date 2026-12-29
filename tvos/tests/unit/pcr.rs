@@ -838,3 +838,221 @@ fn segmented_audio_retries_within_one_deadline_and_requires_a_complete_pes() {
     packets.last_mut().unwrap()[3] ^= 1;
     assert!(!profile.needs_more_audio(packets.as_flattened()));
 }
+
+#[test]
+fn hevc_audio_does_not_depend_on_the_pcr_lead_or_authorise_clock_rewriting() {
+    let mut s = sbr_program();
+    s[2][8] ^= 16;
+    assert!(matches!(
+        PcrBias::probe(s.as_flattened()),
+        Opening::Rejected
+    ));
+    assert_eq!(PcrBias::hevc_audio(s.as_flattened()), Some(true));
+    for (n, i, mask) in [
+        (1, 17, 0x3f),
+        (19, 3, 1),
+        (18, 20, 0x14),
+        (21, 16, 2),
+        (18, 31, 32),
+    ] {
+        let mut broken = s.clone();
+        broken[n][i] ^= mask;
+        assert_ne!(PcrBias::hevc_audio(broken.as_flattened()), Some(true));
+    }
+    assert_eq!(PcrBias::hevc_audio(s[..20].as_flattened()), Some(false));
+}
+
+fn short_cut() -> (Cuts, Vec<Ts>) {
+    let source = sample(100_000);
+    let mut filter = Cuts::new(&source[0], &source[1]).unwrap();
+    let mut input = vec![];
+    for i in 0..16 {
+        let dts = 163_000 + i * STEP;
+        input.push(splice_video(segment()[3], i as u8, dts, dts + 2 * STEP));
+    }
+    input.extend(splice_aac(159_000, 0, 3, 182));
+    assert_eq!(filter.rewrite(input.as_flattened_mut()), input.len() * 188);
+    let mut after = splice_aac(458_520, 6, 3, 182);
+    let mut key = splice_video(segment()[3], 0, 479_800, 483_400);
+    key[5] = 80;
+    after.push(key);
+    (filter, after)
+}
+
+#[test]
+fn three_aac_frames_before_keyframe_confirm_the_same_3200ms_cut_on_both_tracks() {
+    let (mut filter, mut after) = short_cut();
+    let original = after.clone();
+    let n = after.len() * 188;
+    for end in (188..n).step_by(188).chain([n - 1]) {
+        assert_eq!(filter.rewrite(&mut after.as_flattened_mut()[..end]), 0);
+        assert_eq!(after, original);
+    }
+    assert_eq!(filter.rewrite(after.as_flattened_mut()), n);
+    assert_eq!(filter.count(), 1);
+    let audio = unpack(&after[0]).unwrap();
+    let video = unpack(after.last().unwrap()).unwrap();
+    assert_eq!(pes(audio.body, true).unwrap().0, 170_520);
+    assert_eq!(video.clock, Some(128_800));
+    assert_eq!(epochs::dts(video.body), Some(191_800));
+    assert_eq!(pts(video.body).unwrap().0, 195_400);
+    assert_eq!(after[1..6], original[1..6]);
+}
+
+#[test]
+fn unproven_short_cut_never_changes_a_byte() {
+    for (n, i) in [(0, 18), (0, 20), (1, 3), (6, 5), (6, 8), (6, 24), (6, 29)] {
+        let (mut filter, mut data) = short_cut();
+        data[n][i] ^= 1;
+        // A bad audio timestamp can leave only the video candidate.
+        // Supply the following normal PES to resolve that lookahead.
+        data.extend(splice_aac(470_040, 12, 3, 182));
+        let original = data.clone();
+        let size = data.len() * 188;
+        assert_eq!(filter.rewrite(data.as_flattened_mut()), size);
+        assert_eq!(filter.count(), 0);
+        assert_eq!(data, original);
+    }
+}
+
+#[test]
+fn video_first_cut_accepts_short_rounded_aac_intervals_and_rejects_an_unrelated_clock() {
+    for step in [291870, 303390, 311040, 299520, 307000] {
+        let (mut filter, mut after) = short_cut();
+        let key = after.pop().unwrap();
+        let mut data = vec![key];
+        data.extend(splice_aac(159_000 + step, 6, 8, 182));
+        let copy = data.clone();
+        let n = data.len() * 188;
+        assert_eq!(filter.rewrite(&mut data.as_flattened_mut()[..188]), 0);
+        assert_eq!(filter.rewrite(data.as_flattened_mut()), n);
+        if step == 307000 {
+            assert_eq!(filter.count(), 0);
+            assert_eq!(data, copy);
+        } else {
+            assert_eq!(filter.count(), 1);
+            assert_eq!(epochs::dts(unpack(&data[0]).unwrap().body), Some(191_800));
+            assert_eq!(
+                pes(unpack(&data[1]).unwrap().body, true).unwrap().0,
+                159_000 + step - 288_000
+            );
+        }
+    }
+}
+
+#[test]
+fn buffered_opening_can_advance_pcr_before_a_cut_without_rewriting_presentation() {
+    let source = sample(100_000);
+    let mut filter = Cuts::new(&source[0], &source[1]).unwrap();
+    assert!(!filter.prime(source[..12].as_flattened()));
+    assert!(filter.prime(source.as_flattened()));
+    let mut key = splice_video(segment()[3], 0, 163_000, 166_600);
+    let old = key;
+    assert_eq!(filter.rewrite(&mut key), 188);
+    assert_eq!(unpack(&key).unwrap().clock, Some(104_500));
+    assert_eq!(key[12..], old[12..]);
+    assert!(!filter.prime(source.as_flattened()));
+    let mut marked = Cuts::new(&source[0], &source[1]).unwrap();
+    assert!(!marked.prime(segment().as_flattened()));
+}
+
+#[test]
+fn consecutive_cuts_keep_pts_dts_and_audio_phase_through_clock_wrap() {
+    let source = sample(100_000);
+    let mut filter = Cuts::new(&source[0], &source[1]).unwrap();
+    assert!(filter.prime(source.as_flattened()));
+    let step = 16 * STEP;
+    let gap = 288_000;
+    let base = MASK - 164_000;
+    let mut cc = 0;
+    for block in 0..=3 {
+        let start = (base + block * (gap + step)) & MASK;
+        let audio = (base - 4000 + block * (gap + 8 * 3840)) & MASK;
+        let mut batch = splice_aac(audio, cc, 8, 182);
+        cc = (cc + batch.len() as u8) & 15;
+        let key = batch.len();
+        for i in 0..16 {
+            let time = (start + i * STEP) & MASK;
+            let mut ts = splice_video(segment()[3], i as u8, time, (time + 2 * STEP) & MASK);
+            if i == 0 {
+                ts[5] = 80;
+            }
+            batch.push(ts);
+        }
+        let bytes = batch.len() * 188;
+        assert_eq!(filter.rewrite(batch.as_flattened_mut()), bytes);
+        assert!(filter.active());
+        assert_eq!(filter.count(), block);
+        let target = (base + block * step) & MASK;
+        let first = unpack(&batch[key]).unwrap();
+        assert_eq!(
+            first.clock,
+            Some((target + MASK + 1 - 63_000 + 4500) & MASK)
+        );
+        assert_eq!(epochs::dts(first.body), Some(target));
+        assert_eq!(pts(first.body).unwrap().0, (target + 3600) & MASK);
+        assert_eq!(
+            pes(unpack(&batch[0]).unwrap().body, true).unwrap().0,
+            (base - 4000 + block * 8 * 3840) & MASK
+        );
+    }
+}
+
+#[test]
+fn the_fast_probe_keeps_pts_only_and_segmented_programmes_on_their_own_filter() {
+    let source = sample(100_000);
+    let filter = Cuts::new(&source[0], &source[1]).unwrap();
+    assert!(!filter.explicit_dts(source.as_flattened()));
+    let mut batch = segment();
+    assert!(!filter.explicit_dts(batch.as_flattened()));
+    let s = &mut batch[3..19];
+    s[0][5] &= 127;
+    assert!(!filter.explicit_dts(s[..15].as_flattened()));
+    assert!(filter.explicit_dts(s.as_flattened()));
+    s[0][26] ^= 1;
+    assert!(!filter.explicit_dts(s.as_flattened()));
+}
+
+#[test]
+fn double_interval_requires_the_same_gap_on_each_track_in_either_order() {
+    // Measured jumps of 577800 (video) and 579870 ticks (audio).
+    for video_first in [true, false] {
+        for (video_gap, audio_gap) in [
+            (576000, 576000),
+            (576000, 288000),
+            (288000, 576000),
+            (864000, 864000),
+        ] {
+            let (mut filter, _) = short_cut();
+            let dts = 191800 + video_gap;
+            let mut key = splice_video(segment()[3], 0, dts, dts + 3600);
+            key[5] = 80;
+            let mut data = splice_aac(159000 + 3870 + audio_gap, 6, 3, 182);
+            data.insert(if video_first { 0 } else { data.len() }, key);
+            let before = data.clone();
+            let bytes = data.len() * 188;
+            assert_eq!(filter.rewrite(data.as_flattened_mut()), bytes);
+            if video_gap == 576000 && audio_gap == video_gap {
+                assert!(filter.active());
+                assert_eq!(filter.count(), 1);
+                let video = unpack(if video_first {
+                    &data[0]
+                } else {
+                    data.last().unwrap()
+                })
+                .unwrap();
+                assert_eq!(epochs::dts(video.body), Some(191800));
+                assert_eq!(video.clock, Some(128800));
+                assert_eq!(
+                    pes(unpack(&data[usize::from(video_first)]).unwrap().body, true)
+                        .unwrap()
+                        .0,
+                    162870
+                );
+            } else {
+                assert_eq!(filter.count(), 0);
+                assert_eq!(before, data);
+            }
+        }
+    }
+}

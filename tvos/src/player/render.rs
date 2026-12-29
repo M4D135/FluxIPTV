@@ -89,6 +89,12 @@ impl Output {
         self.refresh.start();
     }
 
+    pub(super) fn prepare_resume(&mut self, now: u64) {
+        if self.matched == Some(true) {
+            self.refresh.resample(now);
+        }
+    }
+
     pub(super) fn restart(&mut self) {
         self.metrics = None;
         self.watch.replace_layer();

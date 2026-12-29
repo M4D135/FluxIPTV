@@ -13,6 +13,29 @@ impl PcrBias {
         }
     }
 
+    /// A different video cadence or lead does not rule out the same
+    /// audio profile. Require matching single-program tables and the
+    /// complete independent AAC proof, without creating a clock filter.
+    pub fn hevc_audio(prefix: &[u8]) -> Option<bool> {
+        let mut pat = None;
+        for ts in prefix.chunks_exact(188) {
+            let p = parse(ts, true)?;
+            if p.id == 0 {
+                let t = table(&p, 0)?;
+                valid(t.len() == 12 && word(&t[8..]) != 0 && pat.is_none_or(|old| old == t))?;
+                pat = Some(t);
+            } else if let Some(programme) = pat {
+                if pid(&programme[10..]) == p.id {
+                    let pmt = table(&p, 2)?;
+                    valid(pmt[3..5] == programme[8..10] && (32..8191).contains(&p.id))?;
+                    let (_, audio) = tracks(pmt, p.id, 0x24)?;
+                    return check_audio(programme, pmt, audio, true, prefix);
+                }
+            }
+        }
+        Some(false)
+    }
+
     /// Missing bytes can be retried. Invalid evidence is always final.
     pub fn needs_more_audio(&self, prefix: &[u8]) -> bool {
         self.epochs.is_some() && probe(self, prefix) == Some(false)
@@ -26,6 +49,22 @@ impl PcrBias {
 }
 
 fn probe(profile: &PcrBias, bytes: &[u8]) -> Option<bool> {
+    check_audio(
+        &profile.pat,
+        &profile.pmt,
+        profile.audio,
+        profile.epochs.is_some(),
+        bytes,
+    )
+}
+
+fn check_audio(
+    pat: &[u8],
+    pmt: &[u8],
+    audio_pid: u16,
+    segmented: bool,
+    bytes: &[u8],
+) -> Option<bool> {
     let mut pts = None;
     let mut expected = None;
     let mut payload = Vec::new();
@@ -33,12 +72,12 @@ fn probe(profile: &PcrBias, bytes: &[u8]) -> Option<bool> {
     let mut extensions = 0;
     let mut channels = None;
     for ts in bytes.chunks_exact(188) {
-        let p = parse(ts, profile.epochs.is_some())?;
+        let p = parse(ts, segmented)?;
         if p.id == 0 {
-            valid(table(&p, 0)? == profile.pat)?;
-        } else if p.id == pid(&profile.pat[10..]) {
-            valid(table(&p, 2)? == profile.pmt)?;
-        } else if p.id == profile.audio && extensions < 6 {
+            valid(table(&p, 0)? == pat)?;
+        } else if p.id == pid(&pat[10..]) {
+            valid(table(&p, 2)? == pmt)?;
+        } else if p.id == audio_pid && extensions < 6 {
             let cc = ts[3] & 15;
             valid(expected.is_none_or(|next| cc == next) && !p.body.is_empty())?;
             expected = Some((cc + 1) & 15);
@@ -70,7 +109,15 @@ fn probe(profile: &PcrBias, bytes: &[u8]) -> Option<bool> {
     Some(extensions >= 6)
 }
 
-pub(super) fn adts(mut bytes: &[u8], channels: &mut Option<u8>) -> Option<(u64, usize)> {
+pub(super) fn adts(bytes: &[u8], channels: &mut Option<u8>) -> Option<(u64, usize)> {
+    raw_adts(bytes, channels).filter(|(count, _)| (4..=12).contains(count))
+}
+
+pub(super) fn short_adts(bytes: &[u8]) -> bool {
+    matches!(raw_adts(bytes, &mut None), Some((1..=12, _)))
+}
+
+fn raw_adts(mut bytes: &[u8], channels: &mut Option<u8>) -> Option<(u64, usize)> {
     let mut count = 0;
     let mut extensions = 0;
     while !bytes.is_empty() {
@@ -88,7 +135,7 @@ pub(super) fn adts(mut bytes: &[u8], channels: &mut Option<u8>) -> Option<(u64, 
     }
     // Padding or another extension can hide the final SBR marker on
     // individual frames. Combine only complete PES with matching timing.
-    (4..=12).contains(&count).then_some((count, extensions))
+    Some((count, extensions))
 }
 
 // Recognize only a final FIL carrying EXT_SBR_DATA or EXT_SBR_DATA_CRC,

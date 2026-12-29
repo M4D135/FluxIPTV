@@ -27,6 +27,7 @@ struct Shared {
     // The main-thread video callback must not wait for a DVR write or
     // mistake a contended mutex for a non-AVC programme.
     avc: AtomicBool,
+    hevc: AtomicBool,
     wake: Condvar,
 }
 impl Shared {
@@ -43,6 +44,7 @@ impl Shared {
         let mut size = 0;
         let mut started = None;
         let mut audio_clock = None;
+        let mut audio_only = false;
         let mut next_probe = 0;
         while !abort.load(Ordering::Acquire) {
             let store = self.store.lock().unwrap();
@@ -66,12 +68,22 @@ impl Shared {
                 continue;
             }
             next_probe = size + 32 * 1024;
-            if audio_clock.is_none() {
+            if audio_clock.is_none() && !audio_only {
                 match PcrBias::probe(&prefix[..size]) {
                     Opening::Ready(clock) => audio_clock = Some(clock),
                     Opening::Incomplete if !last => continue,
-                    _ => return None,
+                    _ => audio_only = true,
                 }
+            }
+            if audio_only {
+                if !self.hevc.load(Ordering::Acquire) {
+                    return None;
+                }
+                match PcrBias::hevc_audio(&prefix[..size]) {
+                    Some(false) if !last => continue,
+                    result => *sbr = result == Some(true),
+                }
+                return None;
             }
             let clock = audio_clock.as_ref()?;
             *sbr = clock.he_aac_48k(&prefix[..size]);
@@ -83,11 +95,49 @@ impl Shared {
         }
         None
     }
+    // start_reader can run before the first network callback. Recheck
+    // the initial AVC access point on the worker, only while the original
+    // 25p probe can still succeed. Leave every DVR cursor alone.
+    fn buffered_entry(&self, abort: &AtomicBool) -> Option<Cursor> {
+        let until = std::time::Instant::now() + Duration::from_millis(180);
+        let mut store = self.store.lock().unwrap();
+        while !abort.load(Ordering::Acquire) && store.checking_avc_entry() {
+            let left = until.saturating_duration_since(std::time::Instant::now());
+            if left.is_zero() {
+                break;
+            }
+            store = self.wake.wait_timeout(store, left).unwrap().0;
+        }
+        store.avc_entry()
+    }
+
+    fn buffer_head(&self, abort: &AtomicBool, cache_ms: u64, segmented: bool) {
+        let began = std::time::Instant::now();
+        let mut store = self.store.lock().unwrap();
+        while !abort.load(Ordering::Acquire)
+            && !store.done
+            && store.hevc()
+            && dock_tv::transport::wait_for_live_head(
+                store.opening_ms(),
+                began.elapsed().as_millis() as u64,
+                cache_ms,
+                segmented,
+            )
+        {
+            store = self
+                .wake
+                .wait_timeout(store, Duration::from_millis(80))
+                .unwrap()
+                .0;
+        }
+    }
+
     fn append(&self, data: &[u8]) {
         let mut store = self.store.lock().unwrap();
         if !store.done {
             store.append(data);
             self.avc.store(store.avc(), Ordering::Release);
+            self.hevc.store(store.hevc(), Ordering::Release);
             self.wake.notify_all();
         }
     }
@@ -199,14 +249,14 @@ fn spool() -> (Option<std::fs::File>, u64) {
 struct Input {
     aligned: Arc<AtomicBool>,
     start: Option<std::sync::mpsc::Sender<Option<Cursor>>>,
-    audio: Option<std::sync::mpsc::Receiver<bool>>,
+    audio: Option<std::sync::mpsc::Receiver<(bool, f64)>>,
     deadline: Option<std::time::Instant>,
     pending_media: Obj,
     reader: Obj,
     stopped: Arc<AtomicBool>,
 }
 impl Input {
-    fn open(owner: Arc<Shared>, mut cursor: Cursor, cold: bool) -> Option<Self> {
+    fn open(owner: Arc<Shared>, mut cursor: Cursor, cold: bool, cache_ms: u64) -> Option<Self> {
         let mut reader = NIL;
         let mut writer = NIL;
         unsafe {
@@ -231,21 +281,72 @@ impl Input {
             if cold {
                 match ready.recv() {
                     Ok(Some(entry)) => cursor = entry,
-                    Ok(None) if probe => bias = owner.opening_clock(&abort, &mut sbr),
+                    Ok(None) if probe => {
+                        bias = owner.opening_clock(&abort, &mut sbr);
+                        if bias.is_none() && !owner.hevc.load(Ordering::Acquire) {
+                            if let Some(entry) = owner.buffered_entry(&abort) {
+                                cursor = entry;
+                            }
+                        }
+                    }
                     _ => {}
                 }
             }
-            active.store(bias.is_some(), Ordering::Release);
+            let trace = probe && crate::arg("--trace-live");
+            let mut cuts = None;
             if probe {
-                let _ = hint.send(sbr);
+                let segmented = bias.as_ref().is_some_and(PcrBias::segmented);
+                owner.buffer_head(&abort, cache_ms, segmented);
+                if !segmented && owner.hevc.load(Ordering::Acquire) {
+                    cuts = owner.store.lock().unwrap().hevc_cuts();
+                }
+                // A short probe can see a PMT but not the next AAC PES.
+                // Recheck the now-buffered opening without waiting again,
+                // holding the store lock only while copying from its head.
+                let mut prime = false;
+                if let Some(filter) = cuts.as_mut() {
+                    let mut prefix = vec![0; 188 * 8192];
+                    let read = owner
+                        .store
+                        .lock()
+                        .unwrap()
+                        .read(&mut Cursor::first(), &mut prefix);
+                    if let Ok(n) = read {
+                        let head = &prefix[..n];
+                        sbr |= PcrBias::hevc_audio(head) == Some(true);
+                        prime = filter.prime(head);
+                        if prime && filter.explicit_dts(head) {
+                            bias = None;
+                        }
+                    }
+                }
+                if bias.is_some() {
+                    cuts = None;
+                    prime = false;
+                }
+                // Both paths can now advance PCR. The renderer must
+                // resample the 50 Hz phase after a network interruption.
+                active.store(bias.is_some() || prime, Ordering::Release);
+                if trace {
+                    eprintln!(
+                        "DP PROBE cuts={} prime={}",
+                        cuts.is_some() as u8,
+                        prime as u8
+                    );
+                }
+                let _ = hint.send((sbr, cursor.time));
             }
             let mut chunk = vec![0; 188 * 348];
             let mut held = 0;
             let mut scratch = Vec::new();
             if CFWriteStreamOpen(stream) {
                 'pump: while !abort.load(Ordering::Acquire) {
+                    if held + 188 > chunk.len() && cuts.is_some() {
+                        chunk.resize(dock_tv::pcr::LOOKAHEAD + 188, 0);
+                    }
+                    let to = (held + 188 * 348).min(chunk.len());
                     let store = owner.store.lock().unwrap();
-                    let Ok(count) = store.read(&mut cursor, &mut chunk[held..]) else {
+                    let Ok(count) = store.read(&mut cursor, &mut chunk[held..to]) else {
                         break;
                     };
                     if count == 0 && !store.done {
@@ -265,6 +366,24 @@ impl Input {
                             bias = None;
                         }
                         batch
+                    } else if let Some(cuts) = cuts.as_mut().filter(|_| !end) {
+                        let previous = cuts.count();
+                        let running = cuts.active();
+                        let n = cuts.rewrite(&mut chunk[..available]);
+                        if running && !cuts.active() {
+                            active.store(false, Ordering::Release);
+                        }
+                        if trace && running && !cuts.active() {
+                            eprintln!(
+                                "DP PROBE stopped={} joined={}",
+                                cuts.pictures(),
+                                cuts.count()
+                            );
+                        }
+                        if trace && cuts.count() != previous {
+                            eprintln!("DP PROBE joined={}", cuts.count());
+                        }
+                        (n, &chunk[..n])
                     } else {
                         (available, &chunk[..available])
                     };
@@ -273,7 +392,7 @@ impl Input {
                         let n = CFWriteStreamWrite(
                             stream,
                             output[pos..].as_ptr(),
-                            (output.len() - pos) as isize,
+                            (output.len() - pos).min(188 * 348) as isize,
                         );
                         if n <= 0 {
                             break 'pump;
@@ -363,10 +482,15 @@ impl Transport {
             );
         });
         let (file, cap) = spool();
+        let mut reserve = Reserve::new(file, cap, s.unlimited_live);
+        if arg("--trace-live") {
+            reserve.trace_dates();
+        }
         let shared = Arc::new(Shared {
-            store: Mutex::new(Reserve::new(file, cap, s.unlimited_live)),
+            store: Mutex::new(reserve),
             continuation: Mutex::new(None),
             avc: AtomicBool::new(false),
+            hevc: AtomicBool::new(false),
             wake: Condvar::new(),
         });
         let mut observer = NIL;
@@ -424,8 +548,24 @@ impl Transport {
             url: raw.to_owned(),
         })
     }
+    pub fn hevc(&self) -> bool {
+        self.shared.hevc.load(Ordering::Acquire)
+    }
+
     pub fn avc(&self) -> bool {
         self.shared.avc.load(Ordering::Acquire)
+    }
+
+    // Only read aggregate counters on explicit diagnostic launches.
+    // Avoid waiting for the network writer or revealing the media URL.
+    pub fn diagnostics(&self) -> (u64, u8, u8, u8) {
+        let (rx, done) = self
+            .shared
+            .store
+            .try_lock()
+            .map(|s| (s.received(), s.done as u8))
+            .unwrap_or((0, 2));
+        (rx, done, self.aligned() as u8, self.avc() as u8)
     }
 
     pub fn aligned(&self) -> bool {
@@ -455,7 +595,7 @@ impl Transport {
 
     // Reuse the PCR worker's prefix, without taking the store lock on
     // UIKit. A missing probe, slow network or unrecognised format leaves
-    // the decoder defaults intact. Only cold live inputs have a receiver.
+    // the decoder defaults intact. A new prepared reader gets one receiver.
     pub fn prepare_reader(&mut self, decoder: Obj) -> bool {
         self.start_reader();
         let Some(input) = self.input.as_mut() else {
@@ -466,17 +606,51 @@ impl Transport {
         };
         let until = input
             .deadline
-            .get_or_insert_with(|| std::time::Instant::now() + Duration::from_millis(800));
-        match audio.try_recv() {
+            .get_or_insert_with(|| std::time::Instant::now() + Duration::from_secs(8));
+        let hint = audio.try_recv();
+        match hint {
             Err(std::sync::mpsc::TryRecvError::Empty) if std::time::Instant::now() < *until => {
                 return false;
             }
-            Ok(true) => {
+            Ok((true, _)) => {
                 // Implicit SBR doubles the 24 kHz core rate. Initialising
                 // avcodec at 48 kHz preserves the first decoded PCM date.
                 v!(input.pending_media,"addOption:",Obj=>string(":avcodec-options={ar=48000}"));
             }
             _ => {}
+        }
+        if let Ok((_, start)) = hint {
+            self.start = start;
+        }
+        let hevc = self.shared.hevc.load(Ordering::Acquire);
+        if crate::arg("--trace-live") {
+            if let Ok(store) = self.shared.store.try_lock() {
+                eprintln!(
+                    "DP PROBE head={} rx={} wait={}",
+                    store.opening_ms(),
+                    store.received(),
+                    8000_u128.saturating_sub(
+                        until
+                            .saturating_duration_since(std::time::Instant::now())
+                            .as_millis()
+                    )
+                );
+            }
+            eprintln!(
+                "DP PROBE sbr={} hevc={} cursor={} timedout={}",
+                matches!(hint, Ok((true, _))) as u8,
+                hevc as u8,
+                (self.start * 1000.) as u64,
+                hint.is_err() as u8
+            );
+        }
+        // VLC receives the local stream reader instead of an HTTP URL.
+        // Apply the chosen live buffer to that input, too.
+        if hevc {
+            for kind in ["file", "live"] {
+                let option = format!(":{kind}-caching={}", self.options.cache);
+                v!(input.pending_media,"addOption:",Obj=>string(&option));
+            }
         }
         input.audio = None;
         let media = std::mem::replace(&mut input.pending_media, NIL);
@@ -491,7 +665,12 @@ impl Transport {
             None => Cursor::first(),
         };
         let start = cursor.time;
-        let mut input = Input::open(self.shared.clone(), cursor, cold && target.is_none())?;
+        let mut input = Input::open(
+            self.shared.clone(),
+            cursor,
+            cold && target.is_none(),
+            u64::from(self.options.cache),
+        )?;
         let media = o!(
             o!(o!(class("VLCMedia"),"alloc"),"initWithStream:",Obj=>input.reader),
             "autorelease"

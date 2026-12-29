@@ -20,7 +20,7 @@ fn distance(a: u64, b: u64) -> u64 {
     (a.wrapping_sub(b) & MASK).min(b.wrapping_sub(a) & MASK)
 }
 
-fn shift_timestamp(t: &mut [u8], delta: u64) {
+pub(super) fn shift_timestamp(t: &mut [u8], delta: u64) {
     let v = timestamp(t).wrapping_add(delta) & MASK;
     t[0] = (t[0] & 0xf1) | ((v >> 29) as u8 & 14);
     t[1] = (v >> 22) as u8;

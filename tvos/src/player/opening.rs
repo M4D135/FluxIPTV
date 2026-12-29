@@ -219,7 +219,6 @@ extern "C" fn enqueue(layer: Obj, cmd: Obj, sample: Obj) {
                     return;
                 }
                 if avc
-                    && hd
                     && paced
                     && valid
                     && !same
@@ -238,13 +237,16 @@ extern "C" fn enqueue(layer: Obj, cmd: Obj, sample: Obj) {
                     }
                 }
                 let movie_gap = movie && valid && dock_tv::quality::movie_handoff(same, age, delta);
-                if (hevc && paced && valid && dock_tv::quality::hevc_resumed(same, age, delta))
-                    || (movie_gap && age >= 0.620)
-                {
+                let resumed =
+                    hevc && paced && valid && dock_tv::quality::hevc_resumed(same, age, delta);
+                if resumed || (movie_gap && age >= 0.620) {
                     let yes = o!(class("NSNumber"),"numberWithBool:",bool=>true);
                     objc_setAssociatedObject(layer, &RESUMED, yes, RETAIN_ATOMIC);
                 }
+                // A new picture after a long gap can safely relock in
+                // that gap, before a stale phase costs another refresh.
                 handoff = movie_gap
+                    || resumed
                     || (hevc
                         && paced
                         && dock_tv::quality::hevc_clock_handoff(
@@ -287,7 +289,7 @@ extern "C" fn enqueue(layer: Obj, cmd: Obj, sample: Obj) {
                             send!(locked,"longLongValue";i64),
                         )
                     } else {
-                        dock_tv::quality::avc_4k_margin_us(age)
+                        dock_tv::quality::avc_4k_margin_us(age, send!(locked,"longLongValue";i64))
                     }
                 } else {
                     let previous = send!(locked,"longLongValue";i64);
@@ -337,11 +339,13 @@ extern "C" fn enqueue(layer: Obj, cmd: Obj, sample: Obj) {
                 }
             }
         }
-        if paced && (hd || !avc) {
+        if paced {
             // A paced HD-style queue without live AVC holds a movie.
             // Send its first still immediately, then follow the display link.
             let timing = if (avc || hd) && start.is_null() {
                 feed::Timing::Immediate
+            } else if avc && !hd {
+                feed::Timing::Avc4k
             } else if avc {
                 feed::Timing::Avc
             } else if movie {
@@ -410,7 +414,8 @@ extern "C" fn added(host: Obj, cmd: Obj, child: Obj) {
         let aligned = p.transport.as_ref().is_some_and(Transport::aligned);
         let movie =
             p.movie_50 && !p.live && p.delay_us == 0 && o!(layer, "controlTimebase").is_null();
-        if !(movie || p.live && p.transport.is_some() && (avc || p.hd || aligned)) {
+        let hevc = p.transport.as_ref().is_some_and(Transport::hevc);
+        if !(movie || p.live && p.transport.is_some() && (avc || hevc || p.hd || aligned)) {
             return;
         }
         // Only this fresh, unmodified instance. Never replace a method
@@ -431,11 +436,18 @@ extern "C" fn added(host: Obj, cmd: Obj, child: Obj) {
                 if avc {
                     objc_setAssociatedObject(layer, &AVC, yes, 1);
                 }
-                let timed = movie || avc || (!p.hd && aligned);
+                let timed = movie || avc || (!p.hd && (aligned || hevc));
+                if p.live && crate::arg("--trace-live") {
+                    eprintln!(
+                        "DP PROBE surface=1 avc={} hevc={} aligned={} paced={}",
+                        avc as u8,
+                        hevc as u8,
+                        aligned as u8,
+                        (timed && p.delay_us == 0 && o!(layer, "controlTimebase").is_null()) as u8
+                    );
+                }
                 if timed && p.delay_us == 0 && o!(layer, "controlTimebase").is_null() {
-                    if !avc || p.hd {
-                        p.rendering.prime_refresh();
-                    }
+                    p.rendering.prime_refresh();
                     objc_setAssociatedObject(
                         layer,
                         &MARGIN,

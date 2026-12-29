@@ -13,6 +13,14 @@ pub fn network_idle_secs(stall: u32) -> u32 {
     (stall.clamp(5, 90) + 30).min(90)
 }
 
+/// Wait for media, not a fixed wall-clock delay. The request starts
+/// before the decoder, and the same reserve backs subsequent seeks.
+pub fn wait_for_live_head(buffer_ms: u64, elapsed_ms: u64, cache_ms: u64, segmented: bool) -> bool {
+    let target = cache_ms.min(3000);
+    let goal = if segmented { target * 3 } else { target };
+    elapsed_ms < target && buffer_ms < goal
+}
+
 const PACKET: usize = 188;
 const BLOCK: usize = 1 << 20;
 const HOT: usize = 8 * BLOCK;
@@ -37,6 +45,7 @@ impl Cursor {
 
 #[derive(Default)]
 struct Index {
+    trace: Option<DateTrace>,
     pat: Vec<u8>,
     pmt: Vec<u8>,
     fragments: Vec<u8>,
@@ -45,6 +54,7 @@ struct Index {
     table: Option<u16>,
     video: Option<u16>,
     avc: bool,
+    hevc: bool,
     clock: Option<u16>,
     last_clock: Option<u64>,
     elapsed: f64,
@@ -141,6 +151,7 @@ impl Index {
                 self.packets.clear();
                 self.video = None;
                 self.avc = false;
+                self.hevc = false;
                 self.clock = None;
                 self.table = pmt;
             }
@@ -151,11 +162,13 @@ impl Index {
             let mut cursor = 12 + usize::from(u16::from_be_bytes([section[10] & 15, section[11]]));
             let mut video = None;
             self.avc = false;
+            self.hevc = false;
             while cursor + 5 <= end {
                 let stream = &section[cursor..];
                 if matches!(stream[0], 1 | 2 | 0x10 | 0x1b | 0x24 | 0x33 | 0x42 | 0xea) {
                     video = Some(pid(&stream[1..]));
                     self.avc = stream[0] == 0x1b;
+                    self.hevc = stream[0] == 0x24;
                     break;
                 }
                 cursor += 5 + usize::from(u16::from_be_bytes([stream[3] & 15, stream[4]]));
@@ -206,6 +219,16 @@ impl Index {
         if bytes[3] & 0x10 == 0 {
             return;
         }
+        if let Some(trace) = &mut self.trace {
+            if bytes[1] & 0x40 != 0 && self.hevc {
+                trace.observe(
+                    &bytes[4 + length..],
+                    Some(id) == self.video,
+                    self.last_clock,
+                    flags,
+                );
+            }
+        }
         if id == 0 || Some(id) == self.table {
             self.psi(bytes, id, &bytes[4 + length..]);
         }
@@ -236,6 +259,62 @@ impl Index {
     }
 }
 
+// Aggregate intervals only. Neither provider metadata nor source dates
+// are written to the development trace.
+#[derive(Default)]
+struct DateTrace {
+    frames: u64,
+    audio: u64,
+    logs: u64,
+    dts: Option<u64>,
+    pts: Option<u64>,
+}
+impl DateTrace {
+    fn observe(&mut self, data: &[u8], video: bool, clock: Option<u64>, flags: u8) {
+        if self.logs >= 80 || data.len() < 14 || data[..3] != [0, 0, 1] || data[7] & 128 == 0 {
+            return;
+        }
+        const MASK: u64 = (1 << 33) - 1;
+        let pts = crate::pcr::timestamp(&data[9..]);
+        if video {
+            let dts = if data[7] & 64 != 0 && data.len() >= 19 {
+                crate::pcr::timestamp(&data[14..])
+            } else {
+                pts
+            };
+            let delta = dts.wrapping_sub(self.dts.replace(dts).unwrap_or(dts)) & MASK;
+            if self.frames < 4 || self.frames.is_multiple_of(250) || delta != 1800 {
+                eprintln!(
+                    "DP PROBE frame={} step={} lead={} offset={} flags={}",
+                    self.frames,
+                    delta,
+                    clock.map(|v| dts.wrapping_sub(v) & MASK).unwrap_or(0),
+                    pts.wrapping_sub(dts) & MASK,
+                    flags
+                );
+                self.logs += 1;
+            }
+            self.frames += 1;
+        } else if data[3] & 224 == 192 {
+            let delta = pts.wrapping_sub(self.pts.replace(pts).unwrap_or(pts)) & MASK;
+            if self.audio < 4 || !(14000..=46000).contains(&delta) {
+                let body = data.get(9 + data[8] as usize..).unwrap_or_default();
+                let rate = if body.len() >= 7 && body[0] == 255 && body[1] & 240 == 240 {
+                    (body[2] >> 2) & 15
+                } else {
+                    255
+                };
+                eprintln!(
+                    "DP PROBE pes={} step={} adts={} flags={}",
+                    self.audio, delta, rate, flags
+                );
+                self.logs += 1;
+            }
+            self.audio += 1;
+        }
+    }
+}
+
 pub struct Reserve {
     index: Index,
     tail: VecDeque<u8>,
@@ -249,8 +328,25 @@ pub struct Reserve {
     pub done: bool,
 }
 impl Reserve {
+    pub fn hevc_cuts(&self) -> Option<crate::pcr::Cuts> {
+        crate::pcr::Cuts::new(&self.index.pat, &self.index.pmt)
+    }
+
+    pub fn trace_dates(&mut self) {
+        self.index.trace = Some(DateTrace::default());
+    }
+
+    pub fn hevc(&self) -> bool {
+        self.index.hevc
+    }
+
     pub fn avc(&self) -> bool {
         self.index.avc
+    }
+
+    /// Can an incomplete cold start still yield an AVC entry?
+    pub fn checking_avc_entry(&self) -> bool {
+        !self.done && self.floor == 0 && !self.hevc() && self.index.opening.checking()
     }
 
     /// A separate cold-start cursor. Never substitute a nearby DVR point.
@@ -276,6 +372,16 @@ impl Reserve {
             done: false,
         }
     }
+    /// Accumulated programme time at the head of the original stream.
+    /// No seeking or conversion from bitrate. PCR resets add no duration.
+    pub fn opening_ms(&self) -> u64 {
+        (self.index.elapsed * 1000.) as u64
+    }
+
+    pub fn received(&self) -> u64 {
+        self.start + (self.tail.len() + self.remainder.len()) as u64
+    }
+
     pub fn extent(&self) -> Option<Range> {
         Some(Range {
             start: self.index.points.front()?.time,

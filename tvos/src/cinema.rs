@@ -35,7 +35,11 @@ pub extern "C" fn resume_tick(_: Obj, _: Obj, _: Obj) {
         } else if tv.player.as_ref().is_some_and(Player::needs_start_tick) {
             tv.playback_tick();
         }
-        if tv.cinema.waiting || tv.player.as_ref().is_some_and(Player::needs_start_tick) {
+        let preview_waiting = tv.preview.as_mut().is_some_and(player::Preview::prepare);
+        if preview_waiting
+            || tv.cinema.waiting
+            || tv.player.as_ref().is_some_and(Player::needs_start_tick)
+        {
             tv.schedule_resume();
         }
     })
@@ -73,10 +77,17 @@ impl Tv {
         let meta = self.metadata.as_ref().filter(|_| {
             item.kind == Kind::Movie && self.desk.trailer.is_none() && self.replay.is_none()
         });
+        let preference = if item.kind == Kind::Live && crate::probing() && arg("--probe-hls") {
+            // Diagnostics may select the same channel's alternative route
+            // without persisting a change to the viewer's live settings.
+            1
+        } else {
+            dock_tv::live_preference(item, self.library.settings.live_format, self.library.engine)
+        };
         let mut urls = variants(
             item,
             meta.map_or(&[][..], |v| v.playback_urls.as_slice()),
-            dock_tv::live_preference(item, self.library.settings.live_format, self.library.engine),
+            preference,
         );
         if item.kind == Kind::Movie && self.desk.trailer.is_none() && self.replay.is_none() {
             self.index.rank_editions(
