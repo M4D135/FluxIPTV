@@ -283,7 +283,7 @@ impl Tv {
         v!(synopsis, "sizeToFit");
         let text_bounds = send!(synopsis,"bounds";Rect);
         v!(synopsis,"setFrame:",Rect=>rect(limit.x,limit.y,limit.w,limit.h.min(text_bounds.h)));
-        self.sheet_cover(&series, "", 1423., 68., 605.);
+        self.sheet_cover(&series, "", 1423., 46., 631.);
         // SwiftUI centres a selection when possible and clamps the ends of
         // the scroll view. Keep the same spacing and show adjacent slivers.
         let season_count = self.desk.seasons.len();

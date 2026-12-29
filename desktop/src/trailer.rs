@@ -168,15 +168,45 @@ impl Trailer {
         } else {
             chrome::unit(size)
         };
+        // The film sheet names an unavailable trailer beside its disabled
+        // icon. The series rail and narrow columns keep their fixed targets.
+        let caption_width = if en {
+            108.
+        } else if cfg!(target_os = "macos") {
+            220.
+        } else {
+            246.
+        };
+        let show_label = !enabled
+            && item.kind == Kind::Movie
+            && ui.available_width() >= (60. + caption_width + 60.) * scale;
         let icon = |ui: &mut Ui, art: &mut art::Art, symbol, hint: &str, active: bool, selected| {
             let sense = if active {
                 egui::Sense::click()
             } else {
                 egui::Sense::hover()
             };
-            let (rect, response) = ui.allocate_exact_size(egui::vec2(48., 65.) * scale, sense);
+            let caption = show_label && !active && symbol == 26;
+            let width = if caption { 60. + caption_width } else { 48. };
+            let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 65.) * scale, sense);
             let hot = active && (selected || response.hovered() || response.has_focus());
-            chrome::detail_control(ui.painter(), art, symbol, rect, Color::WHITE, hot, active);
+            let button = egui::Rect::from_min_size(rect.min, egui::vec2(48., 65.) * scale);
+            chrome::detail_control(ui.painter(), art, symbol, button, Color::WHITE, hot, active);
+            if caption {
+                crate::type_line::Line {
+                    size: 20. * scale,
+                    weight: 0.3,
+                    tracking: 0.,
+                }
+                .paint(
+                    ui.painter(),
+                    button.right_center() + egui::vec2(12. * scale, 0.),
+                    egui::Align2::LEFT_CENTER,
+                    hint,
+                    Color::from_white_alpha(99),
+                    caption_width * scale,
+                );
+            }
             response.on_hover_text(hint).clicked() && active
         };
         let has_direct = route.is_some();

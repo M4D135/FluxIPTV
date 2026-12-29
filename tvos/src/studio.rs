@@ -15,6 +15,55 @@ pub struct Studio {
     moving: Option<usize>,
 }
 
+// Render the selected pack without changing saved settings when the focus moves.
+fn sample(host: Obj, area: Rect, theme: (&str, u32, u32, &str)) -> Obj {
+    let (_, base, accent, skin) = theme;
+    let side = area.w / 7.5;
+    let plate = chrome(
+        host,
+        area,
+        base,
+        if skin.is_empty() { 0.36 } else { 0.82 },
+        side * 0.36,
+        side > 50. && !is_hd(),
+    );
+    if !skin.is_empty() {
+        image(
+            plate,
+            rect(0., 0., area.w, area.h),
+            asset(&format!("DockPacks/plate-{skin}.heic")),
+            false,
+        );
+    }
+    for (j, tag) in [11, 12, 13, 10, 14, 16].into_iter().enumerate() {
+        let (_, sys, native) = presentation::destination(tag);
+        let x = area.w * (j as f64 + 0.5) / 6. - side / 2.;
+        let y = (area.h - side) / 2.;
+        let asset_icon = if skin.is_empty() {
+            NIL
+        } else {
+            asset(&format!("DockPacks/{skin}-{native}.heic"))
+        };
+        if asset_icon.is_null() {
+            let color = if skin.is_empty() {
+                desktop::palette(tag)
+            } else {
+                accent
+            };
+            let tile = panel(plate, rect(x, y, side, side), color, 0.44, side * 0.27);
+            image(
+                tile,
+                rect(side * 0.19, side * 0.19, side * 0.62, side * 0.62),
+                symbol(sys, INK),
+                true,
+            );
+        } else {
+            image(plate, rect(x, y, side, side), asset_icon, true);
+        }
+    }
+    plate
+}
+
 impl Tv {
     fn studio_scope(&self) -> usize {
         if self.desk.studio.local {
@@ -130,7 +179,13 @@ impl Tv {
     }
     fn studio_chip(&mut self, tag: isize, area: Rect, text: &str, chosen: bool) {
         let b = self.hit(area, tag, text);
-        paint(b, if chosen { 0x177885 } else { 0x18202d }, 0.87, 14.);
+        paint(
+            b,
+            if chosen { 0x177885 } else { 0x18202d },
+            if chosen { 0.76 } else { 0.49 },
+            area.h / 2.,
+        );
+        stroke(b, INK, 0.14, 1.);
         center(lines(
             b,
             rect(6., 0., area.w - 12., area.h),
@@ -143,6 +198,17 @@ impl Tv {
     }
     pub fn studio_focus(&self, tag: isize) {
         if let Some(heading) = self.layout.summary {
+            if self.desk.studio.themes {
+                let old = o!(self.canvas,"viewWithTag:",isize=>-601);
+                v!(old, "removeFromSuperview");
+                let theme = THEMES
+                    .get((tag - 2100) as usize)
+                    .copied()
+                    .unwrap_or_else(|| self.theme());
+                let preview = sample(self.canvas, rect(786., 265., 925., 190.), theme);
+                v!(preview,"setTag:",isize=>-601);
+                v!(preview,"setUserInteractionEnabled:",bool=>false);
+            }
             if let Some(&(name, title, _)) = ART.get((tag - 2060) as usize) {
                 v!(self.wall,"setImage:",Obj=>asset(&format!("Backdrops/{name}.jpg")));
                 v!(heading,"setText:",Obj=>ui(title));
@@ -186,9 +252,16 @@ impl Tv {
             &[(0, 0.65), (0, 0.13), (0, 0.87), (0, 0.9)],
             false,
         );
+        image(
+            c,
+            rect(70., 70., 36., 36.),
+            symbol("paintpalette.fill", INK),
+            true,
+        );
+        label(c, rect(122., 58., 142., 61.), "Studio", 30., 0.46, INK);
         for (x, w, t, name) in [
-            (67., 202., 2000, "Fonds"),
-            (281., 298., 2001, "Dock et fenêtres"),
+            (280., 160., 2000, "Fonds"),
+            (451., 173., 2001, "Thèmes"),
             (1233., 206., 2002, "Plein écran"),
             (1452., 213., 2003, "Réglages"),
             (1677., 177., 8, "Terminé"),
@@ -217,7 +290,15 @@ impl Tv {
             (2020, "Comme tous les écrans")
         };
         self.studio_chip(tag, rect(x, 142., 1854. - x, 53.), name, false);
-        self.layout.summary = Some(lines(c, rect(69., 264., 1200., 82.), "", 50., 0.51, INK, 1));
+        self.layout.summary = Some(lines(
+            c,
+            rect(69., 264., if themes { 678. } else { 1200. }, 82.),
+            "",
+            50.,
+            0.51,
+            INK,
+            1,
+        ));
         self.studio_focus(self.focused_tag);
         let scope = SPACE_NAMES.get(space).copied().unwrap_or("Tous les écrans");
         lines(c, rect(71., 350., 1365., 46.), scope, 26., 0.35, TEAL, 1);
@@ -280,29 +361,7 @@ impl Tv {
             let b = self.hit(rect(x, 580., 239., 179.), tag + i as isize, title);
             paint(b, if chosen { 0x146578 } else { 0x1d2531 }, 0.89, 14.);
             if themes {
-                let (_, base, accent, skin) = THEMES[i];
-                let plate = panel(b, rect(8., 8., 223., 122.), base, 1., 11.);
-                if !skin.is_empty() {
-                    image(
-                        plate,
-                        rect(0., 0., 223., 122.),
-                        asset(&format!("DockPacks/plate-{skin}.heic")),
-                        false,
-                    );
-                }
-                for (j, icon) in ["tv", "film", "rectangle.stack", "star.fill"]
-                    .into_iter()
-                    .enumerate()
-                {
-                    let tile = panel(
-                        plate,
-                        rect(12. + j as f64 * 51., 39., 44., 44.),
-                        accent,
-                        0.29,
-                        11.,
-                    );
-                    image(tile, rect(8., 8., 28., 28.), symbol(icon, accent), true);
-                }
+                sample(b, rect(8., 8., 223., 122.), THEMES[i]);
             } else {
                 let file = resource(&format!("Backdrops/{}", ART[i].0), "jpg");
                 let picture = o!(class("UIImage"),"imageWithContentsOfFile:",Obj=>o!(file,"path"));

@@ -2274,6 +2274,9 @@ impl App {
                         self.push(Page::Facet(0));
                     }
                 }
+                19..=22 if b.episodes && b.current().is_some_and(|it| it.kind == Kind::Episode) => {
+                    b.episode_key(key)
+                }
                 19 => b.step(-(crate::scene::lanes(b) as isize)),
                 20 => b.step(crate::scene::lanes(b) as isize),
                 92 | 93 | 166 | 167 => {
@@ -2287,9 +2290,6 @@ impl App {
                 }
                 21 | 22 if !b.broadcasts.is_empty() => b.jump_day(key == 22, web::day),
                 184 if !b.broadcasts.is_empty() => b.on_air(epoch() as i64),
-                21 | 22 if b.episodes && b.current().is_some_and(|it| it.kind == Kind::Episode) => {
-                    b.change_season(key == 22)
-                }
                 21 | 22 => b.step(if key == 21 { -1 } else { 1 }),
                 87 | 88 => {
                     if !b.episodes {

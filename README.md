@@ -6,7 +6,6 @@ Le nom visible change. Les identifiants des applications Rust, le trousseau, les
 
 - **Mac, Windows et Linux** — déposez un fichier vidéo ou un dossier dans la fenêtre. Un disque USB ou un partage réseau monté par le système fonctionne comme un dossier local. Seul le premier niveau est parcouru.
 - **Android TV** — dans les sources, choisissez « Ouvrir une vidéo locale ou USB ». La disponibilité des disques dépend du sélecteur de documents du téléviseur.
-- **Navigateur** — choisissez une vidéo avec le sélecteur de fichiers. Le fichier reste sur l’appareil et doit être sélectionné de nouveau après rechargement. Les codecs disponibles dépendent du navigateur.
 - **Apple TV et autres clients** — dans « Vidéo ou M3U », indiquez un lien HTTP ou HTTPS direct, par exemple `http://nas.local/film.mp4`. Le serveur doit être accessible et le système doit autoriser le réseau local. Sur le Web, les restrictions de contenu mixte et de CORS restent applicables. Le lecteur ne recherche pas de serveurs sur le réseau.
 
 Les liens directs sont reconnus par l’extension du chemin. Les listes M3U, M3U8 et les comptes Xtream conservent leur traitement distinct. Sur Apple TV, un fichier stocké sur USB doit être servi par un équipement du réseau. Le lecteur n’embarque aucun abonnement.
@@ -21,12 +20,11 @@ La branche `port/dock-iptv-parite` reprend le port initial `7c922f0` et les test
 
 | Système | Version Rust | Lecture locale |
 |---|---|---|
-| macOS sur puce Apple | 0.2.17 (20) | VLCKit inclus |
-| Windows x64 | 0.2.17 (20) | Installer VLC 3 en 64 bits |
-| Linux x64 | 0.2.17 (20) | Utiliser le paquet Debian avec ses dépendances ou installer libVLC 3 et ses modules |
-| Android TV | 0.2.18 (21) | [Installer l’APK signé](https://flux.estrasse.fr/tv) puis choisir le fichier avec le sélecteur système |
-| Apple TV | 0.2.30 (33) | L’IPA publique doit être signée avec un profil compatible. Les fichiers d’un NAS sont accessibles par lien direct |
-| Navigateur | 0.2.16 (19) | Extraire l’archive et ouvrir le fichier HTML |
+| macOS sur puce Apple | 0.2.18 (21) | VLCKit inclus |
+| Windows x64 | 0.2.18 (21) | Installer VLC 3 en 64 bits |
+| Linux x64 | 0.2.18 (21) | Utiliser le paquet Debian avec ses dépendances ou installer libVLC 3 et ses modules |
+| Android TV | 0.2.19 (22) | [Installer l’APK signé](https://flux.estrasse.fr/tv) puis choisir le fichier avec le sélecteur système |
+| Apple TV | 0.2.31 (34) | L’IPA publique doit être signée avec un profil compatible. Les fichiers d’un NAS sont accessibles par lien direct |
 
 Les identifiants des applications Apple et Android en Rust restent distincts de ceux de la version historique. Sur ordinateur, Dock Player prépare la bibliothèque vidéo pendant la consultation du catalogue local. Il attend votre choix pour ouvrir la vidéo et activer le son.
 
@@ -77,7 +75,7 @@ Dans **Télévision**, **Films** ou **Séries**, ouvrez **Organiser**. L’étoi
 
 | Appareil | Catégories et filtres | Listes personnelles dans Favoris |
 | --- | --- | --- |
-| Mac, Windows, Linux et Web | Cliquez sur les étoiles et les flèches. Les pays et les langues cochés s’appliquent immédiatement. | Ouvrez **•••** près du nom de la liste pour la déplacer ou l’épingler au Dock. Sur le Web, utilisez un profil adulte pour organiser la colonne. |
+| Mac, Windows et Linux | Cliquez sur les étoiles et les flèches. Les pays et les langues cochés s’appliquent immédiatement. | Ouvrez **•••** près du nom de la liste pour la déplacer ou l’épingler au Dock. Sur le Web, utilisez un profil adulte pour organiser la colonne. |
 | Apple TV | Sélectionnez une ligne pour changer son étoile. Utilisez les flèches à droite du nom pour la déplacer. Validez les pays et les langues avec **Appliquer**. | Choisissez **Organiser** puis la liste pour l’épingler. Les flèches déplacent les listes dans leur dossier. Le Dock affiche les premières épingles et **Autres → Dossiers du dock** les regroupe toutes. |
 | Android TV | Au bord gauche de la grille, appuyez sur Gauche. Dans **Organiser**, utilisez **OK** pour l’étoile, Gauche pour monter et Droite pour descendre. Confirmez les coches avec **Appliquer les filtres**. | Sélectionnez la liste pour la déplacer ou changer son épingle. |
 
@@ -131,7 +129,6 @@ Dans **Filtres**, ouvrir **Langues** ou **Pays**. Cocher ou décocher plusieurs 
 
 ## Bureau 0.2.6
 
-- Les paquets Windows et Linux livrés avec le client Web incluent aussi `Dock-IPTV-Web.html`. Ce fichier contient l’interface WebAssembly de la version Web, dont les anciens clients PC reprenaient la présentation. Il s’ouvre localement dans le navigateur. Les comptes et profils du navigateur sont distincts. Les serveurs qui refusent les requêtes du navigateur et les formats nécessitant VLC requièrent le client natif.
 - Les icônes du bureau sont dessinées à partir des ressources du client Web lorsque les symboles système manquent. La disposition du Studio reprend les intervalles des cellules du dock d’origine.
 - Sur une fiche de film, la touche vidéo permet de chercher une bande-annonce ou de lancer celle du fournisseur. Les extraits directs peuvent se lire au dos du boîtier. Leur agrandissement réutilise le lecteur en cours. Les contrôles de recherche sont également accessibles dans Ma bibliothèque et les options de saison.
 - Sur un profil adulte, « Compléter la fiche » recherche les renseignements absents. Seuls les noms publics, les identifiants du titre et sa date sont utilisés pour les recherches. Les sources possibles incluent Wikidata, Wikipédia, TVmaze, KinoCheck, iTunes Store et Internet Archive. Une clé facultative de The Movie Database se configure dans Réglages → Apparence → Fiches et jaquettes. Le coffre système la conserve hors des sauvegardes. Une réponse arrivée après fermeture de la fiche est ignorée.
@@ -187,7 +184,6 @@ Le workspace comprend le moteur, le SDK, le moniteur de lecture et le client de 
 
 - [Android TV](android/README.md)
 - [Apple TV](tvos/README.md)
-- [Navigateur WebAssembly](web/README.md)
 
 Sur macOS Apple Silicon, fournir VLCKit 3 via `VLCKIT_FRAMEWORK` ou l’application FluxIPTV déjà installée. Le ZIP contient le framework et sa licence LGPL. Sa signature ad hoc est destinée aux essais locaux. Il n’est pas notarié.
 

@@ -20,12 +20,14 @@ in vec2 uv;
 out vec4 frag;
 uniform sampler2D scene;
 uniform float corner;
+// Offset from the bottom-left of the full surface to the visible crop.
+uniform vec4 crop;
 void main(){
     vec2 size=vec2(textureSize(scene,0));
-    vec2 halfSize=0.5*size;
+    vec2 halfSize=0.5*crop.zw;
     float small=min(halfSize.x,halfSize.y);
     float radius=min(corner,small);
-    vec2 p=(uv-0.5)*size;
+    vec2 p=uv*size+crop.xy-halfSize;
     vec2 q=abs(p)-(halfSize-radius);
     vec2 outer=max(q,vec2(0.0));
     float inner=radius-length(outer)-min(max(q.x,q.y),0.0);
@@ -46,8 +48,9 @@ void main(){
     col=mix(col,textureLod(scene,source,0.65).rgb,edge*0.65);
     float light=dot(col,vec3(0.213,0.715,0.072));
     col=mix(vec3(light),col,1.24);
-    col=mix(col,vec3(0.135,0.153,0.188),0.30+0.20*light);
-    col+=vec3(0.018,0.020,0.026)*(uv.y+edge);
+    // Keep dark artwork visible, even along the centre of a wide Dock.
+    col=mix(col,vec3(0.12,0.134,0.16),0.14+0.35*light);
+    col+=vec3(0.011,0.012,0.015)*(0.5+p.y/crop.w+edge);
     float glint=abs(dot(normal,vec2(-0.45,0.893)));
     col+=vec3(0.13+0.17*glint)*(1.0-smoothstep(0.0,1.65,inner));
     col*=1.0-0.16*exp(-abs(inner-2.5));
@@ -101,8 +104,8 @@ impl Glass {
                 r,
                 radius as u8,
                 Some((
-                    Color::from_rgba_unmultiplied(55, 61, 73, 112),
-                    Color::from_rgba_unmultiplied(19, 24, 36, 128),
+                    Color::from_rgba_unmultiplied(34, 39, 48, 86),
+                    Color::from_rgba_unmultiplied(27, 31, 39, 96),
                 )),
                 (Color::from_white_alpha(83), Color::from_white_alpha(52)),
             );
@@ -114,7 +117,7 @@ impl Glass {
     // Reserve a position in the paint list first. A card's final height depends
     // on wrapping, language and the selected action (e.g. confirm removal).
     pub(super) fn behind(&self, p: &Painter, slot: egui::layers::ShapeIdx, r: Rect, radius: f32) {
-        if p.is_visible() && p.clip_rect().intersects(r) && p.ctx().screen_rect().contains_rect(r) {
+        if p.is_visible() && p.clip_rect().intersects(r) && p.ctx().screen_rect().intersects(r) {
             p.set(
                 slot,
                 Self::surface_shape(self.program, self.vao, self.backdrop, r, radius),
@@ -169,6 +172,19 @@ impl Glass {
                     gl.uniform_1_f32(
                         gl.get_uniform_location(program, "corner").as_ref(),
                         radius * info.pixels_per_point,
+                    );
+                    // egui clips the callback viewport to the framebuffer.
+                    // Preserve the actual corners when a settings card scrolls
+                    // past the window instead of rounding its clipped edge.
+                    let scale = info.pixels_per_point;
+                    let min = (r.min.to_vec2() * scale).round();
+                    let max = (r.max.to_vec2() * scale).round();
+                    gl.uniform_4_f32(
+                        gl.get_uniform_location(program, "crop").as_ref(),
+                        vp.left_px as f32 - min.x,
+                        max.y - (vp.top_px + h) as f32,
+                        max.x - min.x,
+                        max.y - min.y,
                     );
                     gl.draw_arrays(glow::TRIANGLES, 0, 3);
                     gl.bind_texture(tex, None);

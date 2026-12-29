@@ -744,6 +744,7 @@ pub fn showroom_episodes() -> Vec<Item> {
     (0..192)
         .map(|i| Item {
             id: format!("demo-ep-{i}"),
+            logo: format!("assets/demo/wide-{}.png", i % 4),
             kind: Kind::Episode,
             title: format!("S{:02}   ·   Épisode {}", i / 16 + 1, i % 16 + 1),
             group: format!("Saison {}", i / 16 + 1),
@@ -881,6 +882,39 @@ pub fn season(item: &Item) -> String {
         item.group.clone()
     } else {
         format!("Saison {v}")
+    }
+}
+
+/// Keep the same bounded range on screen and in the image loader, including at the
+/// two ends of a season. A season can contain specials without numbered titles.
+pub fn visible_items(at: usize, len: usize, count: usize) -> std::ops::Range<usize> {
+    let start = at.saturating_sub(count / 2).min(len.saturating_sub(count));
+    start..(start + count).min(len)
+}
+pub const EPISODE_COUNT: usize = 6;
+impl Browser {
+    pub fn episode_range(&self) -> std::ops::Range<usize> {
+        let Some(&cursor) = self.matches.get(self.selected) else {
+            return 0..0;
+        };
+        let items = &self.catalog.items;
+        let name = season(&items[cursor]);
+        let start = (0..cursor)
+            .rev()
+            .find(|&i| season(&items[i]) != name)
+            .map_or(0, |i| i + 1);
+        let end = (cursor + 1..items.len())
+            .find(|&i| season(&items[i]) != name)
+            .unwrap_or(items.len());
+        let shown = visible_items(cursor - start, end - start, EPISODE_COUNT);
+        (start + shown.start)..(start + shown.end)
+    }
+    pub fn episode_key(&mut self, code: i32) {
+        match code {
+            19 | 20 => self.change_season(code == 20),
+            21 | 22 => self.step(if code == 21 { -1 } else { 1 }),
+            _ => {}
+        }
     }
 }
 

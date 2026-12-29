@@ -39,12 +39,9 @@ impl Tv {
         };
         let bottom = if edge == 0 { 890. } else { 1050. };
         let x = left + if opt.hide_sidebar { 86. } else { 345. };
-        let live = self.desk.tab == 1 || self.desk.tab == 0 && self.search_scope() == 1;
+        let live = self.desk.tab == 1 || matches!(self.desk.tab, 0 | 4) && self.search_scope() == 1;
         let (columns, rows) = if live {
-            (
-                if opt.hide_sidebar { 6 } else { 5 },
-                if matches!(edge, 0 | 1) { 3 } else { 4 },
-            )
+            (if opt.hide_sidebar { 6 } else { 5 }, 4)
         } else {
             opt.look.grid(edge, opt.expanded)
         };
@@ -132,7 +129,7 @@ impl Tv {
                 g.bottom - g.top,
             ),
             0x101217,
-            if is_hd() { 0.86 } else { 0.22 },
+            if is_hd() { 0.56 } else { 0.15 },
             32.,
             !is_hd(),
         );
@@ -387,9 +384,19 @@ impl Tv {
     fn top_bar(&mut self, g: &Grid) {
         let n = self.matches.len();
         let tab = self.desk.tab;
-        let title = if tab == 2 { "Cinéma" } else { TABS[tab] };
+        let title = match tab {
+            2 => "Cinéma",
+            4 if g.live => "Favoris · Chaînes TV",
+            _ => TABS[tab],
+        };
         let y = g.top - if tab == 0 { 3. } else { 7. };
-        let category = if tab == 0 { self.search_scope() } else { tab };
+        let category = if g.live {
+            1
+        } else if tab == 0 {
+            self.search_scope()
+        } else {
+            tab
+        };
         let prefix = match category {
             1 => "chaîne",
             2 => "film",
@@ -625,11 +632,15 @@ impl Tv {
                 c,
                 rect(0., 0., 1920., 1080.),
                 0x1a232e,
-                if posters { 1. } else { 0. },
+                if posters && !self.matches.is_empty() {
+                    1.
+                } else {
+                    0.
+                },
                 0.,
             );
             let area = rect(441.6, 0., 1612.8, 907.2);
-            if demo && posters {
+            if demo && posters && !self.matches.is_empty() {
                 let scene = panel(backdrop, rect(0., 0., 1920., 1080.), 0, 0., 0.);
                 demo::scenery(scene, if self.desk.tab == 0 { 0 } else { 1 });
                 scale(scene, 0.84);
@@ -711,25 +722,12 @@ impl Tv {
                 self.layout.rating = Some((score, star));
                 self.headline(id, None);
             }
-        } else {
-            chrome(
-                c,
-                rect(x - 9., g.top + 76., width + 8., g.bottom - g.top - 76.),
-                0x161118,
-                if is_hd() { 0.78 } else { 0.16 },
-                31.,
-                !is_hd(),
-            );
         }
         self.sidebar(&g);
         self.top_bar(&g);
         let top = g.top
             + if g.live {
-                if self.library.settings.edge % 5 == 4 {
-                    98.
-                } else {
-                    112.
-                }
+                73.
             } else if expanded {
                 504.
             } else if search {
@@ -747,7 +745,7 @@ impl Tv {
         let column = (width - if g.live { 32. } else { 15. } - gap * (g.columns - 1) as f64)
             / g.columns as f64;
         let (w, h, caption) = if g.live {
-            (column, (pitch - 63.).min(column * 9. / 16.), 44.75)
+            (column, (pitch - 55.).min(column * 9. / 16.), 44.75)
         } else {
             look.size(
                 column,
@@ -755,6 +753,10 @@ impl Tv {
                 self.library.settings.sleeve_names,
             )
         };
+        // Render the whole column pitch even when the image needs to
+        // shrink to leave room for captions and paging controls.
+        let stride = column + gap;
+        let inset = (column - w) / 2.;
         let first = self.desk.page * slots;
         let ids = self
             .matches
@@ -788,7 +790,8 @@ impl Tv {
                         8.
                     } else {
                         7.
-                    } + col as f64 * (w + gap),
+                    } + inset
+                        + col as f64 * stride,
                     top + row as f64 * pitch,
                     w,
                     h + caption,
@@ -864,7 +867,12 @@ impl Tv {
                     );
                     caption.push_str(&format!(", replay {days} {suffix}"));
                 }
-                v!(b,"setAccessibilityLabel:",Obj=>string(&format!("{caption}, {}, {}",item.title,item.group)));
+                let programme = epg::on_air(self.guide.rows(id, &item), now());
+                let detail = programme
+                    .current
+                    .filter(|p| !p.title.trim().is_empty())
+                    .map_or(item.group.as_str(), |p| p.title.as_str());
+                v!(b,"setAccessibilityLabel:",Obj=>string(&format!("{caption}, {}, {detail}",item.title)));
                 let inset = w * 0.04 + 6.;
                 lines(
                     b,
@@ -875,15 +883,16 @@ impl Tv {
                     0xe0e0e0,
                     1,
                 );
-                lines(
+                let subtitle = literal_lines(
                     b,
                     rect(inset, h + 27.25, w - 2. * inset, 17.5),
-                    &item.group,
+                    detail,
                     14.,
                     0.,
-                    0x9b989b,
+                    0xcacace,
                     1,
                 );
+                shadow(subtitle);
             }
             if favorite && !g.live {
                 image(

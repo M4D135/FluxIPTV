@@ -703,3 +703,28 @@ fn document_and_decoder_share_the_opening_deadline() {
     assert!(matches!(movie.pulse(false, 0, 0, deadline), Pulse::Retry));
     assert!(!movie.opening_expired(deadline));
 }
+
+#[test]
+fn episode_shelf_keeps_the_selection_visible_and_does_not_mix_seasons() {
+    let mut b = Browser::new(
+        dock_core::Catalog {
+            items: showroom_episodes(),
+            guide_url: None,
+        },
+        true,
+    );
+    for selected in 0..b.matches.len() {
+        b.selected = selected;
+        let range = b.episode_range();
+        assert_eq!(range.len(), 6);
+        assert!(range.contains(&selected));
+        assert!(range.into_iter().all(|i| i / 16 == selected / 16));
+    }
+    b.selected = 0;
+    for (code, selected) in [(22, 1), (21, 0), (20, 16), (22, 17), (19, 0)] {
+        b.episode_key(code);
+        assert_eq!(b.selected, selected);
+    }
+    b.matches.clear();
+    assert!(b.episode_range().is_empty());
+}

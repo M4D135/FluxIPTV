@@ -706,6 +706,13 @@ impl Tv {
             if arg("--test-hud") {
                 assert_eq!(self.cinema.controls.mode, 1);
                 eprintln!("PASS commandes de lecture ouvertes");
+                if arg("--tracks") {
+                    for key in [3, 3, 3, 4] {
+                        self.control_key(key);
+                    }
+                    assert_eq!(self.cinema.controls.mode, 2);
+                    eprintln!("PASS ouverture des pistes depuis le lecteur");
+                }
             }
             if arg("--test-options") {
                 self.control_key(0);

@@ -189,10 +189,10 @@ impl Tv {
             self.art.show(im, &item.logo);
         }
         reading_scrim(c);
-        self.glyph(rect(42., 62., 48., 66.), 8, "Retour", "chevron.left");
+        self.glyph(rect(37., 46., 48., 66.), 8, "Retour", "chevron.left");
         image(
             c,
-            rect(112., 82., 24., 24.),
+            rect(104., 67., 24., 24.),
             symbol(
                 if item.kind == Kind::Live {
                     "tv"
@@ -206,7 +206,7 @@ impl Tv {
         typography(
             literal_lines(
                 c,
-                rect(157., 68., 620., 55.),
+                rect(145., 52., 620., 55.),
                 &item.group.to_uppercase(),
                 19.,
                 0.36,
@@ -218,7 +218,7 @@ impl Tv {
         );
         literal_lines(
             c,
-            rect(41., 132., 929., 54.),
+            rect(38., 111., 929., 54.),
             &item.title,
             30.5,
             0.41,
@@ -258,12 +258,12 @@ impl Tv {
         if at > 0 && item.kind != Kind::Live {
             badges.push((format!("Reprendre à {}", duration(at)), "play.fill"))
         }
-        let mut y = 187.;
+        let mut y = 167.;
         let mut badge_line = |entries: &[(String, &str)]| {
             if entries.is_empty() {
                 return;
             }
-            let mut x = 42.;
+            let mut x = 38.;
             for (title, icon) in entries {
                 let Some(next) = badge(c, x, y, 900., title, icon) else {
                     break;
@@ -462,7 +462,7 @@ impl Tv {
             });
         }
         if !self.inline_video() {
-            self.sheet_cover(&item, &info.release_date, 1302., 63., 716.);
+            self.sheet_cover(&item, &info.release_date, 1302., 46., 766.);
         }
         let note = lines(c, rect(147., 1001., 1620., 50.), "", 20., 0.04, 0xb7b7b7, 1);
         center(note);

@@ -1,5 +1,6 @@
 mod categories;
 pub(super) mod locale_picker;
+mod shelf;
 pub(crate) use locale_picker::locale_picker_open;
 
 use super::*;
@@ -99,7 +100,7 @@ pub fn dock_focus(
             p.add(
                 egui::epaint::Shadow {
                     offset: [(-0.9 * rise.x).round() as i8, (-0.9 * rise.y).round() as i8],
-                    blur: (0.24 * r.width()).round() as u8,
+                    blur: (0.12 * r.width()).round() as u8,
                     spread: 0,
                     color: Color::from_black_alpha(153),
                 }
@@ -196,10 +197,14 @@ pub fn glass(p: &egui::Painter, r: Rect, radius: f32, theme: usize) {
         19 => Color::from_rgb(198, 196, 186),
         _ => Color::from_rgba_unmultiplied(55, 58, 66, 201),
     };
-    p.rect_filled(
-        r.translate(egui::vec2(0., 3.)),
-        radius,
-        Color::from_black_alpha(42),
+    p.add(
+        egui::epaint::Shadow {
+            offset: [0, 3],
+            blur: 18,
+            spread: 0,
+            color: Color::from_black_alpha(42),
+        }
+        .as_shape(r, radius),
     );
     p.rect_filled(r, radius, base);
     p.rect_stroke(
@@ -519,21 +524,8 @@ impl Dock {
             available,
         );
         let headings = self.desk.featured_groups[dest].clone();
-        let two = dest == 1 && (cover - 26. * u) * 0.5 - 50. * u >= 250. * u * 9. / 16.;
-        self.desk.channel_lines = if two { 2 } else { 1 };
-        let h = if two {
-            (cover - 26. * u) * 0.5
-        } else if dest == 1 {
-            cover.min(284. * u)
-        } else {
-            cover
-        };
-        let w = if dest == 1 {
-            (h - (if two { 50. } else { 65. }) * u) * 16. / 9.
-        } else {
-            h * 2. / 3.
-        };
-        let rows = if two { 2 } else { 1 };
+        let (w, h, rows) = shelf::tile(cover, u, dest == 1);
+        self.desk.channel_lines = rows;
 
         let mut open = None;
         let mut highlight = None;
@@ -571,7 +563,7 @@ impl Dock {
                                     }
                                     .paint(
                                         ui.painter(),
-                                        r.left_top() + egui::vec2(0., 2. * u),
+                                        r.left_top() + egui::vec2(0., 3.5 * u),
                                         Align2::LEFT_TOP,
                                         self.desk.t(heading),
                                         Color::from_white_alpha(235),
@@ -630,12 +622,22 @@ impl Dock {
         let live = item.kind == Kind::Live;
         let p = ui.painter().clone();
         let u = unit(ui.ctx().screen_rect().size());
+        let catalog = self.desk.space != 0;
+        let text = if !catalog && self.desk.channel_lines == 1 {
+            shelf::LARGE
+        } else {
+            1.
+        };
         let image = if live {
-            Rect::from_min_size(r.min, egui::vec2(r.width(), r.width() * 9. / 16.))
+            let height = if catalog {
+                r.width() * 9. / 16.
+            } else {
+                (r.height() - shelf::caption(u, text)).max(1.)
+            };
+            Rect::from_min_size(r.min, egui::vec2(r.width(), height))
         } else {
             r
         };
-        let catalog = self.desk.space != 0;
         let tape = !live && catalog_ui::release_year(item).is_some_and(|year| year < 2000);
         let radius = if live {
             10. * u
@@ -710,7 +712,7 @@ impl Dock {
                 image.max - egui::vec2(2., pad),
             )
         } else {
-            image.shrink(1.)
+            image.shrink(2.)
         };
         if catalog && !live {
             p.rect_filled(paper, 2, Color::from_black_alpha(184));
@@ -818,25 +820,26 @@ impl Dock {
             p.rect_filled(pill, 11. * u, Color::from_black_alpha(173));
             p.galley(pill.center() - label.size() * 0.5, label, Color::WHITE);
         } else if favorite {
-            let at = image.right_top() + egui::vec2(-27., 27.) * u;
-            p.circle_filled(at, 17. * u, Color::from_black_alpha(185));
+            let (side, pad, inset) = if live {
+                (15. * text, 7. * text, 9.)
+            } else {
+                (18., 8., 10.)
+            };
+            let radius = (side * 0.5 + pad) * u;
+            let at = image.right_top() + egui::vec2(-1., 1.) * (inset * u + radius);
+            p.circle_filled(at, radius, Color::from_black_alpha(191));
             p.text(
                 at,
                 Align2::CENTER_CENTER,
                 "★",
-                FontId::proportional(21. * u),
+                FontId::proportional(side * u),
                 Color::GOLD,
             );
         }
-        if let Some(b) = self.lib.history.get(&item.id) {
-            p.rect_filled(
-                Rect::from_min_size(
-                    image.left_bottom() - egui::vec2(0., 4.),
-                    egui::vec2(image.width() * b.at as f32 / b.length.max(1) as f32, 4.),
-                ),
-                2,
-                MINT,
-            );
+        if !live {
+            if let Some(b) = self.lib.history.get(&item.id).filter(|b| b.length > 0) {
+                shelf::progress(&p, image, u, b.at as f32 / b.length as f32, catalog, false);
+            }
         }
         if live {
             let start =
@@ -844,12 +847,12 @@ impl Dock {
             let p = p.with_clip_rect(p.clip_rect().intersect(r));
             let width = r.right() - start.x - 4. * u;
             let name = if catalog {
-                start
+                start - egui::vec2(0., u)
             } else {
                 start + egui::vec2(0., 2. * u)
             };
             Line {
-                size: if catalog { 17. * u } else { 18. * u },
+                size: if catalog { 17. * u } else { 18. * text * u },
                 weight: if active { 0.3 } else { 0.23 },
                 tracking: 0.,
             }
@@ -872,18 +875,24 @@ impl Dock {
                 );
                 ui.ctx().request_repaint_after(Duration::from_secs(30));
             }
-            let line = self
-                .epg
-                .current(self.guide.as_ref(), item, now() as i64)
-                .map_or(&item.group, |g| &g.title);
+            let time = now() as i64;
+            let programme = self.epg.current(self.guide.as_ref(), item, time);
+            if !catalog {
+                if let Some(g) = programme {
+                    let elapsed = time.saturating_sub(g.start);
+                    let duration = g.end.saturating_sub(g.start).max(1);
+                    shelf::progress(&p, image, u, elapsed as f32 / duration as f32, false, true);
+                }
+            }
+            let line = programme.map_or(&item.group, |g| &g.title);
             Line {
-                size: if catalog { 14. * u } else { 15. * u },
+                size: if catalog { 14. * u } else { 15. * text * u },
                 weight: 0.,
                 tracking: 0.,
             }
             .paint(
                 &p,
-                name + egui::vec2(0., 23.5 * u),
+                name + egui::vec2(0., 22.5 * u * text),
                 Align2::LEFT_TOP,
                 line,
                 Color::from_white_alpha(194),
@@ -1203,7 +1212,9 @@ impl Dock {
                                 .corner_radius(13. * u)
                                 .min_size(egui::vec2(ui.available_width(), 46. * u));
                             let selector = ui.add(picker);
-                            if self.desk.preview_path.is_some() && std::env::args().nth(4).as_deref() == Some("filters") {
+                            if self.desk.preview_path.is_some()
+                                && std::env::args().nth(4).as_deref() == Some("filters")
+                            {
                                 ui.memory_mut(|m| m.open_popup(locale_picker::popup_id()));
                             }
                             if locale_picker::show(
@@ -1217,7 +1228,8 @@ impl Dock {
                                 self.group.clear();
                                 changed = true;
                             }
-                            let selected = label(self.desk.locale.first().map_or("", String::as_str));
+                            let selected =
+                                label(self.desk.locale.first().map_or("", String::as_str));
                             let r = selector.rect;
                             let p = ui.painter_at(r);
                             let icon = Rect::from_center_size(
@@ -1251,14 +1263,29 @@ impl Dock {
                             let extra = self.desk.locale.len().saturating_sub(1);
                             let mut available = r.width() - 86. * u;
                             if extra > 0 {
-                                available -= p.text(
-                                    r.right_center() - egui::vec2(36. * u, 0.),
-                                    Align2::RIGHT_CENTER, format!("+{extra}"), bold(17. * u), text,
-                                ).width() + 6. * u;
+                                available -= p
+                                    .text(
+                                        r.right_center() - egui::vec2(36. * u, 0.),
+                                        Align2::RIGHT_CENTER,
+                                        format!("+{extra}"),
+                                        bold(17. * u),
+                                        text,
+                                    )
+                                    .width()
+                                    + 6. * u;
                             }
-                            Line { size: 20. * u, weight: 0.4, tracking: 0. }.paint(
-                                &p, r.left_center() + egui::vec2(51. * u, 0.),
-                                Align2::LEFT_CENTER, &selected, text, available,
+                            Line {
+                                size: 20. * u,
+                                weight: 0.4,
+                                tracking: 0.,
+                            }
+                            .paint(
+                                &p,
+                                r.left_center() + egui::vec2(51. * u, 0.),
+                                Align2::LEFT_CENTER,
+                                &selected,
+                                text,
+                                available,
                             );
                             let arrow = r.right_center() - egui::vec2(20. * u, 0.);
                             if let Some((id, _)) = self.desk.art.symbol(ui.ctx(), 98) {

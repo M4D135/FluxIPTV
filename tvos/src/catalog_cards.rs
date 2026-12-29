@@ -16,7 +16,7 @@ impl CatalogLook {
 
     pub fn grid(self, edge: usize, expanded: bool) -> (usize, usize) {
         let (cols, rows) = match self {
-            Self::Sleeves => (if edge == 0 { 9 } else { 7 }, 2),
+            Self::Sleeves => (if matches!(edge, 2 | 3) { 6 } else { 7 }, 2),
             Self::Large => (if edge == 0 { 5 } else { 4 }, 1),
             Self::Wide => (4, 2),
             Self::List => (2, 3),
@@ -58,10 +58,32 @@ impl CatalogLook {
     }
 }
 
+/// Keep direct shortcuts focusable even with the loupe at its largest.
+/// A magnified item borrows space from the two neighbouring slots.
+pub fn home_dock_sizes(width: f64, count: usize) -> (f64, f64) {
+    let slots = count as f64 + 1.35 * (0.41 + 2. * 0.30);
+    let cell = ((width - 27.) / slots - 6.).min(166.);
+    (cell, (cell * 0.79).min(117.))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::Options;
+
+    #[test]
+    fn pinned_shortcuts_keep_separate_targets_at_maximum_zoom() {
+        for count in 6..=12 {
+            let width = (1248. + (count as f64 - 6.) * 154.).min(1760.);
+            let (cell, icon) = home_dock_sizes(width, count);
+            let unit = (width - 27.) / (count as f64 + 1.35 * (0.41 + 0.30 + 0.30));
+            assert!(cell + 6. <= unit + 0.001 && icon <= cell);
+            assert!(icon >= 90. && cell >= 120.);
+            let enlarged = 1. + 1.35 * 0.41;
+            let nearby = 1. + 1.35 * 0.30;
+            assert!(icon * (enlarged + nearby) + 12. <= unit * (enlarged + nearby));
+        }
+    }
 
     #[test]
     fn migrate_and_reset_appearance_without_changing_playback() {

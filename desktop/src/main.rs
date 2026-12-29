@@ -420,6 +420,10 @@ impl Dock {
                 d.desk.settings = match std::env::args().nth(4).as_deref() {
                     Some("sources") => 4,
                     Some("dock-settings") => 2,
+                    Some("video-settings") => 0,
+                    Some("remote-settings") => 8,
+                    Some("audio-settings") => 10,
+                    Some("library-settings") => 3,
                     Some("live-settings") => 9,
                     Some("versions") => 11,
                     Some("shade") => 7,
@@ -2583,7 +2587,7 @@ fn main() -> eframe::Result {
             ))
             .with_inner_size(if std::env::args().nth(1).as_deref()==Some("--preview") && std::env::args().nth(4).as_deref()==Some("permanent") {
                 [1024.,576.]
-            } else if cfg!(target_os = "macos") {
+            } else if cfg!(target_os = "macos") || std::env::args().nth(1).as_deref()==Some("--preview") {
                 [1440., 900.]
             } else {
                 [1280., 820.]

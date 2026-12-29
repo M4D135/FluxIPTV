@@ -18,6 +18,11 @@ pub fn translate(text: &str) -> &str {
         let mut table: std::collections::HashMap<String,String> = serde_json::from_str(include_str!("../../web/assets/en.json")).unwrap_or_default();
         for (original,translation) in [
             ("Les bandes-annonces sont cherchées dans la langue de l’application, sinon dans la version originale : d’abord celle du fournisseur, puis Wikidata, TMDB avec votre clé, KinoCheck, le magasin iTunes et Internet Archive. Le nom et l’année du titre leur sont envoyés, l’identifiant d’une vidéo à YouTube, le nom d’un acteur à TVmaze pour son portrait et le numéro public du film à KinoCheck. Le film lui-même n’est jamais lu à leur place. À votre demande, ces recherches complètent les données du fournisseur. Wikipédia peut fournir un résumé dans la langue de l’interface via Wikidata. TVmaze reçoit le titre de la série pour retrouver les images et les résumés des épisodes. Avec votre clé TMDB, vous pouvez également retrouver l’affiche, le fond et le résumé.","Trailers are sought in your interface language, then in the original language. After the provider, sources include Wikidata, TMDB with your own key, KinoCheck, iTunes and Internet Archive. Searches may send the title and year to these services, a video ID to YouTube, a cast name to TVmaze or the public film identifier to KinoCheck. The full film is never played in place of its trailer. On request, Wikipedia via Wikidata can complete the synopsis in your interface language. TVmaze receives the series title to find episode pictures and summaries. Your TMDB key also enables poster, background and synopsis searches."),
+            ("← → Épisodes · ↑ ↓ Saisons · OK maintenu pour les options","← → Episodes · ↑ ↓ Seasons · Hold OK for options"),
+            ("Synopsis masqué", "Synopsis hidden"),
+            ("Reprendre à", "Resume at"),
+            ("Épisode", "Episode"),
+            ("Saison", "Season"),
             ("Affiches et logos du fournisseur","Provider posters and logos"),
             ("Personnalisé","Custom"),
             ("Facultative, enregistrée sur cet appareil.","Optional, saved on this device."),

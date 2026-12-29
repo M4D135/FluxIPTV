@@ -1,8 +1,12 @@
 # Dock Player pour tvOS
 
-Version de travail 0.2.30, build 33, pour tvOS 17 ou supérieur.
+Version de travail 0.2.31, build 34, pour tvOS 17 ou supérieur.
 
 Le code applicatif et l’outil d’assemblage sont en Rust. UIKit, SceneKit, AVKit, AVFoundation, Security et le décodeur tiers VLCKit sont appelés avec leur ABI native arm64. La version d’essai utilise son propre identifiant `com.m4d135.FluxIPTV.RustTV`. Elle ne lit pas le trousseau de la version historique.
+
+## Changements de la 0.2.31
+
+L’accueil affiche les chaînes sur deux rangées, avec l’émission en cours si elle est connue, son avancement et l’étoile des favoris. Les affiches de films et séries ont le format 2:3. Le Dock d’accueil présente jusqu’à six raccourcis supplémentaires avec leur illustration. Les commandes de langues se placent au bas de la vidéo. Dans le Studio, survolez un thème pour voir son rendu avec les six icônes du Dock.
 
 ## Changements de la 0.2.30
 
@@ -276,6 +280,8 @@ Les autres scénarios utilisent les mêmes vues et les mêmes lecteurs que le cl
 | `--test-countries` | Deux pays cochés, douze chaînes sur dix-huit après relecture du profil |
 | `--test-languages` | Deux langues cochées, huit films sur douze après relecture du profil |
 | `--test-organize` | Étoile, flèches, limites de groupe, ordre initial et ordre retrouvé après relecture |
+| `--test-shelf` | Accueil, recherche ou rubrique ciblée avec `--movies`, `--series` ou `--pins` |
+| `--test-video --test-hud --tracks` | Accès au sélecteur des pistes par les touches de direction |
 | `--test-list-order` | Liste ouverte déplacée et épinglée, sélection et contenu conservés |
 | `--test-trailer` | Lecture dans la fiche avec le lecteur d’aperçu AVPlayer. Ajouter `--automatic --return-cover` pour l’ouverture après cinq secondes et le retour à l’affiche |
 | `--test-english` | Choix de la langue dans Apparence. Ajouter `--back-fr` pour le retour en français |

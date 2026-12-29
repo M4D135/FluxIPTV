@@ -3,6 +3,7 @@
 //! Markup and presentation constants follow desktop.mjs and appearance.mjs.
 mod column;
 pub use column::Column;
+mod episodes;
 mod film;
 mod preferences;
 pub mod studio;
@@ -27,7 +28,7 @@ pub const ROOMS: [(&str, &str, &str, &str, &str); 6] = [
         "search",
         "recherche-1",
     ),
-    ("favoris", "Favoris", "Favoris", "star", "favoris-vinyles"),
+    ("favoris", "Favoris", "Favoris", "star", "recherche-2"),
     ("reglages", "Réglages", "Réglages", "gear", "reglages-3"),
 ];
 pub const THEMES: [(&str, &str); 20] = [
@@ -930,6 +931,10 @@ impl UI<'_> {
             &screen,
             Screen::Source(..) | Screen::Welcome(..) | Screen::Focused(..) | Screen::Loading(..)
         );
+        let catalog_view = matches!(
+            &screen,
+            Screen::Catalog | Screen::Column(_) | Screen::Quick(..)
+        );
         let settings_rows = [
             "Sources",
             "Apparence",
@@ -989,22 +994,41 @@ impl UI<'_> {
         } else {
             slides.picture(s, scope, std::time::Instant::now())
         };
-        let wall = picture
-            .map(|id| {
-                // Fluid chooses the small asset before decoding. Older views
-                // without srcset support can still display the TV original.
-                let path = studio::image_path(id);
-                let lightweight = if s.level() == 2 {
-                    format!(" srcset='assets/{}.jpg 1x'", WALLS[id as usize])
-                } else {
-                    String::new()
-                };
-                format!(
-                    "<img class='{}' src='{path}'{lightweight} alt=''>",
-                    if fade { "tv-wall-fade" } else { "" }
-                )
-            })
-            .unwrap_or_default();
+        // Do not override a chosen wallpaper or a slideshow.
+        // The default Home room uses the same living room as the original Mac.
+        let picture = if home == "room-home" && s.default_wall(scope) {
+            Some(1)
+        } else {
+            picture
+        };
+        let backdrop =
+            if catalog_view && self.folder.is_none() && s.default_wall(scope) && !s.contrast {
+                self.browser
+                    .effective(self.member, self.scope)
+                    .and_then(|it| self.movie_backdrop(it))
+            } else {
+                None
+            };
+        let wall = if let Some(path) = &backdrop {
+            format!("<img src='{path}' alt=''>")
+        } else {
+            picture
+                .map(|id| {
+                    // Fluid chooses the small asset before decoding. Older views
+                    // without srcset support can still display the TV original.
+                    let path = studio::image_path(id);
+                    let lightweight = if s.level() == 2 {
+                        format!(" srcset='assets/{}.jpg 1x'", WALLS[id as usize])
+                    } else {
+                        String::new()
+                    };
+                    format!(
+                        "<img class='{}' src='{path}'{lightweight} alt=''>",
+                        if fade { "tv-wall-fade" } else { "" }
+                    )
+                })
+                .unwrap_or_default()
+        };
         let choice = studio.map_or_else(|| s.room_theme(scope), |v| v.theme(s));
         let dialog = studio.map(|v| v.render(s)).unwrap_or_default();
         let theme = THEMES[choice as usize].0;
@@ -1020,7 +1044,9 @@ impl UI<'_> {
                 && (content.contains("id='room-title'")
                     || content.contains("class='catalog-banner'"))
         }) {
-            let url = if s.level() == 2 {
+            let url = if let Some(path) = backdrop {
+                path
+            } else if s.level() == 2 {
                 format!("assets/{}.jpg", WALLS[id as usize])
             } else {
                 studio::image_path(id)
@@ -1180,98 +1206,6 @@ fn settings(title: &str, subtitle: &str, rows: &[&str], selected: usize, hint: &
 #[cfg(test)]
 #[path = "../tests/unit/scene.rs"]
 mod tests;
-
-impl UI<'_> {
-    fn episodes(&self, series: &Item) -> String {
-        use crate::browse::{clock, season};
-        let b = self.browser;
-        let Some(it) = b.current() else {
-            return self.catalog();
-        };
-        let mut seasons: Vec<(String, Vec<usize>)> = Vec::new();
-        let mut active = (0, 0);
-        for (index, episode) in b.catalog.items.iter().enumerate() {
-            let name = season(episode);
-            if seasons.last().is_none_or(|(s, _)| *s != name) {
-                seasons.push((name, Vec::new()));
-            }
-            let i = seasons.len() - 1;
-            let ids = &mut seasons[i].1;
-            if index == b.matches[b.selected] {
-                active = (i, ids.len());
-            }
-            ids.push(index);
-        }
-        let (s, n) = active;
-        let mut panel=format!("<div id='details' data-layout='episodes'><aside class='series-rail'><div class='tv-show-keys'><button class='sign-key' aria-label='Retour'>{}</button><button class='sign-key' aria-label='Options'>{}</button></div><span class='series-cover'>{}</span><div class='series-seasons'>",icon("back"),icon("ellipsis"),self.cover(series,false,""));
-        let start = s.saturating_sub(3).min(seasons.len().saturating_sub(7));
-        for (index, (name, indices)) in seasons.iter().enumerate().skip(start).take(7) {
-            let _ = write!(
-                panel,
-                "<button aria-pressed='{}'><strong>{}</strong><span>{}</span></button>",
-                s == index,
-                escape(name),
-                indices.len()
-            );
-        }
-        let (name, ids) = &seasons[s];
-        let _=write!(panel,"</div></aside><section class='series-episodes'><span class='badge'>Série</span><h1>{}</h1><div class='series-count'><strong>{}</strong><span>{} / {}</span></div><div class='episode-list'>",self.title(series),escape(name),n+1,ids.len());
-        let start = n.saturating_sub(4).min(ids.len().saturating_sub(9));
-        for (index, &id) in ids.iter().enumerate().skip(start).take(9) {
-            let ep = &b.catalog.items[id];
-            let seen = self.member.completed(&ep.id);
-            let selected = index == n;
-            let glyph = if seen {
-                "✓".to_string()
-            } else {
-                format!("{:02}", index + 1)
-            };
-            let _=write!(panel,"<button aria-current='{selected}' class='{}'><span class='episode-name'><small>Épisode {glyph}</small><strong>{}</strong>",if selected{"tv-focus"}else{""},self.title(ep));
-            if let Some(book) = self
-                .member
-                .library
-                .history
-                .get(&ep.id)
-                .filter(|book| book.length > 0 && !self.member.settings.private)
-            {
-                let _ = write!(
-                    panel,
-                    "<progress max='{}' value='{}'></progress>",
-                    book.length, book.at
-                );
-            }
-            panel.push_str("</span></button>");
-        }
-        let hidden = self.member.settings.spoilers && !self.member.completed(&it.id);
-        let still = if !hidden && self.art.get(&it.id).is_some_and(|v| !v.is_empty()) {
-            self.cover(it, false, "")
-        } else {
-            String::new()
-        };
-        let badge = format!("S{} · E{}", s + 1, n + 1);
-        let duration = self
-            .member
-            .library
-            .history
-            .get(&it.id)
-            .filter(|b| b.length > 0 && !self.member.settings.private)
-            .map(|book| {
-                format!(
-                    "<span class='badge'>{} min</span>",
-                    book.length.div_ceil(60000)
-                )
-            })
-            .unwrap_or_default();
-        let at = self.member.resume(&it.id);
-        let label = if at == 0 {
-            "Lire".to_string()
-        } else {
-            format!("Reprendre à {}", clock(at.min(i32::MAX as u64) as i32))
-        };
-        let _=write!(panel,"</div><small>↑ ↓ Épisodes　 ← → Saisons</small></section><aside class='series-preview'><div class='series-still'>{still}<span class='badge'>{badge}</span></div><h2>{}</h2><div class='tags'>{duration}<span class='badge'>{}</span></div><div class='inline'><button class='sign-key accent'>{}</button> OK　{label} <button class='sign-key'>{}</button></div><small>OK maintenu　Options</small><p>{}</p></aside></div>",self.title(it),escape(&crate::film::detail_tags(series, None)),icon("play"),icon("ellipsis"),if hidden{"Synopsis masqué".into()}else{escape(&it.description)});
-        panel
-    }
-}
 
 impl UI<'_> {
     fn programme_guide(

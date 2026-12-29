@@ -472,6 +472,9 @@ fn historical_episode_scene_focus_and_spoiler_protection() {
     let view = draw(&member);
     assert!(view.contains("Reprendre à 0:02:10"));
     assert!(view.contains(&item.description));
+    assert_eq!(view.matches("aria-current=").count(), 6);
+    assert!(view.contains("class='episode-shelf'"));
+    assert!(view.contains("assets/demo/wide-"));
     assert_eq!(view.matches("aria-current='true'").count(), 1);
     assert_eq!(view.matches("aria-pressed='true'").count(), 1);
     assert!(!view.contains(&item.url));
@@ -480,6 +483,7 @@ fn historical_episode_scene_focus_and_spoiler_protection() {
     let discreet = draw(&member);
     assert!(!discreet.contains(&item.title));
     assert!(!discreet.contains(&item.description));
+    assert!(!discreet.contains("assets/demo/wide-"));
     assert!(discreet.contains("Synopsis masqué"));
     capture("Episodes-sans-divulgation", &discreet);
 }
@@ -683,6 +687,11 @@ fn studio_uses_packaged_assets_and_focused_film_preferences() {
     assert_eq!(themes.matches("data-choice=").count(), THEMES.len());
     assert!(themes.contains("assets/dock/ceramique-movie.png"));
     capture("Studio-themes", &themes);
+    let mut last = p.clone();
+    last.settings.theme = 19;
+    let last_themes = draw(&last, Screen::Studio(Studio::new(&last.settings, true)));
+    assert_eq!(last_themes.matches(" hidden>").count(), THEMES.len() - 10);
+    assert!(last_themes.contains("class='tv-focus' aria-pressed='true'>"));
     let infos = draw(&p, Screen::Focused("Apparence", 4));
     assert!(
         infos.contains("Chercher les bandes-annonces en ligne")
@@ -1115,7 +1124,10 @@ fn category_column_shows_visible_rows_moves_and_one_focus_even_beyond_the_first_
     Selection::default().apply(&mut movies, &viewer, "demo");
     let films = draw(&movies, &viewer, "", None, Screen::Catalog);
     assert!(films.contains("data-dock='on'") && films.contains("id='dock'"));
+    assert!(films.contains("--tv-photo:url(assets/demo/wide-"));
     capture("Films-Dock", &films);
+    viewer.settings.visuals = false;
+    assert!(!draw(&movies, &viewer, "", None, Screen::Catalog).contains("assets/demo/wide-"));
     let last = draw(&b, &p, "", None, screen(9));
     assert!(last.contains("Tourisme") && last.contains(">Terminé<"));
     assert_eq!(

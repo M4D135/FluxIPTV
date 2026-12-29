@@ -130,6 +130,9 @@ impl Settings {
         };
         (self.choice(key, false).unwrap_or(0), &self.looks[key])
     }
+    pub(super) fn default_wall(&self, scope: usize) -> bool {
+        self.wall(scope).0 == 0
+    }
     pub(super) fn first_picture(&self, scope: usize) -> Option<u8> {
         match self.wall(scope) {
             (NONE, _) => None,
@@ -233,7 +236,7 @@ impl Studio {
     }
     fn cols(self) -> usize {
         if self.themes {
-            9
+            5
         } else {
             8
         }
@@ -485,7 +488,20 @@ impl Studio {
             );
         }
         let shelf = if self.themes { "theme" } else { "art" };
-        let _=write!(out,"</nav><h2>{}</h2><div class='studio-choices' data-shelf='{shelf}' style='grid-template-columns:repeat({},minmax(0,1fr))'>",translate(SCOPES[self.scope]),self.cols());
+        out.push_str("</nav>");
+        if self.themes {
+            let _ = write!(
+                out,
+                "<section class='style-preview'><div><h2>{}</h2><small>{}</small></div>",
+                translate(self.choice(self.index).1),
+                translate(SCOPES[self.scope])
+            );
+            preview(&mut out, self.theme(s));
+            out.push_str("</section>");
+        } else {
+            let _ = write!(out, "<h2>{}</h2>", translate(SCOPES[self.scope]));
+        }
+        let _=write!(out,"<div class='studio-choices' data-shelf='{shelf}' style='grid-template-columns:repeat({},minmax(0,1fr))'>",self.cols());
         let selected = s.choice(self.scope, self.themes);
         let slides = self.controls(s);
         let look = &s.looks[self.scope];
@@ -495,14 +511,18 @@ impl Studio {
         // Keep the original four-row grid until the remote brings the last
         // row above the sticky confirmation button. The slide controls need
         // two rows of their own when they receive focus.
-        let first = if slides && matches!(self.focus, Controls(_) | Done) {
+        let first = if self.themes {
+            ((self.index / cols).saturating_sub(1))
+                .min((self.count().div_ceil(cols)).saturating_sub(2))
+                * cols
+        } else if slides && matches!(self.focus, Controls(_) | Done) {
             2 * cols
         } else if !self.themes && self.index / cols >= 3 {
             cols
         } else {
             0
         };
-        for i in first..self.count() {
+        for i in if self.themes { 0 } else { first }..self.count() {
             let (id, label) = self.choice(i);
             let value = self.at(i);
             let chosen = selected == value
@@ -510,9 +530,14 @@ impl Studio {
                     && value
                         .is_some_and(|id| (1..=26).contains(&id) && look.pictures.contains(&id));
             let active = if i == self.index { focus(Grid) } else { "" };
+            let offscreen = if self.themes && !(first..first + cols * 2).contains(&i) {
+                " hidden"
+            } else {
+                ""
+            };
             let _ = write!(
                 out,
-                "<button data-choice='{id}' class='{active}' aria-pressed='{chosen}'>"
+                "<button data-choice='{id}' class='{active}' aria-pressed='{chosen}'{offscreen}>"
             );
             if self.themes {
                 preview(&mut out, value.unwrap_or(s.theme.min(19)));

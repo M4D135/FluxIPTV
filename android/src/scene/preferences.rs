@@ -124,6 +124,8 @@ pub(super) fn cards(
             out.push_str("</fieldset></section>");
             if selected.is_some_and(|n| n >= 4) {
                 out.clear();
+            } else {
+                return true;
             }
             out.push_str("<section class='prefs-card'><h2>Fiches</h2><p>Les bandes-annonces sont cherchées dans la langue de l’application, sinon dans la version originale : d’abord celle du fournisseur, puis Wikidata, TMDB avec votre clé, KinoCheck, le magasin iTunes et Internet Archive. Le nom et l’année du titre leur sont envoyés, l’identifiant d’une vidéo à YouTube, le nom d’un acteur à TVmaze pour son portrait et le numéro public du film à KinoCheck. Le film lui-même n’est jamais lu à leur place. À votre demande, ces recherches complètent les données du fournisseur. Wikipédia peut fournir un résumé dans la langue de l’interface via Wikidata. TVmaze reçoit le titre de la série pour retrouver les images et les résumés des épisodes. Avec votre clé TMDB, vous pouvez également retrouver l’affiche, le fond et le résumé.</p><hr>");
             out.push_str(&checkbox(

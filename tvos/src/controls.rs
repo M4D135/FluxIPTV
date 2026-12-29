@@ -404,7 +404,7 @@ impl Tv {
                 c,
                 rect((1920. - w) / 2. - 1., top, w, h),
                 0x151114,
-                if is_hd() { 0.83 } else { 0.23 },
+                if is_hd() { 0.68 } else { 0.13 },
                 39.,
                 !is_hd(),
             );
@@ -458,8 +458,16 @@ impl Tv {
                 };
                 lines(row, rect(20., 8., 88., 35.), &left, 19., 0.22, INK, 1);
                 lines(row, rect(w - 97., 8., 88., 35.), &right, 19., 0.22, INK, 1);
-                panel(row, rect(87., 22., w - 193., 8.), INK, 0.23, 4.);
-                panel(row, rect(87., 22., (w - 193.) * fraction, 8.), INK, 1., 4.);
+                let rail = w - 230.;
+                panel(row, rect(115., 22., rail, 8.), INK, 0.23, 4.);
+                panel(row, rect(115., 22., rail * fraction, 8.), INK, 1., 4.);
+                panel(
+                    row,
+                    rect(105. + rail * fraction, 16., 20., 20.),
+                    INK,
+                    1.,
+                    10.,
+                );
             }
             let y = if timeline { 91. } else { 55. };
             for &x in bar.separators() {
@@ -626,26 +634,42 @@ impl Tv {
             ));
             return;
         }
-        let boxview = glass(
-            c,
-            rect(252., 195., 1416., 716.),
-            0x101419,
-            0.72,
-            33.,
-            !is_hd(),
-        );
         if hud.mode == 2 {
-            for n in 0..2 {
-                let x = 40. + 694. * n as f64;
+            let tracks = [p.track_names(0), p.track_names(1)];
+            let rows = tracks.iter().map(Vec::len).max().unwrap_or(1).clamp(1, 7);
+            let h = 132. + rows as f64 * 61.;
+            let boxview = chrome(
+                c,
+                rect(480., 1032. - h, 960., h),
+                0x101419,
+                if is_hd() { 0.78 } else { 0.20 },
+                28.,
+                !is_hd(),
+            );
+            image(
+                boxview,
+                rect(23., 23., 30., 30.),
+                symbol("captions.bubble", INK),
+                true,
+            );
+            label(
+                boxview,
+                rect(64., 14., 800., 46.),
+                "Audio et sous-titres",
+                24.,
+                0.4,
+                INK,
+            );
+            for (n, choices) in tracks.iter().enumerate() {
+                let x = 22. + 467. * n as f64;
                 label(
                     boxview,
-                    rect(x, 26., 624., 76.),
+                    rect(x, 66., 440., 34.),
                     if n == 0 { "Audio" } else { "Sous-titres" },
-                    36.,
-                    0.53,
-                    INK,
+                    18.,
+                    0.3,
+                    MUTE,
                 );
-                let choices = p.track_names(n);
                 let start = if n == hud.column {
                     hud.at.saturating_sub(6)
                 } else {
@@ -658,7 +682,7 @@ impl Tv {
                 if choices.is_empty() {
                     label(
                         boxview,
-                        rect(x, 125., 520., 58.),
+                        rect(x, 109., 440., 54.),
                         "Pas de piste disponible",
                         25.,
                         0.15,
@@ -668,19 +692,32 @@ impl Tv {
                 for (i, (name, selected)) in choices.iter().enumerate().skip(start).take(7) {
                     let b = panel(
                         boxview,
-                        rect(x, 125. + (i - start) as f64 * 78., 642., 68.),
+                        rect(x, 109. + (i - start) as f64 * 61., 449., 54.),
                         INK,
-                        0.08,
-                        14.,
+                        if *selected { 0.15 } else { 0.075 },
+                        12.,
                     );
                     if i == hud.at && n == hud.column {
                         stroke(b, col, 1., 4.)
                     }
+                    image(
+                        b,
+                        rect(13., 15., 24., 24.),
+                        symbol(
+                            if *selected {
+                                "checkmark.circle.fill"
+                            } else {
+                                "circle"
+                            },
+                            if *selected { TEAL } else { MUTE },
+                        ),
+                        true,
+                    );
                     literal_lines(
                         b,
-                        rect(22., 0., 584., 68.),
-                        &format!("{}  {name}", if *selected { "✓" } else { "   " }),
-                        24.,
+                        rect(49., 0., 390., 54.),
+                        name,
+                        21.,
                         0.16,
                         if *selected { TEAL } else { INK },
                         1,

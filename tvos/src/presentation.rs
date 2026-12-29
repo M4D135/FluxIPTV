@@ -112,7 +112,10 @@ impl Tv {
             return NIL;
         };
         let room = asset(&format!("Backdrops/{name}.jpg"));
-        if self.desk.screen == Panel::Settings && !is_hd() {
+        if self.desk.screen == Panel::Settings
+            && !is_hd()
+            && !unsafe { UIAccessibilityIsReduceTransparencyEnabled() }
+        {
             return defocused_room(name, room).unwrap_or(room);
         }
         room
@@ -242,7 +245,7 @@ impl Tv {
         } else if self.desk.screen == Panel::Settings {
             let dim = is_hd() || unsafe { UIAccessibilityIsReduceTransparencyEnabled() };
             // Slow Apple TVs dim the room instead of running the blur.
-            panel(c, bounds, 0, if dim { 0.66 } else { 0.163 }, 0.);
+            panel(c, bounds, 0, if dim { 0.46 } else { 0.163 }, 0.);
             gradient(c, bounds, &[(0, 0.), (0, 0.), (0, 0.08)], false);
         } else if self.desk.screen == Panel::Browse {
             gradient(c, bounds, &[(0, 0.), (0, 0.02), (0, 0.17)], false);

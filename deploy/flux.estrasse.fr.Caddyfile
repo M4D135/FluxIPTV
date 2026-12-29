@@ -5,23 +5,25 @@ flux.estrasse.fr {
         root * /home/ddd/apps/fluxiptv-web/current
 
         @androidTV path /tv /tv/
-        redir @androidTV /telechargements/rust-tv-0.2.18-0.2.30/Dock-Player-Android-TV-0.2.18.apk 302
+        redir @androidTV /telechargements/rust-tv-0.2.19-0.2.31/Dock-Player-Android-TV-0.2.19.apk 302
         @androidNear path_regexp (?i)^/(tv[\s.,;:!_-]+|tv\.apk|apk|android|androidtv|android-tv|box)/?$
         redir @androidNear /tv 302
         @windowsShortcut path /windows /windows/
-        redir @windowsShortcut /telechargements/rust-0.2.17/Dock-Player-Windows-x64.zip 302
+        redir @windowsShortcut /telechargements/rust-0.2.18/Dock-Player-Windows-x64.zip 302
         @home path /applications.html /lg /lg/ /lg.html /iphone /iphone/
         redir @home / 302
 
         # Les ZIP de transition Windows contiennent le lecteur Rust.
-        @retired path /mises-a-jour/* /mac-appcast.xml
+        @retired path /mises-a-jour/* /mac-appcast.xml /web-version.json
         respond @retired 410
+        @retiredBrowser path_regexp (?i)^/telechargements/[^/]+/Dock-IPTV-Web[.](zip|html)([.]sha256)?$
+        respond @retiredBrowser 410
         @oldPackages {
             path /telechargements/*
-            not path /telechargements/0.10.0/FLUX-Windows-x64.zip /telechargements/0.10.1/FLUX-Windows-x64.zip /telechargements/0.10.2/FLUX-Windows-x64.zip /telechargements/rust-0.2.13/* /telechargements/rust-0.2.14/* /telechargements/rust-0.2.15/* /telechargements/rust-0.2.16/* /telechargements/rust-0.2.17/* /telechargements/rust-tv-0.2.15-0.2.28/* /telechargements/rust-tv-0.2.16-0.2.29/* /telechargements/rust-android-0.2.17/* /telechargements/rust-web-0.2.15/* /telechargements/rust-tv-0.2.18-0.2.30/* /telechargements/rust-web-0.2.16/* /telechargements/decodeur-android-0c32e70-84177b2/*
+            not path /telechargements/0.10.0/FLUX-Windows-x64.zip /telechargements/0.10.1/FLUX-Windows-x64.zip /telechargements/0.10.2/FLUX-Windows-x64.zip /telechargements/rust-0.2.13/* /telechargements/rust-0.2.14/* /telechargements/rust-0.2.15/* /telechargements/rust-0.2.16/* /telechargements/rust-0.2.17/* /telechargements/rust-tv-0.2.15-0.2.28/* /telechargements/rust-tv-0.2.16-0.2.29/* /telechargements/rust-android-0.2.17/* /telechargements/rust-tv-0.2.18-0.2.30/* /telechargements/decodeur-android-0c32e70-84177b2/* /telechargements/0.10.3/FLUX-Windows-x64.zip /telechargements/rust-0.2.18/* /telechargements/rust-tv-0.2.19-0.2.31/*
         }
         respond @oldPackages 410
-        # Les anciens clients Windows et Web partagent /version.json.
+        # Reconnaître la migration Windows avant de retirer les requêtes du lecteur Web.
         @windowsApp {
             path /version.json
             header Origin flux://app
@@ -32,7 +34,7 @@ flux.estrasse.fr {
             header Origin null
             header_regexp winElectron User-Agent (Windows.*Electron/|Electron/.*Windows)
         }
-        # Le client Web vérifie /version.json par fetch.
+        # Les anciennes copies du lecteur Web interrogeaient aussi /version.json.
         @webOrigin {
             path /version.json
             header Origin *
@@ -45,9 +47,9 @@ flux.estrasse.fr {
         header @sharedVersion +Vary "Origin, Sec-Fetch-Mode, User-Agent"
         rewrite @windowsApp /windows-version.json
         rewrite @windowsElectron /windows-version.json
-        rewrite @webOrigin /web-version.json
-        rewrite @webFetch /web-version.json
-        @manifest path /version.json /web-version.json /android-version.json /windows-version.json /windows-update.json
+        respond @webOrigin 410
+        respond @webFetch 410
+        @manifest path /version.json /android-version.json /windows-version.json /windows-update.json
         header @manifest {
             Access-Control-Allow-Origin "*"
             >Cache-Control "private, no-store"
@@ -80,6 +82,11 @@ flux.estrasse.fr {
     header @android18APK {
         >Content-Type application/vnd.android.package-archive
         >Content-Disposition "attachment; filename=\"Dock-Player-Android-TV-0.2.18.apk\""
+    }
+    @android19APK path /telechargements/rust-tv-0.2.19-0.2.31/Dock-Player-Android-TV-0.2.19.apk
+    header @android19APK {
+        >Content-Type application/vnd.android.package-archive
+        >Content-Disposition "attachment; filename=\"Dock-Player-Android-TV-0.2.19.apk\""
     }
     encode zstd gzip
     header {

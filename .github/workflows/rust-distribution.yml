@@ -22,31 +22,33 @@ jobs:
           - os: windows-2025
             package: Dock-Player-Windows-x64.zip
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 25
     defaults:
       run:
         shell: bash
     env:
       PACKAGE: ${{ matrix.package }}
-      RELEASE: https://flux.estrasse.fr/telechargements/rust-0.2.17
+      RELEASE: https://flux.estrasse.fr/telechargements/rust-0.2.18
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - name: Contrôler et ouvrir le paquet téléchargé
         run: |
-          curl -fsS --retry 10 --retry-delay 4 --retry-all-errors "$RELEASE/$PACKAGE" -o "$PACKAGE"
+          curl -fsS --retry 20 --retry-delay 4 --retry-all-errors "$RELEASE/$PACKAGE" -o "$PACKAGE"
           grep -F "  $PACKAGE" deploy/rust/SHA256SUMS-desktop | sha256sum -c -
           python -m zipfile -e "$PACKAGE" test
+          test ! -f test/Dock-IPTV-Web.html
       - name: Vérifier et installer le paquet Debian et les modules de lecture
         if: runner.os == 'Linux'
         run: |
           name=Dock-Player-Linux-amd64.deb
-          curl -fsS --retry 10 --retry-delay 4 --retry-all-errors "$RELEASE/$name" -o "$name"
+          curl -fsS --retry 20 --retry-delay 4 --retry-all-errors "$RELEASE/$name" -o "$name"
           grep -F "  $name" deploy/rust/SHA256SUMS-desktop | sha256sum -c -
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends "./$name" xvfb xauth libgl1-mesa-dri vlc-plugin-base
           cmp test/dock-iptv /opt/dock-iptv-rust/dock-iptv
+          test ! -f /opt/dock-iptv-rust/Dock-IPTV-Web.html
           echo "APP=/opt/dock-iptv-rust/dock-iptv" >> "$GITHUB_ENV"
       - name: Préparer VLC pour Windows
         if: runner.os == 'Windows'
@@ -320,3 +322,37 @@ jobs:
           assert.equal(process.arch,"x64");
           assert.equal(process.env.MIGRATION_HOST,"github-hosted");
           (process.argv[2]==="install" ? install() : check()).catch(e=>{ console.error(e.message); process.exit(1); });
+
+      # Only use the bundled fixture. Keep software OpenGL out of the signed
+      # packages, the updater sandbox and all preceding playback checks.
+      - name: Préparer OpenGL logiciel dans le dossier du test Windows
+        if: runner.os == 'Windows' && !cancelled() && env.APP != ''
+        shell: pwsh
+        run: |
+          $bin = 'C:\msys64\ucrt64\bin'
+          & 'C:\msys64\usr\bin\bash.exe' -lc 'pacman -Sy --needed --noconfirm mingw-w64-ucrt-x86_64-mesa'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item "$bin\opengl32.dll","$bin\libgallium_wgl.dll" -Destination test
+          $bin >> $env:GITHUB_PATH
+      - name: Capturer les vues du lecteur distribué avec le catalogue local
+        if: "!cancelled() && env.APP != ''"
+        env:
+          DOCK_PREVIEW_DAY: '20813'
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          GALLIUM_DRIVER: llvmpipe
+        run: |
+          mkdir -p screens
+          runner=()
+          if [[ "$RUNNER_OS" == Linux ]]; then runner=(xvfb-run -a -s '-screen 0 1600x1000x24'); fi
+          while IFS=: read -r space mode view; do
+            echo "$view"
+            /usr/bin/timeout 50s "${runner[@]}" "$APP" --preview "screens/$view.png" "$space" "$mode"
+            test -s "screens/$view.png"
+          done < desktop/tests/visual-scenes.txt
+      - uses: actions/upload-artifact@v4
+        if: "!cancelled() && env.APP != ''"
+        with:
+          name: dock-player-scenes-${{ runner.os }}
+          path: screens/*.png
+          if-no-files-found: error
+          retention-days: 7

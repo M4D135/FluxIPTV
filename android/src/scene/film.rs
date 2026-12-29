@@ -1,5 +1,27 @@
 use super::*;
 impl UI<'_> {
+    pub(super) fn movie_backdrop(&self, item: &Item) -> Option<String> {
+        if !self.member.settings.visuals || item.kind != Kind::Movie {
+            return None;
+        }
+        // Only use a cached, validated local image. Never embed a provider URL.
+        if self.browser.extra_for(item, self.member).is_some() {
+            if let Some(path) = self
+                .art
+                .get(&format!("back:{}", item.id))
+                .map(|s| escape_url(s))
+                .filter(|s| !s.is_empty())
+            {
+                return Some(path.to_owned());
+            }
+        }
+        if self.scope != "demo" {
+            return None;
+        }
+        let i = item.id.strip_prefix("demo-film-")?.parse::<usize>().ok()?;
+        (i < 4).then(|| format!("assets/demo/wide-{i}.png"))
+    }
+
     pub(super) fn film(
         &self,
         title: &str,
@@ -18,7 +40,7 @@ impl UI<'_> {
                 return None;
             }
             let key = match name {
-                "back" | "poster" => format!("{name}:{id}"),
+                "poster" => format!("{name}:{id}"),
                 actor => format!("cast:{id}:{actor}"),
             };
             self.art
@@ -31,17 +53,11 @@ impl UI<'_> {
             .and_then(|n| n.parse::<usize>().ok())
             .filter(|_| self.scope == "demo");
         let mut panel = String::from("<div id='details' data-layout='film'>");
-        if let Some(i) = demo.filter(|n| *n < 4 && self.member.settings.visuals) {
-            let _ = write!(
-                panel,
-                "<img class='detail-bg' alt='' src='assets/demo/wide-{i}.png'>"
-            );
-        }
-        if let Some(background) = cached("back") {
+        if let Some(background) = item.and_then(|it| self.movie_backdrop(it)) {
             let _ = write!(panel, "<img class='detail-bg' alt='' src='{background}'>");
         }
         let options = rows.get(selected) == Some(&"Options du titre");
-        let _=write!(panel,"<div class='detail-top'><button class='sign-key'>{}</button><button class='sign-key {}' aria-label='{}'>{}</button><span class='badge orange'>{}</span></div><section class='detail-copy'><h1>{}</h1><div class='tags'>",icon("back"),if options{"tv-focus"}else{""},self.t("Options du titre"),icon("ellipsis"),self.t(ROOMS[room(self.browser)].2),escape(title));
+        let _=write!(panel,"<div class='detail-top'><button class='sign-key'>{}</button><span class='show-label'>{} {}</span><button class='sign-key {}' aria-label='{}'>{}</button></div><section class='detail-copy'><h1>{}</h1><div class='tags'>",icon("back"),icon(ROOMS[room(self.browser)].3),self.t(ROOMS[room(self.browser)].2),if options{"tv-focus"}else{""},self.t("Options du titre"),icon("ellipsis"),escape(title));
         let tags = match demo {
             Some(i) if i % 4 == 1 => "1994 · 1 h 48 · Aventure · Drame",
             Some(_) => "2011 · 1 h 48 · Aventure · Drame",
@@ -103,7 +119,8 @@ impl UI<'_> {
         if let Some(it) = item {
             let _ = write!(
                 panel,
-                "<aside class='detail-poster'>{}</aside>",
+                "<aside class='detail-poster'><strong>{}</strong>{}</aside>",
+                escape(title),
                 cached("poster").map_or_else(
                     || self.cover(it, false, ""),
                     |src| format!("<img src='{src}' alt=''>")

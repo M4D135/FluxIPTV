@@ -595,6 +595,30 @@ impl Tv {
             }
             self.demo();
             #[cfg(target_abi = "sim")]
+            if arg("--test-shelf") {
+                let tag = if arg("--movies") {
+                    12
+                } else if arg("--series") {
+                    13
+                } else if arg("--pins") {
+                    for i in [13, 0, 1, 14, 15] {
+                        self.library.toggle_pin(self.index.keys[i].clone());
+                    }
+                    self.library.data.favorite(&self.index.keys[13]);
+                    self.home();
+                    for shortcut in 500..505 {
+                        assert!(!self.control(shortcut).is_null());
+                    }
+                    11
+                } else {
+                    10
+                };
+                self.focus_tag(tag);
+                assert_eq!(self.focused_tag, tag);
+                eprintln!("PASS accueil, rubrique {tag}");
+                return;
+            }
+            #[cfg(target_abi = "sim")]
             if arg("--test-organize")
                 || arg("--test-list-order")
                 || arg("--test-languages")
@@ -871,8 +895,10 @@ impl Tv {
                 self.select(101);
                 #[cfg(target_abi = "sim")]
                 {
-                    let width = send!(self.control(950),"bounds";Rect).w;
-                    let want = if arg("--vhs") { 1.86 } else { 2.14 } * 716. / 3.;
+                    let bounds = send!(self.control(950),"bounds";Rect);
+                    let width = bounds.w;
+                    assert!((bounds.h - 766.).abs() < 0.5);
+                    let want = if arg("--vhs") { 1.86 } else { 2.14 } * bounds.h / 3.;
                     assert!((width - want).abs() < 0.5);
                     eprintln!("PASS boîtier de fiche largeur {width:.2}");
                 }

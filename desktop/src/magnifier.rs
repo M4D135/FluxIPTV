@@ -69,7 +69,15 @@ impl Magnifier {
     }
 
     pub fn divider(&self, i: usize) -> f32 {
-        self.start(i) - (self.spacing + self.gap) / 2.0
+        if i == 0 {
+            return 0.;
+        }
+        let gap = if self.breaks.binary_search(&i).is_ok() {
+            self.gap
+        } else {
+            0.
+        };
+        self.start(i) - (self.spacing + gap) / 2.0
     }
 
     pub fn index(&self, position: f32) -> Option<usize> {
@@ -218,7 +226,9 @@ mod tests {
         approx(m.center(2), 198.0);
         approx(m.divider(2), 155.0);
         approx(m.divider(4), 317.0);
-        approx(m.divider(1), 69.0);
+        approx(m.divider(0), 0.0);
+        approx(m.divider(1), 74.0);
+        approx(m.divider(3), 236.0);
         assert_eq!(m.index(161.0), Some(1));
         assert_eq!(m.index(162.0), Some(2));
         assert_eq!(m.index(75.0), Some(0));

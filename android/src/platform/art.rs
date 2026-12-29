@@ -150,10 +150,17 @@ impl App {
                 if let Some(show) = self.parent.as_ref().and_then(Browser::current) {
                     consider(show);
                 }
-                if let Some(ep) = b.current().filter(|it| {
-                    !self.house.current.settings.spoilers || self.house.current.completed(&it.id)
-                }) {
-                    consider(ep);
+                // Prioritise the current still. The existing four-image batch and
+                // cancellation rules also apply when scrolling through episodes.
+                for ep in b
+                    .current()
+                    .into_iter()
+                    .chain(&b.catalog.items[b.episode_range()])
+                {
+                    if !self.house.current.settings.spoilers || self.house.current.completed(&ep.id)
+                    {
+                        consider(ep);
+                    }
                 }
             }
             None => {

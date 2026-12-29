@@ -122,7 +122,7 @@ fn render_tile(host: Obj, item: &Item, area: Rect, art: &mut artwork::Artwork, h
     let art_enabled = live || !art.hide_posters;
     if art_enabled && (item.url == "demo" || item.id == "demo_series") {
         let r = if live && home {
-            rect(area.w * 0.23, area.h * 0.23, area.w * 0.54, area.h * 0.54)
+            rect(area.w * 0.23, area.h * 0.22, area.w * 0.54, area.h * 0.56)
         } else if live {
             rect(area.w * 0.26, area.h * 0.26, area.w * 0.48, area.h * 0.48)
         } else {
@@ -131,7 +131,7 @@ fn render_tile(host: Obj, item: &Item, area: Rect, art: &mut artwork::Artwork, h
         demo::poster(card, item, r);
     } else if art_enabled && !item.logo.is_empty() {
         let r = if live && home {
-            rect(area.w * 0.15, area.h * 0.13, area.w * 0.7, area.h * 0.74)
+            rect(area.w * 0.23, area.h * 0.22, area.w * 0.54, area.h * 0.56)
         } else if live {
             rect(area.w * 0.26, area.h * 0.25, area.w * 0.48, area.h * 0.5)
         } else {
@@ -202,11 +202,11 @@ impl Tv {
     pub fn dashboard(&mut self) {
         self.layout.custom = true;
         let c = self.canvas;
-        let title = label(c, rect(78., 63., 206., 42.), "DOCK PLAYER", 24., 0.62, INK);
+        let title = label(c, rect(72., 38., 206., 42.), "DOCK PLAYER", 24., 0.62, INK);
         typography(title, 1.7, 0.);
         shadow(title);
-        panel(c, rect(278., 74., 1., 20.), 0xffffff, 0.4, 0.);
-        let source = self.hit(rect(291., 59., 655., 50.), 17, "Sources");
+        panel(c, rect(272., 49., 1., 20.), 0xffffff, 0.4, 0.);
+        let source = self.hit(rect(285., 34., 655., 50.), 17, "Sources");
         lines(
             source,
             rect(6., 0., 642., 50.),
@@ -216,17 +216,17 @@ impl Tv {
             0xe6e5e8,
             1,
         );
-        let right = self.hit(rect(1260., 58., 590., 50.), 24, "Profils");
+        let right = self.hit(rect(1260., 33., 590., 50.), 24, "Profils");
         let clock = lines(right, rect(0., 0., 582., 50.), "", 22., 0.24, INK, 1);
         v!(clock,"setTextAlignment:",isize=>2);
         self.layout.clock = Some(clock);
         self.tick_clock();
-        self.banner = lines(c, rect(78., 177., 1760., 88.), "", 56., 0.43, INK, 1);
-        self.subhead = lines(c, rect(79., 257., 1670., 42.), "", 23., 0.12, 0xe8e8ec, 1);
+        self.banner = lines(c, rect(72., 159., 1760., 88.), "", 56., 0.43, INK, 1);
+        self.subhead = lines(c, rect(73., 238., 1670., 42.), "", 23., 0.12, 0xe8e8ec, 1);
         shadow(self.banner);
         shadow(self.subhead);
         self.dock(true);
-        self.layout.summary = Some(lines(c, rect(78., 345., 1700., 44.), "", 22., 0.34, INK, 1));
+        self.layout.summary = Some(lines(c, rect(72., 270., 1700., 44.), "", 22., 0.34, INK, 1));
     }
     fn tick_clock(&mut self) {
         if let Some(clock) = self.layout.clock {
@@ -331,8 +331,8 @@ impl Tv {
                     count(self.desk.counts[1], "chaîne en direct", "chaînes en direct"),
                     "En direct",
                 ),
-                12 => (count(self.desk.counts[2], "film", "films"), "Films"),
-                13 => (count(self.desk.counts[3], "série", "séries"), "Séries"),
+                12 => (count(self.desk.counts[2], "film", "films"), "À découvrir"),
+                13 => (count(self.desk.counts[3], "série", "séries"), "À découvrir"),
                 14 => (
                     count(
                         self.library.data.favorites.len(),
@@ -412,49 +412,75 @@ impl Tv {
         } else {
             vec![]
         };
-        if tag == 11 {
-            rows.sort_by_key(|&id| &self.catalog.items[id].group)
+        let live = tag == 11;
+        // Two rows of live programmes, or six complete 2:3 covers under
+        // the heading. Keep UIKit focus targets inside the safe area,
+        // including the last one when magnification is enabled.
+        if live {
+            rows.sort_by_key(|&id| !personal.data.favorites.contains(&self.index.keys[id]));
         }
-        rows.truncate(if tag == 11 { 5 } else { 9 });
+        rows.truncate(if live { 10 } else { 6 });
         self.layout.list = rows.clone();
+        let instant = now();
         for (n, &id) in rows.iter().enumerate() {
             let item = self.catalog.items[id].clone();
-            let live = tag == 11;
-            let (w, h, gap) = if live {
-                (396., 223., 27.)
-            } else {
-                (192., 281., 24.)
-            };
+            let (w, h) = if live { (248., 139.5) } else { (260., 390.) };
+            let (column, row) = if live { (n / 2, n % 2) } else { (n, 0) };
             let b = self.hit(
                 rect(
-                    79. + n as f64 * (w + gap),
-                    404.,
+                    73. + column as f64 * (w + 26.),
+                    337. + row as f64 * 216.,
                     w,
-                    h + if live { 64. } else { 0. },
+                    h + if live { 49.25 } else { 0. },
                 ),
                 700 + n as isize,
                 &item.title,
             );
             render_tile(b, &item, rect(0., 0., w, h), &mut self.art, true);
             if live {
-                lines(
+                let info = epg::on_air(self.guide.rows(id, &item), instant);
+                if self.library.data.favorites.contains(&self.index.keys[id]) {
+                    let star = panel(b, rect(w - 39., 9., 30., 30.), 0, 0.75, 15.);
+                    image(
+                        star,
+                        rect(7., 7., 16., 16.),
+                        symbol("star.fill", GOLD),
+                        true,
+                    );
+                }
+                if let Some(fraction) = info.progress {
+                    panel(b, rect(5., h - 5., w - 10., 5.), INK, 0.24, 2.5);
+                    panel(
+                        b,
+                        rect(5., h - 5., (w - 10.) * fraction.clamp(0.02, 1.), 5.),
+                        TEAL,
+                        1.,
+                        2.5,
+                    );
+                }
+                let detail = info
+                    .current
+                    .filter(|p| !p.title.trim().is_empty())
+                    .map_or(item.group.as_str(), |p| p.title.as_str());
+                v!(b,"setAccessibilityLabel:",Obj=>string(&format!("{}, {detail}",item.title)));
+                shadow(literal_lines(
                     b,
-                    rect(3., h + 4., w - 6., 32.),
+                    rect(4., h + 7., w - 8., 22.5),
                     &item.title,
-                    22.,
-                    0.17,
+                    18.,
+                    0.22,
                     INK,
                     1,
-                );
-                lines(
+                ));
+                shadow(literal_lines(
                     b,
-                    rect(3., h + 35., w - 6., 25.),
-                    &item.group,
-                    18.,
-                    0.12,
+                    rect(4., h + 30.5, w - 8., 18.75),
+                    detail,
+                    15.,
+                    0.08,
                     0xceced2,
                     1,
-                );
+                ));
             }
         }
         if self.layout.scene_ink.ready() {
@@ -568,13 +594,7 @@ impl Tv {
         self.desk.quick = quick;
         let count = self.desk.quick.len();
         let folders = self.library.lists.iter().any(|e| e.pinned);
-        let max = if vertical {
-            7
-        } else if home {
-            9
-        } else {
-            12
-        };
+        let max = if vertical { 7 } else { 12 };
         let limit = if folders || count > max - 6 {
             max - 7
         } else {
@@ -612,7 +632,7 @@ impl Tv {
         let n = order.len() as f64;
         let plate = if home {
             let width = (1248. + (n - 6.) * 154.).min(1760.);
-            rect(987. - width / 2., 814., width, 226.)
+            rect(960. - width / 2., 824., width, 218.)
         } else if vertical {
             rect(
                 if edge == 2 { 44. } else { 1750. },
@@ -672,8 +692,11 @@ impl Tv {
             };
             let title = item.as_ref().map_or(title, |v| &v.title);
             let title = folder.as_ref().map_or(title, |f| &f.1);
-            let side = if home { 117. } else { 68. };
-            let w = if home { 166. } else { 100. };
+            let (w, side) = if home {
+                catalog_cards::home_dock_sizes(plate.w, order.len())
+            } else {
+                (100., 68.)
+            };
             let h = if home { 180. } else { 110. };
             let x = if vertical {
                 plate.x + (plate.w - w) / 2.
@@ -689,7 +712,12 @@ impl Tv {
             dock_halo(b, side, palette(tag));
             let surface = panel(
                 b,
-                rect((w - side) / 2., if home { 12. } else { 6. }, side, side),
+                rect(
+                    (w - side) / 2.,
+                    if home { 72. - side / 2. } else { 6. },
+                    side,
+                    side,
+                ),
                 palette(tag),
                 0.4,
                 side * 0.285,
@@ -709,7 +737,21 @@ impl Tv {
                 13 => "square.stack.3d.up.fill",
                 _ => folder.as_ref().map_or(sys, |f| f.2),
             };
-            if !icon.is_null() {
+            if let Some(it) = &item {
+                v!(surface,"setClipsToBounds:",bool=>true);
+                let width = if it.kind == Kind::Live {
+                    side
+                } else {
+                    side * 2. / 3.
+                };
+                render_tile(
+                    surface,
+                    it,
+                    rect((side - width) / 2., 0., width, side),
+                    &mut self.art,
+                    true,
+                );
+            } else if !icon.is_null() {
                 image(surface, rect(0., 0., side, side), icon, true);
             } else if self.layout.vivid && matches!(tag, 10..=14 | 16) {
                 vivid_destination(surface, side, home, tag, active, name);
@@ -722,17 +764,12 @@ impl Tv {
                 );
                 v!(surface,"setClipsToBounds:",bool=>true);
                 stroke(surface, 0xffffff, 0.31, 1.5);
-                let im = image(
+                image(
                     surface,
                     rect(side * 0.17, side * 0.17, side * 0.66, side * 0.66),
                     symbol(name, 0xffffff),
                     true,
                 );
-                if let Some(it) = &item {
-                    if it.kind == Kind::Live || !self.art.hide_posters {
-                        self.art.show(im, &it.logo);
-                    }
-                }
             }
             let l = lines(
                 b,
@@ -787,9 +824,9 @@ impl Tv {
                     1. + zoom
                         * if delta == 0 {
                             if home {
-                                0.55
+                                0.41
                             } else {
-                                0.40
+                                0.34
                             }
                         } else if delta == 1 {
                             if home {
@@ -806,7 +843,11 @@ impl Tv {
             let mut x = r.x + if home { 11. } else { 9. };
             for (i, &(t, b, surface, l)) in self.layout.dock.iter().enumerate() {
                 let z = weights[i];
-                let side = if home { 117. } else { 68. };
+                let (cell, side) = if home {
+                    catalog_cards::home_dock_sizes(r.w, self.layout.dock.len())
+                } else {
+                    (100., 68.)
+                };
                 if home || r.w > r.h {
                     v!(b,"setCenter:",Point=>Point{x:x+unit*z*0.5,y:r.y+r.h/2.});
                 }
@@ -817,9 +858,9 @@ impl Tv {
                 let edge = if home { 0 } else { s.edge % 5 };
                 let rise = if lifted { side * 0.1 } else { 0. };
                 let mut surface_center = Point {
-                    x: if home { 83. } else { 50. },
+                    x: cell / 2.,
                     y: if home {
-                        72. - side * 0.95 * (z - 1.)
+                        72. - side * 0.75 * (z - 1.)
                     } else {
                         40. - side * 0.53 * (z - 1.)
                     },
@@ -921,9 +962,9 @@ impl Tv {
                 scale(
                     b,
                     if focused {
-                        if live {
-                            1.08
-                        } else if s.sleeve_names && s.look == CatalogLook::Sleeves {
+                        if home {
+                            1.07
+                        } else if live || s.sleeve_names && s.look == CatalogLook::Sleeves {
                             1.06
                         } else if s.look == CatalogLook::Sleeves && s.edge % 5 == 4 {
                             1.15

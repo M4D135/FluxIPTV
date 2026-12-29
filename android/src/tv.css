@@ -61,23 +61,6 @@ body.remote-dock-open .dock-fan {z-index:24;bottom:19vh}
 
 body.android-tv #details .credits p{max-width:96%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;vertical-align:middle}
 body.android-tv #details .credits .eyebrow{margin-right:.45em;color:var(--muted)}
-body.android-tv #details[data-layout=episodes]{max-height:100vh;height:100vh;inset:0;transform:none;width:100vw;grid-template-columns:18vw minmax(0,1fr) 32vw;gap:1.55vw;padding:4.5vh 3.3vw}
-body.android-tv #details .series-cover{height:36vh}
-body.android-tv #details .series-still .sleeve{width:100%;height:100%;display:flex;align-items:center;justify-content:center}
-body.android-tv #details .series-still img{width:100%;height:100%;object-fit:cover}
-body.android-tv #details .series-seasons button{min-height:0;height:5.1vh;overflow:hidden}
-body.android-tv #details .episode-list button{height:6.65vh;min-height:0;margin-block-end:.55vh;padding-inline:1vw}
-body.android-tv #details .episode-name strong,body.android-tv #details .series-episodes h1,body.android-tv #details .series-preview h2{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
-body.android-tv #details .series-preview p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:5;overflow:hidden}
-
-body.android-tv #details .series-cover .sleeve{width:100%;height:100%;display:block}
-body.android-tv #details .series-cover .sleeve img{object-fit:contain}
-body.android-tv #details .episode-name small{font-size:.77em;line-height:1.05}
-body.android-tv #details .series-episodes>.badge{text-transform:uppercase;background:#bf56ad6b;color:#ffc6ff}
-body.android-tv #details .tv-show-keys{display:flex;flex-direction:column;gap:.45vh}
-body.android-tv #details .tv-show-keys button{width:4.5vh;height:4.5vh;min-height:0;min-width:0}
-body.android-tv #details .tv-show-keys svg{width:3vh;height:3vh}
-body.android-tv #details .series-preview .tags{overflow:hidden;white-space:nowrap;max-width:100%}
 body.android-tv .tv-guide{position:fixed;inset:4vh 4vw;display:grid;grid-template-columns:29vw minmax(0,1fr);grid-template-rows:8vh minmax(0,1fr) 5vh;gap:1.55vh 2vw;border-radius:1.4vw;padding:2vh 2vw;overflow:hidden}
 .tv-guide header,.tv-guide footer{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:1vw}
 .tv-guide-title{display:inline-flex;align-items:center;gap:.45em;font-weight:700;font-size:1.4em}
@@ -288,7 +271,7 @@ body.android-tv.tv-high .workbench.settings .glass{background:#000!important}
 /* Keep expensive glass confined to the dock in Balanced mode. In Quality
    use a translucent rim and retain the wallpaper texture under the panels. */
 body.android-tv[data-glass=on][data-theme=glass]:not(.tv-high) #main .workbench.settings .glass {
- background-color:rgba(10,14,23,.73);
+ background-color:rgba(10,14,23,.46);
  background-image:linear-gradient(150deg,#ffffff0d,transparent 35%,#ffffff04);
  box-shadow:inset 0 1px #ffffff5e,inset 0 0 0 1px #ffffff14,inset 0 -1px #ffffff10,0 6px 21px #0003
 }
@@ -297,7 +280,7 @@ body.android-tv[data-quality=quality][data-glass=on][data-theme=glass]:not(.tv-h
  backdrop-filter:saturate(1.16) blur(4px)!important
 }
 body.android-tv[data-quality=fluid] .workbench.settings .glass {
- background:#141820!important;box-shadow:none!important;
+ background:#141820b0!important;box-shadow:none!important;
  -webkit-backdrop-filter:none!important;backdrop-filter:none!important
 }
 
@@ -416,3 +399,139 @@ body.android-tv.tv-high #main .catalog .sidebar.glass{background:#000!important;
 body.android-tv.tv-high #main .tv-column .sidebar .tv-focus{background:var(--selection-fill)!important;color:var(--selection-ink)!important;outline-color:var(--selection)!important}
 body.android-tv.tv-high #main .tv-column .tv-focus .tv-star{color:inherit}
 body.android-tv.tv-high #main .tv-column .tv-focus i{border-color:currentColor}
+
+/* The stage is a clipping viewport, not a second plate. Leave the space
+   between sleeves and the programme captions open to the wallpaper. */
+body.android-tv:not(.tv-high) #main .catalog .grid-stage.glass,
+body.android-tv:not(.tv-high) #main .media-grid.continuous-grid{
+ background:transparent!important;box-shadow:none!important;border-color:transparent;
+ -webkit-backdrop-filter:none!important;backdrop-filter:none!important
+}
+body.android-tv:not(.tv-high) #main .media-grid .media-item{background:none}
+body.android-tv:not(.tv-high) #main .media-grid .media-item .sleeve.screen-face{
+ background:linear-gradient(#1a1d27dd,#080911dc);border:1px solid #ffffff1f
+}
+body.android-tv[data-quality=fluid]:not(.tv-high) #main .media-grid .media-item .sleeve.screen-face{background:#0b0f18de}
+body.android-tv:not(.tv-high) #main .media-grid.channels .media-item{background-color:#0004;border-radius:.45em}
+body.android-tv:not(.tv-high)[data-quality=fluid] #shade{display:block;background:#0004}
+body.android-tv:not(.tv-high) #home-bar>.pill{
+ background:transparent!important;border:none;box-shadow:none;padding-inline:0;
+ -webkit-backdrop-filter:none!important;backdrop-filter:none!important
+}
+body.android-tv #home-bar .symbol{display:none}
+body.android-tv #home-bar #home-source{padding-inline-start:1em;border-inline-start:1px solid #ffffff66;margin-inline-start:.6em}
+body.android-tv #home-bar{padding-inline:0}
+body.android-tv[data-theme=glass]:not(.tv-high) #dock{background-color:#0f11185c; border-color:#ffffff30}
+body.android-tv[data-theme=glass][data-quality=fluid]:not(.tv-high) #dock .dock-tile{background-color:var(--dark)}
+body.android-tv #main .tv-preferences .sidebar>button[data-tint].selected.tv-focus{outline-offset:-1px!important}
+body.android-tv[data-selection=red]:not(.tv-high) #main .tv-preferences .sidebar>button[data-tint].selected.tv-focus{outline:1px solid #ffffff4d!important}
+
+/* The poster is independent of the copy, synopsis and cast. A full portrait
+   always fits above the bottom section, even on a short 16:9 panel. */
+body.android-tv #details[data-layout=film]{
+ padding:3.3vh 1.8vw;grid-template-columns:minmax(0,48fr) minmax(0,52fr);
+ grid-template-areas:"head media" "copy media" "credits credits";font-size:1.13vw;overflow:hidden
+}
+body.android-tv #details .detail-top{justify-content:flex-start;gap:.8em}
+body.android-tv #details .show-label{
+ font-size:1vw;letter-spacing:.11em;text-transform:uppercase;font-weight:700;display:flex;align-items:center;gap:.65em
+}
+body.android-tv #details .show-label svg{color:#ff994c}
+body.android-tv #details .detail-top button{min-width:0;min-height:0;width:3vw;height:3vw;padding:.35em;border-radius:50%}
+body.android-tv #details .detail-poster{
+ width:auto;aspect-ratio: .705;align-self:center;justify-self:center;display:flex;
+ overflow:hidden;border-radius:.7vw;background:#181b22;border:1px solid #ffffff72;box-shadow:0 .7em 2em #0007
+}
+body.android-tv #details[data-layout=film] .detail-poster{height:min(67vh,43vw);max-height:100%}
+body.android-tv #details[data-layout=film] .detail-poster>strong{
+ writing-mode:vertical-rl;transform:rotate(180deg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+ font-size:1vw;line-height:1.65vw;flex:none;width:1.65vw;text-align:center;padding:1vh 0;
+ background:linear-gradient(90deg,#ffffff35,transparent 58%,#ffffff22);border-inline-start:1px solid #ffffff35
+}
+body.android-tv #details .detail-poster>.sleeve,body.android-tv #details .detail-poster>img{
+ flex:1;min-width:0;width:0;height:100%;margin:0;border:0;border-radius:0;object-fit:contain;display:block
+}
+body.android-tv #details .detail-poster img{object-fit:contain}
+body.android-tv #details .detail-copy h1,body.android-tv #details .episode-copy h1{
+ font-size:2.48vw;line-height:1.12;letter-spacing:-.03em;margin:0 0 .4em;
+ white-space:nowrap;overflow:hidden;text-overflow:ellipsis
+}
+body.android-tv #details .detail-copy .tags{gap:.65em}
+body.android-tv #details .detail-copy .tags .badge{margin:0;background:#ffffff15;border:0;font-size:1em}
+body.android-tv #details .film-synopsis{margin-top:1.1em}
+body.android-tv #details .film-synopsis p{font-size:1.16em;line-height:1.29}
+body.android-tv #details .film-actions .detail-primary-actions button.accent,
+body.android-tv #details .episode-copy button.accent{background-color:#bd2333;color:#fff}
+body.android-tv #details .credits{align-self:end;color:#fff}
+body.android-tv #details .credits p{display:block;margin:.2em 0;max-width:96vw}
+body.android-tv #details .cast-row>div{flex:0 0 8.67vw;margin-right:.65vw}
+body.android-tv #details .cast-row :is(small,strong){display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body.android-tv #details .cast-photo{width:5.7vw;height:5.7vw;overflow:hidden;border-radius:50%}
+body.android-tv #details .cast-photo img{width:100%;height:100%;object-fit:cover}
+body.android-tv #details[data-layout=episodes]{
+ grid-template-columns:51fr 49fr;grid-template-rows:auto minmax(0,1fr) 4.7vh 26vh;
+ grid-template-areas:"head media" "info media" "tabs tabs" "shelf shelf";
+ width:100vw;height:100vh;inset:0;max-height:100vh;gap:1.4vh .75vw;padding:3.5vh 1.8vw 2vh;transform:none;font-size:1.13vw
+}
+body.android-tv #details[data-layout=episodes] .show-label svg{color:#c989fa}
+body.android-tv #details[data-layout=episodes] .detail-poster{height:60vh;max-height:100%}
+body.android-tv #details[data-layout=episodes] .detail-bg{opacity:.47;mask-image:none;z-index:-2}
+body.android-tv #details[data-layout=episodes]::before{
+ content:'';position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,#000d,#0001),linear-gradient(0deg,#000a,transparent 40%)
+}
+body.android-tv #details .episode-copy{grid-area:info;min-width:0;overflow:hidden}
+body.android-tv #details .episode-copy>.inline{margin:1vh 0 2vh}
+body.android-tv #details .episode-copy>strong{display:block;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+body.android-tv #details .episode-copy>h2{border-top:1px solid #ffffff55;font-size:1.08em;letter-spacing:.08em;text-transform:uppercase;padding-top:1em}
+body.android-tv #details .episode-copy>p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:5;overflow:hidden;line-height:1.3}
+body.android-tv #details .episode-tabs{grid-area:tabs;display:flex;align-items:center;gap:.5vw;min-width:0}
+body.android-tv #details .episode-tabs button{
+ display:flex;gap:.45em;justify-content:space-between;align-items:center;border-radius:50px;background:#ffffff16;
+ padding:.35em .8em;min-width:0;min-height:0;font-size:1vw;line-height:1.25;color:white
+}
+body.android-tv #details .episode-tabs button strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.android-tv #details .episode-tabs button[aria-pressed=true]{background:#854e93bb;border-color:#dfa1ff}
+body.android-tv #details .episode-tabs small{margin-left:auto;white-space:nowrap}
+body.android-tv #details .episode-shelf{grid-area:shelf;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:.9vw}
+body.android-tv #details .episode-shelf button{
+ background:transparent;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;
+ padding:0;border:0;overflow:hidden;position:relative;font-size:1.04vw;min-width:0;min-height:0;text-align:left;color:white
+}
+body.android-tv #details .episode-shelf .sleeve{width:100%;flex:none;aspect-ratio:16/9;height:auto;display:flex;justify-content:center;align-items:center;margin-bottom:.6vh}
+body.android-tv #details .episode-shelf .sleeve img{width:100%;height:100%;object-fit:cover}
+body.android-tv #details .episode-shelf .sleeve.covered{background:#27303b}
+body.android-tv #details .episode-shelf progress{position:absolute;top:calc(8.615vw - .32vw);height:.32vw;width:100%;accent-color:#68edcc}
+body.android-tv #details .episode-shelf button>strong,body.android-tv #details .episode-shelf button>small{
+ width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-inline:.35em
+}
+body.android-tv.tv-high #details .detail-bg{display:none}
+body.android-tv.tv-high #details{background:#000;color:white}
+
+body.android-tv dialog.studio[open]{
+ inset:0;margin:0;width:100vw;height:100vh;max-height:100vh;max-width:100vw;
+ padding:3vh 4.5vw;border:0;border-radius:0;background-size:cover;background-position:center
+}
+body.android-tv .studio-tabs button:last-child{margin-left:0}
+body.android-tv .studio .studio-scopes{gap:.65vw;flex-wrap:nowrap}
+body.android-tv .studio .studio-scopes button{font-size:1.04vw;padding:.55em .82em}
+body.android-tv .studio .style-preview{display:grid;grid-template-columns:26vw 32vw;align-items:center;height:22vh;color:white}
+body.android-tv .style-preview h2{font-size:2.4vw;margin:0 0 .45em}
+body.android-tv .style-preview .theme-preview{padding:1.15vw;gap:1.7vw}
+body.android-tv .style-preview .theme-preview>*{width:5.25vw;height:5.25vw;flex:0 0 5.25vw;aspect-ratio:1}
+body.android-tv .style-preview .theme-preview svg{width:65%;height:65%}
+body.android-tv .studio-choices[data-shelf=theme]{gap:2.05vh 1.1vw;padding:.6vh .2vw}
+body.android-tv .studio-choices[data-shelf=theme] button{height:16vh;text-align:left;align-items:flex-start;padding:.65vw;font-size:1.02vw;background:#0006}
+body.android-tv .studio-choices[data-shelf=theme] button[hidden]{display:none}
+body.android-tv .studio-choices[data-shelf=theme] button[aria-pressed=true]{background:#196883a3}
+body.android-tv .studio-choices[data-shelf=theme] .theme-preview{height:10vh}
+body.android-tv .studio-choices[data-shelf=theme] .theme-preview>*{flex:0 0 20%;width:20%;height:auto;aspect-ratio:1}
+body.android-tv .studio .studio-actions{position:absolute;top:3vh;right:4.7vw;bottom:auto;margin:0;padding:0;background:none}
+body.android-tv .studio .studio-actions .action-confirm{width:auto;height:5.5vh;padding-inline:1.25em;display:flex;align-items:center;gap:.45em;border-radius:4vh}
+body.android-tv .studio .studio-actions .action-confirm::after{content:attr(aria-label);position:static;background:none;color:inherit;opacity:1;transform:none;padding:0;display:block}
+
+/* Preserve both poster rows above a permanent Dock at TV aspect ratios. */
+body.android-tv[data-dock=on] .catalog-banner{height:18.8vh;min-height:0;overflow:hidden;padding-top:0;font-size:1.08vw}
+body.android-tv[data-dock=on] .catalog-banner h2{margin-bottom:0}
+body.android-tv[data-dock=on] .catalog-banner .eyebrow{margin-bottom:.28em}
+body.android-tv[data-dock=on] .catalog-banner .synopsis{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+body.android-tv #main .catalog .grid-stage{padding:0;border:0;border-radius:0}
