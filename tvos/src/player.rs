@@ -87,9 +87,8 @@ pub fn duration(seconds: u64) -> String {
         format!("{}:{:02}", seconds / 60, seconds % 60)
     }
 }
-pub fn prefer_vlc(item: &Item, mode: usize) -> bool {
-    let ext = item
-        .url
+pub fn prefer_vlc(url: &str, mode: usize) -> bool {
+    let ext = url
         .split('?')
         .next()
         .unwrap_or("")
@@ -115,6 +114,8 @@ pub struct Player {
     stall: u32,
     monitor: Stall,
     live_opening: dock_tv::quality::LiveOpening,
+    live_picture: dock_tv::quality::LivePicture,
+    live_input: dock_tv::quality::LiveInput,
     pub tray: Obj,
     hud_keys: Vec<Obj>,
     pub live_panel: Obj,
@@ -324,6 +325,7 @@ impl Player {
             let decoder = if let Some((decoder, drawable)) = existing {
                 v!(host,"addSubview:",Obj=>drawable);
                 v!(drawable,"setFrame:",Rect=>frame);
+                v!(drawable,"setAutoresizingMask:",usize=>2 | 16);
                 v!(drawable, "release");
                 v!(o!(decoder,"audio"),"setMuted:",bool=>false);
                 decoder
@@ -448,17 +450,26 @@ impl Player {
             "UILongPressGestureRecognizer",
             6,
         );
-        let mut hud_keys = vec![];
-        if !vlc && !live {
-            for key in 0..=6 {
-                let tap = gesture(host, root, "cinemaTap:\0", "UITapGestureRecognizer", key);
-                v!(tap,"setName:",Obj=>string(&key.to_string()));
-                if key == 6 {
-                    v!(tap,"requireGestureRecognizerToFail:",Obj=>hold);
-                }
-                v!(tap,"setEnabled:",bool=>false);
-                hud_keys.push(tap);
+        // The tray is intentionally non-interactive. Listen on the presented
+        // controller for both touch movement and physical clickpad arrows.
+        // DockCinema already handles Select, Menu and Play in pressesBegan.
+        let pan = gesture(host, root, "cinemaPan:\0", "UIPanGestureRecognizer", -1);
+        let indirect = o!(class("NSNumber"),"numberWithInteger:",isize=>1); // UITouchTypeIndirect
+        v!(pan,"setAllowedTouchTypes:",Obj=>o!(class("NSArray"),"arrayWithObject:",Obj=>indirect));
+        v!(pan,"setAllowedPressTypes:",Obj=>o!(class("NSArray"),"array"));
+        v!(pan,"setEnabled:",bool=>false);
+        let mut hud_keys = vec![pan];
+        let last = if vlc || live { 3 } else { 6 };
+        for key in 0..=last {
+            let tap = gesture(host, root, "cinemaTap:\0", "UITapGestureRecognizer", key);
+            v!(tap,"setName:",Obj=>string(&key.to_string()));
+            // A recognized arrow must not also reach DockCinema's raw handler.
+            v!(tap,"setDelaysTouchesBegan:",bool=>true);
+            if key == 6 {
+                v!(tap,"requireGestureRecognizerToFail:",Obj=>hold);
             }
+            v!(tap,"setEnabled:",bool=>false);
+            hud_keys.push(tap);
         }
         let resume_mask = if resume > 0. && !live {
             let content = if vlc {
@@ -534,6 +545,8 @@ impl Player {
             stall: settings.stall,
             monitor: Default::default(),
             live_opening: Default::default(),
+            live_picture: Default::default(),
+            live_input: Default::default(),
             tracks: Default::default(),
             requested,
             initialised: [false; 2],
@@ -590,6 +603,8 @@ impl Player {
     fn interrupted(&mut self, now: u64) {
         self.vlc_clock.reset();
         self.rendering.interrupt();
+        self.live_picture = Default::default();
+        self.live_input = Default::default();
         if let Some(g) = self.filter_guard.as_mut() {
             g.interrupt();
         }
@@ -761,15 +776,11 @@ impl Player {
             self.paused = state == 3;
             if (state == 6 || state == 4 || !self.ready && now >= u64::from(self.timeout) * 1000)
                 && self.transport.is_some()
-                && (!self.ready || self.window.ready())
+                // A failed TS reader can reconnect even before the first
+                // 30 seconds required for seeking have accumulated.
                 && !crate::arg("--test-transport")
             {
-                let previous = self.transport.take().unwrap();
-                let url = o!(class("NSURL"),"URLWithString:",Obj=>string(&previous.url));
-                let options = previous.options.clone();
-                drop(previous);
-                self.restart_live(url, &options, None);
-                return Status::Active;
+                return self.direct_live();
             }
             if state == 6 || state == 4 && !self.ready && now > 1500 {
                 return Status::Failed;
@@ -816,7 +827,13 @@ impl Player {
             };
             self.position = display_ms as f64 / 1000.;
             self.length = total as f64 / 1000.;
-            if !self.ready && stats.shown > 0 && send!(self.decoder,"hasVideoOut";bool) {
+            let visible = stats.shown > 0
+                && if self.live {
+                    render::visible(self.decoder)
+                } else {
+                    send!(self.decoder,"hasVideoOut";bool)
+                };
+            if !self.ready && visible {
                 self.ready = true;
                 if self.delay_us != 0 {
                     v!(self.decoder,"setCurrentAudioPlaybackDelay:",isize=>self.delay_us);
@@ -869,6 +886,41 @@ impl Player {
                     live_margin,
                     self.transport.as_ref().is_some_and(Transport::aligned),
                 );
+            if self.live {
+                let metrics = self
+                    .rendering
+                    .metrics
+                    .filter(|(date, _, _)| now.saturating_sub(*date) < 2200);
+                let displayed =
+                    metrics.map_or(stats.shown, |(_, total, lost)| total.saturating_sub(lost));
+                if crate::arg("--trace-live") {
+                    let video = o!(o!(self.decoder, "videoTracks"), "firstObject");
+                    let hevc = send!(video,"codec";u32).to_le_bytes() == *b"hevc";
+                    let size = send!(self.decoder,"videoSize";Point);
+                    let (_, frames, drops) = metrics.unwrap_or_default();
+                    eprintln!("DP LIVE t={now} vlc=1 hevc={} w={} h={} state={state} transport={} visible={} decoded={} shown={} lost={} audio={} audio_lost={} frames={frames} drops={drops}",
+                        hevc as u8,size.x as u32,size.y as u32,self.transport.is_some() as u8,visible as u8,stats.video,stats.shown,stats.lost,stats.audio,stats.lost_audio);
+                }
+                if self.transport.is_some()
+                    && self
+                        .live_input
+                        .stalled(now, stats.video, stats.shown, stats.audio, playing)
+                    && !crate::arg("--test-transport")
+                {
+                    return self.direct_live();
+                }
+                if self.live_picture.missing(
+                    now,
+                    stats.audio,
+                    visible.then_some(displayed),
+                    state == 2,
+                ) {
+                    if self.transport.is_some() {
+                        return self.direct_live();
+                    }
+                    return Status::Failed;
+                }
+            }
             if render_pressure
                 || self.filter_guard.as_mut().is_some_and(|g| {
                     crate::enhancement::hot()
@@ -950,6 +1002,9 @@ impl Player {
                         self.next_native_seek = now + 60_000;
                     }
                     Action::Resync => {}
+                    Action::Reopen if self.live && self.transport.is_some() => {
+                        return self.direct_live();
+                    }
                     Action::Reopen | Action::Stop => return Status::Failed,
                     Action::Hold => {}
                 }
@@ -996,13 +1051,22 @@ impl Player {
             }
             let control = send!(self.decoder,"timeControlStatus";isize);
             self.paused = control == 0;
+            let visible = self.live && send!(self.live_layer,"isReadyForDisplay";bool);
+            if self.live && crate::arg("--trace-live") {
+                eprintln!(
+                    "DP LIVE t={now} vlc=0 state={control} visible={} position={}",
+                    visible as u8,
+                    (self.position * 1000.) as u64
+                );
+            }
             if can_switch_live
                 && self.live
-                && !self.ready
                 && self.live_opening.no_picture(
                     now,
                     self.position,
-                    control == 2 && !send!(self.decoder,"isExternalPlaybackActive";bool),
+                    control == 2
+                        && !visible
+                        && !send!(self.decoder,"isExternalPlaybackActive";bool),
                 )
             {
                 return Status::Failed;
@@ -1091,6 +1155,9 @@ impl Player {
                 self.paused || video_progress,
                 self.stall,
             ) {
+                if self.live && self.transport.is_some() && !crate::arg("--test-transport") {
+                    return self.direct_live();
+                }
                 return Status::Failed;
             }
             if self.last_save.elapsed().as_secs() == 0 || self.initialised != [true; 2] {
@@ -1618,7 +1685,7 @@ impl Preview {
         }
         let mut options = settings.clone();
         options.cache = settings.effective_cache(&[], 0, true);
-        Self::begin(item, host, &options, prefer_vlc(item, engine), true)
+        Self::begin(item, host, &options, engine, true)
     }
     pub fn inline(route: &str, host: Obj, settings: &Options) -> Option<Self> {
         let item = Item {
@@ -1626,7 +1693,7 @@ impl Preview {
             kind: Kind::Movie,
             ..Default::default()
         };
-        Self::begin(&item, host, settings, prefer_vlc(&item, 0), false)
+        Self::begin(&item, host, settings, 0, false)
     }
     pub fn toggle_inline(&self) {
         let paused = if self.vlc {
@@ -1649,11 +1716,17 @@ impl Preview {
         send!(item,"status";isize) == 2
             || duration > 0. && send!(self.decoder,"currentTime";Time).seconds() >= duration - 0.05
     }
-    fn begin(item: &Item, host: Obj, settings: &Options, vlc: bool, live: bool) -> Option<Self> {
+    fn begin(
+        item: &Item,
+        host: Obj,
+        settings: &Options,
+        engine: usize,
+        live: bool,
+    ) -> Option<Self> {
         let muted = live || crate::testing();
-        let route = dock_tv::variants(item, &[], settings.live_format)
-            .into_iter()
-            .next()?;
+        let format = dock_tv::live_preference(item, settings.live_format, engine);
+        let route = dock_tv::variants(item, &[], format).into_iter().next()?;
+        let vlc = prefer_vlc(&route, engine);
         let url = if route == "demo" {
             resource("mire", "mp4")
         } else {
@@ -1729,13 +1802,20 @@ impl Preview {
     }
     pub fn ready(&self) -> bool {
         if self.vlc {
-            send!(o!(self.decoder,"media"),"statistics";Stats).shown > 0
+            let media = o!(self.decoder, "media");
+            !media.is_null()
+                && send!(media,"statistics";Stats).shown > 0
+                && render::visible(self.decoder)
         } else {
             send!(self.drawable,"isReadyForDisplay";bool)
         }
     }
     fn promote(mut self, item: &Item, vlc: bool) -> Option<(Obj, Obj)> {
-        if item.kind != Kind::Live || item.id != self.id || item.url != self.url || vlc != self.vlc
+        if item.kind != Kind::Live
+            || item.id != self.id
+            || item.url != self.url
+            || vlc != self.vlc
+            || !self.ready()
         {
             return None;
         }
@@ -1773,19 +1853,44 @@ impl Drop for Preview {
     }
 }
 impl Player {
+    pub fn hud_input(&self, enabled: bool) {
+        for &key in &self.hud_keys {
+            v!(key,"setEnabled:",bool=>enabled)
+        }
+    }
     pub fn controls(&self, show: bool) {
         if !self.vlc && !self.live {
             v!(self.modal,"setShowsPlaybackControls:",bool=>!show);
-            for &key in &self.hud_keys {
-                v!(key,"setEnabled:",bool=>show)
-            }
         }
+        self.hud_input(show);
         if show {
             v!(o!(self.modal,"view"),"bringSubviewToFront:",Obj=>self.tray);
             v!(self.overlay,"setHidden:",bool=>true);
             v!(self.live_panel,"setHidden:",bool=>true);
         }
         v!(self.tray,"setHidden:",bool=>!show);
+    }
+    #[cfg(target_abi = "sim")]
+    pub fn check_hud_input(&self, enabled: bool) -> [Obj; 4] {
+        let host = o!(self.modal, "view");
+        for &g in &self.hud_keys {
+            assert_eq!(o!(g, "view"), host);
+            assert_eq!(send!(g,"isEnabled";bool), enabled);
+        }
+        let pan = self.hud_keys[0];
+        assert!(send!(pan,"isKindOfClass:",Obj=>class("UIPanGestureRecognizer");bool));
+        assert_eq!(send!(o!(pan,"allowedPressTypes"),"count";usize), 0);
+        let touch = o!(o!(pan, "allowedTouchTypes"), "firstObject");
+        assert_eq!(send!(touch,"integerValue";isize), 1);
+        std::array::from_fn(|key| {
+            let tap = self.hud_keys[key + 1];
+            assert!(send!(tap,"delaysTouchesBegan";bool));
+            assert_eq!(send!(o!(tap,"allowedTouchTypes"),"count";usize), 0);
+            let press = o!(o!(tap, "allowedPressTypes"), "firstObject");
+            assert!(!press.is_null());
+            assert_eq!(send!(press,"integerValue";usize), key);
+            tap
+        })
     }
     #[cfg(target_abi = "sim")]
     pub fn probe_tracks(&mut self, stage: &mut u8) {
@@ -1982,6 +2087,24 @@ impl Player {
             *stage = 2;
         }
     }
+    // Consume this transport before reconnecting. The new decoder uses
+    // VLC's own network input on a fresh drawable, at most once per route.
+    fn direct_live(&mut self) -> Status {
+        let Some(previous) = self.transport.take() else {
+            return Status::Failed;
+        };
+        if crate::arg("--trace-live") {
+            eprintln!("DP PROBE reconnect=1 t={}", self.elapsed());
+        }
+        let url = o!(class("NSURL"),"URLWithString:",Obj=>string(&previous.url));
+        let options = previous.options.clone();
+        drop(previous);
+        if url.is_null() {
+            return Status::Failed;
+        }
+        self.restart_live(url, &options, None);
+        Status::Active
+    }
     fn restart_live(&mut self, url: Obj, s: &Options, target: Option<f64>) {
         let replacement = o!(class("VLCMediaPlayer"), "new");
         let media = if let Some(sec) = target {
@@ -2002,6 +2125,12 @@ impl Player {
         v!(host,"sendSubviewToBack:",Obj=>drawer);
         retire(self.decoder);
         self.rendering.restart();
+        self.live_picture = Default::default();
+        self.live_input = Default::default();
+        self.shown = 0;
+        self.lost = 0;
+        self.filter_guard = None;
+        self.filter_pending = false;
         self.vlc_clock.reset();
         self.decoder = configure(replacement, Some(drawer), media, s, self.hd, true, 0.);
         #[cfg(target_abi = "sim")]

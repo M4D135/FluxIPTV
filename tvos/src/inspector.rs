@@ -467,8 +467,16 @@ impl Tv {
                 "chevron.right",
             );
         }
-        center(lines(c,rect(120.,986.,1680.,60.),"Glisser · tourner      Flèches · pivoter      Deux pressions · changer de titre      Lecture · regarder      Retour · fermer",21.,0.18,MUTE,1));
-        gesture(c, self.root, "turnCase:\0", "UIPanGestureRecognizer", -1);
+        let hint = lines(c, rect(80., 986., 1760., 60.), "", 22., 0.18, MUTE, 1);
+        center(hint);
+        self.layout.summary = Some(hint);
+        self.layout.case_gestures[0] = gesture(
+            box_view,
+            self.root,
+            "turnCase:\0",
+            "UIPanGestureRecognizer",
+            -1,
+        );
         for key in [2, 3] {
             let g = gesture(
                 box_view,
@@ -478,6 +486,25 @@ impl Tv {
                 key,
             );
             v!(g,"setName:",Obj=>string(&key.to_string()));
+            self.layout.case_gestures[key as usize - 1] = g;
+        }
+        self.set_rotation(false);
+    }
+    pub fn rotating(&self) -> bool {
+        self.desk.screen == Panel::Case && send!(self.layout.case_gestures[0],"isEnabled";bool)
+    }
+    pub fn set_rotation(&self, enabled: bool) {
+        for g in self.layout.case_gestures {
+            v!(g,"setEnabled:",bool=>enabled);
+        }
+        let text = match (language::english(),enabled) {
+            (false,false) => "OK pour manipuler la jaquette     ·     Droite pour les commandes     ·     Retour pour fermer",
+            (false,true) => "Rotation active     ·     Glisser pour tourner     ·     OK ou Retour pour arrêter",
+            (true,false) => "OK to rotate the case     ·     Right for controls     ·     Back to close",
+            (true,true) => "Rotation active     ·     Swipe to turn     ·     OK or Back to stop",
+        };
+        if let Some(hint) = self.layout.summary {
+            v!(hint,"setText:",Obj=>string(text));
         }
     }
     pub fn box_action(&mut self, tag: isize) {
@@ -489,7 +516,8 @@ impl Tv {
             return;
         }
         match tag {
-            950 | 951 => {
+            950 => self.set_rotation(!self.rotating()),
+            951 => {
                 self.desk.inspector.pose.flip();
                 self.rotate_box(true)
             }
@@ -559,7 +587,7 @@ impl Tv {
 }
 pub extern "C" fn pan(_: Obj, _: Obj, g: Obj) {
     with_tv(|tv| {
-        if tv.desk.screen != Panel::Case || tv.player.is_some() {
+        if !tv.rotating() || tv.player.is_some() || tv.focused_tag != 950 {
             return;
         }
         let state = send!(g,"state";isize);
@@ -568,7 +596,7 @@ pub extern "C" fn pan(_: Obj, _: Obj, g: Obj) {
             inspector.begin()
         }
         let pos = send!(g,"translationInView:",Obj=>tv.canvas;Point);
-        inspector.drag(pos.x, pos.y);
+        inspector.remote_drag(pos.x, pos.y);
         if state == 3 {
             inspector.finish(unsafe { UIAccessibilityIsReduceMotionEnabled() });
         }
@@ -580,7 +608,7 @@ pub extern "C" fn pan(_: Obj, _: Obj, g: Obj) {
 }
 pub extern "C" fn step(_: Obj, _: Obj, g: Obj) {
     with_tv(|tv| {
-        if tv.desk.screen != Panel::Case || tv.player.is_some() || tv.focused_tag != 950 {
+        if !tv.rotating() || tv.player.is_some() || tv.focused_tag != 950 {
             return;
         }
         let step = if rust_string(o!(g, "name")) == "2" {

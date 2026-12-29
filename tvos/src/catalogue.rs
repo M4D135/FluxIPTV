@@ -507,25 +507,58 @@ impl Tv {
             19.,
         );
         stroke(zones, 0xadcae5, 0.28, 1.);
-        for (x, w, tag, title, icon) in [
-            (
-                right - 113.,
-                65.,
-                464,
-                "Sens du défilement",
-                if self.library.settings.layout.is_multiple_of(2) {
-                    "rectangle.bottomthird.inset.filled"
-                } else {
-                    "rectangle.leadingthird.inset.filled"
-                },
-            ),
-            (right - 47., 44., 466, "Zones", "playpause.fill"),
-        ] {
-            let button = self.hit(rect(x, y + 17., w, 38.), tag, title);
-            let plate = panel(button, rect(5., 6., w - 10., 26.), 0, 0.33, 6.);
-            stroke(plate, INK, 0.46, 1.);
-            image(button, rect(7., 10., w - 14., 18.), symbol(icon, INK), true);
+        let map = self.hit(
+            rect(right - 113., y + 17., 65., 38.),
+            464,
+            "Sens du défilement",
+        );
+        let plan = panel(map, rect(7., 5., 50., 28.), 0, 0.28, 5.);
+        stroke(plan, INK, 0.45, 1.5);
+        let mut area = rect(4., 4., 42., 20.);
+        let edge = self.library.settings.edge % 5;
+        if edge != 4 {
+            let bar = if edge < 2 {
+                area.h -= 6.;
+                if edge == 1 {
+                    area.y += 6.;
+                }
+                rect(14., if edge == 1 { 4. } else { 20. }, 22., 4.)
+            } else {
+                area.w -= 6.;
+                if edge == 2 {
+                    area.x += 6.;
+                }
+                rect(if edge == 2 { 4. } else { 42. }, 8., 4., 12.)
+            };
+            self.layout.zone_parts[1] = panel(plan, bar, INK, 1., 2.);
         }
+        self.layout.zone_parts[3] = panel(plan, rect(area.x, area.y, area.w, 3.5), INK, 1., 1.7);
+        area.y += 5.5;
+        area.h -= 5.5;
+        let side = if self.library.settings.hide_sidebar {
+            3.
+        } else {
+            area.w * 0.22
+        };
+        self.layout.zone_parts[2] = panel(plan, rect(area.x, area.y, side, area.h), INK, 1., 1.5);
+        if !self.matches.is_empty() {
+            self.layout.zone_parts[0] = panel(
+                plan,
+                rect(area.x + side + 2., area.y, area.w - side - 2., area.h),
+                INK,
+                1.,
+                2.,
+            );
+        }
+        let key = self.hit(rect(right - 47., y + 17., 44., 38.), 466, "Zones");
+        let plate = panel(key, rect(5., 6., 34., 26.), 0, 0.33, 6.);
+        stroke(plate, INK, 0.50, 1.5);
+        image(
+            key,
+            rect(9., 10., 26., 18.),
+            symbol("playpause.fill", INK),
+            true,
+        );
         for (dx, tag, title, sys) in [
             (165., 60, "Actualiser", "arrow.clockwise"),
             (237., 34, "Trier", "arrow.up.arrow.down"),
@@ -1118,15 +1151,8 @@ impl Tv {
                 self.persist();
                 self.open_results(true, 465)
             }
-            466 => self.focus_tag(if self.desk.screen == Panel::Browse {
-                if self.desk.zone == 0 {
-                    8
-                } else {
-                    100
-                }
-            } else {
-                800
-            }),
+            466 if self.desk.screen == Panel::Browse => self.next_zone(true),
+            466 => self.focus_tag(800),
             467 if !self.library.child => {
                 if let Some(source) = &self.source {
                     self.desk.source_edit = self

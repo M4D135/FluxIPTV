@@ -1,5 +1,44 @@
 //! Preserve the action identifiers while the live buffer becomes seekable.
 //! Both focus traversal and drawing use this order.
+
+/// The transport buttons are drawn, not focusable UIKit controls. Convert a
+/// continuous Siri Remote pan into a single UIPress direction, including for
+/// slow drags that would not qualify as a flick.
+#[derive(Default)]
+pub struct Pad {
+    tracking: bool,
+}
+impl Pad {
+    pub fn pan(&mut self, state: isize, x: f64, y: f64) -> Option<isize> {
+        match state {
+            1 => self.tracking = true,   // began
+            2 | 3 if self.tracking => {} // changed or ended
+            _ => {
+                self.tracking = false;
+                return None;
+            }
+        }
+        // A click can slightly move the finger. Wait for a deliberate axis.
+        let (major, minor) = (x.abs().max(y.abs()), x.abs().min(y.abs()));
+        if major < 28. || major < minor * 1.2 {
+            self.tracking = state != 3;
+            return None;
+        }
+        self.tracking = false;
+        Some(if x.abs() > y.abs() {
+            if x < 0. {
+                2
+            } else {
+                3
+            }
+        } else if y < 0. {
+            0
+        } else {
+            1
+        })
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Bar {
     Movie,
@@ -95,6 +134,37 @@ impl Bar {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_single_drag_leaves_pause_once_on_every_transport() {
+        for bar in [Bar::Movie, Bar::Live, Bar::Delayed, Bar::Episodes] {
+            for (sign, expected) in [(-1., 2), (1., 3)] {
+                let mut pad = Pad::default();
+                let mut at = 1;
+                let mut moves = Vec::new();
+                for (state, x) in [(1, 4.), (2, 15.), (2, 40.), (2, 160.), (3, 270.)] {
+                    if let Some(key) = pad.pan(state, sign * x, 3.) {
+                        moves.push(key);
+                        at = bar.adjacent(at, key == 3);
+                    }
+                }
+                assert_eq!(moves, [expected]);
+                assert_eq!(at, bar.adjacent(1, sign > 0.));
+                assert_ne!(at, 1);
+            }
+        }
+    }
+    #[test]
+    fn click_drift_diagonals_and_cancelled_pans_do_not_select_a_button() {
+        let mut pad = Pad::default();
+        assert_eq!(pad.pan(1, 5., -4.), None);
+        assert_eq!(pad.pan(3, 17., -8.), None);
+        assert_eq!(pad.pan(1, 34., 35.), None);
+        assert_eq!(pad.pan(4, 85., 3.), None);
+        assert_eq!(pad.pan(3, 85., 3.), None);
+        assert_eq!(pad.pan(1, 0., -50.), Some(0));
+        assert_eq!(pad.pan(1, 0., 10.), None);
+        assert_eq!(pad.pan(3, 0., 40.), Some(1));
+    }
     #[test]
     fn left_and_right_follow_every_visible_button_exactly_once() {
         for bar in [Bar::Movie, Bar::Live, Bar::Delayed, Bar::Episodes] {

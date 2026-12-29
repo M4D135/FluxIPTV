@@ -40,8 +40,37 @@ pub(super) fn display_layer(layer: Obj, kind: Obj) -> Option<Obj> {
         .find_map(|i| display_layer(o!(children,"objectAtIndex:",usize=>i), kind))
 }
 
+/// VLC can report "shown" before the video has reached the screen.
+/// Older VLC outputs without a sample-buffer layer use their own counter.
+pub(super) fn visible(decoder: Obj) -> bool {
+    if !send!(decoder,"hasVideoOut";bool) {
+        return false;
+    }
+    let view = o!(decoder, "drawable");
+    if !send!(view,"isKindOfClass:",Obj=>class("UIView");bool)
+        || o!(view, "window").is_null()
+        || send!(view,"isHidden";bool)
+    {
+        return false;
+    }
+    let bounds = send!(view,"bounds";Rect);
+    if bounds.w <= 0. || bounds.h <= 0. {
+        return false;
+    }
+    let Some(layer) = display_layer(o!(view, "layer"), class("AVSampleBufferDisplayLayer")) else {
+        return true;
+    };
+    let renderer = o!(layer, "sampleBufferRenderer");
+    !send!(layer,"isHidden";bool)
+        && send!(renderer,"status";isize) != 2
+        && !send!(renderer,"requiresFlushToResumeDecoding";bool)
+        && (!send!(layer,"respondsToSelector:",Obj=>sel("isReadyForDisplay\0");bool)
+            || send!(layer,"isReadyForDisplay";bool))
+}
+
 #[derive(Default)]
 pub(super) struct Output {
+    pub(super) metrics: Option<(u64, u64, u64)>,
     watch: RenderWatch,
     layer_id: usize,
     margin: super::margin::Margin,
@@ -61,6 +90,7 @@ impl Output {
     }
 
     pub(super) fn restart(&mut self) {
+        self.metrics = None;
         self.watch.replace_layer();
         self.pending = None;
         self.next = 0;
@@ -146,6 +176,7 @@ impl Output {
         if let Some(rx) = &self.pending {
             match rx.try_recv() {
                 Ok((frames, drops)) => {
+                    self.metrics = Some((now, frames, drops));
                     sample = Some((frames, drops));
                     disable = self.watch.observe(filtering, now, position, frames, drops);
                 }
@@ -179,6 +210,7 @@ impl Output {
         }
         if self.layer_id != layer as usize {
             self.phase.rebase();
+            self.metrics = None;
             self.watch.replace_layer();
             self.layer_id = layer as usize;
             self.margin = Default::default();

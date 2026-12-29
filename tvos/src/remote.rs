@@ -72,13 +72,7 @@ pub extern "C" fn play(_: Obj, _: Obj, _: Obj) {
             tv.select(key);
             return;
         }
-        for step in 1..=4 {
-            let zone = (tv.desk.zone + step) % 4;
-            if let Some(&(tag, _)) = tv.buttons.iter().find(|(t, _)| tv.zone_for(*t) == zone) {
-                tv.focus_tag(tag);
-                break;
-            }
-        }
+        tv.next_zone(false);
     })
 }
 pub extern "C" fn hold_play(_: Obj, _: Obj, g: Obj) {
@@ -192,13 +186,92 @@ impl Tv {
                 .then_some(tag)
         })
     }
-    fn zone_for(&self, tag: isize) -> usize {
+    fn zone_for(&self, tag: isize, button: Obj) -> usize {
+        // Several sidebar entries share their action with a dock icon.
+        if self.layout.dock.iter().any(|e| e.1 == button) {
+            return 1;
+        }
         match tag {
-            8..=14 | 16 | 69 | 3210 | 500..=514 => 1,
-            15 | 17 | 19 | 21 | 24 | 33 | 35 | 36 | 66..=68 | 400..=459 | 476..=479 => 2,
-            29..=31 | 34 | 361 => 3,
+            8 | 9 | 29 | 30 | 34 | 41 | 42 | 60 | 361 | 460..=475 | 600..=610 => 3,
+            14
+            | 15
+            | 17
+            | 19
+            | 21
+            | 24
+            | 31
+            | 33
+            | 35
+            | 36
+            | 66..=68
+            | 290
+            | 378
+            | 400..=459
+            | 476..=479 => 2,
             _ => 0,
         }
+    }
+    pub fn next_zone(&mut self, dock_first: bool) {
+        let mut targets = [NIL; 4];
+        for &(tag, b) in &self.buttons {
+            let z = self.zone_for(tag, b);
+            let preferred = match z {
+                0 => {
+                    tag == self.desk.remembered_tag
+                        || (tag == 100 && self.control(self.desk.remembered_tag).is_null())
+                }
+                1 => tag == self.desk.current,
+                2 => tag == 31,
+                _ => tag == 29,
+            };
+            if targets[z].is_null() || preferred {
+                targets[z] = b;
+            }
+        }
+        // Swift reading order is top, column, content, dock. Skip absent
+        // regions and use the exact UIKit view, even for duplicate actions.
+        let order = [3, 2, 0, 1];
+        let start = if dock_first {
+            2
+        } else {
+            order.iter().position(|&z| z == self.desk.zone).unwrap_or(0)
+        };
+        if dock_first && targets[1].is_null() && !targets[0].is_null() {
+            return self.focus_view(targets[0]);
+        }
+        for step in 1..4 {
+            let button = targets[order[(start + step) % 4]];
+            if !button.is_null() && button != self.focus {
+                self.focus_view(button);
+                break;
+            }
+        }
+    }
+    // Lowest row first, then nearest horizontal centre. A short shelf
+    // of favourites must be reachable from either end of the dock.
+    fn shelf_target(&self) -> Option<Obj> {
+        let x = send!(self.focus,"center";Point).x;
+        self.buttons
+            .iter()
+            .filter(|(t, _)| (700..712).contains(t))
+            .min_by_key(|(_, b)| {
+                let p = send!(*b,"center";Point);
+                (-(p.y.round() as i32), (x - p.x).abs() as i32)
+            })
+            .map(|e| e.1)
+    }
+    fn update_shelf_guide(&self) {
+        let guide = self.layout.shelf_guide;
+        if guide.is_null() {
+            return;
+        }
+        let target = if self.desk.zone == 1 {
+            self.shelf_target()
+        } else {
+            None
+        };
+        v!(guide,"setPreferredFocusEnvironments:",Obj=>target.map_or_else(||o!(class("NSArray"),"array"),|b|o!(class("NSArray"),"arrayWithObject:",Obj=>b)));
+        v!(guide,"setEnabled:",bool=>target.is_some());
     }
     pub fn control(&self, tag: isize) -> Obj {
         self.buttons
@@ -207,12 +280,14 @@ impl Tv {
             .map_or(NIL, |v| v.1)
     }
     pub fn focus_tag(&mut self, tag: isize) {
-        let button = self.control(tag);
+        self.focus_view(self.control(tag));
+    }
+    fn focus_view(&mut self, button: Obj) {
         if button.is_null() {
             return;
         }
         self.focus = button;
-        self.on_focus(tag);
+        self.on_focus(send!(button,"tag";isize));
         FOCUS.with(|f| f.set(self.focus));
         v!(self.root, "setNeedsFocusUpdate");
         v!(self.root, "updateFocusIfNeeded");
@@ -237,14 +312,23 @@ impl Tv {
         if self.desk.screen == Panel::Assign {
             return self.reveal_assignment(button);
         }
-        self.desk.zone = self.zone_for(tag);
+        if tag != 950 && self.rotating() {
+            self.set_rotation(false);
+        }
+        self.desk.zone = self.zone_for(tag, button);
+        for (zone, part) in self.layout.zone_parts.iter().enumerate() {
+            if !part.is_null() {
+                v!(*part,"setAlpha:",f64=>if zone == self.desk.zone {0.98} else {0.24});
+            }
+        }
         if (100..140).contains(&tag) && self.desk.screen == Panel::Browse {
             self.desk.remembered_tag = tag
         }
         let zone = ["Contenu", "Navigation", "Volet", "Recherche"][self.desk.zone];
         v!(self.zone_label,"setText:",Obj=>ui(zone));
         if self.desk.screen == Panel::Home {
-            self.update_home(tag)
+            self.update_home(tag);
+            self.update_shelf_guide();
         }
         if self.desk.screen == Panel::Studio && !self.desk.studio.advanced {
             self.studio_focus(tag);
@@ -319,11 +403,23 @@ pub extern "C" fn should_focus(root: Obj, _: Obj, ctx: Obj) -> bool {
             }
             return;
         }
-        if tv.desk.screen == Panel::Case
-            && tv.focused_tag == 950
-            && matches!(send!(ctx,"focusHeading";usize), 4 | 8)
-        {
-            approve = false;
+        if tv.desk.screen == Panel::Case && tv.focused_tag == 950 {
+            let dir = send!(ctx,"focusHeading";usize);
+            if tv.rotating() && matches!(dir, 4 | 8) {
+                approve = false;
+                return;
+            }
+            // The adjacent chevron is a separate "next title" action.
+            // Go directly to the actions with Right and reach it via Down.
+            let view = match dir {
+                8 => tv.control(952),
+                2 => tv.control(957),
+                _ => NIL,
+            };
+            if !view.is_null() && view != o!(ctx, "nextFocusedView") {
+                v!(root,"performSelector:withObject:afterDelay:",Obj=>sel("deferredFocus:\0"),Obj=>view,f64=>0.);
+                approve = false;
+            }
             return;
         }
         if !tv.can_navigate() || tv.desk.screen != Panel::Browse {
@@ -350,7 +446,7 @@ pub extern "C" fn should_focus(root: Obj, _: Obj, ctx: Obj) -> bool {
 pub extern "C" fn deferred(_: Obj, _: Obj, view: Obj) {
     with_tv(|tv| {
         if tv.buttons.iter().any(|entry| entry.1 == view) {
-            tv.focus_tag(send!(view,"tag";isize))
+            tv.focus_view(view)
         }
     })
 }
@@ -394,11 +490,14 @@ impl Tv {
             .find(|v| v.1 == actual)
             .map_or(0, |v| v.0);
         let case = arg("--case-focus");
-        let plan: &[isize] = if case {
-            &[11, 12, 100, 101, 50, 950, 950, 951, 958, 953, 950, 101]
+        let zones = arg("--zones");
+        let plan: &[isize] = if zones {
+            &[9, 14, 701, 14, 11, 100, 103, 11, 29, 31, 103, 466, 11]
+        } else if case {
+            &[9, 12, 100, 101, 50, 950, 950, 951, 958, 953, 950, 101]
         } else {
             &[
-                11, 12, 100, 101, 50, 101, 800, 801, 100, 50, 50, 901, 941, 50, 941,
+                9, 12, 100, 101, 50, 101, 800, 801, 100, 50, 50, 901, 941, 50, 941,
             ]
         };
         let stage = self.desk.test_step;
@@ -415,6 +514,49 @@ impl Tv {
             self.recorded = true;
             return;
         }
+        if zones {
+            match stage {
+                0 => {
+                    self.library.data.favorite(&self.index.keys[0]);
+                    self.library.data.favorite(&self.index.keys[1]);
+                    self.focus_tag(14);
+                }
+                1 => {
+                    assert_eq!(self.layout.list.len(), 2);
+                    let guide = self.layout.shelf_guide;
+                    assert!(send!(guide,"isEnabled";bool));
+                    let target = o!(o!(guide, "preferredFocusEnvironments"), "firstObject");
+                    assert_eq!(target, self.control(701));
+                    self.focus_view(target)
+                }
+                2 => {
+                    assert!(!send!(self.layout.shelf_guide,"isEnabled";bool));
+                    self.select(tag);
+                    assert_eq!(self.desk.screen, Panel::Detail);
+                    self.back();
+                    assert_eq!(self.desk.shelf_tab, 14);
+                    assert_eq!(self.layout.list.len(), 2);
+                    self.focus_tag(14)
+                }
+                3 => self.focus_tag(11),
+                4 => {
+                    assert_eq!(self.layout.list.len(), 12);
+                    assert!(send!(self.control(711),"center";Point).x > 1600.);
+                    self.select(11)
+                }
+                5 => self.focus_tag(103),
+                6..=9 => self.next_zone(false),
+                10 => self.focus_tag(466),
+                11 => self.select(466),
+                _ => {
+                    assert_eq!(self.desk.zone, 1);
+                    assert!(send!(self.layout.zone_parts[1],"alpha";f64) > 0.9);
+                    self.recorded = true;
+                    eprintln!("PASS 2 favoris, guide de focus, fiche, retour, 12 chaînes, zones, Dock et miniature");
+                }
+            }
+            return;
+        }
         match stage {
             0 => self.focus_tag(12),
             1 => self.select(12),
@@ -423,10 +565,15 @@ impl Tv {
             4 if case => self.focus_tag(950),
             5 if case => self.select(950),
             6 if case => {
+                assert!(!self.rotating());
+                self.select(950);
+                assert!(self.rotating());
                 self.desk.inspector.begin();
-                self.desk.inspector.drag(118., 0.);
+                self.desk.inspector.remote_drag(708., 0.);
                 self.rotate_box(false);
                 assert!(self.desk.inspector.back);
+                self.back();
+                assert!(!self.rotating() && self.desk.screen == Panel::Case);
                 self.focus_tag(951)
             }
             7 if case => self.focus_tag(958),

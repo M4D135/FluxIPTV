@@ -492,7 +492,7 @@ impl Tv {
         }
         self.note.clear();
         if self.library.child
-            && matches!(tag,1..=4|17|60|61|468|245..=249|270..=274|280|282..=285|3210|3200..=3207|290|296|297|362|379)
+            && matches!(tag,1..=4|17|60|61|468|245..=249|270..=274|280|282..=285|3200..=3207|290|296|297|362|379)
         {
             self.notice("Passez à un profil adulte pour cette action.");
             return;
@@ -511,11 +511,7 @@ impl Tv {
                 v!(self.control(2),"setTitle:forState:",Obj=>ui(self.memory_text()),usize=>0);
                 v!(self.control(2),"setAccessibilityLabel:",Obj=>ui(self.memory_text()));
             }
-            3 => {
-                self.desk.source_edit = None;
-                self.demo()
-            }
-            4 | 17 | 3210 => {
+            4 | 17 => {
                 self.desk.editing = 0;
                 self.switch(17)
             }
@@ -546,7 +542,16 @@ impl Tv {
                 };
                 self.go(Panel::Assign, 370)
             }
-            24 => self.go(Panel::Profiles, if self.library.child { 100 } else { 29 }),
+            24 => self.go(
+                Panel::Profiles,
+                if !self.library.others.is_empty() {
+                    100
+                } else if self.library.child {
+                    8
+                } else {
+                    29
+                },
+            ),
             26 => self.go(Panel::Description, 40),
             27 if self.desk.screen == Panel::Detail => self.trailer(),
             28 if self.desk.screen == Panel::Detail => self.complete_sheet(),
@@ -710,8 +715,10 @@ impl Tv {
                             )
                         });
                     self.refresh(entry)
-                } else {
+                } else if testing() {
                     self.demo()
+                } else {
+                    self.select(290)
                 }
             }
             62..=65 => {
@@ -796,6 +803,14 @@ impl Tv {
             280 => self.go(Panel::ChildPermissions, 100),
             281 => self.code(),
             290 => {
+                #[cfg(target_abi = "sim")]
+                if arg("--test-library-sources")
+                    && (arg("--test-source-manager") || arg("--test-profile-manager"))
+                    && self.desk.screen == Panel::Home
+                {
+                    return self.check_library_manager();
+                }
+                self.desk.editing = 0;
                 self.save_source = true;
                 self.desk.source_edit = None;
                 self.desk.draft = None;
@@ -824,9 +839,13 @@ impl Tv {
                 }
                 self.draw(tag)
             }
-            296 | 297 | 367 => {
+            296 | 297 if self.desk.screen == Panel::Sources && !self.sources.entries.is_empty() => {
                 let mode = if tag == 297 { 2 } else { 1 };
                 self.desk.editing = if self.desk.editing == mode { 0 } else { mode };
+                self.draw(if self.desk.editing == 0 { tag } else { 100 })
+            }
+            367 => {
+                self.desk.editing = usize::from(self.desk.editing != 1);
                 self.draw(tag)
             }
             316 if self.desk.screen == Panel::Connect

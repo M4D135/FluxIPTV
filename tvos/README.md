@@ -1,8 +1,18 @@
 # Dock Player pour tvOS
 
-Version de travail 0.3.0, build 40, pour tvOS 17 ou supérieur.
+Version de travail 0.3.1, build 43, pour tvOS 17 ou supérieur.
 
 Le code applicatif et l’outil d’assemblage sont en Rust. UIKit, SceneKit, AVKit, AVFoundation, Security et le décodeur tiers VLCKit sont appelés avec leur ABI native arm64. La version d’essai utilise son propre identifiant `com.m4d135.FluxIPTV.RustTV`. Elle ne lit pas le trousseau de la version historique.
+
+## Changements de la 0.3.1
+
+- **Accueil**. Depuis le Dock, Haut rejoint la vignette la plus proche, y compris avec deux favoris. Bas revient à la rubrique. La télévision présente jusqu’à douze chaînes en deux rangées. Le bouton Profils se trouve dans Bibliothèque. L’horloge indique seulement l’heure et la date.
+- **Sources**. Ouvrez la source active en haut à gauche pour gérer les sources. Bibliothèque permet aussi d’ajouter un dossier WebDAV, un fichier par lien ou un abonnement. Le raccourci Dossiers du Dock et le bouton Démonstration ont été retirés. Les listes et dossiers des favoris sont conservés.
+- **Catalogue**. La miniature indique la zone active. Avec le réglage de télécommande par défaut, Lecture/Pause passe du contenu au Dock, puis aux commandes du haut, à la colonne et au contenu. Le bouton Zones rejoint le Dock quand il est visible.
+- **Lecture**. Dans le bandeau, utilisez les flèches ou glissez pour passer d’une commande à sa voisine. Pendant la recherche dans le guide, le clavier garde la main.
+- **Jaquette 3D**. Droite rejoint les commandes. OK sur le boîtier active la rotation. Un autre OK ou Retour arrête la rotation. Retour ferme ensuite la vue. Le glissement est six fois moins sensible et limité à un demi-tour par geste.
+- **Direct**. En mode automatique, une chaîne Xtream marquée RAW ou HEVC utilise en priorité le flux MPEG-TS avec VLC si son adresse le permet. L’aperçu et le plein écran suivent le même choix. Seul un aperçu vidéo prêt peut être agrandi. Si le son progresse pendant trois secondes sans image exploitable, le lecteur peut rouvrir le même flux MPEG-TS avec l’entrée réseau de VLC. Si le son et les compteurs vidéo restent tous figés pendant cinq secondes de lecture active, VLC peut aussi reprendre le direct sans attendre les trente secondes d’historique nécessaires au différé. Cette reconnexion consomme la réserve du différé et ne se produit qu’une fois par tentative de lecture du flux. Les compteurs de rendu décrivent la sortie vidéo et ne mesurent pas la synchronisation physique du téléviseur.
+- **Essais**. Avec le simulateur isolé, `--test-focus --zones` vérifie les favoris, le retour de fiche et le changement de zone. `--test-focus --case-focus` vérifie aussi l’entrée et la sortie de rotation. `--test-live --test-hud` contrôle les commandes du direct. `--test-live --test-player-guide --test-guide-search` vérifie le clavier du guide.
 
 ## Changements de la 0.3.0
 

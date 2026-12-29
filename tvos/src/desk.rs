@@ -97,6 +97,7 @@ pub struct Desk {
     pub trailer: Option<Item>,
     pub cursor: Point,
     pub remembered_tag: isize,
+    pub shelf_tab: isize,
     pub group_keys: Vec<usize>,
 }
 impl Tv {
@@ -194,6 +195,9 @@ impl Tv {
         self.switch(9)
     }
     pub fn back(&mut self) {
+        if self.rotating() {
+            return self.set_rotation(false);
+        }
         if self.layout.fan.is_some() {
             return self.back_fan();
         }

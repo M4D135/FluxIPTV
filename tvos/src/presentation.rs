@@ -66,7 +66,6 @@ pub fn destination(tag: isize) -> (&'static str, &'static str, &'static str) {
         14 => ("Favoris", "star.fill", "favorites"),
         16 => ("Réglages", "gearshape.fill", "settings"),
         9 => ("Bibliothèque", "books.vertical.fill", ""),
-        3210 => ("Dossiers", "folder.fill", ""),
         8 => ("Retour", "chevron.backward", ""),
         19 => ("Guide", "calendar", ""),
         15 => ("Récents", "clock", ""),
@@ -255,6 +254,17 @@ impl Tv {
                 &[0., 0.19, 0.5, 1.],
                 false,
             );
+        } else if matches!(
+            self.desk.screen,
+            Panel::Sources | Panel::Profiles | Panel::AddSource
+        ) {
+            gradient(
+                c,
+                bounds,
+                &[(0x030711, 0.62), (0x070b15, 0.29), (0x090714, 0.46)],
+                true,
+            );
+            gradient(c, bounds, &[(0, 0.28), (0, 0.), (0, 0.28)], false);
         } else if self.desk.screen == Panel::Settings {
             let dim = is_hd() || unsafe { UIAccessibilityIsReduceTransparencyEnabled() };
             // Slow Apple TVs dim the room instead of running the blur.
@@ -297,6 +307,8 @@ impl Tv {
             self.loading_panel();
         } else if self.desk.screen == Panel::AddSource && !self.library.child {
             self.source_menu()
+        } else if matches!(self.desk.screen, Panel::Sources | Panel::Profiles) {
+            self.library_manager()
         } else if form {
             self.connection()
         } else if home {
@@ -439,12 +451,10 @@ impl Tv {
             Panel::Guide => "Guide TV",
             Panel::Programme => "Programme",
             Panel::Episodes => "Saisons et épisodes",
-            Panel::Profiles => "Profils",
             Panel::Network => "Réseau",
             Panel::Studio => "Studio d’apparence",
             Panel::Playback => "Lecture",
             Panel::Settings => "Réglages",
-            Panel::Sources => "Sources",
             Panel::Remote => "Télécommande",
             Panel::Description => "Description",
             Panel::Versions => "Version à lire",

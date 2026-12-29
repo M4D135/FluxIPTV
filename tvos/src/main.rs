@@ -431,6 +431,40 @@ impl Tv {
             .get(self.selection)
             .is_some_and(|item| self.guide.fresh(self.selection, item, now()))
     }
+    // A development launch can exercise an already accessible live channel
+    // without exporting its URL or adding it to the viewer's recent history.
+    fn probe_live(&mut self) {
+        let Some(query) =
+            std::env::args().find_map(|s| s.strip_prefix("--probe-live=").map(String::from))
+        else {
+            return;
+        };
+        self.recorded = true;
+        let terms = dock_core::discovery::fold(&query);
+        let tokens: Vec<_> = terms.split('+').filter(|s| !s.is_empty()).collect();
+        let wanted = std::env::args()
+            .find_map(|s| s.strip_prefix("--variant=")?.parse::<usize>().ok())
+            .unwrap_or_default();
+        let mut matches = self.catalog.items.iter().enumerate().filter(|(_, item)| {
+            if item.kind != Kind::Live
+                || tokens.is_empty()
+                || !self.library.permits(&self.source_id, item)
+            {
+                return false;
+            }
+            let name = dock_core::discovery::fold(&item.title);
+            tokens.iter().all(|word| {
+                name.split(|c: char| !c.is_alphanumeric())
+                    .any(|s| s == *word)
+            })
+        });
+        let Some((id, _)) = matches.nth(wanted) else {
+            eprintln!("DP PROBE found=0");
+            return;
+        };
+        eprintln!("DP PROBE found=1 more={}", matches.count());
+        self.open_title(id, true);
+    }
     fn tick(&mut self) {
         player::drain_retired();
         #[cfg(target_abi = "sim")]
@@ -438,6 +472,15 @@ impl Tv {
             return self.gallery_check();
         }
         self.cache_tick();
+        if !self.recorded
+            && self.source.is_some()
+            && self.desk.screen == Panel::Home
+            && self.pending.is_none()
+            && self.player.is_none()
+            && arg("--trace-live")
+        {
+            self.probe_live();
+        }
         #[cfg(target_abi = "sim")]
         if arg("--test-epg")
             && arg("--play-replay")
@@ -585,7 +628,7 @@ impl Tv {
         }
     }
     fn persist(&mut self) {
-        if !testing() && !self.library.save() {
+        if !testing() && !probing() && !self.library.save() {
             self.notice("Préférences trop volumineuses. Sauvegarde suspendue.");
         }
     }
@@ -1039,6 +1082,9 @@ impl Tv {
         eprintln!("PASS navigation, favoris, dock, série, guide et apparence");
     }
 }
+fn probing() -> bool {
+    arg("--trace-live") && std::env::args().any(|a| a.starts_with("--probe-live="))
+}
 fn testing() -> bool {
     std::env::args().any(|a| a.starts_with("--test-") || a == "--demo")
 }
@@ -1176,6 +1222,7 @@ fn main() {
             &[
                 ("cinemaHold:", controls::hold as *const (), "v@:@"),
                 ("cinemaTap:", controls::tap as *const (), "v@:@"),
+                ("cinemaPan:", controls::pan as *const (), "v@:@"),
                 ("selectItem:", select as *const (), "v@:@"),
                 ("back:", back as *const (), "v@:@"),
                 ("timer:", timer as *const (), "v@:@"),

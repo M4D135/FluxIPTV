@@ -6,10 +6,13 @@ pub struct Layout {
     // Owned by the root view while the TV picker is in front of the catalogue.
     pub picker_background: Obj,
     pub library_panel: Obj,
+    pub shelf_guide: Obj,
+    pub zone_parts: [Obj; 4],
     pub custom: bool,
     pub space: usize,
     pub picture: Option<&'static str>,
     pub wall_second: i64,
+    pub case_gestures: [Obj; 3],
     pub case_scene: Option<inspector::Display>,
     pub inline: Option<player::Preview>,
     pub countdown: Option<Obj>,
@@ -219,8 +222,7 @@ impl Tv {
             0xe6e5e8,
             1,
         );
-        let right = self.hit(rect(1260., 33., 590., 50.), 24, "Profils");
-        let clock = lines(right, rect(0., 0., 582., 50.), "", 22., 0.24, INK, 1);
+        let clock = lines(c, rect(1260., 33., 582., 50.), "", 22., 0.24, INK, 1);
         v!(clock,"setTextAlignment:",isize=>2);
         self.layout.clock = Some(clock);
         self.tick_clock();
@@ -230,9 +232,27 @@ impl Tv {
         shadow(self.subhead);
         self.dock(true);
         self.layout.summary = Some(lines(c, rect(72., 270., 1700., 44.), "", 22., 0.34, INK, 1));
-        // Return from details before UIKit asks for the previous focused button.
-        if matches!(self.focused_tag, 290 | 700..=711) {
-            self.update_home(9);
+        // A sparse shelf can end far to the left of the selected dock icon.
+        // Bridge the otherwise empty space for both clicks and touch swipes.
+        let guide = o!(class("UIFocusGuide"), "new");
+        v!(c,"addLayoutGuide:",Obj=>guide);
+        v!(guide,"setEnabled:",bool=>false);
+        for (a, b, offset) in [
+            (o!(guide, "leftAnchor"), o!(c, "leftAnchor"), 32.),
+            (o!(guide, "rightAnchor"), o!(c, "rightAnchor"), -32.),
+            (o!(guide, "topAnchor"), o!(c, "topAnchor"), 810.),
+            (o!(guide, "bottomAnchor"), o!(c, "topAnchor"), 838.),
+        ] {
+            let rule = o!(a,"constraintEqualToAnchor:constant:",Obj=>b,f64=>offset);
+            v!(rule,"setActive:",bool=>true);
+        }
+        self.layout.shelf_guide = guide;
+        v!(guide, "release");
+        // Recreate the same shelf before restoring focus from a detail or player.
+        match self.focused_tag {
+            700..=711 => self.update_home(self.desk.shelf_tab.max(9)),
+            290 | 24 | 17 => self.update_home(9),
+            _ => {}
         }
     }
     fn tick_clock(&mut self) {
@@ -307,6 +327,19 @@ impl Tv {
             62.,
             0.53,
             INK,
+        );
+        self.line_choice(
+            rect(
+                if self.library.child { 1605. } else { 1265. },
+                115.,
+                244.,
+                64.,
+            ),
+            "Profils",
+            24,
+            "person.2.fill",
+            INK,
+            false,
         );
         if !self.library.child {
             self.line_choice(
@@ -430,7 +463,7 @@ impl Tv {
             return;
         }
         if !self.layout.library_panel.is_null()
-            && (matches!(tag, 9 | 290 | 17 | 24 | 3210) || (700..712).contains(&tag))
+            && (matches!(tag, 9 | 290 | 17 | 24) || (700..712).contains(&tag))
         {
             return;
         }
@@ -444,7 +477,11 @@ impl Tv {
             }
             return;
         }
-        let library = matches!(tag, 9 | 290 | 3210);
+        if tag == 17 {
+            return;
+        }
+        let library = matches!(tag, 9 | 290 | 24);
+        self.desk.shelf_tab = if library { 9 } else { tag };
         if !self.layout.library_panel.is_null() {
             v!(self.layout.library_panel, "removeFromSuperview");
             self.layout.library_panel = NIL;
@@ -535,7 +572,7 @@ impl Tv {
         self.preview_target = None;
         self.preview = None;
         self.buttons.retain(|&(t, b)| {
-            if (700..712).contains(&t) || t == 290 {
+            if (700..712).contains(&t) || matches!(t, 290 | 24) {
                 // Focus can rebuild the shelf while the dock still needs
                 // the same logos. Withdraw just this button's image views.
                 self.art.detach(b);
@@ -582,9 +619,8 @@ impl Tv {
             vec![]
         };
         let live = tag == 11;
-        // Two rows of four live programmes, or six complete 2:3 covers under
-        // the heading. Keep UIKit focus targets inside the safe area,
-        // including the last one when magnification is enabled.
+        // Both shelves span the same six columns. The TV shelf has room
+        // for two 16:9 rows including channel names and guide information.
         if live {
             let mut ranks = std::collections::HashMap::new();
             for &id in &rows {
@@ -600,21 +636,18 @@ impl Tv {
                 )
             });
         }
-        rows.truncate(if live { 8 } else { 6 });
+        rows.truncate(if live { 12 } else { 6 });
         self.layout.list = rows.clone();
         let instant = now();
         for (n, &id) in rows.iter().enumerate() {
             let item = self.catalog.items[id].clone();
             let (w, h) = if live { (272., 153.) } else { (274., 411.) };
-            let (column, row) = if live {
-                let cols = rows.len().div_ceil(2);
-                (n % cols, n / cols)
-            } else {
-                (n, 0)
-            };
+            let (column, row) = (n % 6, n / 6);
+            let visible = (rows.len() - row * 6).min(6);
+            let left = (1920. - (visible as f64 * (w + 26.) - 26.)) / 2.;
             let b = self.hit(
                 rect(
-                    73. + column as f64 * (w + 26.),
+                    left + column as f64 * (w + 26.),
                     if live { 338. + row as f64 * 213. } else { 337. },
                     w,
                     h + if live { 49.25 } else { 0. },
@@ -761,9 +794,6 @@ impl Tv {
             }
             if self.desk.counts[1] == 0 {
                 order.retain(|&t| t != 11)
-            }
-            if !self.library.child {
-                order.insert(2, 3210)
             }
             order.insert(0, 9);
         }

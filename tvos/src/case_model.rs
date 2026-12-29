@@ -115,6 +115,14 @@ impl Inspector {
         self.dy = 0.;
         self.last_dx = 0.;
     }
+    /// tvOS reports the whole swipe in screen points. A stroke can span
+    /// most of the TV even when the finger barely crosses the clickpad.
+    pub fn remote_drag(&mut self, x: f64, y: f64) {
+        if x.is_finite() && y.is_finite() {
+            let half = 180. / 1.35;
+            self.drag((x / 6.).clamp(-half, half), y / 6.);
+        }
+    }
     pub fn drag(&mut self, x: f64, y: f64) {
         if !(x.is_finite() && y.is_finite()) {
             return;
@@ -191,6 +199,23 @@ mod tests {
             let b = f.shape(true);
             assert!(a.width > 2. * a.radius && a.radius > a.bevel && a.depth > 2. * a.bevel);
             assert!(b.depth > a.depth && b.height == a.height);
+        }
+    }
+    #[test]
+    fn clickpad_is_precise_and_cannot_spin_multiple_times() {
+        let mut i = Inspector::default();
+        i.begin();
+        i.remote_drag(30., 0.);
+        i.finish(false);
+        assert!((i.pose.yaw - 25.75).abs() < 0.001);
+        i.cancel();
+        for sign in [-1., 1.] {
+            i.begin();
+            i.remote_drag(sign * 1920., 0.);
+            assert!((i.pose.yaw - 19. - sign * 180.).abs() < 0.001);
+            i.finish(false);
+            assert_eq!(i.pose.yaw, sign * 180.);
+            i.cancel();
         }
     }
     #[test]

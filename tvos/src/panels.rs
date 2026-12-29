@@ -234,32 +234,14 @@ impl Tv {
                 };
                 format!("{when}   ·   {}", p.title)
             }
-            Panel::Sources => {
-                let v = &self.sources.entries[idx];
-                format!(
-                    "{}   ·   {}",
-                    v.name,
-                    if matches!(v.source, Source::Xtream { .. }) {
-                        "Xtream"
-                    } else {
-                        "M3U"
-                    }
-                )
-            }
-            Panel::ChildPermissions | Panel::Profiles => {
+            Panel::ChildPermissions => {
                 let (name, p) = self.library.others.iter().nth(idx).unwrap();
-                let badge = if self.desk.screen == Panel::ChildPermissions {
-                    if !p.child {
-                        "Adulte"
-                    } else if p.allowed.contains(&self.catalog_key()) {
-                        "Autorisé ✓"
-                    } else {
-                        "Masqué"
-                    }
-                } else if p.child {
-                    "Enfant"
-                } else {
+                let badge = if !p.child {
                     "Adulte"
+                } else if p.allowed.contains(&self.catalog_key()) {
+                    "Autorisé ✓"
+                } else {
+                    "Masqué"
                 };
                 format!("{name}  ·  {badge}")
             }
@@ -351,82 +333,6 @@ impl Tv {
                 .enumerate()
                 {
                     self.card(rect(89. + n as f64 * 351., 243., 328., 65.), s, tag, false);
-                }
-            }
-            Panel::Sources => {
-                self.card(rect(90., 190., 386., 70.), "Ajouter", 290, true);
-                self.card(
-                    rect(510., 190., 386., 70.),
-                    "Modifier…",
-                    296,
-                    self.desk.editing == 1,
-                );
-                self.card(
-                    rect(930., 190., 386., 70.),
-                    "Supprimer…",
-                    297,
-                    self.desk.editing == 2,
-                );
-                self.card(rect(1350., 190., 468., 70.), "Démonstration", 3, false);
-            }
-            Panel::Profiles => {
-                if !self.library.child {
-                    self.input(
-                        0,
-                        rect(92., 190., 528., 70.),
-                        "Nom du profil",
-                        "",
-                        false,
-                        29,
-                    );
-                    self.card(rect(647., 190., 320., 70.), "Créer adulte", 270, false);
-                    self.card(rect(995., 190., 320., 70.), "Créer enfant", 271, false);
-                    self.card(
-                        rect(1344., 190., 474., 70.),
-                        if vault::pin_set() {
-                            "Modifier le code"
-                        } else {
-                            "Code parental"
-                        },
-                        272,
-                        false,
-                    );
-                    self.card(
-                        rect(90., 832., 805., 62.),
-                        "Sauvegarder sur iCloud",
-                        284,
-                        false,
-                    );
-                    self.card(
-                        rect(927., 832., 793., 62.),
-                        "Restaurer depuis iCloud",
-                        285,
-                        false,
-                    );
-                    self.card(rect(90., 915., 342., 60.), "Sauvegarder", 273, false);
-                    self.card(rect(466., 915., 342., 60.), "Restaurer", 274, false);
-                    self.card(
-                        rect(840., 915., 403., 60.),
-                        "Sauvegarde portable v1",
-                        282,
-                        false,
-                    );
-                    self.card(
-                        rect(1275., 915., 445., 60.),
-                        "Restaurer la copie v1",
-                        283,
-                        false,
-                    );
-                } else {
-                    lines(
-                        c,
-                        rect(92., 190., 1600., 70.),
-                        "Un code parental est nécessaire pour changer de profil.",
-                        30.,
-                        0.1,
-                        MUTE,
-                        1,
-                    );
                 }
             }
             Panel::ChildPermissions => {
@@ -560,18 +466,11 @@ impl Tv {
                 2,
             );
         }
-        let profiles = self.desk.screen == Panel::Profiles;
-        let stride = if profiles { 89. } else { 101. };
         for n in 0..PAGE.min(len.saturating_sub(PAGE * page)) {
             let idx = page * PAGE + n;
             let name = self.row_name(idx);
             let active = match self.desk.screen {
                 Panel::Guide => self.program == idx,
-                Panel::Sources => {
-                    self.sources.selected == idx
-                        && !self.source_id.is_empty()
-                        && self.source_id != "demo"
-                }
                 Panel::Versions => self
                     .library
                     .film_choices
@@ -588,7 +487,7 @@ impl Tv {
             let b = self.card(
                 rect(
                     91. + (n % 2) as f64 * 878.,
-                    top + (n / 2) as f64 * stride,
+                    top + (n / 2) as f64 * 101.,
                     848.,
                     75.,
                 ),
@@ -611,8 +510,6 @@ impl Tv {
             90.,
             if self.desk.screen == Panel::Guide {
                 876.
-            } else if profiles {
-                752.
             } else {
                 824.
             },

@@ -669,6 +669,67 @@ impl DecodePressure {
     }
 }
 
+/// A submitted picture is not proof of display. Measure three continuous
+/// seconds of real audio progress without a usable video output. A pause,
+/// buffering, a reset or a long gap in polling starts a new observation.
+#[derive(Default)]
+pub struct LivePicture {
+    previous: Option<(u64, u64, Option<u64>)>,
+    missing: u64,
+}
+impl LivePicture {
+    pub fn missing(&mut self, now: u64, audio: u64, frames: Option<u64>, playing: bool) -> bool {
+        if !playing {
+            *self = Self::default();
+            return false;
+        }
+        let Some((then, sound, video)) = self.previous.replace((now, audio, frames)) else {
+            return false;
+        };
+        let dt = now.saturating_sub(then);
+        if dt > 1500 || audio < sound || frames.is_some() && video != frames {
+            self.missing = 0;
+        } else if audio > sound {
+            self.missing += dt;
+        }
+        self.missing >= 3000
+    }
+}
+
+/// A live TS input can stop feeding both decoders while the display
+/// continues presenting repeats of the last picture. Only consider an
+/// established stream and consecutive, active playback samples.
+#[derive(Default)]
+pub struct LiveInput {
+    previous: Option<(u64, u64, u64, u64)>,
+    idle: u64,
+}
+impl LiveInput {
+    pub fn stalled(
+        &mut self,
+        now: u64,
+        decoded: u64,
+        shown: u64,
+        audio: u64,
+        playing: bool,
+    ) -> bool {
+        if !playing || decoded == 0 || shown == 0 || audio == 0 {
+            *self = Self::default();
+            return false;
+        }
+        let current = (now, decoded, shown, audio);
+        if let Some((then, v, s, a)) = self.previous.replace(current) {
+            let dt = now.saturating_sub(then);
+            if !(1..=1500).contains(&dt) || (v, s, a) != (decoded, shown, audio) {
+                self.idle = 0;
+            } else {
+                self.idle += dt;
+            }
+        }
+        self.idle >= 5000
+    }
+}
+
 /// AVPlayer may advance the audio clock indefinitely without making its
 /// live video layer ready. Do not count startup buffering or a timeline jump.
 #[derive(Default)]

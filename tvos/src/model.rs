@@ -793,6 +793,23 @@ pub fn facet_name(code: &str, live: bool) -> &str {
     }
 }
 
+/// Prefer the matching TS route when a RAW/HEVC channel's HLS manifest
+/// can open without delivering any pictures. Respect manual settings.
+pub fn live_preference(item: &Item, format: usize, engine: usize) -> usize {
+    if format == 0
+        && engine == 0
+        && item.kind == Kind::Live
+        && item.id.contains(":live:")
+        && dock_core::discovery::fold(&item.title)
+            .replace("h.265", "h265")
+            .split(|c: char| !c.is_alphanumeric())
+            .any(|token| matches!(token, "raw" | "hevc" | "h265" | "x265"))
+    {
+        return 2;
+    }
+    format
+}
+
 /// Keep authenticated provider links in memory. Change only a live endpoint's
 /// container, never the host, signed query, or a non-Xtream route.
 pub fn variants(item: &Item, metadata: &[String], preferred: usize) -> Vec<String> {

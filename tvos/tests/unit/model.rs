@@ -185,6 +185,38 @@ fn cache_grows_in_pairs_without_lowering_manual_cache_and_forgets_cuts() {
     assert!(o.preview_on(false));
 }
 #[test]
+fn raw_live_prefers_ts_only_in_auto_mode() {
+    let mut i = Item {
+        url: "https://media.invalid/api/live/a/b/123.m3u8".into(),
+        id: "xx:live:123".into(),
+        ..Default::default()
+    };
+    for name in ["TF1 ᴿᴬᵂ", "TF1 | HEVC", "TV (H.265)", "FR: X265", "h265"] {
+        i.title = name.into();
+        let urls = variants(&i, &[], live_preference(&i, 0, 0));
+        assert_eq!(urls[0], "https://media.invalid/api/live/a/b/123.ts");
+        assert_eq!(urls[1], i.url);
+        assert_eq!(live_preference(&i, 1, 0), 1);
+        assert_eq!(live_preference(&i, 2, 0), 2);
+        for engine in [1, 2] {
+            assert_eq!(live_preference(&i, 0, engine), 0);
+        }
+    }
+    i.title = "Strawberry TV".into();
+    assert_eq!(live_preference(&i, 0, 0), 0);
+    i.title = "TF1 RAW".into();
+    i.url.push_str("?keep=1");
+    assert_eq!(
+        variants(&i, &[], live_preference(&i, 0, 0)),
+        [i.url.clone()]
+    );
+    i.id = "playlist:123".into();
+    assert_eq!(live_preference(&i, 0, 0), 0);
+    i.id = "xx:live:123".into();
+    i.kind = Kind::Movie;
+    assert_eq!(live_preference(&i, 0, 0), 0);
+}
+#[test]
 fn only_plain_xtream_channel_addresses_have_format_alternatives() {
     let mut i = Item {
         url: "https://media.invalid/api/live/a/b/123.ts".into(),

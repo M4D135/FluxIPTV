@@ -1213,3 +1213,60 @@ fn faster_4k_returns_both_refreshes_at_audio_handoff() {
     assert_eq!(movie_margin_us(36_000, false, true, 0.015, false), 36_000);
     assert_eq!(movie_margin_us(36_000, true, false, 0., false), 36_000);
 }
+
+#[test]
+fn live_audio_needs_a_rendered_picture_not_just_vlc_output() {
+    for frame in [None, Some(360)] {
+        let mut probe = LivePicture::default();
+        for n in 0..6 {
+            assert!(!probe.missing(n * 500, n * 20, frame, true));
+        }
+        assert!(probe.missing(3000, 120, frame, true));
+        assert!(!probe.missing(3500, 140, Some(361), true));
+    }
+}
+#[test]
+fn live_output_guard_ignores_pauses_buffering_and_resets() {
+    let mut probe = LivePicture::default();
+    for n in 0..24 {
+        assert!(!probe.missing(n * 500, 90, None, true));
+    }
+    for n in 0..80 {
+        assert!(!probe.missing(12000 + n * 500, n % 5, None, n % 11 != 0));
+    }
+    for n in 0..50 {
+        assert!(!probe.missing(60000 + n * 500, n, Some(n / 4), true));
+    }
+}
+
+#[test]
+fn live_input_needs_five_seconds_without_audio_or_video_progress() {
+    let mut input = LiveInput::default();
+    for n in 0..10 {
+        assert!(!input.stalled(500 * n, 1522, 1527, 750, true));
+    }
+    assert!(input.stalled(5000, 1522, 1527, 750, true));
+    assert!(!input.stalled(5500, 1523, 1527, 750, true));
+    for n in 12..100 {
+        assert!(!input.stalled(500 * n, 1523, 1527, 750 + n / 7, true));
+    }
+    for n in 100..140 {
+        assert!(!input.stalled(500 * n, 1523, 1527 + n / 7, 820, true));
+    }
+}
+#[test]
+fn live_input_discards_opening_pause_reset_and_suspend() {
+    let mut input = LiveInput::default();
+    for n in 0..30 {
+        assert!(!input.stalled(500 * n, 0, 0, 0, true));
+    }
+    for n in 30..100 {
+        assert!(!input.stalled(500 * n, 20, 19, 9, n % 9 != 0));
+    }
+    for n in 100..160 {
+        assert!(!input.stalled(500 * n, 200 - n / 8, 19, 9, true));
+    }
+    for n in 160..190 {
+        assert!(!input.stalled(3000 * n, 100, 19, 9, true));
+    }
+}

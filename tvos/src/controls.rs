@@ -4,10 +4,11 @@ mod player_guide;
 mod settings_panel;
 use super::*;
 use desktop::TEAL;
-use dock_tv::transport_bar::Bar;
+use dock_tv::transport_bar::{Bar, Pad};
 #[derive(Default)]
 pub struct Controls {
     pub mode: usize,
+    pad: Pad,
     pub guide: dock_tv::epg_cursor::GuideCursor,
     attempted: std::collections::BTreeSet<usize>,
     query: String,
@@ -31,15 +32,52 @@ pub extern "C" fn hold(_: Obj, _: Obj, g: Obj) {
     }
 }
 pub extern "C" fn tap(_: Obj, _: Obj, g: Obj) {
-    if let Ok(key) = rust_string(o!(g, "name")).parse() {
-        with_tv(|tv| {
-            if tv.player.is_some() {
-                tv.video_key(key)
-            }
-        })
-    }
+    with_tv(|tv| tv.control_tap(g))
+}
+pub extern "C" fn pan(_: Obj, _: Obj, g: Obj) {
+    let delta = send!(g,"translationInView:",Obj=>o!(g,"view");Point);
+    with_tv(|tv| tv.control_pan(send!(g,"state";isize), delta.x, delta.y))
 }
 impl Tv {
+    fn control_tap(&mut self, g: Obj) {
+        if self.cinema.controls.mode != 0 {
+            if let Ok(key) = rust_string(o!(g, "name")).parse() {
+                self.control_key(key)
+            }
+        }
+    }
+    fn control_pan(&mut self, state: isize, x: f64, y: f64) {
+        let hud = &mut self.cinema.controls;
+        if hud.mode != 0 {
+            if let Some(key) = hud.pad.pan(state, x, y) {
+                self.control_key(key)
+            }
+        }
+    }
+    #[cfg(target_abi = "sim")]
+    pub fn check_hud_navigation(&mut self) {
+        let p = self.player.as_ref().unwrap();
+        let arrows = p.check_hud_input(true);
+        let bar = Bar::new(
+            self.item().kind == Kind::Live,
+            self.episode.is_some(),
+            p.window.ready(),
+        );
+        assert_eq!(self.cinema.controls.at, 1);
+        for (tap, delta) in [(2, 60.), (3, -60.)] {
+            self.control_tap(arrows[tap]);
+            assert_eq!(self.cinema.controls.at, bar.adjacent(1, tap == 3));
+            self.control_pan(1, 0., 0.);
+            self.control_pan(2, delta, 1.);
+            self.control_pan(3, delta * 2., 2.);
+            assert_eq!(self.cinema.controls.at, 1);
+        }
+        self.control_key(5);
+        self.player.as_ref().unwrap().check_hud_input(false);
+        self.controls_open();
+        self.player.as_ref().unwrap().check_hud_input(true);
+        eprintln!("PASS flèches et pavé tactile du lecteur, aller-retour sur Pause et masquage");
+    }
     pub fn controls_open(&mut self) {
         // The channel banner and controls share a logo cache. Its old
         // expiry must not clear an in-flight guide or its live keyboard.

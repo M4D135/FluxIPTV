@@ -10,6 +10,8 @@ impl Tv {
             return;
         };
         let tray = p.tray;
+        // While the system keyboard is up its focus owns the clickpad.
+        p.hud_input(false);
         let hud = &mut self.cinema.controls;
         hud.mode = 9;
         let area = rect(384., 115., 1152., 92.);
@@ -29,6 +31,7 @@ impl Tv {
             return;
         }
         v!(p.tray,"setUserInteractionEnabled:",bool=>false);
+        p.hud_input(true);
         let text = rust_string(o!(input, "text"));
         let query = text.trim().chars().take(128).collect::<String>();
         let guide = &self.cinema.controls.guide;

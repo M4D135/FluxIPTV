@@ -76,7 +76,7 @@ impl Tv {
         let mut urls = variants(
             item,
             meta.map_or(&[][..], |v| v.playback_urls.as_slice()),
-            self.library.settings.live_format,
+            dock_tv::live_preference(item, self.library.settings.live_format, self.library.engine),
         );
         if item.kind == Kind::Movie && self.desk.trailer.is_none() && self.replay.is_none() {
             self.index.rank_editions(
@@ -123,13 +123,7 @@ impl Tv {
         let settings = &self.library.settings;
         let urls = self.playback_urls(&item);
         let retries = if self.smoke { 0 } else { settings.retries };
-        let vlc = player::prefer_vlc(
-            &Item {
-                url: urls.first().cloned().unwrap_or_else(|| item.url.clone()),
-                ..item.clone()
-            },
-            self.library.engine,
-        );
+        let vlc = player::prefer_vlc(urls.first().unwrap_or(&item.url), self.library.engine);
         self.cinema.routes = if live
             && self.library.engine == 0
             && self.replay.is_none()
@@ -621,11 +615,13 @@ impl Tv {
                         assert_eq!(self.cinema.controls.mode, 9);
                         let input = o!(decoder,"viewWithTag:",isize=>-7100);
                         assert!(!input.is_null());
+                        self.player.as_ref().unwrap().check_hud_input(false);
                         eprintln!("CHAMP actif {}", send!(input,"isFirstResponder";bool));
-                        v!(input,"setText:",Obj=>string("prisme ecran couleurs"));
+                        v!(input,"setText:",Obj=>string(&format!("prisme ecran {}",demo::MOVIES[3])));
                         v!(input, "resignFirstResponder");
                         self.controls_tick();
                         assert_eq!(self.cinema.controls.mode, 9);
+                        self.player.as_ref().unwrap().check_hud_input(true);
                         self.control_key(4);
                         assert_eq!(self.cinema.controls.mode, 8);
                         assert_eq!(self.cinema.controls.guide.row, 1);
@@ -661,7 +657,9 @@ impl Tv {
                 } else if arg("--test-next") {
                     press(self, &[3, 3, 4]);
                     assert_eq!(self.episode, Some(8));
-                } else if !arg("--test-hud") {
+                } else if arg("--test-hud") {
+                    self.check_hud_navigation();
+                } else {
                     press(self, &[2, 2, 2, 4]);
                     assert_eq!(self.cinema.controls.mode, 7);
                     press(self, &[1, 3]);
@@ -705,6 +703,7 @@ impl Tv {
             self.controls_open();
             if arg("--test-hud") {
                 assert_eq!(self.cinema.controls.mode, 1);
+                self.check_hud_navigation();
                 eprintln!("PASS commandes de lecture ouvertes");
                 if arg("--tracks") {
                     for key in [3, 3, 3, 4] {
