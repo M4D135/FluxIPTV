@@ -128,7 +128,7 @@ impl Dock {
                 self.desk.keys = mode.starts_with("keys-");
                 self.desk.bar = true;
                 if let Some(i) = self.desk.rail.preview_stack(mode, nested, overflow) {
-                    self.desk.focus = self.desk.home.order.len() + i;
+                    self.desk.focus = self.desk.slots().len() + i;
                     self.desk.lens_preview = Some(self.desk.focus as f32);
                 }
             }
@@ -208,7 +208,7 @@ impl Dock {
             "keys-edge-top" | "keys-edge-ring" | "keys-edge-ring-back" | "keys-edge-down" => {
                 self.catalogue_dock(ctx);
                 if mode == "keys-edge-ring" {
-                    self.desk.focus = self.desk.home.order.len() - 1;
+                    self.desk.focus = self.desk.slots().len() - 1;
                 }
                 if mode == "keys-edge-down" {
                     self.catalogue_key(ctx, 0, 1, false);

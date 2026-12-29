@@ -102,6 +102,16 @@ pub fn duration(item: &Item, l: &Library) -> Option<u64> {
     None
 }
 impl desk::Desk {
+    /// The two library shortcuts do not change a saved six-item custom order.
+    pub fn slots(&self)->Vec<usize>{
+        let mut slots=self.home.order.clone();
+        if self.space!=0{return slots}
+        if slots==[1,2,3,4,5,6]{slots=vec![2,3,1,4,5,6]}
+        if self.counts[1]==0{slots.retain(|n|*n!=1)}
+        if !self.person.child{slots.insert(2.min(slots.len()),10)}
+        slots.insert(0,0);
+        slots
+    }
     pub fn home_index(&mut self, c: &Catalog) {
         self.counts = [0; 4];
         self.catalog_totals = Default::default();
@@ -123,6 +133,7 @@ impl desk::Desk {
                 self.home_rows[n].push(i)
             }
         }
+        self.home_rows[0]=dock_core::media::recent(c).into_iter().filter(|&i| self.person.permits(&c.items[i]) && !adult(&c.items[i].group)).collect();
         self.home_rows[1].sort_by_key(|&i| &c.items[i].group);
     }
 }
@@ -320,6 +331,32 @@ impl Dock {
         }
         groups[4].push((0, "Historique".into()));
         groups[5].push((0, "Favoris".into()));
+        let mut library=vec![];
+        let matches=|i:usize|{
+            let item=&c.items[i];
+            let lang=d.catalog_locale(match item.kind{Kind::Movie=>1,Kind::Series=>2,_=>0});
+            p.permits(item)&&fits(i)&&!adult(&item.group)&&(lang.is_empty()||d.codes.get(i).is_some_and(|&code|lang.contains(code)))
+        };
+        if p.sections().iter().any(|k|k=="continue"){
+            library.extend(d.recent.iter().copied().filter(|&i|matches(i)&&history.progress(&c.items[i].id).is_some()).take(4));
+        }
+        let resume_tiles=library.len();
+        let resume_progress=std::array::from_fn(|n|{
+            library.get(n).and_then(|&i|history.progress(&c.items[i].id))
+                .and_then(|key|self.lib.history.get(key)).filter(|b|b.length>0)
+                .map_or(0.,|b|(b.at as f32/b.length as f32).min(1.))
+        });
+        if p.sections().iter().any(|k|k=="recent"){
+            let choices=if d.home_rows[0].is_empty(){&d.home_rows[1]}else{&d.home_rows[0]};
+            let limit=if d.home_rows[0].is_empty(){4}else{8};
+            for &i in choices{
+                if matches(i)&& !library.contains(&i){library.push(i);}
+                if library.len()>=resume_tiles+limit{break}
+            }
+        }
+        d.resume_progress=resume_progress;
+        d.resume_tiles=resume_tiles;
+        rows[0]=library;
         d.featured = rows;
         d.featured_groups = groups;
     }
@@ -438,3 +475,35 @@ pub fn step(
 #[cfg(test)]
 #[path = "../tests/unit/home.rs"]
 mod tests;
+
+pub fn library_step(i:usize,count:usize,split:usize,x:isize,y:isize,fresh:bool)->Option<usize>{
+    if split==0 || split>=count{return step(i,count,1,x,y,fresh)}
+    if i<split{
+        if y>0 {return Some(split+(i*(count-split)/split).min(count-split-1))}
+        step(i,split,1,x,y,fresh)
+    }else{
+        if y<0{return Some(((i-split)*split/(count-split)).min(split-1))}
+        step(i-split,count-split,1,x,y,fresh).map(|p|p+split)
+    }
+}
+#[cfg(test)]
+mod library_tests{
+    use super::*;
+    #[test]
+    fn library_rows_have_independent_navigation(){
+        assert_eq!(library_step(2,11,3,0,1,true),Some(8));
+        assert_eq!(library_step(10,11,3,0,-1,true),Some(2));
+        assert_eq!(library_step(10,11,3,0,1,true),None);
+        assert_eq!(library_step(0,3,0,-1,0,true),Some(2));
+    }
+    #[test]
+    fn library_slots_preserve_saved_dock_order(){
+        let mut d=desk::Desk::default();
+        d.home.order=(1..=6).collect();
+        assert_eq!(d.slots(),[0,2,3,10,4,5,6]);
+        d.counts[1]=1;
+        assert_eq!(d.slots(),[0,2,3,10,1,4,5,6]);
+        d.person.child=true;assert!(!d.slots().contains(&10));
+        assert_eq!(d.home.order,[1,2,3,4,5,6]);
+    }
+}

@@ -169,6 +169,28 @@ unsafe extern "C" fn on_input(_: i32, _: i32, data: *mut c_void) -> i32 {
                                     && key == 23;
                                 return app.grid_key(env, if details { 186 } else { key });
                             }
+                            if app.waiting.is_none()
+                                && app.entry.is_none()
+                                && app.view.web.as_ref().is_some_and(|w| !w.broken.get())
+                            {
+                                if let Some(menu) = app.menu.last_mut() {
+                                    if let Some(layout) = menu.page.library() {
+                                        if let Some(index) = layout.touch(
+                                            x,
+                                            y,
+                                            width,
+                                            height,
+                                            menu.selected,
+                                            menu.rows.len(),
+                                            &app.bar,
+                                        ) {
+                                            menu.selected = index;
+                                            return app.key(env, 23, true);
+                                        }
+                                        return Ok(());
+                                    }
+                                }
+                            }
                             if let Some(menu) = app.menu.last_mut().filter(|m| {
                                 matches!(m.page, Page::Versions | Page::RecoverVersion)
                                     && app.view.web.as_ref().is_some_and(|web| !web.broken.get())
@@ -203,19 +225,27 @@ unsafe extern "C" fn on_input(_: i32, _: i32, data: *mut c_void) -> i32 {
                             } else if content
                                 && matches!(app.browser.filter, 1..=3)
                                 && app.browser.query.is_empty()
-                                && !app.house.current.settings.dock_visible
+                                && (!app.house.current.settings.dock_visible
+                                    || crate::browse_grid::Grid::for_settings(
+                                        &app.browser,
+                                        &app.house.current.settings,
+                                    )
+                                    .columns()
+                                        == 6)
                             {
+                                let grid = crate::browse_grid::Grid::for_settings(
+                                    &app.browser,
+                                    &app.house.current.settings,
+                                );
                                 if y > 0.97 {
                                     remote::DOCK
                                 } else if let Some(i) = if app.browser.filter == 1 {
                                     remote::live_cell(x, y, 0, 20)
+                                } else if grid.columns() == 6 {
+                                    remote::library_poster_cell(x, y)
                                 } else {
                                     remote::poster_cell(x, y)
                                 } {
-                                    let grid = crate::browse_grid::Grid::new(
-                                        &app.browser,
-                                        app.house.current.settings.horizontal,
-                                    );
                                     let index = grid.index(i, app.browser.selected);
                                     if index >= app.browser.matches.len() {
                                         return Ok(());
@@ -227,7 +257,7 @@ unsafe extern "C" fn on_input(_: i32, _: i32, data: *mut c_void) -> i32 {
                                     } else {
                                         23
                                     }
-                                } else if x < 0.17 {
+                                } else if x < 0.17 || (grid.columns() == 6 && x < 0.223) {
                                     remote::ZONES
                                 } else {
                                     return Ok(());

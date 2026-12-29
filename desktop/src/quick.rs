@@ -1061,7 +1061,7 @@ impl desk::Desk {
         if self.rail.chosen == Some(n) || self.rail.path.first() == Some(&e.dest) {
             self.rail.anchor = Some(tile);
         }
-        let idx = self.home.order.len() + n;
+        let idx = self.slots().len() + n;
         let r = tile.expand(tile.width() * 0.13);
         let response = ui
             .interact(r, ui.id().with(("rail", idx)), Sense::click_and_drag())

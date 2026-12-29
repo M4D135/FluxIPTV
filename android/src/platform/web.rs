@@ -333,6 +333,19 @@ impl App {
                 .find(|m| matches!(m.page, Page::Quick))
                 .map(|m| m.selected.saturating_sub(1));
             match m.page {
+                _ if m.page.library().is_some() => Screen::Library(crate::scene::library::Sheet {
+                    layout: m.page.library().unwrap(),
+                    title: &m.title,
+                    subtitle: &m.subtitle,
+                    hint: &m.hint,
+                    time: &time,
+                    rows: &all,
+                    selected: m.selected,
+                    house: &self.house,
+                    scan: self.scan.as_ref(),
+                    preview: self.pending_backup.as_ref(),
+                    preview_page: m.preview_page,
+                }),
                 Page::Quick => Screen::Quick(m.selected.saturating_sub(1), None),
                 Page::Fan(folder) if quick.is_some() => Screen::Quick(
                     quick.unwrap_or_default(),
@@ -343,7 +356,9 @@ impl App {
                 }
                 Page::Dock => Screen::Home(m.selected.saturating_sub(1), &text, &time, self.shelf),
                 Page::Order => Screen::Order(&all, m.selected),
-                Page::Facet(_) | Page::Categories | Page::Folder(_) if !self.browser.episodes => {
+                Page::Facet(_) | Page::Categories | Page::Folder(_) | Page::Year | Page::Genre
+                    if !self.browser.episodes =>
+                {
                     Screen::Column(crate::scene::Column {
                         title: &m.title,
                         rows: &all,

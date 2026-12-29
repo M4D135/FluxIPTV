@@ -5,6 +5,7 @@ use presentation::{destination, space};
 pub struct Layout {
     // Owned by the root view while the TV picker is in front of the catalogue.
     pub picker_background: Obj,
+    pub library_panel: Obj,
     pub custom: bool,
     pub space: usize,
     pub picture: Option<&'static str>,
@@ -35,6 +36,7 @@ pub const TEAL: u32 = 0x65e5e3;
 pub const GOLD: u32 = 0xffbc53;
 pub fn palette(tag: isize) -> u32 {
     match tag {
+        9 => 0x34cffb,
         11 => 0x32c9f8,
         12 => 0xe88831,
         13 => 0xc23abf,
@@ -228,6 +230,10 @@ impl Tv {
         shadow(self.subhead);
         self.dock(true);
         self.layout.summary = Some(lines(c, rect(72., 270., 1700., 44.), "", 22., 0.34, INK, 1));
+        // Return from details before UIKit asks for the previous focused button.
+        if matches!(self.focused_tag, 290 | 700..=711) {
+            self.update_home(9);
+        }
     }
     fn tick_clock(&mut self) {
         if let Some(clock) = self.layout.clock {
@@ -290,11 +296,145 @@ impl Tv {
             }
         }
     }
+    fn library_shelf(&mut self) {
+        let container = view(self.canvas, "UIView", rect(0., 0., 1920., 810.));
+        self.layout.library_panel = container;
+        v!(container,"setUserInteractionEnabled:",bool=>false);
+        label(
+            container,
+            rect(72., 99., 1290., 90.),
+            "Bibliothèque",
+            62.,
+            0.53,
+            INK,
+        );
+        if !self.library.child {
+            self.line_choice(
+                rect(1535., 115., 316., 64.),
+                "Ajouter une source",
+                290,
+                "plus",
+                INK,
+                false,
+            );
+        }
+        let filters = [1, 2, 3].map(|tab| {
+            self.library
+                .group_filter
+                .get(&format!("{}-{tab}", self.source_id))
+        });
+        let allowed = |i: usize| {
+            let item = &self.catalog.items[i];
+            let slot = match item.kind {
+                Kind::Live => 0,
+                Kind::Movie => 1,
+                _ => 2,
+            };
+            self.library.permits(&self.source_id, item)
+                && filters[slot].is_none_or(|f| editions::matches_filter(f, self.index.locales[i]))
+        };
+        let resume: Vec<_> = self
+            .library
+            .recent
+            .iter()
+            .filter_map(|key| {
+                let &i = self.index.lookup.get(key)?;
+                let progress = self.library.library_progress(key)?;
+                allowed(i).then_some((i, progress))
+            })
+            .take(4)
+            .collect();
+        let latest: Vec<_> = self
+            .index
+            .latest
+            .iter()
+            .copied()
+            .filter(|&i| allowed(i))
+            .take(8)
+            .collect();
+        let live = latest.is_empty();
+        let latest = if live {
+            self.index
+                .home_live
+                .iter()
+                .copied()
+                .filter(|&i| allowed(i))
+                .take(4)
+                .collect()
+        } else {
+            latest
+        };
+        self.layout.list.clear();
+        if !resume.is_empty() {
+            label(
+                container,
+                rect(72., 190., 1300., 46.),
+                "À reprendre",
+                30.,
+                0.46,
+                INK,
+            );
+            for (n, (i, progress)) in resume.iter().copied().enumerate() {
+                let item = self.catalog.items[i].clone();
+                let b = self.hit(
+                    rect(72. + n as f64 * 450., 244., 426., 194.),
+                    700 + n as isize,
+                    &item.title,
+                );
+                self.layout.list.push(i);
+                render_tile(b, &item, rect(0., 0., 426., 194.), &mut self.art, true);
+                panel(b, rect(0., 138., 426., 56.), 0, 0.78, 5.);
+                literal_lines(b, rect(14., 139., 398., 49.), &item.title, 23., 0.4, INK, 1);
+                panel(b, rect(5., 188., 416. * progress, 5.), TEAL, 1., 2.);
+            }
+        }
+        let top = if resume.is_empty() { 211. } else { 449. };
+        let (w, h, gap) = if live {
+            (426., 218., 450.)
+        } else if resume.is_empty() {
+            (202., 303., 225.)
+        } else {
+            (197., 295., 225.)
+        };
+        label(
+            container,
+            rect(72., top, 1400., 49.),
+            if live {
+                "Télévision"
+            } else {
+                "Ajouts récents"
+            },
+            32.,
+            0.5,
+            INK,
+        );
+        for (n, i) in latest.into_iter().enumerate() {
+            let item = self.catalog.items[i].clone();
+            let columns = if live { 4 } else { 8 };
+            let y = top + 55. + (n / columns) as f64 * (h + 20.);
+            if y + h > 804. {
+                break;
+            }
+            let b = self.hit(
+                rect(72. + (n % columns) as f64 * gap, y, w, h),
+                700 + self.layout.list.len() as isize,
+                &item.title,
+            );
+            self.layout.list.push(i);
+            render_tile(b, &item, rect(0., 0., w, h), &mut self.art, true);
+        }
+    }
+
     pub fn update_home(&mut self, tag: isize) {
         if self.banner.is_null() {
             return;
         }
-        if (700..710).contains(&tag) {
+        if !self.layout.library_panel.is_null()
+            && (matches!(tag, 9 | 290 | 17 | 24 | 3210) || (700..712).contains(&tag))
+        {
+            return;
+        }
+        if (700..712).contains(&tag) {
             if let Some(&id) = self.layout.list.get((tag - 700) as usize) {
                 let item = &self.catalog.items[id];
                 v!(self.banner,"setText:",Obj=>string(&item.title));
@@ -303,6 +443,18 @@ impl Tv {
                 self.layout.scene_ink.recolor(self.canvas, self.subhead);
             }
             return;
+        }
+        let library = matches!(tag, 9 | 290 | 3210);
+        if !self.layout.library_panel.is_null() {
+            v!(self.layout.library_panel, "removeFromSuperview");
+            self.layout.library_panel = NIL;
+        }
+        for item in [
+            self.banner,
+            self.subhead,
+            self.layout.summary.unwrap_or(NIL),
+        ] {
+            v!(item,"setHidden:",bool=>library);
         }
         let (heading, subtitle, caption) = if (510..=514).contains(&tag) {
             let Some(list) = self
@@ -383,7 +535,7 @@ impl Tv {
         self.preview_target = None;
         self.preview = None;
         self.buttons.retain(|&(t, b)| {
-            if t >= 700 {
+            if (700..712).contains(&t) || t == 290 {
                 // Focus can rebuild the shelf while the dock still needs
                 // the same logos. Withdraw just this button's image views.
                 self.art.detach(b);
@@ -393,6 +545,9 @@ impl Tv {
                 true
             }
         });
+        if library {
+            return self.library_shelf();
+        }
         let kind = match tag {
             11 => Some(Kind::Live),
             12 => Some(Kind::Movie),
@@ -600,6 +755,18 @@ impl Tv {
         let edge = if home { 0 } else { s.edge % 5 };
         let vertical = edge == 2 || edge == 3;
         let mut order = normalized_order(&s.order);
+        if home {
+            if order == DESTINATIONS {
+                order = vec![12, 13, 11, 10, 14, 16]
+            }
+            if self.desk.counts[1] == 0 {
+                order.retain(|&t| t != 11)
+            }
+            if !self.library.child {
+                order.insert(2, 3210)
+            }
+            order.insert(0, 9);
+        }
         let mut quick = vec![];
         for id in
             self.library
@@ -626,10 +793,10 @@ impl Tv {
         let count = self.desk.quick.len();
         let folders = self.library.lists.iter().any(|e| e.pinned);
         let max = if vertical { 8 } else { 12 };
-        let limit = if folders || count > max - 6 {
-            max - 7
+        let limit = if folders || count > max - order.len() {
+            max - order.len() - 1
         } else {
-            max - 6
+            max - order.len()
         };
         // Keep a direct folder anchor even on a side dock, plus More for overflow.
         self.layout.folder_links = self
@@ -966,13 +1133,21 @@ impl Tv {
                 continue;
             }
             let focused = button == b;
+            if self.desk.screen == Panel::AddSource && (3200..=3203).contains(&t) {
+                paint(b, INK, if focused { 0.98 } else { 0.09 }, 24.);
+                for (id, ink) in [(-332, INK), (-333, 0xc3cfdd)] {
+                    let text = o!(b,"viewWithTag:",isize=>id);
+                    v!(text,"setTextColor:",Obj=>color(if focused{0x101b29}else{ink}));
+                }
+                continue;
+            }
             if self.desk.screen == Panel::Connect && (291..=295).contains(&t) {
                 // UIKit supplies the light field fill on focus.
                 v!(o!(b,"layer"),"setCornerRadius:",f64=>36.5);
                 v!(b,"setTransform:",Scale=>Scale{a:if focused{1.006}else{1.},b:0.,c:0.,d:if focused{1.09}else{1.},tx:0.,ty:if focused{-1.}else{0.}});
                 continue;
             }
-            let is_card = (100..140).contains(&t) || (700..710).contains(&t);
+            let is_card = (100..140).contains(&t) || (700..712).contains(&t);
             let channel = is_card && !o!(b,"viewWithTag:",isize=>-120).is_null();
             let live = channel || home;
             if channel && !home {
@@ -1032,7 +1207,7 @@ impl Tv {
             self.matches
                 .get(self.desk.page * self.slots() + (tag - 100) as usize)
                 .copied()
-        } else if (700..710).contains(&tag) && home {
+        } else if (700..712).contains(&tag) && home {
             self.layout.list.get((tag - 700) as usize).copied()
         } else {
             None

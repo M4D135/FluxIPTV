@@ -1,19 +1,6 @@
 //! Offline catalogue. No host names or subscription data enter this fixture.
 use super::*;
-pub const MOVIES: [&str; 12] = [
-    "La dernière séance",
-    "Au-delà des dunes",
-    "Les lumières du port",
-    "L’été suspendu",
-    "Les passagers du ciel",
-    "La ville endormie",
-    "Sur la route du nord",
-    "Le jardin des possibles",
-    "Un monde à part",
-    "Les jours bleus",
-    "La mémoire des vagues",
-    "Le grand départ",
-];
+pub use dock_core::media::DEMO_TITLES as MOVIES;
 const CHANNELS: [&str; 6] = [
     "Horizon",
     "Panorama",
@@ -139,6 +126,30 @@ pub fn poster(host: Obj, item: &Item, r: Rect) {
     let live = item.kind == Kind::Live;
     let card = panel(host, r, 0x000000, 1., 2.);
     v!(card,"setClipsToBounds:",bool=>true);
+    if let Some(slot) = item
+        .id
+        .strip_prefix("demo")
+        .and_then(|n| n.parse().ok())
+        .and_then(dock_core::media::demo_poster)
+    {
+        let poster = asset("bibliotheque.png");
+        if !poster.is_null() {
+            let w = r.w.max(r.h / 1.5);
+            let h = w * 1.5;
+            image(
+                card,
+                rect(
+                    (r.w - w) / 2. - (slot % 4) as f64 * w,
+                    (r.h - h) / 2. - (slot / 4) as f64 * h,
+                    4. * w,
+                    2. * h,
+                ),
+                poster,
+                false,
+            );
+            return;
+        }
+    }
     let col = color_for(item);
     panel(card, rect(0., 0., r.w, r.h), col, 0.20, 0.);
     let width = r.w * 1.30;

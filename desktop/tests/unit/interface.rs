@@ -485,11 +485,18 @@ fn previous_bar_preferences_cannot_change_the_original_dock() {
 fn desktop_dock_preserves_labels_without_a_full_width_background_and_clicks_the_magnified_film() {
     let ctx = Context::default();
     let mut d = sample_home();
+    d.catalog.items.push(Item {
+        id: "live:1".into(),
+        title: "Journal".into(),
+        kind: Kind::Live,
+        ..Default::default()
+    });
+    d.desk.home_index(&d.catalog);
     d.go(0);
     d.desk.home.theme = 0;
     d.desk.home.zoom = 2;
     let size = Vec2::new(1440., 900.);
-    let pos = egui::pos2(520., 777.);
+
     let frame = |d: &mut Dock, events: Vec<egui::Event>| {
         ctx.run(
             egui::RawInput {
@@ -513,8 +520,28 @@ fn desktop_dock_preserves_labels_without_a_full_width_background_and_clicks_the_
             })
             .collect::<std::collections::BTreeMap<_, _>>()
     };
-    let initial = labels(&frame(&mut d, vec![]));
-    for name in ["TV", "Films", "Séries", "Recherche", "Favoris", "Réglages"] {
+    let output = frame(&mut d, vec![]);
+    let initial = labels(&output);
+    let pos = output
+        .shapes
+        .iter()
+        .find_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.galley.text() == "Films" => {
+                Some(egui::pos2(t.pos.x + t.galley.size().x * 0.5, 777.))
+            }
+            _ => None,
+        })
+        .expect("Films visible");
+    for name in [
+        "Bibliothèque",
+        "Dossiers",
+        "TV",
+        "Films",
+        "Séries",
+        "Recherche",
+        "Favoris",
+        "Réglages",
+    ] {
         assert!(initial.contains_key(name), "{name}");
     }
     let zoomed = labels(&frame(&mut d, vec![egui::Event::PointerMoved(pos)]));

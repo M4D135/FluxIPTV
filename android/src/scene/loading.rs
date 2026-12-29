@@ -13,7 +13,14 @@ impl UI<'_> {
             "Recherche des saisons et des épisodes…" => Some(2),
             _ => None,
         };
-        let details = matches!(status, "Searching online…" | "Recherche en ligne…");
+        let details = matches!(
+            status,
+            "Searching online…"
+                | "Recherche en ligne…"
+                | "Lecture du dossier…"
+                | "Lecture de la sauvegarde…"
+                | "Écriture de la sauvegarde…"
+        );
         let title = if active.is_none() && !details {
             self.t("Chargement de la liste…")
         } else {
@@ -63,6 +70,10 @@ impl UI<'_> {
                 "<small class='load-status'>{}</small>",
                 escape(self.t(status))
             );
+        }
+        if status == "Écriture de la sauvegarde…" {
+            html.push_str("</div></section>");
+            return html;
         }
         let _=write!(html,"<button class='cancel-load' aria-label='{}'>{}</button><small>{}</small></div></section>", self.t("Annuler"),icon("close"), self.t("Retour   Annuler le chargement"));
         html

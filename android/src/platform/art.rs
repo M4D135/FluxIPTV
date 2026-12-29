@@ -184,6 +184,13 @@ impl App {
                     }
                 }
             }
+            Some((Page::Library, _)) => {
+                for &i in self.bar.resume.iter().chain(&self.bar.additions) {
+                    if let Some(it) = b.catalog.items.get(i) {
+                        consider(it);
+                    }
+                }
+            }
             Some((Page::Dock | Page::Quick, slot)) => {
                 if let Some(tile) = self.bar.tiles.get(slot.saturating_sub(1)) {
                     for &i in tile.shelf(self.shelf).1 {

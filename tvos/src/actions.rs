@@ -29,18 +29,25 @@ impl Tv {
                     && v.password().is_none()
             })
         };
-        let source = match Source::parse(raw.trim()) {
-            Ok(s) if username.is_empty() && password.is_empty() => s,
-            Ok(Source::Playlist(server))
-                if !username.is_empty() && !password.is_empty() && http(&server) =>
-            {
-                Source::Xtream {
-                    server: server.trim_end_matches('/').into(),
-                    username,
-                    password,
-                }
+        let source = if let Some(folder) = self.desk.webdav {
+            match folder.source(raw.trim(), true) {
+                Ok(source) => source,
+                Err(message) => return self.notice(&message),
             }
-            _ => return self.notice("Vérifiez l’adresse et les deux champs Xtream."),
+        } else {
+            match Source::parse(raw.trim()) {
+                Ok(s) if username.is_empty() && password.is_empty() => s,
+                Ok(Source::Playlist(server))
+                    if !username.is_empty() && !password.is_empty() && http(&server) =>
+                {
+                    Source::Xtream {
+                        server: server.trim_end_matches('/').into(),
+                        username,
+                        password,
+                    }
+                }
+                _ => return self.notice("Vérifiez l’adresse et les deux champs Xtream."),
+            }
         };
         if !guide.is_empty() && !http(&guide) {
             return self.notice("Adresse de guide invalide.");
@@ -231,9 +238,69 @@ impl Tv {
             Err(_) => self.notice("Aucune copie portable v1 valide sur cette Apple TV."),
         }
     }
+    fn cloud_preview(&mut self) -> Result<(), String> {
+        let (bytes, style) = dock_core::apple_cloud::read()?;
+        let (mut imported, missing) = backup::restore(
+            &bytes,
+            self.source.as_ref(),
+            &self.catalog,
+            &self.source_id,
+            &self.index,
+        )?;
+        if missing > 0 {
+            return Err("Ouvrez la source d’origine pour retrouver tous les titres.".into());
+        }
+        if imported.others.values().any(|p| p.child) && !vault::pin_set() {
+            return Err("Créez un code parental avant de restaurer un profil enfant.".into());
+        }
+        imported.settings.edge = style.edge;
+        imported.settings.show_recent = style.recent;
+        imported.settings.autoplay = style.autoplay;
+        self.desk.cloud_copy = Some(backup::append_profiles(&self.library, imported)?);
+        self.confirm(285);
+        Ok(())
+    }
+    fn cloud_export(&self) -> Result<(), String> {
+        let bytes = backup::export(
+            &self.library,
+            self.source.as_ref(),
+            &self.catalog,
+            &self.source_id,
+            &self.index,
+            now() as u64,
+        )?;
+        let s = &self.library.settings;
+        dock_core::apple_cloud::save(
+            bytes.as_bytes(),
+            dock_core::apple_cloud::Appearance {
+                edge: s.edge % 5,
+                recent: s.show_recent,
+                autoplay: s.autoplay,
+            },
+        )
+    }
     fn confirmed(&mut self) {
         match self.desk.confirm {
             205 => self.library.clear_history(),
+            284 if !self.library.child && !testing() => {
+                let message = self.cloud_export().map_or_else(
+                    |e| e,
+                    |_| "Copie transmise à iCloud pour synchronisation.".into(),
+                );
+                self.back();
+                return self.notice(&message);
+            }
+            285 if !self.library.child && !testing() => {
+                let Some(next) = self.desk.cloud_copy.take() else {
+                    return self.back();
+                };
+                if !next.save() {
+                    return self.notice("Espace insuffisant. Profils inchangés.");
+                }
+                self.library = next;
+                self.back();
+                return self.notice("Profils ajoutés depuis iCloud.");
+            }
             283 if !self.library.child => return self.restore_portable(),
             274 if !self.library.child => {
                 if let Some(lib) = vault::defaults("snapshot.v1") {
@@ -277,8 +344,8 @@ impl Tv {
                     self.guide_override = None;
                     self.install(Default::default(), Default::default());
                     self.desk = Desk::default();
-                    self.desk.screen = Panel::Connect;
-                    return self.draw(291);
+                    self.desk.screen = Panel::AddSource;
+                    return self.draw(3200);
                 }
                 self.desk.editing = 0;
             }
@@ -350,6 +417,7 @@ impl Tv {
                 let p = self.library.others.values_mut().nth(n).unwrap();
                 if p.child {
                     if !p.allowed.remove(&key) {
+                        p.hidden_items.remove(&key);
                         p.allowed.insert(key);
                     }
                     self.persist();
@@ -372,6 +440,8 @@ impl Tv {
                 match self.desk.editing {
                     1 => {
                         self.desk.source_edit = Some(n);
+                        self.desk.webdav = None;
+                        self.desk.draft = None;
                         self.go(Panel::Connect, 291);
                     }
                     2 => {
@@ -422,7 +492,7 @@ impl Tv {
         }
         self.note.clear();
         if self.library.child
-            && matches!(tag,1..=4|17|60|61|468|245..=249|270..=274|280|282|283|290|296|297|362|379)
+            && matches!(tag,1..=4|17|60|61|468|245..=249|270..=274|280|282..=285|3210|3200..=3207|290|296|297|362|379)
         {
             self.notice("Passez à un profil adulte pour cette action.");
             return;
@@ -445,7 +515,7 @@ impl Tv {
                 self.desk.source_edit = None;
                 self.demo()
             }
-            4 | 17 => {
+            4 | 17 | 3210 => {
                 self.desk.editing = 0;
                 self.switch(17)
             }
@@ -707,6 +777,20 @@ impl Tv {
                     self.notice("Sauvegarde impossible.")
                 }
             }
+            284 | 285 => {
+                if testing() || !dock_core::apple_cloud::enabled() {
+                    return self.notice(dock_core::apple_cloud::UNAVAILABLE);
+                }
+                if self.source.is_none() {
+                    return self
+                        .notice("Ouvrez votre source avant la sauvegarde ou la restauration.");
+                }
+                if tag == 284 {
+                    self.confirm(tag)
+                } else if let Err(message) = self.cloud_preview() {
+                    self.notice(&message)
+                }
+            }
             282 => self.portable(),
             274 | 283 | 384 => self.confirm(tag),
             280 => self.go(Panel::ChildPermissions, 100),
@@ -716,8 +800,29 @@ impl Tv {
                 self.desk.source_edit = None;
                 self.desk.draft = None;
                 self.desk.custom_guide = false;
-                self.desk.playlist = false;
-                self.go(Panel::Connect, 291);
+                self.desk.webdav = None;
+                self.go(Panel::AddSource, 3200);
+            }
+            3200..=3203 if self.desk.screen == Panel::AddSource => {
+                self.desk.source_edit = None;
+                self.desk.draft = None;
+                self.desk.custom_guide = false;
+                self.desk.playlist = tag != 3203;
+                self.desk.webdav = (tag == 3200).then(Default::default);
+                self.go(Panel::Connect, 291)
+            }
+            3204..=3207 if self.desk.screen == Panel::Connect && self.desk.webdav.is_some() => {
+                use dock_core::folder::Category;
+                self.remember_draft();
+                if let Some(f) = self.desk.webdav.as_mut() {
+                    match tag {
+                        3204 => f.category = Category::Film,
+                        3205 => f.category = Category::Series,
+                        3206 => f.category = Category::Personal,
+                        _ => f.recursive = !f.recursive,
+                    }
+                }
+                self.draw(tag)
             }
             296 | 297 | 367 => {
                 let mode = if tag == 297 { 2 } else { 1 };
@@ -852,6 +957,7 @@ impl Tv {
             }
             379 => {
                 self.library.hidden.clear();
+                self.library.hidden_items.clear();
                 self.persist();
                 self.draw(379)
             }
@@ -883,7 +989,7 @@ impl Tv {
             399 => self.confirmed(),
             400..=459 | 476..=479 => self.sidebar_action(tag),
             460..=475 | 600..=610 => self.catalogue_action(tag),
-            700..=709 => {
+            700..=711 => {
                 if let Some(&id) = self.layout.list.get((tag - 700) as usize) {
                     self.open_title(id, true)
                 }

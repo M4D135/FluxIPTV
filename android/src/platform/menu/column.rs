@@ -65,6 +65,22 @@ impl App {
                 }
                 m.open(t("Mes dossiers et recherches"), Page::Folders(None));
             }
+            if matches!(room, 2 | 3) {
+                m.row(
+                    t(if room == 2 {
+                        "Tous les films"
+                    } else {
+                        "Toutes les séries"
+                    }),
+                    Select(room, Deck::All),
+                );
+                m.row(t("À reprendre"), Select(5, Deck::All));
+                m.row(t("Favoris"), Select(4, Deck::All));
+                m.open(t("Genres"), Page::Genre);
+                m.open(t("Collections"), Page::Folders(None));
+                m.open(t("Années"), Page::Year);
+                m.open(t("Dossiers"), Page::Locations);
+            }
             if matches!(room, 1..=3) {
                 let facet = if room == 1 { COUNTRY } else { LANGUAGE };
                 m.open(

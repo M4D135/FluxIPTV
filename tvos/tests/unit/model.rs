@@ -322,6 +322,25 @@ fn portable_v1_is_validated_scoped_and_contains_no_urls() {
     assert_eq!(skipped, 0);
     assert!(other.data.favorites.contains(id));
     assert!(other.others["Junior"].allowed.contains(id));
+    let mut conflict: serde_json::Value = serde_json::from_str(&raw).unwrap();
+    let junior = &mut conflict["profiles"][1];
+    junior["hiddenIDs"] = junior["allowedIDs"].clone();
+    junior["hiddenGroups"] = serde_json::json!([{"sourceID":"unpaired","name":"Other"}]);
+    let (guarded, missing) = backup::restore(
+        conflict.to_string().as_bytes(),
+        Some(&s),
+        &c,
+        "scope",
+        &index,
+    )
+    .unwrap();
+    assert_eq!(missing, 1);
+    let junior = &guarded.others["Junior"];
+    assert!(!junior.allowed.contains(id));
+    assert!(!junior.permits("scope", &c.items[0]));
+    let exported = backup::export(&guarded, Some(&s), &c, "scope", &index, 1700000000).unwrap();
+    let (again, _) = backup::restore(exported.as_bytes(), Some(&s), &c, "scope", &index).unwrap();
+    assert!(again.others["Junior"].hidden_items.contains(id));
     assert_eq!(other.data.resume(id), 30000);
     assert_eq!(other.pinned, lib.pinned);
     assert_eq!(other.lists[1].parent, Some(0));
@@ -674,4 +693,21 @@ fn automatic_live_fallback_uses_vlc_transport_even_with_one_retry() {
         r.pop();
         assert_eq!(r.pop(), Some((hls.to_owned(), true)));
     }
+}
+
+#[test]
+fn library_uses_the_current_episode_and_retains_an_unstarted_next_episode() {
+    let mut profile = Personal::default();
+    profile.data.record("episode1", 30_000, 120_000, 10);
+    assert_eq!(profile.library_progress("series"), None);
+    profile
+        .last_episode
+        .insert("series".into(), "episode1".into());
+    assert_eq!(profile.library_progress("series"), Some(0.25));
+    profile
+        .last_episode
+        .insert("series".into(), "episode2".into());
+    assert_eq!(profile.library_progress("series"), Some(0.0));
+    profile.clear_history();
+    assert_eq!(profile.library_progress("series"), None);
 }

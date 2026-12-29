@@ -264,6 +264,8 @@ impl Tile {
 #[derive(Default)]
 pub struct Bar {
     pub tiles: Vec<Tile>,
+    pub resume: Vec<usize>,
+    pub additions: Vec<usize>,
     pub extra: Vec<Tile>,
     pub editable: Vec<Key>,
     pub folders: Vec<Vec<usize>>,
@@ -390,6 +392,14 @@ impl Bar {
         for room in &mut rooms[1..=2] {
             room.items = home_picks(items, &room.items, day);
         }
+        let mut additions: Vec<_> = rooms[1]
+            .items
+            .iter()
+            .chain(&rooms[2].items)
+            .copied()
+            .collect();
+        additions.sort_by_key(|&i| std::cmp::Reverse(items[i].added_on));
+        additions.truncate(8);
         let live = &mut rooms[0].items;
         for i in last.into_iter().chain(favorites) {
             if !live.contains(&i) && live.len() < 12 {
@@ -463,6 +473,18 @@ impl Bar {
         recent.sort_unstable();
         let mut recent_films = HashSet::new();
         recent.retain(|&(_, i)| b.movie_group(i).is_none_or(|key| recent_films.insert(key)));
+        let resume = recent
+            .iter()
+            .filter_map(|&(_, i)| {
+                let it = &items[i];
+                (settings.dock_resume
+                    && it.kind != Kind::Live
+                    && !adult(&it.group)
+                    && m.resume(&it.id) > 0)
+                    .then_some(i)
+            })
+            .take(4)
+            .collect();
         if settings.dock_resume {
             if let Some(&(_, i)) = recent
                 .iter()
@@ -498,6 +520,8 @@ impl Bar {
         }
         Self {
             tiles: rooms,
+            additions,
+            resume,
             extra,
             folders,
             editable,

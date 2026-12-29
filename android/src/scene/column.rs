@@ -66,6 +66,50 @@ impl UI<'_> {
                     icon("clock")
                 );
             }
+            if matches!(room, 2 | 3) && !b.episodes {
+                out.push_str("<div class='dp-groups'><h3 class='eyebrow'>Classement</h3>");
+                for (glyph, label) in [
+                    ("grid", "Genres"),
+                    ("stack", "Collections"),
+                    ("clock", "Années"),
+                    ("globe", "Langues"),
+                ] {
+                    let _ = write!(
+                        out,
+                        "<button class='side-row'>{}<span>{}</span>{}</button>",
+                        icon(glyph),
+                        escape(self.t(label)),
+                        icon("next")
+                    );
+                }
+                out.push_str("<h3 class='eyebrow'>Emplacements</h3>");
+                for root in p
+                    .locations
+                    .iter()
+                    .filter(|root| {
+                        !p.child
+                            && matches!(
+                                (room, root.class),
+                                (2, crate::storage::Class::Movies)
+                                    | (3, crate::storage::Class::Series)
+                            )
+                    })
+                    .take(2)
+                {
+                    let _ = write!(
+                        out,
+                        "<button class='side-row'>{}<span>{}</span></button>",
+                        icon("folder"),
+                        escape(&root.title)
+                    );
+                }
+                let _ = write!(
+                    out,
+                    "<button class='side-row'>{}{}</button></div>",
+                    icon("folder"),
+                    self.t("Dossiers")
+                );
+            }
             let lists = (room == 4 || self.folder.is_some() && !live)
                 .then(|| p.lists())
                 .unwrap_or_default();

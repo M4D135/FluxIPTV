@@ -54,6 +54,10 @@ fn between(value: Option<u64>, min: Option<u16>, max: Option<u16>) -> bool {
             .is_some_and(|v| min.is_none_or(|a| v >= a as u64) && max.is_none_or(|a| v <= a as u64))
 }
 impl Criteria {
+    pub fn set_year(&mut self, year: Option<u16>) {
+        self.min_year = year;
+        self.max_year = year;
+    }
     pub fn matches(&self, item: &Item, member: &Member, details: &Details) -> bool {
         if self.min_minutes.is_some() || self.max_minutes.is_some() {
             let time = member
@@ -88,6 +92,10 @@ impl Criteria {
         if !self.genre.is_empty() {
             let needle = self.genre.to_lowercase();
             if !item.group.to_lowercase().contains(&needle)
+                && !item
+                    .genre
+                    .as_deref()
+                    .is_some_and(|s| s.to_lowercase().contains(&needle))
                 && !info.is_some_and(|m| m.genre.to_lowercase().contains(&needle))
             {
                 return false;

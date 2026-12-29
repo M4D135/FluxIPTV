@@ -20,3 +20,6 @@ quick-xml = "0.38"
 base64 = "0.22"
 chrono-tz = "0.10"
 reqwest = {optional = true, version = "0.12", default-features = false, features = ["blocking", "rustls-tls", "gzip"] }
+
+[target.'cfg(any(target_os = "macos", target_os = "tvos"))'.dependencies]
+objc2-foundation = {version = "0.3.2", default-features = false, features = ["std", "NSUbiquitousKeyValueStore", "NSFileManager", "NSObject", "NSString", "NSData"]}

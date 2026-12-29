@@ -27,6 +27,13 @@ impl Grid {
         let mut grid = Self::new(b, settings.horizontal);
         if grid.columns == 7 && settings.dock_visible && matches!(settings.dock_side, 1 | 2) {
             grid.columns = 5;
+        } else if grid.columns == 7
+            && settings.dock_side == 0
+            && !settings.dock_top
+            && b.query.is_empty()
+        {
+            // The new bottom layout reserves two caption lines per poster.
+            grid.columns = 6;
         }
         grid
     }

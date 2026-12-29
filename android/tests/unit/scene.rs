@@ -9,6 +9,10 @@ fn capture(name: &str, html: &str) {
             &format!("<head><base href='file://{}/'>", root.display()),
             1,
         );
+        let html = html.replace(
+            "url(assets/bibliotheque.png)",
+            "url(../core/assets/bibliotheque.png)",
+        );
         std::fs::write(path, html).unwrap();
     }
 }
@@ -195,16 +199,19 @@ fn dock_uses_stable_identity_for_magnification_and_escaped_fan_labels() {
     let home = draw(Screen::Home(6, source, time, None));
     assert!(home.find("data-room='series'").unwrap() < home.find("data-room='direct'").unwrap());
     assert!(home.contains("magnified dock-shortcut"));
-    assert!(home.contains("L’été suspendu"));
+    assert!(home.contains(dock_core::media::DEMO_TITLES[3]));
     capture("Raccourcis", &home);
     let rows = [
-        "La dernière séance",
-        "Les lumières du port",
+        dock_core::media::DEMO_TITLES[0],
+        dock_core::media::DEMO_TITLES[2],
         "Voir dans Favoris",
     ];
     let fan = draw(Screen::Fan(7, source, time, Fan::new(Some(0), &rows, 1)));
     assert!(fan.contains("dock-fan-item tv-focus"));
-    assert!(fan.find("Voir dans Favoris").unwrap() < fan.rfind("La dernière séance").unwrap());
+    assert!(
+        fan.find("Voir dans Favoris").unwrap()
+            < fan.rfind(dock_core::media::DEMO_TITLES[0]).unwrap()
+    );
     capture("Dossier", &fan);
     let rows = [
         "Séries",
@@ -213,7 +220,7 @@ fn dock_uses_stable_identity_for_magnification_and_escaped_fan_labels() {
         "Recherche",
         "Favoris",
         "Réglages",
-        "L’été suspendu",
+        dock_core::media::DEMO_TITLES[3],
     ];
     let order = draw(Screen::Order(&rows, 2));
     assert!(order.contains("order-label"));
@@ -1693,4 +1700,209 @@ fn side_fans_keep_their_anchor_and_show_the_current_folders_art_once_per_page() 
             }
         }
     }
+}
+
+#[test]
+fn library_reference_views_use_live_metadata_and_keep_storage_out_of_markup() {
+    use crate::house::House;
+    use crate::scene::library::{Layout, Sheet};
+    use crate::storage::{Class, Location, Origin, Scan, Video};
+    let mut h = House::default();
+    let b = Browser::new(showroom(), false);
+    for it in b
+        .catalog
+        .items
+        .iter()
+        .filter(|v| v.kind == Kind::Movie)
+        .take(4)
+    {
+        h.current.record(it, 52000, 210000, 1700000000);
+    }
+    h.current.name = "Maman <3".into();
+    let bar = Bar::build(&b, &h.current, "demo");
+    assert!(!bar.resume.is_empty());
+    assert!(bar.resume.len() <= 4 && bar.additions.len() <= 8);
+    let source = dock_core::Source::Playlist(String::new());
+    let export = crate::backup::drive_file(&h, &source, &b.catalog, 1715840000).unwrap();
+    let preview = crate::backup::Preview::parse(export.as_bytes()).unwrap();
+    let scan = Scan {
+        root: Location {
+            title: "Cinéma & famille".into(),
+            class: Class::Movies,
+            recursive: true,
+            origin: Origin::Network,
+            tree: "content://private/root".into(),
+        },
+        videos: vec![Video {
+            title: "Vidéo".into(),
+            uri: "content://private/file".into(),
+            nested: true,
+        }],
+    };
+    let art = Map::new();
+    let ui = UI {
+        guide: None,
+        bar: &bar,
+        member: &h.current,
+        browser: &b,
+        scope: "demo",
+        note: "",
+        art: &art,
+        group: "",
+        folder: None,
+    };
+    let mut home = vec!["Maman <3", "Ajouter une source"];
+    home.extend(std::iter::repeat_n("Reprendre", bar.resume.len()));
+    home.push("Tout voir");
+    home.extend(std::iter::repeat_n("Affiche", bar.additions.len()));
+    home.extend([
+        "Bibliothèque",
+        "Films",
+        "Séries",
+        "Dossiers",
+        "TV",
+        "Recherche",
+        "Favoris",
+        "Réglages",
+    ]);
+    let sources = [
+        "Fichier ou dossier",
+        "Disque USB",
+        "Réseau local",
+        "Lien vidéo ou liste M3U",
+        "Compte Xtream",
+        "Restaurer depuis Google Drive",
+        "Sources, profils et démo",
+    ];
+    let classify = [
+        "Changer de dossier",
+        "✓ Films",
+        "Séries",
+        "Vidéos personnelles",
+        "✓ Inclure les sous-dossiers",
+        "Annuler",
+        "Ajouter à la bibliothèque",
+    ];
+    let backup = [
+        "Gérer les profils",
+        "Enregistrer dans Drive",
+        "Choisir une sauvegarde",
+        "Presse-papiers",
+    ];
+    let restore = ["Annuler", "Ajouter sans rattacher les titres"];
+    for (name, layout, rows, selected, expected) in [
+        (
+            "01-Accueil",
+            Layout::Library,
+            home.as_slice(),
+            2,
+            "min restantes",
+        ),
+        (
+            "04-Sources-Android",
+            Layout::Sources,
+            sources.as_slice(),
+            0,
+            "Disque USB",
+        ),
+        (
+            "05-Dossier-reseau",
+            Layout::Classify,
+            classify.as_slice(),
+            1,
+            "Cinéma &amp; famille",
+        ),
+        (
+            "07-Google-Drive",
+            Layout::Backup,
+            backup.as_slice(),
+            1,
+            "Presse-papiers",
+        ),
+        (
+            "08-Restauration",
+            Layout::Restore,
+            restore.as_slice(),
+            0,
+            "Maman &lt;3",
+        ),
+    ] {
+        let html = ui.render(Screen::Library(Sheet {
+            layout,
+            title: "Dossiers",
+            subtitle: "Rattacher les titres",
+            hint: "Choisissez Google Drive s’il est proposé par Android.",
+            time: "lundi 11 mai   18:20",
+            rows,
+            selected,
+            house: &h,
+            scan: Some(&scan),
+            preview: Some(&preview),
+            preview_page: 0,
+        }));
+        assert!(html.contains(expected), "{name}");
+        assert!(
+            !html.contains("<script") && !html.contains("content://") && !html.contains("Maman <3")
+        );
+        assert!(!html.contains("id='dock'"));
+        capture(name, &html);
+    }
+    let mut films = Browser::new(showroom(), false);
+    films.filter = 2;
+    films.refresh(&h.current.library);
+    let film_ui = UI {
+        browser: &films,
+        ..ui
+    };
+    let html = film_ui.render(Screen::Catalog);
+    assert!(html.contains("data-catalog-lanes='6'"));
+    assert_eq!(html.matches("class='dp-demo'").count(), 8);
+    assert!(html.contains("url(assets/bibliotheque.png)"));
+    assert_eq!(
+        html.matches("class='dp-name'").count(),
+        films.matches.len().min(12)
+    );
+    capture("02-Films", &html);
+}
+
+#[test]
+fn library_focus_and_touch_reach_every_action_without_empty_slots() {
+    use crate::scene::library::Layout;
+    let mut bar = Bar::default();
+    for resumes in 0..=4 {
+        for additions in 0..=8 {
+            bar.additions = (0..additions).collect();
+            bar.resume = (0..resumes).collect();
+            let len = 11 + resumes + additions;
+            let mut queue = vec![0];
+            let mut reached = std::collections::BTreeSet::new();
+            while let Some(i) = queue.pop() {
+                assert!(i < len);
+                if reached.insert(i) {
+                    for key in 19..=22 {
+                        queue.push(Layout::Library.step(i, len, key, &bar))
+                    }
+                }
+            }
+            assert_eq!(reached.len(), len);
+            assert_eq!(
+                Layout::Library.touch(0.9, 0.13, 1920., 1080., 0, len, &bar),
+                Some(1)
+            );
+            assert_eq!(
+                Layout::Library.touch(0.5, 0.01, 1920., 1080., 0, len, &bar),
+                None
+            );
+        }
+    }
+    assert_eq!(
+        Layout::Sources.touch(0.7, 0.24, 1280., 720., 0, 7, &bar),
+        Some(0)
+    );
+    assert_eq!(
+        Layout::Directory.touch(0.6, 0.21, 1280., 720., 8, 21, &bar),
+        Some(8)
+    );
+    assert_eq!(Layout::Restore.step(0, 3, 22, &bar), 1);
+    assert_eq!(Layout::Backup.step(1, 4, 22, &bar), 2);
 }

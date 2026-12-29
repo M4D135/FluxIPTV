@@ -69,8 +69,8 @@ pub(crate) fn classic_slots(
     .map(|s| (width + icon * (s - 1.), s))
     .collect()
 }
-pub const NAMES: [&str; 10] = [
-    "Accueil",
+pub const NAMES: [&str; 11] = [
+    "Bibliothèque",
     "Télévision",
     "Films",
     "Séries",
@@ -80,6 +80,7 @@ pub const NAMES: [&str; 10] = [
     "Guide TV",
     "À reprendre",
     "Historique",
+    "Dossiers",
 ];
 pub const ICON: [&str; 7] = [
     "home",
@@ -177,6 +178,8 @@ pub struct Desk {
     pub diagnosis: String,
     pub full_description: bool,
     pub home_focus: Option<usize>,
+    pub resume_tiles:usize,
+    pub resume_progress:[f32;4],
     pub counts: [usize; 4],
     pub featured: [Vec<usize>; 6],
     pub featured_groups: [Vec<(usize, String)>; 6],
@@ -509,6 +512,12 @@ impl Dock {
             self.loading_form = true;
         }
     }
+    fn activate_slot(&mut self, slot:usize){
+        if slot==10 {
+            self.desk.settings=4;
+            self.go(6);
+        }else{self.go(slot)}
+    }
     pub fn go(&mut self, space: usize) {
         let current = self.place();
         self.desk.saved.insert(current.space, current.clone());
@@ -530,6 +539,7 @@ impl Dock {
             }
         }
         if space == 0 {
+            self.desk.focus=0;
             self.desk.locations.clear()
         }
         let tab = match space {
@@ -666,12 +676,9 @@ impl Dock {
         let section = if space == 0 && self.desk.rail.open() {
             0
         } else if space == 0 {
-            self.desk
-                .home
-                .order
-                .get(self.desk.focus)
+            self.desk.slots().get(self.desk.focus)
                 .copied()
-                .unwrap_or(1)
+                .map(|n| if n==10 || n==0 {1}else{n}).unwrap_or(1)
         } else {
             space
         };
@@ -1004,11 +1011,7 @@ impl Dock {
             return;
         }
         if self.desk.space == 0 && !self.desk.bar {
-            let dest = self
-                .desk
-                .home
-                .order
-                .get(self.desk.focus)
+            let dest = self.desk.slots().get(self.desk.focus)
                 .copied()
                 .unwrap_or(1);
             if let Some(row) = self.desk.featured.get(dest).filter(|a| !a.is_empty()) {
@@ -1033,7 +1036,8 @@ impl Dock {
                         )
                     })
                 });
-                let Some(index) = home::step(n, row.len(), lines, x, y, fresh) else {
+                let next=if dest==0 {home::library_step(n,row.len(),self.desk.resume_tiles,x,y,fresh)}else{home::step(n,row.len(),lines,x,y,fresh)};
+                let Some(index) = next else {
                     self.desk.bar = true;
                     self.desk.home_focus = None;
                     return;
@@ -1046,16 +1050,12 @@ impl Dock {
             }
         }
         if self.desk.bar || self.desk.space == 0 {
-            let len = self.desk.home.order.len() + self.desk.rail.visible.len();
+            let len = self.desk.slots().len() + self.desk.rail.visible.len();
             if len == 0 {
                 return;
             }
             if self.desk.space == 0 && y < 0 {
-                if let Some(first) = self
-                    .desk
-                    .home
-                    .order
-                    .get(self.desk.focus)
+                if let Some(first) = self.desk.slots().get(self.desk.focus)
                     .and_then(|&dest| self.desk.featured.get(dest))
                     .and_then(|r| r.first())
                 {
@@ -1066,10 +1066,10 @@ impl Dock {
             }
             self.desk.focus = (self.desk.focus as isize + x + y).rem_euclid(len as isize) as usize;
             if activate {
-                if let Some(&v) = self.desk.home.order.get(self.desk.focus) {
-                    self.go(v)
+                if let Some(&v) = self.desk.slots().get(self.desk.focus) {
+                    self.activate_slot(v)
                 } else {
-                    self.desk.rail.chosen = Some(self.desk.focus - self.desk.home.order.len())
+                    self.desk.rail.chosen = Some(self.desk.focus - self.desk.slots().len())
                 }
             }
         } else if !self.results.is_empty() && !matches!(self.desk.space, 6 | 7) {
@@ -1121,7 +1121,8 @@ impl Dock {
             return;
         }
         let vertical = edge >= 2;
-        let count = self.desk.home.order.len();
+        let slots=self.desk.slots();
+        let count = slots.len();
         let avail = if vertical {
             ctx.screen_rect().height()
         } else {
@@ -1333,7 +1334,7 @@ impl Dock {
                     );
                     continue;
                 }
-                let dest = self.desk.home.order[i];
+                let dest = slots[i];
                 let bounds = Rect::from_center_size(
                     mid + egui::vec2(0., drop * scale),
                     Vec2::new(if vertical { 74. * k } else { cell }, height) * scale,
@@ -1416,7 +1417,13 @@ impl Dock {
                     };
                     painter.add(shadow.as_shape(tile, round));
                 }
-                if (5..=14).contains(&theme) {
+                if matches!(dest,0|10) {
+                    chrome::tile(&painter,tile,round,color,active==dest,theme);
+                    let glyph=if dest==0{80}else{89};
+                    if let Some(t)=self.desk.art.symbol(ctx,glyph){
+                        paint(&painter,Rect::from_center_size(tile.center(),Vec2::splat(len*scale*0.61)),t,false)
+                    }
+                } else if (5..=14).contains(&theme) {
                     skins::icon(
                         &mut self.desk.art,
                         &painter,
@@ -1512,8 +1519,11 @@ impl Dock {
                 }
             }
             if let Some((a, b)) = swap.filter(|&(a, _)| a < count) {
-                self.desk.home.order.swap(a, b);
-                self.desk.changed = true;
+                let original=|n:usize|self.desk.home.order.iter().position(|v|Some(v)==slots.get(n));
+                if let (Some(a),Some(b))=(original(a),original(b)){
+                    self.desk.home.order.swap(a,b);
+                    self.desk.changed=true;
+                }
             }
             if ui.input(|i| i.pointer.any_released()) {
                 self.desk.drag = None
@@ -1543,7 +1553,7 @@ impl Dock {
                 .show(ctx, &mut show);
         }
         if let Some(space) = go {
-            self.go(space)
+            self.activate_slot(space)
         }
     }
     pub fn first_run(&mut self, ui: &mut Ui) {
@@ -1637,20 +1647,7 @@ impl Dock {
                 it.title=name.into();
             }
         }
-        let movies = [
-            "La dernière séance",
-            "Au-delà des dunes",
-            "Les lumières du port",
-            "L’été suspendu",
-            "Les passagers du ciel",
-            "La ville endormie",
-            "Sur la route du nord",
-            "Le jardin des possibles",
-            "Un monde à part",
-            "Les jours bleus",
-            "La mémoire des vagues",
-            "Le grand départ",
-        ];
+        let movies=dock_core::media::DEMO_TITLES;
         for (n, title) in movies.iter().enumerate() {
             items.push(Item{id:format!("demo-movie-{n}"),title:title.to_string(),group:if n%2==0{"Cinéma · Aventure"}else{"Cinéma · Classiques"}.into(),kind:Kind::Movie,genre:Some("Aventure, Drame".into()),url:if n==0 {theatre.clone()}else{url.clone()},logo:format!("demo-film-{n}"),year:Some(if n%4==1 {1994}else{2011}),description:"Une équipe rejoint un observatoire isolé pour une dernière nuit sous les étoiles. Les souvenirs des voyageurs se croisent et font naître une nouvelle aventure. Le synopsis reste lisible à distance dans cette fiche plein écran.".into(),..Default::default()});
         }

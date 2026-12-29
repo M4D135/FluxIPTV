@@ -20,6 +20,7 @@ mod ink;
 mod liquid;
 mod live;
 mod login;
+mod library;
 mod loading;
 mod magnifier;
 mod media;
@@ -481,7 +482,7 @@ impl Dock {
             if d.desk.preview_path.is_some()
                 && matches!(
                     std::env::args().nth(4).as_deref(),
-                    Some("source" | "m3u" | "file")
+                    Some("source" | "m3u" | "file" | "add-source")
                 )
             {
                 d.loading_form = true;
@@ -491,6 +492,9 @@ impl Dock {
             }
         } else if !damaged && !d.desk.home.startup.is_empty() {
             d.saved_source(ctx, d.desk.home.startup.clone())
+        } else if !damaged && !transient && !d.desk.person.child && d.desk.home.sources.is_empty() {
+            d.loading_form = true;
+            d.desk.bar = false;
         }
         d
     }
@@ -745,7 +749,9 @@ impl Dock {
                         self.tab = 0;
                         self.group.clear();
                         self.query.clear();
-                        self.go(if dock_core::media::video_library(&self.catalog) {
+                        self.go(if self.catalog.items.first().is_some_and(|item|item.kind==Kind::Series && item.id.starts_with("video:")) {
+                            3
+                        } else if dock_core::media::video_library(&self.catalog) {
                             2
                         } else {
                             self.desk.preview_space

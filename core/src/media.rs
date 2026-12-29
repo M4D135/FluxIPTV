@@ -91,3 +91,37 @@ mod tests {
         }
     }
 }
+
+/// Precomputed once per import. Unknown dates preserve provider order.
+/// Profile restrictions still apply before any artwork is requested.
+pub fn recent(catalog: &Catalog) -> Vec<usize> {
+    let mut ids: Vec<_> = catalog
+        .items
+        .iter()
+        .enumerate()
+        .filter(|(_, i)| matches!(i.kind, Kind::Movie | Kind::Series))
+        .map(|(i, _)| i)
+        .collect();
+    ids.sort_by_key(|&i| std::cmp::Reverse(catalog.items[i].added_on));
+    ids
+}
+
+/// Atlas order shared by the native demos. The remaining four examples
+/// exercise the fallback artwork when no poster was supplied.
+pub const DEMO_TITLES: [&str; 12] = [
+    "L’été bleu",
+    "Altitude",
+    "Nocturne",
+    "Lucioles",
+    "Rivages",
+    "Apogée",
+    "Désert",
+    "Minuit",
+    "Un monde à part",
+    "Les jours bleus",
+    "La mémoire des vagues",
+    "Le grand départ",
+];
+pub fn demo_poster(index: usize) -> Option<usize> {
+    [2, 4, 6, 7, 0, 1, 5, 3].get(index).copied()
+}

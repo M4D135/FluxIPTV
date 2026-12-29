@@ -355,11 +355,21 @@ impl App {
         self.release(env)?;
         self.suspended = false;
         self.play = None;
-        self.document_uri = None;
+        let document = self.document_uri.take().is_some();
         self.grid = None;
         self.preview = Preview::Blocked(self.browser.selected);
         self.sleep = None;
         self.timer_mode();
+        if document {
+            let scan = self.scan.take();
+            self.home();
+            if scan.is_some() {
+                self.scan = scan;
+                self.push(Page::Locations);
+                self.push(Page::Directory);
+            }
+            return self.draw(env);
+        }
         // Preserve the filtered cursor while the viewer decides. A history
         // sort could otherwise offer encodes of another film.
         if !self

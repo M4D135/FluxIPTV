@@ -155,7 +155,7 @@ impl Dock {
                         ui.set_width((ui.available_width()-30.).max(99.));
                         ui.spacing_mut().item_spacing.y=4.;
                         ui.label(RichText::new(t("Ajouter une source","Add a source")).font(chrome::bold(title_size)));
-                        ui.label(RichText::new(t("Xtream Codes, lien M3U ou fichier M3U","Xtream Codes, M3U URL or M3U file")).size(subtitle_size).color(MUTED));
+                        ui.label(RichText::new(t("Dossier, USB, réseau, vidéo, M3U ou compte Xtream","Folder, USB, network, video, M3U or Xtream account")).size(subtitle_size).color(MUTED));
                     });
                     ui.label(RichText::new("›").size(26.).color(MUTED));
                 });

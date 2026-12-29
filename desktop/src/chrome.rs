@@ -40,7 +40,8 @@ pub fn selection(n: usize) -> Color {
 }
 pub fn color(dest: usize) -> Color {
     match dest {
-        1 => Color::from_rgb(74, 203, 244),
+        0 | 1 => Color::from_rgb(74, 203, 244),
+        10=>Color::from_rgb(85,148,244),
         2 => Color::from_rgb(255, 136, 44),
         3 => Color::from_rgb(188, 82, 220),
         4 => Color::from_rgb(77, 219, 184),
@@ -379,13 +380,7 @@ impl Dock {
         let r = ui.ctx().screen_rect();
         let u = unit(r.size());
         let p = ui.painter().clone();
-        let dest = self
-            .desk
-            .home
-            .order
-            .get(self.desk.focus)
-            .copied()
-            .unwrap_or(1);
+        let dest=self.desk.slots().get(self.desk.focus).copied().unwrap_or(0);
         let x = 70. * u;
         let y = 58. * u;
         let pos = |x: f32, y: f32| r.left_top() + egui::vec2(x, y);
@@ -450,6 +445,7 @@ impl Dock {
             self.first_run(ui);
             return;
         }
+        if matches!(dest,0|10){self.library_page(ui);return;}
         let count = self.desk.counts.get(dest).copied().unwrap_or_default();
         let sub = if self.desk.home.english {
             let suffix = if count == 1 { "" } else { "s" };

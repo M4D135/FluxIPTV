@@ -429,6 +429,10 @@ pub fn live_catalog(source: &Source) -> Result<Catalog, String> {
 
 pub fn load(source: &Source) -> Result<Catalog, String> {
     if let Source::Playlist(path) = source {
+        #[cfg(feature="network")]
+        if let Some((folder,true,url))=folder::Folder::decode(path) {
+            return folder::webdav(folder,url);
+        }
         if !path.contains("://") {
             return local_playlist(path);
         }
@@ -516,6 +520,7 @@ pub fn episodes_with(
 
 mod m3u;
 pub mod media;
+pub mod folder;
 pub use m3u::parse_m3u;
 mod xtream;
 pub use xtream::{
@@ -586,6 +591,8 @@ pub mod discovery;
 pub mod enrichment;
 pub mod online;
 pub mod portable;
+#[cfg(any(target_os="macos",target_os="tvos",test))]
+pub mod apple_cloud;
 pub mod sidebar;
 
 pub mod versions;

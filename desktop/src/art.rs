@@ -34,6 +34,13 @@ fn decode(bytes: &[u8], size: u32) -> Result<ColorImage, String> {
         im.as_raw(),
     ))
 }
+fn demo_cover(slot:usize)->Result<ColorImage,String>{
+    static ATLAS:std::sync::OnceLock<Option<image::RgbaImage>>=std::sync::OnceLock::new();
+    let atlas=ATLAS.get_or_init(||image::load_from_memory(include_bytes!("../../core/assets/bibliotheque.png")).ok().map(|im|im.into_rgba8())).as_ref().ok_or("Atlas invalide")?;
+    let (w,h)=(atlas.width()/4,atlas.height()/2);
+    let tile=image::imageops::crop_imm(atlas,(slot%4) as u32*w,(slot/4) as u32*h,w,h).to_image();
+    Ok(ColorImage::from_rgba_unmultiplied([w as usize,h as usize],tile.as_raw()))
+}
 fn fetch(url: &str) -> Result<ColorImage, String> {
     let mut buf = Vec::new();
     let response = reqwest::blocking::Client::builder()
@@ -142,6 +149,7 @@ impl Art {
         {
             return None;
         }
+        let poster=source.strip_prefix("demo-film-").and_then(|v|v.parse().ok()).and_then(dock_core::media::demo_poster);
         let addr = key.to_owned();
         let data = SCENES
             .iter()
@@ -169,6 +177,7 @@ impl Art {
         self.pending.push((
             key.into(),
             task(ctx, move || match data {
+                Some(_) if poster.is_some()=>demo_cover(poster.unwrap()),
                 Some(bytes) => decode(bytes, size),
                 None => fetch(&addr),
             }),

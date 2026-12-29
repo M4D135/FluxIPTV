@@ -49,7 +49,16 @@ impl Tv {
             values[3] = record.name.clone();
             values[4] = record.guide.clone().unwrap_or_default();
             match &record.source {
-                Source::Playlist(url) => values[0] = url.clone(),
+                Source::Playlist(url) => {
+                    if let Some((folder, true, path)) = dock_core::folder::Folder::decode(url) {
+                        values[0] = path.into();
+                        if self.desk.draft.is_none() {
+                            self.desk.webdav = Some(folder);
+                        }
+                    } else {
+                        values[0] = url.clone()
+                    }
+                }
                 Source::Xtream {
                     server,
                     username,
@@ -382,6 +391,18 @@ impl Tv {
                         272,
                         false,
                     );
+                    self.card(
+                        rect(90., 832., 805., 62.),
+                        "Sauvegarder sur iCloud",
+                        284,
+                        false,
+                    );
+                    self.card(
+                        rect(927., 832., 793., 62.),
+                        "Restaurer depuis iCloud",
+                        285,
+                        false,
+                    );
                     self.card(rect(90., 915., 342., 60.), "Sauvegarder", 273, false);
                     self.card(rect(466., 915., 342., 60.), "Restaurer", 274, false);
                     self.card(
@@ -505,6 +526,8 @@ impl Tv {
             }
             Panel::Delete | Panel::ConfirmRestore => {
                 let (caption,action)=match self.desk.confirm {
+                    284=>("Remplacer la copie iCloud par vos profils, favoris et reprises ? Vos identifiants et le code parental restent ici.","Sauvegarder"),
+                    285=>("Ajouter les profils de la copie iCloud ? Vos profils existants seront conservés.","Ajouter"),
                     283=>("Remplacer tous les profils par leur copie portable v1 ? Les réglages propres à cette Apple TV seront réinitialisés.","Restaurer"),
                     274=>("Restaurer la sauvegarde locale de tous les profils ?","Restaurer"),
                     384=>("Supprimer cette liste ? Les titres restent dans le catalogue.","Supprimer"),
@@ -537,6 +560,8 @@ impl Tv {
                 2,
             );
         }
+        let profiles = self.desk.screen == Panel::Profiles;
+        let stride = if profiles { 89. } else { 101. };
         for n in 0..PAGE.min(len.saturating_sub(PAGE * page)) {
             let idx = page * PAGE + n;
             let name = self.row_name(idx);
@@ -563,7 +588,7 @@ impl Tv {
             let b = self.card(
                 rect(
                     91. + (n % 2) as f64 * 878.,
-                    top + (n / 2) as f64 * 101.,
+                    top + (n / 2) as f64 * stride,
                     848.,
                     75.,
                 ),
@@ -586,6 +611,8 @@ impl Tv {
             90.,
             if self.desk.screen == Panel::Guide {
                 876.
+            } else if profiles {
+                752.
             } else {
                 824.
             },

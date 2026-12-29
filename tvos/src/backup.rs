@@ -58,6 +58,11 @@ pub fn export(
         let mut profile = portable::empty_profile(&format!("tv-{n}"), name);
         profile["isChild"] = json!(p.child);
         profile["allowedIDs"] = json!(p.allowed.iter().map(|s| resolve(s)).collect::<Vec<_>>());
+        profile["hiddenIDs"] = json!(p
+            .hidden_items
+            .iter()
+            .map(|s| resolve(s))
+            .collect::<Vec<_>>());
         let mut groups = BTreeSet::new();
         if !p.hidden.is_empty() {
             for row in &catalog.items {
@@ -210,12 +215,16 @@ pub fn restore(
             ..Default::default()
         };
         p.allowed = ids(&entry["allowedIDs"]).into_iter().collect();
+        p.hidden_items = ids(&entry["hiddenIDs"]).into_iter().collect();
+        p.allowed.retain(|id| !p.hidden_items.contains(id));
         for g in entry["hiddenGroups"].as_array().ok_or(INVALID)? {
             if g["sourceID"] == scope {
                 p.hidden.insert(digest(&format!(
                     "{source_id}/{}",
                     g["name"].as_str().ok_or(INVALID)?
                 )));
+            } else {
+                skipped.set(skipped.get() + 1);
             }
         }
         let state = &entry["portableState"];
@@ -346,4 +355,47 @@ pub fn unpack(data: &[u8]) -> Option<String> {
         .read_to_string(&mut text)
         .ok()?;
     (text.len() <= portable::LIMIT).then_some(text)
+}
+
+/// Merge a validated snapshot without replacing any profile or its parental controls.
+pub fn append_profiles(current: &Library, imported: Library) -> Result<Library, String> {
+    if current.others.len() + imported.others.len() + 2 > 12 {
+        return Err("La restauration dépasserait la limite de douze profils.".into());
+    }
+    let mut next = current.clone();
+    for (name, person) in std::iter::once((imported.name, imported.current)).chain(imported.others)
+    {
+        let mut candidate = name.clone();
+        let mut n = 1;
+        while next.name == candidate || next.others.contains_key(&candidate) {
+            n += 1;
+            candidate = format!("{} ({n})", name.chars().take(30).collect::<String>());
+        }
+        next.others.insert(candidate, person);
+    }
+    Ok(next)
+}
+#[cfg(test)]
+mod merge_tests {
+    use super::*;
+    #[test]
+    fn cloud_preserves_local_profiles_and_child_flags() {
+        let mut imported = Library::default();
+        imported.others.insert(
+            "Famille".into(),
+            Personal {
+                child: true,
+                ..Default::default()
+            },
+        );
+        let current = Library::default();
+        let mut next = append_profiles(&current, imported).unwrap();
+        assert!(next.others["Famille"].child);
+        assert!(next.others.contains_key("Principal (2)"));
+        assert!(current.others.is_empty());
+        for i in 0..9 {
+            next.others.insert(i.to_string(), Personal::default());
+        }
+        assert!(append_profiles(&next, Library::default()).is_err());
+    }
 }

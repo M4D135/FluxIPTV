@@ -65,7 +65,8 @@ pub fn destination(tag: isize) -> (&'static str, &'static str, &'static str) {
         10 => ("Recherche", "magnifyingglass", "search"),
         14 => ("Favoris", "star.fill", "favorites"),
         16 => ("Réglages", "gearshape.fill", "settings"),
-        9 => ("Accueil", "house.fill", ""),
+        9 => ("Bibliothèque", "books.vertical.fill", ""),
+        3210 => ("Dossiers", "folder.fill", ""),
         8 => ("Retour", "chevron.backward", ""),
         19 => ("Guide", "calendar", ""),
         15 => ("Récents", "clock", ""),
@@ -97,7 +98,8 @@ impl Tv {
             | Panel::Remote
             | Panel::Profiles
             | Panel::Sources
-            | Panel::Connect => 5,
+            | Panel::Connect
+            | Panel::AddSource => 5,
             _ => space(self.desk.current),
         }
     }
@@ -240,7 +242,7 @@ impl Tv {
         let home = self.desk.screen == Panel::Home;
         let form = matches!(
             self.desk.screen,
-            Panel::Connect | Panel::Authorize | Panel::Pin
+            Panel::Connect | Panel::AddSource | Panel::Authorize | Panel::Pin
         );
         if home {
             // Swift's homeShade runs from leading to trailing. Keep the
@@ -293,6 +295,8 @@ impl Tv {
         if self.pending.is_some() {
             v!(self.status,"setHidden:",bool=>true);
             self.loading_panel();
+        } else if self.desk.screen == Panel::AddSource && !self.library.child {
+            self.source_menu()
         } else if form {
             self.connection()
         } else if home {

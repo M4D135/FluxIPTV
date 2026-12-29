@@ -1,8 +1,14 @@
 # Dock Player pour tvOS
 
-Version de travail 0.2.36, build 39, pour tvOS 17 ou supérieur.
+Version de travail 0.3.0, build 40, pour tvOS 17 ou supérieur.
 
 Le code applicatif et l’outil d’assemblage sont en Rust. UIKit, SceneKit, AVKit, AVFoundation, Security et le décodeur tiers VLCKit sont appelés avec leur ABI native arm64. La version d’essai utilise son propre identifiant `com.m4d135.FluxIPTV.RustTV`. Elle ne lit pas le trousseau de la version historique.
+
+## Changements de la 0.3.0
+
+- Accueil Bibliothèque, reprises, ajouts récents et affiches de démonstration.
+- Ajout des dossiers réseau WebDAV sans authentification et classement par type de média. Les liens directs, listes et comptes restent disponibles.
+- Sauvegarde volontaire des profils vers iCloud réservée aux signatures avec le droit de stockage clé-valeur partagé. Le profil de test actuel ne possède pas ce droit.
 
 ## Changements de la 0.2.36
 

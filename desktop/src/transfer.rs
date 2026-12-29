@@ -19,9 +19,15 @@ pub struct Panel {
     mapping: BTreeMap<String, String>,
     extras: BTreeSet<String>,
     pending: Pending<Outcome>,
+    #[cfg(target_os = "macos")]
+    style: Option<dock_core::apple_cloud::Appearance>,
 }
 enum Outcome {
     Preview(Value),
+    #[cfg(target_os = "macos")]
+    CloudPreview(Value, dock_core::apple_cloud::Appearance),
+    #[cfg(target_os = "macos")]
+    CloudSave(Vec<u8>, dock_core::apple_cloud::Appearance),
     History(legacy::History),
     Export(PathBuf, Vec<u8>),
     Restore(Value, Box<Directory>),
@@ -51,7 +57,25 @@ impl Dock {
                     if self.desk.person.child || self.damaged {
                         return Err("Transfert indisponible.".into());
                     }
+                    #[cfg(target_os = "macos")]
+                    let outcome = match outcome {
+                        Outcome::CloudSave(bytes, style) => {
+                            dock_core::apple_cloud::save(&bytes, style)?;
+                            return Ok("Copie transmise à iCloud pour synchronisation.".into());
+                        }
+                        Outcome::CloudPreview(data, style) => {
+                            self.desk.transfer.style = Some(style);
+                            Outcome::Preview(data)
+                        }
+                        Outcome::Preview(data) => {
+                            self.desk.transfer.style = None;
+                            Outcome::Preview(data)
+                        }
+                        other => other,
+                    };
                     match outcome {
+                        #[cfg(target_os = "macos")]
+                        Outcome::CloudPreview(..) | Outcome::CloudSave(..) => unreachable!(),
                         Outcome::History(mut marks) => {
                             marks
                                 .marks
@@ -80,6 +104,17 @@ impl Dock {
                             let mut profiles = self.profiles.clone();
                             let n =
                                 personal::restore_selected(&data, &d, &mut home, &mut profiles)?;
+                            #[cfg(target_os = "macos")]
+                            if let Some(style) = self.desk.transfer.style {
+                                home.hide_bar = style.edge == 4;
+                                home.edge = style.edge.min(3);
+                                home.recent_off = !style.recent;
+                                for (name, person) in &mut home.people {
+                                    if self.profiles.get(name).is_none() {
+                                        person.autoplay = style.autoplay;
+                                    }
+                                }
+                            }
                             if !self.desk.transient {
                                 storage::persist(&profiles, &home)
                                     .map_err(|_| "Échec d’écriture. Import annulé.")?;
@@ -151,6 +186,26 @@ impl Dock {
         let path = PathBuf::from(panel.path.trim());
         let mut export = false;
         let mut restore = false;
+        #[cfg(target_os = "macos")]
+        let mut cloud = false;
+        #[cfg(target_os = "macos")]
+        if panel.data.is_none() && panel.marks.is_none() {
+            ui.heading("iCloud");
+            if self.desk.transient || !dock_core::apple_cloud::enabled() {
+                ui.label(dock_core::apple_cloud::UNAVAILABLE);
+            } else {
+                ui.horizontal_wrapped(|ui| {
+                    cloud = ui.button("Remplacer ma copie iCloud").clicked();
+                    if ui.button("Prévisualiser la copie iCloud").clicked() {
+                        panel.pending = Some(task(ui.ctx(), || {
+                            let (bytes, style) = dock_core::apple_cloud::read()?;
+                            Ok(Outcome::CloudPreview(wire::preview(&bytes)?, style))
+                        }))
+                    }
+                });
+            }
+            ui.separator();
+        }
         if let Some(marks) = panel.marks.as_ref() {
             let count = marks.marks.len();
             let choices = marks.choices.len();
@@ -312,6 +367,8 @@ impl Dock {
                 }
             });
         }
+        #[cfg(target_os = "macos")]
+        let export = export || cloud;
         if export || restore {
             let source = self.source.clone().unwrap();
             let catalog = self.catalog.clone();
@@ -319,6 +376,12 @@ impl Dock {
                 self.save_library();
                 let profiles = self.profiles.clone();
                 let home = self.desk.home.clone();
+                #[cfg(target_os = "macos")]
+                let style = dock_core::apple_cloud::Appearance {
+                    edge: if home.hide_bar { 4 } else { home.edge.min(3) },
+                    recent: !home.recent_off,
+                    autoplay: self.desk.person.autoplay,
+                };
                 let extras = self.desk.transfer.extras.clone();
                 self.desk.transfer.pending = Some(task(ui.ctx(), move || {
                     let mut d = Directory::for_export(&profiles, &home);
@@ -327,10 +390,12 @@ impl Dock {
                         let (s, c) = storage::offline(&id)?;
                         d.add(&wire::alias(&s), &s, &c)?;
                     }
-                    Ok(Outcome::Export(
-                        path,
-                        personal::encode(&profiles, &home, &d)?,
-                    ))
+                    let bytes = personal::encode(&profiles, &home, &d)?;
+                    #[cfg(target_os = "macos")]
+                    if cloud {
+                        return Ok(Outcome::CloudSave(bytes, style));
+                    }
+                    Ok(Outcome::Export(path, bytes))
                 }));
             } else if let Some(data) = panel.data.clone() {
                 let mapping = panel.mapping.clone();

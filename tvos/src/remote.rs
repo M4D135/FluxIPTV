@@ -152,7 +152,7 @@ impl Tv {
             (Panel::Browse, 100..=139) => self
                 .matches
                 .get(self.desk.page * self.slots() + (tag - 100) as usize),
-            (Panel::Home, 700..=709) => self.layout.list.get((tag - 700) as usize),
+            (Panel::Home, 700..=711) => self.layout.list.get((tag - 700) as usize),
             (Panel::Home | Panel::Browse | Panel::Settings, 500..=509) => {
                 self.desk.quick.get((tag - 500) as usize)
             }
@@ -194,7 +194,7 @@ impl Tv {
     }
     fn zone_for(&self, tag: isize) -> usize {
         match tag {
-            8..=14 | 16 | 69 | 500..=514 => 1,
+            8..=14 | 16 | 69 | 3210 | 500..=514 => 1,
             15 | 17 | 19 | 21 | 24 | 33 | 35 | 36 | 66..=68 | 400..=459 | 476..=479 => 2,
             29..=31 | 34 | 361 => 3,
             _ => 0,

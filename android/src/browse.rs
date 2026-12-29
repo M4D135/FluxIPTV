@@ -701,20 +701,7 @@ pub fn showroom() -> Catalog {
         "Évasion",
         "Scène",
     ];
-    let films = [
-        "La dernière séance",
-        "Au-delà des dunes",
-        "Les lumières du port",
-        "L’été suspendu",
-        "Les passagers du ciel",
-        "La ville endormie",
-        "Sur la route du nord",
-        "Le jardin des possibles",
-        "Un monde à part",
-        "Les jours bleus",
-        "La mémoire des vagues",
-        "Le grand départ",
-    ];
+    let films = dock_core::media::DEMO_TITLES;
     let mut items: Vec<_> = (0..24)
         .map(|i| Item {
             id: format!("demo-tv-{i}"),
@@ -726,7 +713,19 @@ pub fn showroom() -> Catalog {
             ..Default::default()
         })
         .collect();
-    items.extend(films.iter().enumerate().map(|(i,title)|Item{id:format!("demo-film-{i}"),kind:Kind::Movie,title:title.to_string(),group:if i%2==1{"Cinéma · Classiques"}else{"Cinéma · Aventure"}.into(),logo:format!("assets/demo/film-{i}.png"),url:DEMO_MOVIE.into(),description:"Une équipe rejoint un observatoire isolé pour une dernière nuit sous les étoiles. Les souvenirs des voyageurs se croisent et font naître une nouvelle aventure.".into(),..Default::default()}));
+    items.extend(films.iter().enumerate().map(|(i,title)| Item{
+        id:format!("demo-film-{i}"),
+        kind:Kind::Movie,
+        title:title.to_string(),
+        group:if i%2==1{"Cinéma · Classiques"}else{"Cinéma · Aventure"}.into(),
+        logo:format!("assets/demo/film-{i}.png"),
+        url:DEMO_MOVIE.into(),
+        year:Some(if i%4==1{1994}else{2011}),
+        added_on:Some(9_000-i as u16),
+        genre:Some((if i%2==1{"Drame"}else{"Aventure"}).into()),
+        description:"Une équipe rejoint un observatoire isolé pour une dernière nuit sous les étoiles. Les souvenirs des voyageurs se croisent et font naître une nouvelle aventure.".into(),
+        ..Default::default()
+    }));
     items.push(Item {
         id: "demo-serie".into(),
         kind: Kind::Series,

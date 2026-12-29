@@ -400,6 +400,32 @@ impl App {
     }
     pub(super) fn loaded(&mut self, _env: &mut JNIEnv, data: Loaded) -> Result<()> {
         match data {
+            Loaded::Backup(v) => {
+                if !self.house.current.child {
+                    self.pending_backup = Some(v);
+                    self.push(Page::Pair)
+                }
+            }
+            Loaded::Written => self.note =
+                "Sauvegarde écrite dans le fichier choisi. Vérifiez la synchronisation dans Drive."
+                    .into(),
+            Loaded::Folder(scan, preview) => {
+                if !self.house.current.child {
+                    if preview && matches!(self.menu.last().map(|m| m.page), Some(Page::Directory))
+                    {
+                        self.previous_scan = self.scan.take();
+                    }
+                    self.scan = Some(scan);
+                    if matches!(self.menu.last().map(|m| m.page), Some(Page::Classify)) {
+                        self.menu.pop();
+                    }
+                    self.push(if preview {
+                        Page::Classify
+                    } else {
+                        Page::Directory
+                    });
+                }
+            }
             Loaded::Catalog(Catalogue {
                 header,
                 browser,

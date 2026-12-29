@@ -1,6 +1,7 @@
 //! Desktop counterpart of AddSourceSheet. Each tab has its own draft so
 //! switching input methods never puts credentials in another address field.
 use super::*;
+use dock_core::folder::{Category, Folder};
 use egui::{vec2, Align, Id, Layout, Rect, Stroke, StrokeKind};
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
@@ -14,6 +15,9 @@ enum Mode {
 #[derive(Default)]
 pub(super) struct Draft {
     mode: Mode,
+    chosen: bool,
+    network: bool,
+    folder: Folder,
     server: String,
     username: String,
     password: String,
@@ -24,6 +28,18 @@ pub(super) struct Draft {
 
 impl Draft {
     pub fn edit(source: Source) -> Self {
+        if let Source::Playlist(raw) = &source {
+            if let Some((folder, network, path)) = Folder::decode(raw) {
+                return Self {
+                    mode: Mode::Local,
+                    chosen: true,
+                    network,
+                    folder,
+                    path: path.into(),
+                    ..Default::default()
+                };
+            }
+        }
         match source {
             Source::Xtream {
                 server,
@@ -52,6 +68,7 @@ impl Draft {
 
     pub fn example(which: &str) -> Self {
         Self {
+            chosen: which != "add-source",
             mode: match which {
                 "m3u" => Mode::Url,
                 "file" => Mode::Local,
@@ -68,6 +85,16 @@ impl Draft {
         match self.mode {
             Mode::Local => {
                 let input = self.path.trim();
+                if self.network && (input.starts_with("https://") || input.starts_with("http://")) {
+                    return self.folder.source(input, true);
+                }
+                if std::path::Path::new(input).is_absolute()
+                    && !dock_core::media::video_name(input)
+                    && !input.to_lowercase().ends_with(".m3u")
+                    && !input.to_lowercase().ends_with(".m3u8")
+                {
+                    return self.folder.source(input, false);
+                }
                 if input.starts_with("file://")
                     || std::path::Path::new(input).is_absolute()
                     || std::path::Path::new(input).exists()
@@ -238,19 +265,129 @@ fn tabs(ui: &mut Ui, current: &mut Mode, en: bool) -> bool {
 }
 
 impl Dock {
+    fn source_menu(&mut self, ctx: &Context) {
+        let r = ctx.screen_rect();
+        let en = self.desk.home.english;
+        let t = |fr: &'static str, other: &'static str| if en { other } else { fr };
+        let u = chrome::unit(r.size()).max(0.65);
+        let narrow = r.width() < 860.;
+        let w = if narrow {
+            r.width() - 36.
+        } else {
+            (r.width() * 0.5).min(955. * u)
+        };
+        let h = (858. * u).min(r.height() - if narrow { 104. } else { 65. });
+        let pane = Rect::from_center_size(
+            r.center()
+                + vec2(
+                    if narrow { 0. } else { r.width() * 0.174 },
+                    if narrow { 30. } else { 0. },
+                ),
+            vec2(w, h),
+        );
+        let p = ctx.layer_painter(egui::LayerId::background());
+        p.rect_filled(r, 0., Color::from_black_alpha(112));
+        if !self.desk.home.disable_glass {
+            liquid::Glass::plate(self.liquid.as_ref(), &p, pane, 42. * u);
+        }
+        p.rect_filled(
+            pane,
+            42. * u,
+            Color::from_rgba_unmultiplied(25, 33, 48, 207),
+        );
+        p.rect_stroke(
+            pane,
+            42. * u,
+            Stroke::new(1., Color::from_white_alpha(55)),
+            StrokeKind::Inside,
+        );
+        egui::CentralPanel::default().frame(egui::Frame::NONE).show(ctx,|ui|{
+            let title=t("Ajouter une source","Add a source");
+            if narrow{
+                p.text(egui::pos2(24.,38.),egui::Align2::LEFT_CENTER,title,chrome::bold(26.),Color::WHITE);
+            }else{
+                p.text(r.min+vec2(72.,59.)*u,egui::Align2::LEFT_CENTER,"D O C K   P L A Y E R",chrome::bold(21.*u),Color::WHITE);
+                let x=r.left()+r.width()*0.067;
+                let intro=Rect::from_min_max(egui::pos2(x,r.top()+r.height()*0.25),egui::pos2(pane.left()-25.,r.bottom()-32.));
+                ui.scope_builder(egui::UiBuilder::new().max_rect(intro),|ui|{
+                    server_icon(ui);
+                    ui.add_space(28.*u);
+                    ui.label(RichText::new(title).font(chrome::bold((52.*u).min(intro.width()/9.8))));
+                    ui.label(RichText::new(t("Choisissez où se trouvent vos vidéos.","Choose where your videos are stored.")).size(27.*u));
+                    ui.label(RichText::new(t("Dock Player les classe dans votre bibliothèque sans déplacer les fichiers.","Dock Player organises your library without moving any files.")).size(24.*u).color(Color::from_gray(212)));
+                    ui.add_space(24.*u);
+                    if ui.button(t("Profils et sauvegarde","Profiles and backup")).clicked(){self.back();self.desk.settings=6;self.go(6)}
+                });
+            }
+            let bounds=pane.shrink2(vec2(38.,32.)*u);
+            ui.scope_builder(egui::UiBuilder::new().max_rect(bounds),|ui|{
+                ui.set_clip_rect(bounds);
+                egui::ScrollArea::vertical().id_salt("library-sources").auto_shrink([false,false]).show(ui,|ui|{
+                    ui.spacing_mut().item_spacing.y=14.*u;
+                    for (n,(glyph,fr,caption,eng,sub)) in [
+                        (79,"Fichier ou dossier","Parcourir le stockage de cet appareil","File or folder","Browse this device"),
+                        (89,"Disque USB","Ouvrir un disque ou une clé connectée","USB drive","Open a connected drive"),
+                        (96,"Réseau local","NAS, dossier partagé ou serveur WebDAV","Local network","NAS, shared folder or WebDAV server"),
+                        (100,"Lien vidéo ou liste M3U","Ouvrir une adresse ou un fichier de liste","Video link or M3U playlist","Open a URL or playlist file"),
+                        (103,"Compte Xtream","Utiliser les identifiants de votre fournisseur","Xtream account","Sign in with your provider"),
+                    ].into_iter().enumerate(){
+                        if n==0||n==3 {
+                            if n==3{ui.add_space(22.*u);}
+                            let heading=if n==0 {t("BIBLIOTHÈQUE","LIBRARY")}else{t("AUTRES SOURCES","OTHER SOURCES")};
+                            ui.label(RichText::new(heading).font(chrome::bold(18.*u)).color(if n==0{MINT}else{MUTED}));
+                        }
+                        let (card,resp)=ui.allocate_exact_size(vec2(ui.available_width(),(111.*u).max(64.)),egui::Sense::click());
+                        let label=t(fr,eng);
+                        resp.widget_info(||egui::WidgetInfo::labeled(egui::WidgetType::Button,true,label));
+                        let focus=resp.has_focus()||resp.hovered()||n==0&&ctx.memory(|m|m.focused().is_none())&&!pane.contains(ctx.pointer_hover_pos().unwrap_or_default());
+                        let fill=if focus{Color::from_gray(249)}else{Color::from_white_alpha(19)};
+                        let ink=if focus{Color::from_rgb(12,21,32)}else{Color::WHITE};
+                        let paint=ui.painter();
+                        paint.rect_filled(card,23.*u,fill);
+                        let mid=card.left_center();
+                        let icon=mid+vec2(57.*u,0.);
+                        let cyan=if focus{Color::from_rgb(9,124,153)}else{Color::from_rgb(84,224,255)};
+                        paint.rect_filled(Rect::from_center_size(icon,Vec2::splat(70.*u)),17.*u,cyan.gamma_multiply(0.14));
+                        if let Some((id,_))=self.desk.art.symbol(ctx,glyph){
+                            paint.image(id,Rect::from_center_size(icon,Vec2::splat(36.*u)),Rect::from_min_max(egui::Pos2::ZERO,egui::pos2(1.,1.)),cyan);
+                        }
+                        let clip=paint.with_clip_rect(paint.clip_rect().intersect(card.shrink2(vec2(44.*u,0.))));
+                        clip.text(mid+vec2(120.,-16.)*u,egui::Align2::LEFT_CENTER,label,chrome::bold(27.*u),ink);
+                        clip.text(mid+vec2(120.,18.)*u,egui::Align2::LEFT_CENTER,t(caption,sub),egui::FontId::proportional(20.*u),ink.gamma_multiply(0.86));
+                        paint.text(card.right_center()-vec2(32.*u,0.),egui::Align2::CENTER_CENTER,"›",chrome::bold(34.*u),ink);
+                        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked(){
+                            self.draft=Draft{chosen:true,mode:match n {3=>Mode::Url,4=>Mode::Xtream,_=>Mode::Local},network:n==2,..Default::default()};
+                            if n==1{
+                                match file_picker::pick(true){ Ok(Some(path))=>self.draft.path=path,Ok(None)=>(),Err(e)=>self.notice=e }
+                            }
+                        }
+                    }
+                    ui.horizontal_wrapped(|ui|{
+                        if ui.button(t("Retour","Back")).clicked(){self.back()}
+                        if narrow&&ui.button(t("Profils et sauvegarde","Profiles and backup")).clicked(){self.back();self.desk.settings=6;self.go(6)}
+                        if self.source.is_none() && ui.button(t("Démonstration","Demo")).clicked(){self.back();self.demo(ctx)}
+                    });
+                });
+            });
+        });
+    }
+
     pub(super) fn source_sheet(&mut self, ctx: &Context) {
+        if self.desk.updating.is_none() && !self.draft.chosen && self.import.is_none() {
+            return self.source_menu(ctx);
+        }
         let screen = ctx.screen_rect();
         let height = match self.draft.mode {
             Mode::Xtream => 690.,
             Mode::Url => 486.,
-            Mode::Local => 558.,
+            Mode::Local => 692.,
         };
         let size = vec2(680., height).min(screen.size() - Vec2::splat(26.));
         let rect = Rect::from_center_size(screen.center(), size);
         let painter = ctx.layer_painter(egui::LayerId::background());
         painter.rect_filled(screen, 0., Color::from_black_alpha(64));
         if self.desk.home.disable_glass {
-            painter.rect_filled(rect,26.,Color::from_rgb(14,19,30));
+            painter.rect_filled(rect, 26., Color::from_rgb(14, 19, 30));
         } else {
             liquid::Glass::plate(self.liquid.as_ref(), &painter, rect, 26.);
         }
@@ -296,13 +433,13 @@ impl Dock {
                 let title = if editing {
                     t("Modifier la source", "Edit source")
                 } else {
-                    t("Charger une liste", "Load a playlist")
+                    t("Ajouter à la bibliothèque", "Add to library")
                 };
                 ui.label(RichText::new(title).font(chrome::bold(23.)));
                 ui.label(
                     RichText::new(t(
-                        "Connectez votre abonnement ou ouvrez une vidéo ou une playlist.",
-                        "Connect your subscription or open a video or playlist.",
+                        "Ouvrez un dossier, une vidéo ou une liste de lecture.",
+                        "Open a folder, video or playlist.",
                     ))
                     .size(14.)
                     .color(MUTED),
@@ -454,13 +591,27 @@ impl Dock {
                     submit = submitted(ui, &r);
                 }
                 Mode::Local => {
-                    caption(
-                        ui,
-                        t(
-                            "Fichier vidéo, liste M3U ou dossier",
-                            "Video, M3U playlist or folder",
-                        ),
-                    );
+                    if draft.network {
+                        caption(
+                            ui,
+                            t(
+                                "Dossier réseau monté ou URL WebDAV",
+                                "Mounted share or WebDAV URL",
+                            ),
+                        );
+                        ui.small(t(
+                            "Serveur WebDAV en lecture libre, par exemple https://nas.local/films/",
+                            "Public WebDAV folder, e.g. https://nas.local/movies/",
+                        ));
+                    } else {
+                        caption(
+                            ui,
+                            t(
+                                "Fichier vidéo, liste M3U ou dossier",
+                                "Video, M3U playlist or folder",
+                            ),
+                        );
+                    }
                     let r = field(
                         ui,
                         "local-path",
@@ -493,6 +644,20 @@ impl Dock {
                         "Les disques USB et les partages réseau montés sont acceptés.",
                         "USB drives and mounted network shares are supported.",
                     ));
+                    caption(ui, t("Classer ce dossier", "Organise this folder"));
+                    ui.horizontal_wrapped(|ui| {
+                        for (category, name) in [
+                            (Category::Film, t("Films", "Movies")),
+                            (Category::Series, t("Séries", "Series")),
+                            (Category::Personal, t("Vidéos personnelles", "Home videos")),
+                        ] {
+                            ui.selectable_value(&mut draft.folder.category, category, name);
+                        }
+                    });
+                    ui.checkbox(
+                        &mut draft.folder.recursive,
+                        t("Inclure les sous-dossiers", "Include subfolders"),
+                    );
                 }
             }
             ui.add_space(9.);
@@ -551,6 +716,10 @@ impl Dock {
         if cancel {
             if busy {
                 self.import = None;
+            } else if !editing {
+                self.draft.chosen = false;
+                self.draft.reveal = false;
+                self.notice.clear();
             } else {
                 self.back();
             }
@@ -610,6 +779,21 @@ mod tests {
         assert_eq!(d.username, "cinema");
         assert!(!d.reveal);
         assert!(matches!(d.source(),Ok(Source::Xtream{password,..}) if password=="sample/text"));
+    }
+    #[test]
+    fn saved_webdav_folder_reopens_with_its_options() {
+        let folder = Folder {
+            category: Category::Film,
+            recursive: true,
+        };
+        let original = folder.source("https://nas.local/share/", true).unwrap();
+        let draft = Draft::edit(original.clone());
+        assert_eq!(draft.folder, folder);
+        assert!(draft.network);
+        assert_eq!(draft.source().unwrap().id(), original.id());
+        assert!(folder
+            .source("https://account:sample@nas.local/share/", true)
+            .is_err());
     }
     #[test]
     fn draft_modes_are_independent() {

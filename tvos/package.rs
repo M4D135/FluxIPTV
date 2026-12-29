@@ -124,6 +124,10 @@ fn main() -> io::Result<()> {
     ] {
         fs::copy(f, bundle.join(f))?;
     }
+    fs::copy(
+        "../core/assets/bibliotheque.png",
+        bundle.join("bibliotheque.png"),
+    )?;
     for folder in ["Backdrops", "DockPacks"] {
         run(Command::new("ditto").arg(folder).arg(bundle.join(folder)))?;
     }

@@ -271,6 +271,8 @@ pub struct Member {
     pub groups: BTreeSet<(String, String)>,
     pub follows: BTreeMap<String, Follow>,
     pub folders: Vec<Folder>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub locations: Vec<crate::storage::Location>,
     pub dock: crate::dock::Dock,
     pub titles: BTreeMap<String, String>,
     pub smart: Vec<Rule>,

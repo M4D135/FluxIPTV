@@ -248,3 +248,65 @@ fn shared_searches_keep_live_countries_and_movie_languages_distinct() {
     assert_eq!(saved[2].languages, ["fr", "es"]);
     assert!(saved[2].countries.is_empty());
 }
+
+#[test]
+fn document_has_a_strict_envelope_and_keeps_local_grants_private() {
+    let (src, c, mut h) = fixture();
+    h.current.settings.theme = 7;
+    h.current.settings.dock_side = 2;
+    h.current.dock.order = vec![3, 4, 0];
+    h.current.locations.push(crate::storage::Location {
+        tree: "content://discard/private".into(),
+        title: "Local only".into(),
+        origin: crate::storage::Origin::Network,
+        class: crate::storage::Class::Movies,
+        recursive: true,
+    });
+    let data = drive_file(&h, &src, &c, 1715840000).unwrap();
+    for word in [
+        "content://",
+        "Local only",
+        "fixture-user",
+        "non-account",
+        "example.invalid",
+        "password",
+        "pin",
+    ] {
+        assert!(!data.contains(word));
+    }
+    let preview = Preview::parse(data.as_bytes()).unwrap();
+    assert_eq!(preview.summaries()[0].1, 1);
+    let mut local = House::default();
+    let alias = wire::alias(&src);
+    assert_eq!(preview.add(&mut local, &src, &c, &alias).unwrap(), 1);
+    assert_ne!(local.others[0].name, local.current.name);
+    assert_ne!(local.current.settings.theme, 7);
+    assert_eq!(local.others[0].settings.theme, 7);
+    assert_eq!(local.others[0].dock.rooms(), h.current.dock.rooms());
+    assert!(local.others[0].locations.is_empty());
+    assert_eq!(local.others[0].library.favorites.len(), 1);
+    let v: Value = serde_json::from_str(&data).unwrap();
+    for (field, val) in [
+        ("theme", json!(200)),
+        ("rooms", json!([0, 1, 1, 2, 3, 4])),
+        ("id", json!("mismatch")),
+        ("secret", json!("unexpected")),
+    ] {
+        let mut bad = v.clone();
+        bad["appearance"][0][field] = val;
+        assert!(Preview::parse(bad.to_string().as_bytes()).is_err());
+    }
+    let mut bad = v.clone();
+    bad["appearance"][0]["looks"][0]["url"] = json!("bad");
+    assert!(Preview::parse(bad.to_string().as_bytes()).is_err());
+    let mut bad = v;
+    bad["library"]["profiles"][0]["password"] = json!("bad");
+    assert!(Preview::parse(bad.to_string().as_bytes()).is_err());
+    assert!(Preview::parse(&vec![0; wire::LIMIT + 1]).is_err());
+    let raw = export(&h, &src, &c, 1715840000).unwrap();
+    assert!(Preview::parse(raw.as_bytes()).is_ok());
+    local.current.child = true;
+    assert!(drive_file(&local, &src, &c, 1715840000).is_err());
+    assert!(preview.add(&mut local, &src, &c, &alias).is_err());
+    assert_eq!(local.others.len(), 1);
+}

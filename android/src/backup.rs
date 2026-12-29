@@ -1,8 +1,10 @@
 //! Browser-compatible personal library v1. The user explicitly chooses one
 //! previous source alias to bind. No URL, login, lock or key crosses devices.
+mod file;
 use super::house::*;
 use chrono::{DateTime, Utc};
 use dock_core::{portable as wire, Catalog, Kind, Source};
+pub use file::{drive_file, Preview};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 fn date(now: u64) -> String {

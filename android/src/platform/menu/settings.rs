@@ -504,8 +504,8 @@ impl App {
                     "La lecture privée désactive la reprise et l’enregistrement de la progression.",
                 );
                 m.open("Mes dossiers", Page::Folders(None));
-                if !p.child && self.source.is_some() {
-                    m.open("Sauvegarde personnelle", Page::Backup);
+                if !p.child {
+                    m.open("Profils et sauvegarde · Google Drive", Page::Backup);
                 }
                 row(
                     m,

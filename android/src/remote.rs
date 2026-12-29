@@ -226,6 +226,21 @@ pub fn in_bar(side: u8, top: bool, key: i32) -> i32 {
         _ => key,
     }
 }
+/// The library layout has six columns and two captioned rows. Legacy
+/// side/top arrangements still use their original seven-column geometry.
+pub fn library_poster_cell(x: f32, y: f32) -> Option<usize> {
+    let x = x * 1920.;
+    let y = y * 1080.;
+    let col = (0..6).find(|n| {
+        let l = 469. + *n as f32 * 234.;
+        (l..l + 210.).contains(&x)
+    })?;
+    let row = (0..2).find(|n| {
+        let t = 161. + *n as f32 * 389.;
+        (t..t + 365.).contains(&y)
+    })?;
+    Some(row * 6 + col)
+}
 pub fn poster_cell(x: f32, y: f32) -> Option<usize> {
     let col = (0..7).find(|n| {
         let left = 0.1875 + *n as f32 * 0.1134;
@@ -271,6 +286,22 @@ mod tests {
         assert_eq!(wheel(f32::NAN, 1.), None);
         assert!(printable(29) && printable(77) && printable(151));
         assert!(!printable(4) && !printable(23) && !printable(85));
+    }
+    #[test]
+    fn all_twelve_library_posters_and_their_captions_are_reachable() {
+        for n in 0..12 {
+            for y in [270., 504.] {
+                assert_eq!(
+                    library_poster_cell(
+                        (574. + 234. * (n % 6) as f32) / 1920.,
+                        (y + 389. * (n / 6) as f32) / 1080.
+                    ),
+                    Some(n)
+                );
+            }
+        }
+        assert_eq!(library_poster_cell(0.1, 0.5), None);
+        assert_eq!(library_poster_cell(0.3, 0.9), None);
     }
     #[test]
     fn all_fourteen_poster_centres_only() {

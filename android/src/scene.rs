@@ -5,6 +5,7 @@ mod column;
 pub use column::Column;
 mod episodes;
 mod film;
+pub mod library;
 mod loading;
 mod preferences;
 pub mod studio;
@@ -169,6 +170,7 @@ impl<'a> Fan<'a> {
     }
 }
 pub enum Screen<'a> {
+    Library(library::Sheet<'a>),
     Welcome(Option<usize>),
     Home(usize, &'a str, &'a str, Option<usize>),
     Fan(usize, &'a str, &'a str, Fan<'a>),
@@ -271,6 +273,18 @@ impl UI<'_> {
     fn tile_art(&self, it: &Item) -> String {
         if !self.member.settings.visuals {
             return String::new();
+        }
+        if self.scope == "demo" && it.kind == Kind::Movie {
+            if let Some(slot) = it
+                .id
+                .strip_prefix("demo-film-")
+                .and_then(|i| i.parse().ok())
+                .and_then(dock_core::media::demo_poster)
+            {
+                let x = (slot % 4) as f64 * 100. / 3.;
+                let y = (slot / 4) * 100;
+                return format!("<span class='dp-demo' style='background-image:url(assets/bibliotheque.png);background-position:{x:.5}% {y}%' aria-hidden='true'></span>");
+            }
         }
         let url = self
             .art
@@ -626,12 +640,14 @@ impl UI<'_> {
             room(b)
         };
         let matches = live.map_or(b.matches.len(), |g| g.channels.len());
+        let grid = crate::browse_grid::Grid::for_settings(b, &p.settings);
+        let library_grid = grid.columns() == 6;
         let (_, side, title, _, _) = ROOMS[idx];
         let title = self
             .folder
             .and_then(|id| p.folders.get(id))
             .map(|f| escape(&f.name))
-            .unwrap_or_else(|| self.t(title).into());
+            .unwrap_or_else(|| self.t(if library_grid { side } else { title }).into());
         let channels = lanes(b) == 5;
         let grid_focused = column.is_none();
         let mut out = if let Some(column) = column {
@@ -639,6 +655,13 @@ impl UI<'_> {
         } else {
             self.sidebar(idx, side, matches, live.is_some())
         };
+        if library_grid {
+            out = out.replacen(
+                "class='workbench catalog",
+                "class='workbench catalog dp-films",
+                1,
+            );
+        }
         let query = if b.query.is_empty() {
             match idx {
                 0 => "Rechercher une chaîne",
@@ -776,7 +799,6 @@ impl UI<'_> {
                 "<h2>Aucun résultat</h2><p>Essayez un autre mot ou changez de catégorie.</p>",
             );
         }
-        let grid = crate::browse_grid::Grid::for_settings(b, &p.settings);
         let cols = grid.columns();
         let _=write!(out,"</div><div class='grid-stage glass'><div class='media-grid {} continuous-grid' data-catalog-lanes='{cols}'>",if channels{"channels"}else{"posters"});
         let page = grid.count();
@@ -822,6 +844,8 @@ impl UI<'_> {
             // the stride. Older WebViews use the percentage fallback.
             let (width, step, top, height) = if !channels && cols == 5 {
                 (19.62345, 20.09414, 1.2 + 49.25 * row as f64, 47.7)
+            } else if library_grid {
+                (15.21739, 16.95652, 50.0 * row as f64, 46.91517)
             } else if !channels {
                 (
                     13.94084,
@@ -853,6 +877,27 @@ impl UI<'_> {
                     "<strong>{}</strong><small>{}</small>",
                     self.title(it),
                     self.programme(it)
+                );
+            }
+            if library_grid {
+                let progress = p
+                    .library
+                    .history
+                    .get(&it.id)
+                    .filter(|_| p.resume(&it.id) > 0)
+                    .and_then(|v| v.at.saturating_mul(100).checked_div(v.length));
+                let year = it.year.map_or_else(String::new, |v| v.to_string());
+                if let Some(percent) = progress {
+                    let _ = write!(
+                        out,
+                        "<span class='dp-watch' style='width:{}%'></span>",
+                        percent.min(100)
+                    );
+                }
+                let _ = write!(
+                    out,
+                    "<span class='dp-name'>{}</span><span class='dp-year'>{year}</span>",
+                    self.title(it)
                 );
             }
             out.push_str("</button>");
@@ -994,6 +1039,7 @@ impl UI<'_> {
         let full_screen = matches!(
             &screen,
             Screen::Loading(_)
+                | Screen::Library(_)
                 | Screen::Episodes(_)
                 | Screen::Details(..)
                 | Screen::Typing(..)
@@ -1017,6 +1063,7 @@ impl UI<'_> {
             "Diagnostic",
         ];
         let (room, home, focus, mut content) = match screen {
+            Screen::Library(sheet) => ("accueil", "", None, self.library(sheet)),
             Screen::Welcome(f) => ("accueil", "room-home is-welcome", f, intro(f.is_none())),
             Screen::Home(i, source, clock, shelf) => (
                 "accueil",

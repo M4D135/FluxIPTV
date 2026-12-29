@@ -905,3 +905,47 @@ body.remote-dock-open #dock .fan-anchor .dock-fan[data-captions=above] .dock-fan
   animation:tv-fan-open .16s ease-out both
  }
 }
+
+/* The library uses six labelled covers per row (1920 × 1080 reference).
+   A top or side Dock keeps its dedicated historical layout. */
+body.android-tv #main .catalog:not(.dp-films) .dp-groups{display:none}
+body.android-tv #main .workbench.catalog.dp-films{
+ position:fixed;inset:2.5vh 2.45vw auto 2.19vw;height:83.43vh;
+ display:grid;grid-template-columns:19.48vw 71.875vw;column-gap:2.76vw;padding:0;
+}
+body.android-tv #main .dp-films .sidebar{box-sizing:border-box;height:100%;min-height:0;width:100%;border-radius:1.75vw;padding:1vw 1.1vw;overflow:hidden}
+body.android-tv #main .dp-films:not(.tv-column) .sidebar>div>input{display:none}
+body.android-tv #main .dp-films:not(.tv-column) .side-title .eyebrow{font-size:1.32vw;color:#ffc475}
+body.android-tv #main .dp-films:not(.tv-column) .sidebar .side-row{min-height:5.25vh;height:5.25vh;font-size:1.26vw;gap:.55vw;display:flex;align-items:center;padding:0 .72vw;margin:.25vh 0}
+body.android-tv #main .dp-films .sidebar .side-row.selected{background:#f8faff;color:#111927}
+body.android-tv #main .dp-films .sidebar .side-row.selected *{color:inherit}
+body.android-tv #main .dp-films .sidebar .side-row span{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+body.android-tv #main .dp-films .sidebar .side-row small{margin-left:auto}
+body.android-tv #main .dp-films .dp-groups .eyebrow{color:#8df2e2;margin:2.4vh 0 1.1vh;font-size:1.06vw}
+body.android-tv #main .dp-films .dp-groups .symbol:last-child{margin-left:auto}
+body.android-tv #main .dp-films .catalog-content{width:100%;height:100%;display:block;padding:0;position:relative;overflow:visible}
+body.android-tv #main .dp-films .catalog-top{display:flex;height:10.8vh;min-height:0;align-items:center;gap:.6vw;padding:0}
+body.android-tv #main .dp-films .catalog-top .title-block{flex:1}
+body.android-tv #main .dp-films .catalog-top h1{font-size:2.85vw;line-height:1.05}
+body.android-tv #main .dp-films .catalog-top small{font-size:1.18vw}
+body.android-tv #main .dp-films .catalog-search{max-width:16vw;min-width:0;border-radius:4vw}
+body.android-tv #main .dp-films .catalog-banner{display:none}
+body.android-tv #main .dp-films .catalog-banner:has(h2:first-child){display:block}
+body.android-tv #main .catalog.dp-films .grid-stage{position:absolute;inset:12.4074vh 0 auto;height:72.037vh;width:100%;padding:0;margin:0!important;overflow:visible}
+body.android-tv #main .dp-films .media-grid.posters{height:100%;width:100%;position:relative;display:block;padding:0;overflow:visible}
+body.android-tv #main .dp-films .media-grid.posters .media-item{
+ display:flex;flex-direction:column;justify-content:flex-start;align-items:stretch;box-sizing:border-box;padding:0;
+ position:absolute;aspect-ratio:auto;gap:0;min-width:0;overflow:visible;text-align:left;background:transparent;
+}
+body.android-tv #main .dp-films .media-grid.posters .media-item>.sleeve{width:100%;height:84.88%;aspect-ratio:auto;flex:none;border-radius:.72vw;overflow:hidden}
+body.android-tv #main .dp-films .media-item .dp-name,body.android-tv #main .dp-films .media-item .dp-year{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;text-align:left;font-size:1.08vw;line-height:1.18;font-weight:650;color:white;text-shadow:0 2px 6px black}
+body.android-tv #main .dp-films .media-item .dp-name{margin-top:.34vw}
+body.android-tv #main .dp-films .media-item .dp-year{font-size:.98vw;font-weight:400;color:#dde2ed}
+body.android-tv #main .dp-films .dp-watch{position:absolute;background:#76efd4;top:83.4%;left:0;height:.48vh;border-radius:.4vh}
+
+/* Single local atlas for all eight demo covers. Real catalogues never select it. */
+body.android-tv #main .dp-demo,body.android-tv #dock .dp-demo{
+ position:absolute;display:block;inset:0;width:100%;height:100%;
+ background-size:400% 200%;background-repeat:no-repeat;border-radius:inherit
+}
+body.android-tv #dp-stage .poster .dp-demo:has(+.fade){top:50%;height:auto;aspect-ratio:2/3;transform:translateY(-42%)}

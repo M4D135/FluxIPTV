@@ -66,6 +66,12 @@ pub struct Look {
     cut: bool,
 }
 impl Look {
+    pub(crate) fn valid_transfer(&self) -> bool {
+        self.art.is_none_or(|v| v <= SLIDES)
+            && self.theme.is_none_or(|v| usize::from(v) < THEMES.len())
+            && self.speed.is_none_or(|v| usize::from(v) < TIMES.len())
+            && self.album() == self.pictures
+    }
     fn interval(&self) -> usize {
         self.speed.filter(|v| *v < 5).unwrap_or(2) as usize
     }

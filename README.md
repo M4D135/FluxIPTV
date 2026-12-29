@@ -1,14 +1,18 @@
 # Dock Player · Lecteur multimédia en Rust
 
-Le nom visible change. Les identifiants des applications Rust, le trousseau, les dossiers de données et les sources existantes restent les mêmes. Les paquets historiques conservent le nom sous lequel ils ont été assemblés.
+La version 0.3.0 ouvre la bibliothèque. Les profils, le trousseau, les dossiers de données et les identifiants des applications Rust restent les mêmes.
 
 ## Ouvrir ses vidéos
 
-- **Mac, Windows et Linux** — déposez un fichier vidéo ou un dossier dans la fenêtre. Un disque USB ou un partage réseau monté par le système fonctionne comme un dossier local. Seul le premier niveau est parcouru.
-- **Android TV** — dans les sources, choisissez « Ouvrir une vidéo locale ou USB ». La disponibilité des disques dépend du sélecteur de documents du téléviseur.
-- **Apple TV et autres clients** — dans « Vidéo ou M3U », indiquez un lien HTTP ou HTTPS direct, par exemple `http://nas.local/film.mp4`. Le serveur doit être accessible et le système doit autoriser le réseau local. Sur le Web, les restrictions de contenu mixte et de CORS restent applicables. Le lecteur ne recherche pas de serveurs sur le réseau.
+- **Mac, Windows et Linux** — déposez une vidéo ou un dossier, ou ajoutez un dossier de films, séries ou vidéos personnelles depuis les sources. Les supports USB et les partages réseau montés fonctionnent comme un dossier local. Activez le parcours des sous-dossiers pour les inclure.
+- **Apple TV et ordinateurs** — ajoutez le lien direct d’une vidéo ou un dossier WebDAV accessible sans authentification. Utilisez un serveur de confiance, de préférence en HTTPS. Le lecteur ne recherche pas de serveurs sur le réseau. Sur Apple TV, les vidéos USB doivent être partagées par un autre appareil.
+- **Android TV** — choisissez une vidéo ou un dossier dans le sélecteur système. Les supports USB et les partages disponibles dépendent des fournisseurs installés sur la box.
 
-Les liens directs sont reconnus par l’extension du chemin. Les listes M3U, M3U8 et les comptes Xtream conservent leur traitement distinct. Sur Apple TV, un fichier stocké sur USB doit être servi par un équipement du réseau. Le lecteur n’embarque aucun abonnement.
+Les listes M3U et les comptes Xtream restent accessibles dans les sources. Le lecteur ne fournit aucun abonnement.
+
+## Récupérer ses profils
+
+Les sauvegardes sont volontaires. Sur Android, sélectionnez Google Drive dans le sélecteur système lorsque le fournisseur est disponible. La restauration passe par le même sélecteur. Sur Mac et Apple TV, la sauvegarde iCloud nécessite une signature autorisant le même conteneur de stockage clé-valeur sur les deux appareils. Les paquets de test actuels ne disposent pas de ce droit. La sauvegarde locale reste disponible.
 
 ## Référence du port
 
@@ -20,11 +24,11 @@ La branche `port/dock-iptv-parite` reprend le port initial `7c922f0` et les test
 
 | Système | Version Rust | Lecture locale |
 |---|---|---|
-| macOS sur puce Apple | 0.2.22 (25) | VLCKit inclus |
-| Windows x64 | 0.2.22 (25) | Installer VLC 3 en 64 bits |
-| Linux x64 | 0.2.22 (25) | Utiliser le paquet Debian avec ses dépendances ou installer libVLC 3 et ses modules |
-| Android TV | 0.2.22 (25) | [Installer l’APK signé](https://flux.estrasse.fr/tv) puis choisir le fichier avec le sélecteur système |
-| Apple TV | 0.2.36 (39) | L’IPA publique doit être signée avec un profil compatible. Les fichiers d’un NAS sont accessibles par lien direct |
+| macOS sur puce Apple | 0.3.0 (26) | VLCKit inclus |
+| Windows x64 | 0.3.0 (26) | Installer VLC 3 en 64 bits |
+| Linux x64 | 0.3.0 (26) | Utiliser le paquet Debian avec ses dépendances ou installer libVLC 3 et ses modules |
+| Android TV | 0.3.0 (26) | [Installer l’APK signé](https://flux.estrasse.fr/tv) puis choisir le fichier avec le sélecteur système |
+| Apple TV | 0.3.0 (40) | L’IPA publique doit être signée avec un profil compatible. Les fichiers d’un NAS sont accessibles par lien direct |
 
 Les identifiants des applications Apple et Android en Rust restent distincts de ceux de la version historique. Sur ordinateur, Dock Player prépare la bibliothèque vidéo pendant la consultation du catalogue local. Il attend votre choix pour ouvrir la vidéo et activer le son.
 

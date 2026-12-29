@@ -1,6 +1,7 @@
 use super::provider::remote;
 use super::*;
 mod column;
+mod library;
 mod settings;
 use crate::house::regions::{self, COUNTRY, LANGUAGE};
 use crate::multiple::{Action as Bulk, Tool};
@@ -72,6 +73,14 @@ pub(super) enum Confirm {
 }
 #[derive(Clone, Copy)]
 pub(super) enum Page {
+    Library,
+    MediaSources,
+    Files(Origin),
+    Locations,
+    RemoveLocation,
+    Classify,
+    Directory,
+    Clipboard,
     Dock,
     Quick,
     Home,
@@ -97,6 +106,8 @@ pub(super) enum Page {
     Filter,
     Several,
     Facet(u8),
+    Genre,
+    Year,
     Categories,
     Item,
     Versions,
@@ -119,6 +130,17 @@ pub(super) enum Page {
 }
 #[derive(Clone)]
 pub(super) enum Command {
+    NewSource(usize),
+    PickTree(Origin),
+    ScanFolder(Option<usize>),
+    ClassifyAs(Class),
+    IncludeChildren,
+    AttachFolder,
+    DetachFolder(usize),
+    LocalVideo(usize),
+    Drive(bool),
+    AllRecent,
+    ReturnHome,
     Open(Page),
     Back,
     Browse,
@@ -157,6 +179,8 @@ pub(super) enum Command {
     ResetCategories,
     MoveList(usize, isize),
     PinList(usize),
+    Genre(String),
+    Year(Option<u16>),
     Sort,
     Watch,
     Clear,
@@ -175,6 +199,7 @@ pub(super) struct Menu {
     pub(super) subtitle: String,
     pub(super) rows: Vec<(String, Command)>,
     pub(super) selected: usize,
+    pub(super) preview_page: usize,
     pub(super) hint: String,
     regions: regions::Draft,
 }
@@ -186,6 +211,7 @@ impl Menu {
             subtitle: "Dock Player".into(),
             rows: vec![],
             selected: 0,
+            preview_page: 0,
             hint: String::new(),
             regions: Default::default(),
         }
@@ -245,7 +271,19 @@ impl App {
         self.browser.batch = Default::default();
         self.browser.toolbar = None;
         self.shelf = None;
-        self.push(Page::Dock);
+        self.scan = None;
+        self.previous_scan = None;
+        self.picking = None;
+        self.push(
+            if self.browser.catalog.items.is_empty()
+                && !self.house.current.child
+                && self.house.current.locations.is_empty()
+            {
+                Page::MediaSources
+            } else {
+                Page::Library
+            },
+        );
     }
     pub(super) fn source_name(&self, slot: u8) -> String {
         self.house
@@ -262,6 +300,21 @@ impl App {
         let catalog = !self.root().catalog.items.is_empty();
         use Command::*;
         match page {
+            Page::Library => {
+                self.bar = self
+                    .staged_bar
+                    .take()
+                    .unwrap_or_else(|| Bar::build(self.root(), p, &self.scope));
+                self.library_menu(&mut m);
+            }
+            Page::MediaSources
+            | Page::Files(_)
+            | Page::Locations
+            | Page::RemoveLocation
+            | Page::Classify
+            | Page::Directory
+            | Page::Backup
+            | Page::Pair => self.library_menu(&mut m),
             Page::Dock | Page::Quick => {
                 m.head("Dock Player", "Menu   Accueil et profils");
                 m.row(
@@ -349,6 +402,11 @@ impl App {
                 }
             }
             Page::Home => {
+                m.row("Bibliothèque", ReturnHome);
+                if catalog {
+                    m.open("Dock et raccourcis", Page::Dock);
+                }
+                m.open("Dossiers", Page::Locations);
                 m.head(
                     "Accueil",
                     "Menu dans le catalogue pour organiser, filtrer ou changer de profil.",
@@ -390,8 +448,9 @@ impl App {
                 }
                 m.open("Profils", Page::Profiles);
                 m.open("Réglages", Page::Settings);
-                if adult && self.source.is_some() {
-                    m.open("Sauvegarde personnelle", Page::Backup);
+                if adult {
+                    m.open("Ajouter une source", Page::MediaSources);
+                    m.open("Profils et sauvegarde", Page::Backup);
                 }
                 m.open("Aide et crédits", Page::About);
             }
@@ -438,7 +497,7 @@ impl App {
                         );
                     }
                 }
-                m.open("Ajouter une source", Page::Add);
+                m.open("Ajouter une source", Page::MediaSources);
                 m.row("Ouvrir une vidéo locale ou USB", PickVideo);
                 m.row("Parcourir les fichiers M3U", PickFile);
                 m.row("Coller une adresse ou une liste M3U", Paste);
@@ -582,6 +641,37 @@ impl App {
                     m.edit("Sauvegarder cette recherche", Field::Rule);
                 }
                 m.row("Effacer tous les filtres", Clear);
+            }
+            Page::Genre | Page::Year => {
+                let by_year = matches!(page, Page::Year);
+                let mut genres = BTreeSet::new();
+                let mut years = BTreeSet::new();
+                for it in self.root().catalog.items.iter().filter(|it| {
+                    kind_filter(it.kind) == self.root().filter && p.visible(it, &self.scope)
+                }) {
+                    if by_year {
+                        if let Some(y) = it.year.or_else(|| {
+                            dock_core::discovery::title(&it.title).and_then(|(_, stamp)| stamp)
+                        }) {
+                            years.insert(y);
+                        }
+                    } else if let Some(tags) = &it.genre {
+                        genres.extend(tags.split([',', '·', '|', '/']).filter_map(label));
+                    }
+                }
+                if by_year {
+                    m.head("Années", "OK   Filtrer");
+                    m.row("Toutes les années", Year(None));
+                    for y in years.into_iter().rev() {
+                        m.row(y.to_string(), Year(Some(y)));
+                    }
+                } else {
+                    m.head("Genres", "OK   Filtrer");
+                    m.row("Tous les genres", Genre(String::new()));
+                    for g in genres {
+                        m.row(&g, Genre(g.clone()));
+                    }
+                }
             }
             Page::Facet(0) | Page::Categories => self.column(&mut m),
             Page::Facet(k) => {
@@ -1005,7 +1095,7 @@ impl App {
                     }
                 }
             }
-            Page::Backup => {
+            Page::Clipboard => {
                 m.head(
                     "Sauvegarde personnelle",
                     "Profils et références de la source active. Aucun accès ni code parental.",
@@ -1015,26 +1105,6 @@ impl App {
                     Page::Confirm(Confirm::Export),
                 );
                 m.row("Prévisualiser depuis le presse-papiers", Import);
-            }
-            Page::Pair => {
-                if let Some(v) = &self.pending_backup {
-                    let count = v["profiles"].as_array().map_or(0, Vec::len);
-                    m.head(
-                        "Rattacher une ancienne source",
-                        "Les profils sont ajoutés sans remplacer les profils locaux.",
-                    );
-                    m.subtitle = format!(
-                        "{count} profils    •    Rattacher à {}",
-                        self.house
-                            .slot
-                            .map(|i| self.source_name(i))
-                            .unwrap_or_else(|| "la source active".into())
-                    );
-                    m.row("Importer sans rattacher les titres", Pair(String::new()));
-                    for alias in backup::aliases(v) {
-                        m.row(format!("Associer  {alias}"), Pair(alias));
-                    }
-                }
             }
             Page::Confirm(action) => {
                 let question = match action {
@@ -1132,7 +1202,12 @@ impl App {
             if matches!(m.page, Page::Quick) {
                 return Ok(());
             }
-            if matches!(m.page, Page::Dock) {
+            if matches!(m.page, Page::Classify | Page::Directory) {
+                self.scan = self.previous_scan.take()
+            }
+            if self.menu.is_empty()
+                && matches!(m.page, Page::Library | Page::MediaSources | Page::Dock)
+            {
                 self.save();
                 env.call_method(&self.view.activity, "finish", "()V", &[])?;
             }
@@ -1467,10 +1542,19 @@ impl App {
             }
             Confirm::Profile(i) => {
                 if i < self.house.others.len() {
-                    self.house.others.remove(i);
+                    let removed = self.house.others.remove(i);
+                    if self.house.save(&self.dir).is_err() {
+                        self.house.others.insert(i, removed);
+                        self.note = "Retrait du profil impossible.".into();
+                        return Ok(());
+                    }
+                    for root in &removed.locations {
+                        self.release_unshared(env, &root.tree);
+                    }
                 }
                 self.home();
                 self.push(Page::Profiles);
+                return Ok(());
             }
             Confirm::Folder(i) => {
                 let folders = &mut self.house.current.folders;
@@ -1500,7 +1584,9 @@ impl App {
                 self.push(Page::Folders(None));
             }
             Confirm::Export => {
-                if let Some(source) = self.source.as_deref() {
+                {
+                    let blank = Source::Playlist(String::new());
+                    let source = self.source.as_deref().unwrap_or(&blank);
                     let bytes = backup::export(&self.house, source, &self.root().catalog, epoch());
                     self.note = match bytes {
                         Ok(s) if s.len() <= 400000 => {
@@ -1543,6 +1629,23 @@ impl App {
     fn handle(&mut self, env: &mut JNIEnv, command: Command) -> Result<()> {
         use Command::*;
         match command {
+            NewSource(format) => {
+                self.format = format;
+                self.push(Page::Add)
+            }
+            ReturnHome => self.home(),
+            AllRecent => self.browse_with(
+                0,
+                Selection {
+                    sort: 4,
+                    ..Default::default()
+                },
+                String::new(),
+            ),
+            PickTree(_) | ScanFolder(_) | ClassifyAs(_) | IncludeChildren | AttachFolder
+            | DetachFolder(_) | LocalVideo(_) | Drive(_) | Pair(_) => {
+                self.media_action(env, command)?
+            }
             Open(Page::Tracks(sub)) => self.tracks(env, sub)?,
             Open(page) => self.push(page),
             Back => self.back(env)?,
@@ -1746,6 +1849,16 @@ impl App {
                     self.rebuild();
                 }
             }
+            Genre(_) | Year(_) => {
+                match command {
+                    Genre(v) => self.selection.criteria.genre = v,
+                    Year(year) => self.selection.criteria.set_year(year),
+                    _ => {}
+                }
+                self.menu.clear();
+                self.browser.selected = 0;
+                self.refresh();
+            }
             Sort => {
                 self.selection.sort = (self.selection.sort.min(6) + 1) % 7;
                 self.rebuild();
@@ -1763,28 +1876,12 @@ impl App {
             Run(action) => self.confirm(env, action)?,
             Import => {
                 let data = Zeroizing::new(self.view.clipboard(env)?);
-                match dock_core::portable::preview(data.as_bytes()) {
+                match backup::Preview::parse(data.as_bytes()) {
                     Ok(v) => {
                         self.pending_backup = Some(v);
                         self.push(Page::Pair);
                     }
                     Err(e) => self.note = e,
-                }
-            }
-            Pair(alias) => {
-                if let (Some(v), Some(source)) =
-                    (self.pending_backup.as_ref(), self.source.as_deref())
-                {
-                    let catalog = &self.parent.as_ref().unwrap_or(&self.browser).catalog;
-                    match backup::append(&mut self.house, source, catalog, v, &alias) {
-                        Ok(n) => {
-                            self.save();
-                            self.home();
-                            self.push(Page::Profiles);
-                            self.note = format!("{n} profils ajoutés.");
-                        }
-                        Err(e) => self.note = e,
-                    }
                 }
             }
             Pref(which) => self.preference(env, which)?,
@@ -1994,6 +2091,9 @@ impl App {
             return Ok(());
         }
         if self.waiting.is_some() {
+            if self.loading == "Écriture de la sauvegarde…" {
+                return Ok(());
+            }
             if key == 4 || (fresh && matches!(key, 23 | 66)) {
                 let movie = self.loading.contains("film");
                 self.waiting = None;
@@ -2042,7 +2142,11 @@ impl App {
                 if self.browser.catalog.items.is_empty()
                     && !matches!(key, remote::HOME | remote::SETTINGS)
                 {
-                    self.push(Page::Add);
+                    self.push(if self.house.current.child {
+                        Page::Profiles
+                    } else {
+                        Page::MediaSources
+                    });
                 } else {
                     match key {
                         remote::HOME => self.home(),
@@ -2211,6 +2315,27 @@ impl App {
         } else if self.order_key(key) || self.category_key(key) {
             return self.draw(env);
         } else if let Some(m) = self.menu.last_mut() {
+            if let Some(layout) = m
+                .page
+                .library()
+                .filter(|_| self.view.web.as_ref().is_some_and(|w| !w.broken.get()))
+            {
+                if matches!(m.page, Page::Pair) && matches!(key, 92 | 93 | 166 | 167) {
+                    let pages = self
+                        .pending_backup
+                        .as_ref()
+                        .map_or(0, |p| p.summaries().len().div_ceil(3));
+                    m.preview_page = m
+                        .preview_page
+                        .saturating_add_signed(if matches!(key, 92 | 166) { -1 } else { 1 })
+                        .min(pages.saturating_sub(1));
+                    return self.draw(env);
+                }
+                if matches!(key, 19..=22 | 92 | 93 | 166 | 167) {
+                    m.selected = layout.step(m.selected, m.rows.len(), key, &self.bar);
+                    return self.draw(env);
+                }
+            }
             if let Some(direction) = crate::house::choices::Direction::from_key(key) {
                 if let Some((_, Command::Pref(choice))) = m.rows.get(m.selected) {
                     let choice = *choice;
@@ -2270,7 +2395,9 @@ impl App {
                 23 | 66 | 85 | 126 | 22 if key != 22 || matches!(m.page, Page::Settings) => {
                     if let Some((_, a)) = m.rows.get(m.selected).cloned() {
                         if let Command::Jump(i) = a {
-                            self.jump(env, i, matches!(key, 85 | 126))?;
+                            let resume = matches!(m.page, Page::Library)
+                                && (2..2 + self.bar.resume.len()).contains(&m.selected);
+                            self.jump(env, i, resume || matches!(key, 85 | 126))?;
                         } else {
                             self.handle(env, a)?;
                         }

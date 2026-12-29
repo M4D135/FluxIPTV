@@ -13,6 +13,10 @@ pub fn stage(pkg: &Path) -> io::Result<PathBuf> {
     // The Studio grid and the fluid preset use the small originals.
     let assets = dest.join("assets");
     fs::create_dir_all(&assets)?;
+    fs::copy(
+        "../core/assets/bibliotheque.png",
+        assets.join("bibliotheque.png"),
+    )?;
     for item in fs::read_dir(root.join("assets"))? {
         let path = item?.path();
         if path.extension().is_some_and(|e| e == "jpg") {

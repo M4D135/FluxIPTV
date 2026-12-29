@@ -262,6 +262,10 @@ fn favorite_lists_reorder_by_kind_pin_and_keep_deck_and_child_permissions() {
 fn shelf_uses_provider_dates_then_daily_rotation_without_escaping_filter() {
     let mut items = crate::browse::showroom().items;
     let ids = (24..36).collect::<Vec<_>>();
+    // The showroom has dated posters. Exercise the missing-date fallback explicitly.
+    for &i in &ids {
+        items[i].added_on = None;
+    }
     assert_eq!(super::home_picks(&items, &[], 1), Vec::<usize>::new());
     assert_eq!(super::home_picks(&items, &ids, 0), ids);
     assert_eq!(super::home_picks(&items, &ids, 1)[0], 31);

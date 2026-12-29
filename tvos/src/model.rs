@@ -373,6 +373,7 @@ pub struct Personal {
     pub child: bool,
     pub watched: BTreeSet<String>,
     pub hidden: BTreeSet<String>,
+    pub hidden_items: BTreeSet<String>,
     pub settings: Options,
     pub tracks: BTreeMap<String, [String; 2]>,
     pub track_memory: track_memory::Memory,
@@ -399,8 +400,23 @@ impl Personal {
         {
             return false;
         }
-        !self.child || self.allowed.contains(&item_key(source, item))
+        if !self.child && self.hidden_items.is_empty() {
+            return true;
+        }
+        let id = item_key(source, item);
+        !self.hidden_items.contains(&id) && (!self.child || self.allowed.contains(&id))
     }
+    pub fn library_progress(&self, parent: &str) -> Option<f64> {
+        let episode = self.last_episode.get(parent);
+        let id = episode.map_or(parent, String::as_str);
+        match self.data.history.get(id) {
+            Some(m) if m.at > 0 && m.at < m.length => Some(m.at as f64 / m.length as f64),
+            // Finishing an episode can queue the next one before it has a bookmark.
+            None if episode.is_some() => Some(0.0),
+            _ => None,
+        }
+    }
+
     pub fn record(&mut self, id: &str, position: f64, duration: f64, clock: u64) {
         if !self.settings.history {
             return;
@@ -596,6 +612,8 @@ pub struct Index {
     pub locales: Vec<&'static str>,
     pub kind_count: [usize; 4],
     pub home_titles: [Vec<usize>; 2],
+    pub latest: Vec<usize>,
+    pub home_live: Vec<usize>,
     pub lookup: HashMap<String, usize>,
 }
 impl Index {
@@ -627,6 +645,13 @@ impl Index {
             lookup,
             kind_count,
             home_titles,
+            latest: dock_core::media::recent(c),
+            home_live: c
+                .items
+                .iter()
+                .enumerate()
+                .filter_map(|(i, row)| (row.kind == Kind::Live).then_some(i))
+                .collect(),
         }
     }
 }
@@ -673,7 +698,8 @@ pub fn search(c: &Catalog, index: &Index, personal: &Personal, q: &Query) -> Res
     rows.retain(|&i| {
         let item = &c.items[i];
         let id = &index.keys[i];
-        if personal.child && !personal.allowed.contains(id)
+        if personal.hidden_items.contains(id)
+            || personal.child && !personal.allowed.contains(id)
             || !personal.hidden.is_empty() && !personal.permits(&q.source, item)
         {
             return false;
@@ -1019,6 +1045,7 @@ impl Library {
                     .chain(&p.pinned)
                     .chain(&p.recent)
                     .chain(&p.allowed)
+                    .chain(&p.hidden_items)
                     .chain(&p.hidden)
                     .chain(&p.film_choices)
                     .chain(&p.watched)
@@ -1066,6 +1093,7 @@ impl Library {
             change_set(&mut p.data.favorites);
             change_set(&mut p.watched);
             change_set(&mut p.allowed);
+            change_set(&mut p.hidden_items);
             change_set(&mut p.hidden);
             change_set(&mut p.film_choices);
             change_list(&mut p.pinned);

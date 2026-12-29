@@ -608,6 +608,16 @@ impl Tv {
             }
             self.demo();
             #[cfg(target_abi = "sim")]
+            if arg("--test-library-sources") || arg("--test-library-folder") {
+                self.select(290);
+                if arg("--test-library-folder") {
+                    self.select(3200);
+                    self.select(3204);
+                    self.select(3207);
+                }
+                return;
+            }
+            #[cfg(target_abi = "sim")]
             if arg("--test-assignment") {
                 return self.check_assignment();
             }
@@ -914,7 +924,7 @@ impl Tv {
             if arg("--test-title") {
                 self.switch(12);
                 self.select(100);
-                assert_eq!(self.item().title, "La dernière séance");
+                assert_eq!(self.item().title, demo::MOVIES[0]);
                 #[cfg(target_abi = "sim")]
                 {
                     let bounds = send!(self.control(950),"bounds";Rect);
@@ -984,7 +994,8 @@ impl Tv {
         } else if let Some(source) = self.sources.active().cloned() {
             self.load(source)
         } else {
-            self.draw(291)
+            self.desk.screen = Panel::AddSource;
+            self.draw(3200)
         }
     }
     fn test_path(&mut self) {

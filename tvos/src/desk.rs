@@ -28,6 +28,7 @@ pub enum Panel {
     Delete,
     Sources,
     Connect,
+    AddSource,
     Description,
     Shortcuts,
     ChangeParent,
@@ -73,8 +74,10 @@ pub struct Desk {
     pub attempts: u8,
     pub locked_until: i64,
     pub confirm: isize,
+    pub cloud_copy: Option<Library>,
     pub draft: Option<[String; 5]>,
     pub playlist: bool,
+    pub webdav: Option<dock_core::folder::Folder>,
     pub custom_guide: bool,
     pub source_edit: Option<usize>,
     pub counts: [usize; 4],
@@ -145,7 +148,7 @@ impl Tv {
         match tag {
             9 => {
                 self.desk.screen = Panel::Home;
-                self.draw(11)
+                self.draw(9)
             }
             16 => {
                 self.desk.screen = Panel::Settings;
@@ -264,8 +267,8 @@ impl Tv {
             return;
         }
         if self.catalog.items.is_empty() {
-            d.screen = Panel::Connect;
-            self.draw(1);
+            d.screen = Panel::AddSource;
+            self.draw(3200);
             return;
         }
         if d.screen == Panel::Home {

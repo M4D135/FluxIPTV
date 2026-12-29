@@ -10,7 +10,6 @@ use super::{
 };
 use dock_core::{Catalog, Item, Kind, Source};
 use dock_playback::{Action, Sample, Watch};
-use serde_json::Value;
 use std::collections::BTreeSet;
 use zeroize::Zeroizing;
 mod art;
@@ -440,7 +439,11 @@ impl View {
 
 mod activity;
 mod picker;
+use crate::storage::{Class, Location, Origin, Scan};
 enum Loaded {
+    Backup(backup::Preview),
+    Written,
+    Folder(Scan, bool),
     Catalog(Catalogue),
     Episodes(Browser),
     Programme(crate::epg::Download),
@@ -480,7 +483,10 @@ struct App {
     held: bool,
     bind_key: Option<usize>,
     touch: remote::Touch,
-    pending_backup: Option<Value>,
+    pending_backup: Option<backup::Preview>,
+    picking: Option<picker::Request>,
+    scan: Option<Scan>,
+    previous_scan: Option<Scan>,
     movie: Option<(String, dock_core::MovieInfo)>,
     lookup: Option<std::sync::Arc<()>>,
     core: Option<vlc::Core>,
@@ -558,6 +564,9 @@ impl App {
             bind_key: None,
             touch: Default::default(),
             pending_backup: None,
+            picking: None,
+            scan: None,
+            previous_scan: None,
             movie: None,
             lookup: None,
             core: None,
@@ -682,7 +691,14 @@ impl App {
         }
         if let Some(p) = self.play.as_ref().filter(|p| {
             p.ready
-                && self.document_uri.as_ref() != Some(&p.item.url)
+                && (self.document_uri.as_ref() != Some(&p.item.url)
+                    || self.scan.as_ref().is_some_and(|s| {
+                        self.house
+                            .current
+                            .locations
+                            .iter()
+                            .any(|r| r.tree == s.root.tree)
+                    }))
                 && (p.item.kind == Kind::Live || !self.landing.pending())
         }) {
             self.house.current.record(
@@ -771,7 +787,9 @@ impl App {
             lines[9] = "Retour   Fermer".into();
         } else if self.waiting.is_some() {
             lines[3] = self.loading.into();
-            lines[9] = "Retour   Annuler le chargement".into();
+            if self.loading != "Écriture de la sauvegarde…" {
+                lines[9] = "Retour   Annuler le chargement".into();
+            }
         } else if let Some(editor) = &self.entry {
             lines[0] = self.field.title().into();
             lines[1] = if editor.value.is_empty() {

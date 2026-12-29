@@ -1,0 +1,57 @@
+/* Reference canvas shared by the D-pad and MotionEvent hit tests. */
+#dp-frame {position:fixed;inset:0;background:linear-gradient(90deg,rgba(5,9,16,.68),rgba(9,11,21,.38)),linear-gradient(0deg,#060910b5,transparent 58%);color:white;overflow:hidden}
+#dp-stage {position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);--u:.052083333vw;width:calc(1920 * var(--u));height:calc(1080 * var(--u))}
+@media(min-aspect-ratio:16/9){#dp-stage{--u:.092592593vh}}
+#dp-stage .dp-box{position:absolute;display:flex;align-items:center;overflow:hidden;box-sizing:border-box;line-height:1.18}
+#dp-stage .dp-box>span,#dp-stage b,#dp-stage small{display:block;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:calc(26 * var(--u));color:inherit;font-weight:550;line-height:1.22}
+#dp-stage .brand span,#dp-stage .eyebrow span,#dp-stage .side span{font-size:calc(23 * var(--u));letter-spacing:.085em;font-weight:800}
+#dp-stage .brand{border-right:calc(2 * var(--u)) solid #ffffff5c}
+#dp-stage .time{justify-content:flex-end}
+#dp-stage .headline span{font-size:calc(57 * var(--u));letter-spacing:-.03em;font-weight:750}
+#dp-stage .sub span{font-size:calc(33 * var(--u));font-weight:700}
+#dp-stage .eyebrow{color:#7ef4dc}
+#dp-stage .panel,#dp-stage .control,#dp-stage .source-control,#dp-stage .class-control,#dp-stage .list-control,#dp-stage .poster,#dp-stage .summary{border:calc(1.5 * var(--u)) solid #ffffff32;background:linear-gradient(155deg,#ffffff14,transparent 40%),#1c20299c;border-radius:calc(27 * var(--u));box-shadow:inset 0 calc(1 * var(--u)) calc(2 * var(--u)) #ffffff24,0 calc(11 * var(--u)) calc(29 * var(--u)) #0003}
+#dp-stage .panel{border-radius:calc(39 * var(--u));box-shadow:inset 0 calc(1 * var(--u)) calc(3 * var(--u)) #ffffff3d,0 calc(15 * var(--u)) calc(36 * var(--u)) #0004}
+body[data-glass=on]:not([data-quality=fluid]) #dp-stage .panel{backdrop-filter:blur(calc(35 * var(--u))) saturate(140%);-webkit-backdrop-filter:blur(calc(35 * var(--u))) saturate(140%)}
+#dp-stage .symbol{display:flex;align-items:center;justify-content:center;width:calc(34 * var(--u));height:calc(34 * var(--u));flex:none;color:inherit;font-size:calc(1 * var(--u))}
+#dp-stage .symbol svg{width:100%;height:100%}
+#dp-stage .control,#dp-stage .class-control,#dp-stage .list-control,#dp-stage .source-control,#dp-stage .profile,#dp-stage .side,#dp-stage .cloud,#dp-stage .summary,#dp-stage .empty{gap:calc(20 * var(--u));padding:0 calc(24 * var(--u))}
+#dp-stage .control{justify-content:center;border-radius:calc(80 * var(--u))}
+#dp-stage .profile{border-radius:calc(60 * var(--u));padding-left:calc(14 * var(--u))}
+#dp-stage .control span{font-size:calc(24 * var(--u));font-weight:650}
+#dp-stage .source-control,#dp-stage .class-control,#dp-stage .list-control,#dp-stage .summary{background:#ffffff0b;border-radius:calc(21 * var(--u))}
+#dp-stage .source-control>div,#dp-stage .empty>div{flex:1;min-width:0}
+#dp-stage .source-control b,#dp-stage .empty b{font-size:calc(30 * var(--u));font-weight:700}
+#dp-stage .source-control small,#dp-stage .empty small,#dp-stage .summary small,#dp-stage .caption small{font-size:calc(23 * var(--u));opacity:.82;margin-top:.18em}
+#dp-stage .source-control .symbol:first-child,#dp-stage .empty .symbol,#dp-stage .cloud .symbol{width:calc(64 * var(--u));height:calc(64 * var(--u));padding:calc(13 * var(--u));color:#93e5ff;background:#a0dfff20;border-radius:50%}
+#dp-stage .big-icon .symbol{width:calc(96 * var(--u));height:calc(96 * var(--u));color:#77f2db}
+#dp-stage .body span,#dp-stage .fine span{white-space:normal;font-size:calc(26 * var(--u));color:#ebeff5;line-height:1.32}
+#dp-stage .fine span{font-size:calc(22 * var(--u));color:#d4d9e3}
+#dp-stage .side{padding:0;color:#ffd082}
+#dp-stage .side b{font-size:calc(27 * var(--u));font-weight:800;letter-spacing:.08em}
+#dp-stage .rail{padding:0 calc(21 * var(--u));border-radius:calc(18 * var(--u))}
+#dp-stage .rail span{font-size:calc(24 * var(--u))}
+#dp-stage .rail.active{background:#ffffff2e}
+#dp-stage .cloud{padding:0}
+#dp-stage .cloud b{font-size:calc(36 * var(--u));font-weight:750}
+#dp-stage .class-control{justify-content:center;flex-direction:column}
+#dp-stage .class-control .symbol{width:calc(48 * var(--u));height:calc(48 * var(--u))}
+#dp-stage .summary{justify-content:space-between}
+#dp-stage .summary small{flex:none}
+#dp-stage .poster{justify-content:center;isolation:isolate;border-radius:calc(22 * var(--u));background:linear-gradient(125deg,#203445,#222633);text-align:center}
+#dp-stage .poster>img{position:absolute;inset:0;object-fit:cover;height:100%;width:100%}
+#dp-stage .poster>b{padding:0 .4em;white-space:normal}
+#dp-stage .fade{position:absolute;inset:0;background:linear-gradient(0deg,#03060afa,transparent 84%)}
+#dp-stage .caption{position:absolute;left:calc(22 * var(--u));right:calc(13 * var(--u));bottom:calc(25 * var(--u));text-align:left}
+#dp-stage .caption b{font-size:calc(28 * var(--u));font-weight:700}
+#dp-stage .poster .progress-bar{position:absolute;left:0;bottom:0;background:#77f5d6;height:calc(8 * var(--u));border-radius:calc(12 * var(--u))}
+#dp-stage .poster .play-disc{position:absolute;top:calc(18 * var(--u));left:calc(18 * var(--u));padding:calc(13 * var(--u));color:#111;background:white;border-radius:100%}
+#dp-stage .dock-icon{flex-direction:column;justify-content:center;gap:calc(8 * var(--u));border-radius:calc(22 * var(--u))}
+#dp-stage .dock-icon>div{background:linear-gradient(#fff4,#0001),var(--tint);box-shadow:inset 0 calc(1 * var(--u)) calc(2 * var(--u)) #ffffffe0,0 calc(5 * var(--u)) calc(9 * var(--u)) #0004;color:white;border-radius:calc(22 * var(--u));padding:calc(19 * var(--u))}
+#dp-stage .dock-icon .symbol{width:calc(46 * var(--u));height:calc(46 * var(--u))}
+#dp-stage .dock-icon span{font-size:calc(19 * var(--u));font-weight:680}
+#dp-stage .focus:not(.poster){background:white;color:#10131a;box-shadow:0 calc(4 * var(--u)) calc(26 * var(--u)) #0005}
+#dp-stage .focus .symbol:first-child{color:inherit}
+#dp-stage .poster.focus{outline:calc(5 * var(--u)) solid white;outline-offset:calc(4 * var(--u))}
+body.tv-high #dp-stage .panel,body[data-glass=off] #dp-stage .panel{background:#11161f}
+body.tv-high #dp-stage .focus{outline:calc(5 * var(--u)) solid #ff0;outline-offset:calc(4 * var(--u))}
