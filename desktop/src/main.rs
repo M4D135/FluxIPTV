@@ -4,6 +4,7 @@ mod assets;
 mod backdrop;
 mod case;
 mod cast;
+mod catalog_keys;
 mod catalog_ui;
 mod chrome;
 mod clarity;
@@ -338,6 +339,7 @@ impl Dock {
             || home.order.len() != 6
         {
             home.order = (1..=6).collect();
+            home.back_mode = 3;
             home.grid = true;
             home.zoom = 2;
             home.focus = 1;
@@ -427,13 +429,13 @@ impl Dock {
                 d.desk.settings = match std::env::args().nth(4).as_deref() {
                     Some("sources") => 4,
                     Some("dock-settings") => 2,
-                    Some("video-settings") => 0,
+                    Some("video-settings" | "keys-settings-pages") => 0,
                     Some("remote-settings") => 8,
                     Some("audio-settings") => 10,
                     Some("library-settings") => 3,
                     Some("live-settings") => 9,
-                    Some("versions") => 11,
-                    Some("shade") => 7,
+                    Some("versions" | "keys-settings-dock") => 11,
+                    Some("shade" | "keys-settings") => 7,
                     Some("transfer") => 6,
                     _ => 1,
                 };
@@ -457,11 +459,11 @@ impl Dock {
                     matches!(std::env::args().nth(4).as_deref(), Some("live"));
                 d.desk.preview_play = matches!(
                     std::env::args().nth(4).as_deref(),
-                    Some("play" | "delayed" | "zap" | "languages" | "live-play" | "guide-play" | "episodes")
+                    Some("keys-player" | "player-banner" | "keys-zap" | "keys-episode-banner" | "player-episode-paused" | "play" | "delayed" | "zap" | "languages" | "live-play" | "guide-play" | "episodes")
                 );
                 d.desk.preview_detail = matches!(
                     std::env::args().nth(4).as_deref(),
-                    Some("detail" | "cast" | "back" | "trailer" | "collector" | "vhs" | "episodes")
+                    Some("keys-episode-banner" | "player-episode-paused" | "series-episode-detail" | "detail" | "cast" | "back" | "trailer" | "collector" | "vhs" | "episodes")
                 );
                 d.desk.preview_space = std::env::args()
                     .nth(3)
@@ -724,9 +726,6 @@ impl Dock {
                     self.guide = None;
                     self.epg = Default::default();
                     self.reload_xml(ctx);
-                    if self.desk.preview_path.is_some() && self.desk.preview_space == 7 {
-                        self.guide = Some(epg::sample(&self.catalog));
-                    }
                     self.loading_form = false;
                     self.draft = Default::default();
                     self.dismiss_details();
@@ -745,7 +744,7 @@ impl Dock {
                             self.desk.preview_space
                         });
                         if self.desk.preview_path.is_some() {
-                            self.preview_scene(&std::env::args().nth(4).unwrap_or_default());
+                            self.preview_scene(ctx, &std::env::args().nth(4).unwrap_or_default());
                         }
                         if self.desk.preview_path.is_some() && self.desk.preview_space == 5
                             && std::env::args().nth(4).as_deref() == Some("lists")
@@ -831,10 +830,17 @@ impl Dock {
                                         length,
                                         2,
                                     );
-                                    if std::env::args().nth(4).as_deref() == Some("episodes") {
+                                    let mode = std::env::args().nth(4).unwrap_or_default();
+                                    if mode == "series-episode-detail" {
+                                        self.series.target = Some((self.episodes[189].id.clone(), false));
+                                    } else if self.desk.preview_play {
                                         self.lib.volume = 0;
-                                        self.episode(ctx, 2);
-                                        self.desk.flyout = series::banner::ID;
+                                        self.episode(ctx, 176);
+                                        if mode != "player-episode-paused" {
+                                            let cursor = if mode == "episodes" { 161 } else { 177 };
+                                            self.episode_picker = Some(series::Browser::for_playback(&self.episodes,cursor,&self.lib));
+                                            self.desk.flyout = series::banner::ID;
+                                        }
                                     }
                                 }
                                 if let Some(action @ ("collector" | "vhs")) =
@@ -858,14 +864,17 @@ impl Dock {
                             }
                         } else if self.desk.preview_play {
                             if let Some(&i) = self.results.first() {
-                                let mut it = self.catalog.items[i].clone();
                                 let mode = std::env::args().nth(4).unwrap_or_default();
+                                let i = if mode == "keys-zap" { self.results.get(1).copied().unwrap_or(i) } else { i };
+                                let mut it = self.catalog.items[i].clone();
                                 if mode == "delayed" {
                                     it.url = "dock-demo://transport".into();
                                 }
                                 self.lib.volume = 0;
                                 self.watch(ctx, it, 0);
                                 self.desk.channel_bar = mode == "zap";
+                                self.desk.show_channel = matches!(mode.as_str(), "keys-zap" | "player-banner");
+                                if mode == "keys-player" { self.desk.transport_focus = Some(33); }
                                 if mode == "guide-play" {
                                     self.guide = Some(epg::sample(&self.catalog));
                                     self.desk.flyout = 91;
@@ -1016,6 +1025,8 @@ impl Dock {
     fn watch(&mut self, ctx: &Context, item: Item, at: u64) {
         self.resume = None;
         self.desk.flyout = 0;
+        self.desk.transport_focus = None;
+        self.desk.show_channel = item.kind == Kind::Live && self.session.is_some();
         self.desk.stay = Some(Instant::now());
         self.desk.channels = Default::default();
         self.desk.dial = Default::default();
@@ -1098,10 +1109,11 @@ impl Dock {
         }
     }
     fn play(&mut self, ctx: &Context, item: Item) {
-        if item.kind != Kind::Live && self.lib.resume(&item.id) > 0 {
+        let at = if item.kind == Kind::Live { 0 } else { self.lib.resume(&item.id) };
+        if at > 0 && !self.desk.person.no_resume_prompt {
             self.resume = Some(item)
         } else {
-            self.watch(ctx, item, 0)
+            self.watch(ctx, item, at)
         }
     }
     fn close_video(&mut self, ctx: &Context) {
@@ -1714,6 +1726,9 @@ impl Dock {
         self.desk.art.poll(ctx);
         let s = self.session.as_mut().unwrap();
         let ended = s.update(ctx, &self.lib);
+        if self.desk.preview_play && s.item.kind == Kind::Episode && s.texture.is_some() && !s.paused && s.position > 0 {
+            s.pause();
+        }
         #[cfg(target_os = "macos")]
         if let Some(receive) = &s.recovery.external {
             match receive.try_recv() {
@@ -1796,6 +1811,8 @@ impl Dock {
         {
             self.epg.open_search();
         }
+        let seek_seconds = self.desk.home.seek_seconds();
+        let seek_ms = u64::from(seek_seconds) * 1000;
         let guide_panel = self.desk.flyout == 91 && self.epg.panel_open();
         let escape = !guide_panel && ctx.input(|i| i.key_pressed(Key::Escape));
         if !guide_panel
@@ -1810,6 +1827,36 @@ impl Dock {
             self.desk.flyout = 0;
         }
         let in_list = self.desk.channel_bar;
+        // Tab (or Up on demand) enters the controls. While there, arrows
+        // move the ring and Enter activates the button, without seeking.
+        if s.live() && !in_list && !options && !ctx.wants_keyboard_input() {
+            if ctx.input(|i| i.key_pressed(Key::I)) {
+                self.desk.show_channel = !self.desk.show_channel;
+            } else if activity || idle>=3 {
+                self.desk.show_channel = false;
+            }
+        }
+        let mut transport_move = 0;
+        let mut transport_activate = false;
+        if !in_list && !options && !ctx.wants_keyboard_input() {
+            if ctx.input(|i| i.pointer.any_pressed()) {
+                self.desk.transport_focus = None;
+            }
+            ctx.input_mut(|i| {
+                let plain = egui::Modifiers::NONE;
+                if i.consume_key(plain,Key::Tab) || (!s.live() && i.consume_key(plain,Key::ArrowUp)) {
+                    self.desk.transport_focus = Some(if s.paused {11} else {12});
+                }
+                if self.desk.transport_focus.is_some() {
+                    if i.consume_key(plain, Key::ArrowDown) {
+                        self.desk.transport_focus = None;
+                    } else {
+                        transport_move = i.consume_key(plain, Key::ArrowRight) as isize - i.consume_key(plain, Key::ArrowLeft) as isize;
+                        transport_activate = i.consume_key(plain, Key::Enter);
+                    }
+                }
+            });
+        }
 
         let mut retry = false;
         let mut step = 0;
@@ -1818,9 +1865,9 @@ impl Dock {
                 if ctx.input(|i| {
                     i.key_pressed(Key::J) || i.modifiers.shift && i.key_pressed(Key::ArrowLeft)
                 }) {
-                    s.tune(ctx, s.position.saturating_sub(15000), self.lib.volume);
+                    s.tune(ctx, s.position.saturating_sub(seek_ms), self.lib.volume);
                 } else if ctx.input(|i| i.key_pressed(Key::L) || i.key_pressed(Key::ArrowRight)) {
-                    s.tune(ctx, s.position.saturating_add(15000), self.lib.volume);
+                    s.tune(ctx, s.position.saturating_add(seek_ms), self.lib.volume);
                 } else if ctx.input(|i| i.key_pressed(Key::End)) {
                     s.tune(ctx, u64::MAX, self.lib.volume);
                 }
@@ -1877,16 +1924,17 @@ impl Dock {
             && !in_list
             && !ctx.wants_keyboard_input()
             && ctx.input(|i| i.key_pressed(Key::F));
-        if !options && ctx.input(|i| i.key_pressed(Key::ArrowLeft)) {
-            s.jump(s.position.saturating_sub(15000))
+        if !s.live() && !options && !ctx.wants_keyboard_input() && ctx.input(|i| i.key_pressed(Key::ArrowLeft) || i.key_pressed(Key::J)) {
+            s.jump(s.position.saturating_sub(seek_ms))
         }
-        if !options && ctx.input(|i| i.key_pressed(Key::ArrowRight)) {
-            s.jump(s.position + 15000)
+        if !s.live() && !options && !ctx.wants_keyboard_input() && ctx.input(|i| i.key_pressed(Key::ArrowRight) || i.key_pressed(Key::L)) {
+            s.jump(s.position.saturating_add(seek_ms))
         }
         if !in_list && !options && ctx.input(|i| i.key_pressed(Key::R)) {
             s.sync()
         }
         let visible = options
+            || self.desk.transport_focus.is_some()
             || self.desk.preview_play
             || idle < 3
             || s.error
@@ -1919,6 +1967,9 @@ impl Dock {
             } else {
                 self.desk.flyout = 0;
             }
+        } else if self.desk.show_channel && s.live() && visible && !self.desk.channel_bar && !options {
+            let programme=self.epg.current(self.guide.as_ref(),&s.item,now() as i64);
+            player_ui::channel_banner(ctx,&mut self.desk,&s.item,programme);
         } else if visible && !self.desk.channel_bar && self.desk.flyout != 91 {
             let item_selected = self
                 .selected
@@ -1984,7 +2035,11 @@ impl Dock {
             if let Some((first,edge,joins))=delayed{
                 if s.show_stats {ui.label(format!("Réserve {} · {} raccords",time(edge-first),joins));}
             }
-            if let Some(action)=player_ui::transport(ui,&mut self.desk.art,&keys,button,en,live){
+            if let Some(id) = self.desk.transport_focus {
+                self.desk.transport_focus = player_ui::next_action(&keys, id, transport_move);
+            }
+            let pressed = player_ui::transport(ui,&mut self.desk,&keys,button,live,seek_seconds);
+            if let Some(action)=pressed.or(self.desk.transport_focus.filter(|_| transport_activate)){
                 match action{
                     9 if episode.is_some()=>{self.episode_picker=None;self.desk.flyout=series::banner::ID;},
                     9=>self.desk.channel_bar=true,
@@ -1994,9 +2049,9 @@ impl Dock {
                             next_episode=current.checked_add_signed(delta).filter(|i|*i<self.episodes.len());
                         }else{step=delta;}
                     }
-                    31 if live=>s.tune(ctx,s.position.saturating_sub(15000),self.lib.volume),
-                    31=>s.jump(s.position.saturating_sub(15000)),
-                    32=>s.jump(s.position.saturating_add(15000)),
+                    31 if live=>s.tune(ctx,s.position.saturating_sub(seek_ms),self.lib.volume),
+                    31=>s.jump(s.position.saturating_sub(seek_ms)),
+                    32=>s.jump(s.position.saturating_add(seek_ms)),
                     27 if live=>s.tune(ctx,u64::MAX,self.lib.volume),
                     27=>switch=recovery::origin(&self.catalog,&s.item,&self.desk.person),
                     11|12=>pause=true,
@@ -2067,7 +2122,10 @@ impl Dock {
                 let region = ctx.screen_rect();
                 p.rect_filled(region, 0, Color::BLACK);
                 if let Some(tex) = s.texture.as_ref() {
-                    art::paint(&p, region, (tex.id(), tex.size_vec2()), false);
+                    // The bundled cinema backdrop fills the demonstration window like the
+                    // original. Never crop an actual programme to match the viewport.
+                    let theatre = s.item.id.starts_with("demo-") && s.item.url.ends_with("mkv");
+                    art::paint(&p, region, (tex.id(), tex.size_vec2()), theatre);
                     full |= ui
                         .interact(ui.max_rect(), egui::Id::new("screen"), egui::Sense::click())
                         .double_clicked();
@@ -2391,7 +2449,8 @@ impl eframe::App for Dock {
         let detail = self
             .selected
             .is_some_and(|i| self.catalog.items[i].kind != Kind::Live);
-        if !self.loading_form && !detail {
+        let expanded = self.desk.space == 7 && self.epg.expanded;
+        if !self.loading_form && !detail && !expanded {
             self.draw_dock(ctx)
         }
         egui::CentralPanel::default()
@@ -2425,6 +2484,10 @@ impl eframe::App for Dock {
                 }
                 if !self.loading_form && self.desk.space == 5 {
                     self.stars(ui);
+                    return;
+                }
+                if expanded {
+                    self.timeline(ui,chrome::unit(ctx.screen_rect().size()));
                     return;
                 }
                 if !self.loading_form && matches!(self.desk.space, 1..=3 | 7) {
@@ -2490,7 +2553,9 @@ impl eframe::App for Dock {
         if let Some(i) = self.desk.manage {
             self.manage(ctx, i)
         }
-        if self.desk.map {
+        if self.desk.map && matches!(self.desk.space,1..=3) {
+            self.zone_map(ctx);
+        } else if self.desk.map {
             egui::Area::new(egui::Id::new("map"))
                 .anchor(egui::Align2::CENTER_CENTER, [0., 0.])
                 .show(ctx, |ui| {

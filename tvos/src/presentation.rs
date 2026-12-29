@@ -251,7 +251,7 @@ impl Tv {
             // Slow Apple TVs dim the room instead of running the blur.
             panel(c, bounds, 0, if dim { 0.46 } else { 0.163 }, 0.);
             gradient(c, bounds, &[(0, 0.), (0, 0.), (0, 0.08)], false);
-        } else if self.desk.screen == Panel::Browse {
+        } else if matches!(self.desk.screen, Panel::Browse | Panel::Guide) {
             gradient(c, bounds, &[(0, 0.), (0, 0.02), (0, 0.17)], false);
         } else if !matches!(self.desk.screen, Panel::Detail | Panel::Episodes) {
             panel(

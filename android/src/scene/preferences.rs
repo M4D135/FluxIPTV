@@ -276,6 +276,28 @@ pub(super) fn cards(
                 focus(4),
                 icon("keyboard")
             );
+            // The profile can override these defaults. Display the action
+            // that a press will actually dispatch, including custom mappings.
+            out.push_str("<section class='prefs-card keyboard-map'><h2>Clavier</h2><dl>");
+            for (letter, code) in [
+                ('D', 32),
+                ('Z', 54),
+                ('H', 36),
+                ('T', 48),
+                ('F', 34),
+                ('S', 47),
+            ] {
+                let action = s.remote.map(code);
+                if let Some((name, _)) = crate::remote::ACTIONS.iter().find(|(_, id)| *id == action)
+                {
+                    let _ = write!(
+                        out,
+                        "<div><dt>{letter}</dt><dd>{}</dd></div>",
+                        super::escape(crate::locale::label(s.language, name))
+                    );
+                }
+            }
+            out.push_str("</dl></section>");
         }
         "Audio et sous-titres" if selected.is_some() => {
             out.push_str(

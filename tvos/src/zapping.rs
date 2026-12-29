@@ -22,13 +22,12 @@ impl Tv {
             // so the backing material follows each panel size.
             paint(pane, 0, 0., 33.);
             stroke(pane, INK, 0.07, 1.);
-            let pane = chrome(
+            let pane = playback_glass(
                 pane,
                 rect(0., 0., 620., 933.),
-                0x190f11,
-                if is_hd() { 0.88 } else { 0.22 },
+                0x090508,
+                if is_hd() { 0.78 } else { 0.23 },
                 33.,
-                !is_hd(),
             );
             let channels = &self.cinema.channels;
             let ids = channels.ids();
@@ -54,21 +53,21 @@ impl Tv {
                 panel(pane, rect(x, 19., 44., 44.), 0xffffff, 0.12, 22.);
                 image(pane, rect(x + 13., 30., 18., 22.), symbol(name, INK), true);
             }
-            let start = strip_first(channels.row, 0, ids.len(), 8);
-            for (index, &id) in ids.iter().enumerate().skip(start).take(8) {
+            let start = strip_first(channels.row, 0, ids.len(), 9);
+            for (index, &id) in ids.iter().enumerate().skip(start).take(9) {
                 let item = &self.catalog.items[id];
                 let selected = index == channels.row;
                 let active = self.selection == id;
                 let w = 540.;
                 let row = panel(
                     pane,
-                    rect((620. - w) / 2., 89. + (index - start) as f64 * 91.7, w, 83.),
+                    rect((620. - w) / 2., 89. + (index - start) as f64 * 85.5, w, 79.),
                     if selected { 0x155963 } else { 0 },
-                    if selected { 0.95 } else { 0.29 },
+                    if selected { 0.89 } else { 0.48 },
                     19.,
                 );
                 if selected {
-                    scale(row, 1.075);
+                    scale(row, 1.06);
                 }
                 stroke(
                     row,
@@ -77,7 +76,7 @@ impl Tv {
                     } else {
                         0xffffff
                     },
-                    if selected { 0.56 } else { 0.09 },
+                    if selected { 0.86 } else { 0.11 },
                     1.6,
                 );
                 panel(

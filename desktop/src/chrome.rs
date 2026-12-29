@@ -4,7 +4,12 @@ mod shelf;
 pub(crate) use locale_picker::locale_picker_open;
 
 use super::*;
+use crate::catalog_keys::Target;
 use crate::type_line::Line;
+
+pub(crate) fn open_locales(ctx: &Context) {
+    ctx.data_mut(|d| d.insert_temp(locale_picker::popup_id().with("open"), true));
+}
 use egui::{Align2, FontId, Rect, Stroke, StrokeKind};
 #[cfg(test)]
 mod catalog_bounds;
@@ -284,9 +289,17 @@ pub fn tile(p: &egui::Painter, r: Rect, round: u8, col: Color, focus: bool, them
         );
     }
 }
-pub fn clock(p: &egui::Painter, r: Rect, u: f32, english: bool) -> f32 {
+pub fn clock(p: &egui::Painter, r: Rect, u: f32, english: bool, preview: bool) -> f32 {
     use chrono::Datelike;
-    let t = chrono::Local::now();
+    // Freeze the captured catalogue's clock across runners and time zones.
+    let t = if preview {
+        chrono::NaiveDate::from_ymd_opt(2026, 12, 29)
+            .unwrap()
+            .and_hms_opt(8, 42, 0)
+            .unwrap()
+    } else {
+        chrono::Local::now().naive_local()
+    };
     let date = if english {
         t.format("%A %d %B").to_string()
     } else {
@@ -381,6 +394,7 @@ impl Dock {
             r.shrink2(egui::vec2(30. * u, 20. * u)),
             u,
             self.desk.home.english,
+            self.desk.preview_path.is_some(),
         );
         ui.ctx().request_repaint_after(Duration::from_secs(8));
         let header = Line {
@@ -909,17 +923,35 @@ impl Dock {
     pub fn nav_icon(&mut self, ui: &mut Ui, n: usize, label: &str, size: f32) -> bool {
         let (r, resp) = ui.allocate_exact_size(Vec2::splat(size), egui::Sense::click());
         let p = ui.painter();
+        let focus = matches!(
+            (self.desk.target, n),
+            (Some(Target::Back), 7)
+                | (Some(Target::Home), 0)
+                | (Some(Target::Fold), 15)
+                | (Some(Target::Reload), 8)
+        );
         p.circle_filled(
             r.center(),
             size * 0.49,
-            Color::WHITE.gamma_multiply(if resp.hovered() {
-                0.24
-            } else if n == 8 {
-                0.04
+            if focus {
+                Color::from_rgb(180, 39, 39)
             } else {
-                0.10
-            }),
+                Color::WHITE.gamma_multiply(if resp.hovered() {
+                    0.24
+                } else if n == 8 {
+                    0.04
+                } else {
+                    0.10
+                })
+            },
         );
+        if focus {
+            p.circle_stroke(
+                r.center(),
+                size * 0.49,
+                Stroke::new(1.5, Color::from_rgb(255, 108, 89)),
+            );
+        }
         if let Some(t) = self.desk.art.symbol(ui.ctx(), n) {
             art::paint(p, r.shrink(size * 0.215), t, false)
         } else {
@@ -1006,7 +1038,9 @@ impl Dock {
         p.rect_filled(
             r,
             14. * u,
-            if resp.hovered() {
+            if self.desk.target == Some(Target::Axis) {
+                Color::from_rgb(191, 44, 44)
+            } else if resp.hovered() {
                 Color::WHITE.gamma_multiply(0.13)
             } else {
                 Color::from_black_alpha(22)
@@ -1036,10 +1070,7 @@ impl Dock {
             );
         }
         if resp.clicked() {
-            self.desk.home.horizontal = !horizontal;
-            self.desk.home.grid = true;
-            self.desk.jump = true;
-            self.desk.changed = true;
+            self.toggle_axis();
         }
         resp.on_hover_text("Défilement du catalogue")
     }
@@ -1186,7 +1217,13 @@ impl Dock {
                             p.rect_filled(
                                 r,
                                 25. * u,
-                                if button.hovered() { Color::WHITE } else { tint },
+                                if self.desk.target == Some(Target::Guide) {
+                                    Color::from_rgb(195, 40, 40)
+                                } else if button.hovered() {
+                                    Color::WHITE
+                                } else {
+                                    tint
+                                },
                             );
                             if let Some((id, _)) = self.desk.art.symbol(ui.ctx(), 100) {
                                 p.image(
@@ -1240,6 +1277,14 @@ impl Dock {
                                 .corner_radius(13. * u)
                                 .min_size(egui::vec2(ui.available_width(), 46. * u));
                             let selector = ui.add(picker);
+                            if self.desk.target == Some(Target::Languages) {
+                                ui.painter().rect_stroke(
+                                    selector.rect,
+                                    13. * u,
+                                    Stroke::new(2., Color::LIGHT_RED),
+                                    StrokeKind::Inside,
+                                );
+                            }
                             if selector.clicked() {
                                 selector.surrender_focus();
                                 ui.data_mut(|d| d.insert_temp(menu.with("open"), true));
@@ -1347,6 +1392,18 @@ impl Dock {
                                 0.09
                             };
                             p.rect_filled(r, 13. * u, text.gamma_multiply(amount));
+                            if n == 0
+                                && self.desk.zone == 2
+                                && self.desk.category == 0
+                                && self.desk.keys
+                            {
+                                p.rect_stroke(
+                                    r,
+                                    13. * u,
+                                    Stroke::new(2., Color::LIGHT_RED),
+                                    StrokeKind::Inside,
+                                );
+                            }
                             let symbol = [20, 5, 40][n];
                             let has_symbol =
                                 if let Some((id, _)) = self.desk.art.symbol(ui.ctx(), symbol) {
@@ -1402,6 +1459,39 @@ impl Dock {
                     },
                 );
                 ui.add_space(21. * u);
+            } else {
+                // Leave the folded rail accessible even in the programme guide.
+                ui.allocate_ui_with_layout(
+                    egui::vec2(57. * u, height),
+                    egui::Layout::top_down(egui::Align::Center),
+                    |ui| {
+                        ui.set_width(57. * u);
+                        ui.add_space(14. * u);
+                        if self.nav_icon(ui, 7, "Retour", 38. * u) {
+                            self.back();
+                        }
+                        if self.nav_icon(ui, 0, "Accueil", 38. * u) {
+                            self.go(0);
+                        }
+                        if self.nav_icon(ui, 15, "Ouvrir la colonne", 38. * u) {
+                            self.desk.folded = false;
+                        }
+                        let (r, resp) = ui.allocate_exact_size(
+                            egui::vec2(44. * u, 206. * u),
+                            egui::Sense::click(),
+                        );
+                        let label = self.desk.t(desk::NAMES[space]).to_uppercase();
+                        let galley = ui.painter().layout_no_wrap(label, bold(18. * u), tint);
+                        let pos = r.center() + egui::vec2(-galley.size().y, galley.size().x) * 0.5;
+                        ui.painter().add(
+                            egui::epaint::TextShape::new(pos, galley, tint)
+                                .with_angle(-std::f32::consts::FRAC_PI_2),
+                        );
+                        if resp.clicked() {
+                            self.desk.folded = false;
+                        }
+                    },
+                );
             }
             if self.desk.space != original {
                 return;
@@ -1439,9 +1529,6 @@ impl Dock {
                 };
                 let line = format!("{count} {noun} · {}", self.source_label());
                 ui.horizontal(|ui| {
-                    if self.desk.folded && self.nav_icon(ui, 15, "Ouvrir la colonne", 38. * u) {
-                        self.desk.folded = false;
-                    }
                     let (r, _) = ui.allocate_exact_size(
                         egui::vec2(
                             (if live {
@@ -1478,7 +1565,7 @@ impl Dock {
                     ][space];
                     let request = std::mem::take(&mut self.desk.search_focus);
                     let w = (ui.available_width() - 278. * u).clamp(85. * u, 600. * u);
-                    ui.allocate_ui_with_layout(
+                    let search = ui.allocate_ui_with_layout(
                         egui::vec2(w, 46. * u),
                         egui::Layout::top_down(egui::Align::Min),
                         |ui| {
@@ -1493,6 +1580,14 @@ impl Dock {
                             );
                         },
                     );
+                    if self.desk.target == Some(Target::Search) {
+                        ui.painter().rect_stroke(
+                            search.response.rect,
+                            15. * u,
+                            Stroke::new(2., Color::LIGHT_RED),
+                            StrokeKind::Inside,
+                        );
+                    }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         Self::layout_menu(ui, u, |ui| {
                             ui.label("Affichage");
@@ -1578,15 +1673,7 @@ impl Dock {
                         } else if !self.desk.person.child
                             && self.nav_icon(ui, 8, "Actualiser", 44. * u)
                         {
-                            if let Some(src) = self.source.clone() {
-                                if matches!(&src,Source::Playlist(p) if p=="demo") {
-                                    self.demo(ui.ctx())
-                                } else {
-                                    self.desk.remember =
-                                        self.desk.home.sources.iter().any(|s| s.id == src.id());
-                                    self.begin(ui.ctx(), src)
-                                }
-                            }
+                            self.reload_catalogue(ui.ctx());
                         }
                         let resp = self.axis_button(ui, u);
                         resp.context_menu(|ui| {
@@ -1705,7 +1792,13 @@ impl Dock {
             caption,
             row_gap,
         } = if live {
-            let columns = if list { 1 } else { 5 };
+            let columns = if list {
+                1
+            } else if self.desk.folded && room.x >= 1620. * u {
+                6
+            } else {
+                5
+            };
             let gap = 6. * u;
             let width = ((room.x + gap) / columns as f32 - gap).max(58.);
             let height = if list {

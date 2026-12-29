@@ -41,6 +41,16 @@ pub fn plate(host: Obj, area: Rect, radius: f64, skin: Skin, role: Surface) -> O
     let dock = role == Surface::Dock;
     let opaque = unsafe { UIAccessibilityIsReduceTransparencyEnabled() };
     let light = !is_hd() && !opaque;
+    if skin.0 == "Sans fond" && !dock {
+        return chrome(
+            host,
+            area,
+            0x21181b,
+            if light { 0.23 } else { 0.69 },
+            radius,
+            light,
+        );
+    }
     let (base, alpha, scale, edge, width) = match skin.0 {
         "Verre" | "Sans fond" | "Couleurs" | "Verre nocturne" | "Tactile" | "Givre" => {
             let r = radius

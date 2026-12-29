@@ -594,6 +594,7 @@ pub struct Index {
     pub editions: dock_core::versions::Versions,
     pub locales: Vec<&'static str>,
     pub kind_count: [usize; 4],
+    pub home_titles: [Vec<usize>; 2],
     pub lookup: HashMap<String, usize>,
 }
 impl Index {
@@ -605,7 +606,13 @@ impl Index {
             .map(|(i, k)| (k.clone(), i))
             .collect();
         let mut kind_count = [c.items.len(), 0, 0, 0];
-        for i in &c.items {
+        let mut home_titles = [Vec::new(), Vec::new()];
+        for (index, i) in c.items.iter().enumerate() {
+            match i.kind {
+                Kind::Movie => home_titles[0].push(index),
+                Kind::Series => home_titles[1].push(index),
+                _ => {}
+            }
             kind_count[match i.kind {
                 Kind::Live => 1,
                 Kind::Movie => 2,
@@ -618,6 +625,7 @@ impl Index {
             editions: dock_core::versions::Versions::new(c),
             lookup,
             kind_count,
+            home_titles,
         }
     }
 }

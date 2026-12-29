@@ -21,6 +21,18 @@ impl Grid {
             horizontal,
         }
     }
+    /// Side docks leave room for five portrait covers at their original
+    /// aspect ratio. Keep the same page size in browser, cache and renderer.
+    pub fn for_settings(b: &Browser, settings: &crate::house::Settings) -> Self {
+        let mut grid = Self::new(b, settings.horizontal);
+        if grid.columns == 7 && settings.dock_visible && matches!(settings.dock_side, 1 | 2) {
+            grid.columns = 5;
+        }
+        grid
+    }
+    pub fn columns(self) -> usize {
+        self.columns
+    }
     pub fn count(self) -> usize {
         self.columns * self.rows
     }
@@ -74,6 +86,29 @@ impl Grid {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn side_dock_uses_the_same_poster_page_for_navigation_and_artwork() {
+        let mut b = Browser::new(crate::browse::showroom(), false);
+        let mut s = crate::house::Member::new("Maison", false).settings;
+        b.filter = 2;
+        for side in [1, 2] {
+            s.dock_side = side;
+            s.dock_visible = false;
+            assert_eq!(Grid::for_settings(&b, &s).count(), 14);
+            s.dock_visible = true;
+            for horizontal in [false, true] {
+                s.horizontal = horizontal;
+                let g = Grid::for_settings(&b, &s);
+                assert_eq!((g.columns(), g.count()), (5, 10));
+                assert_eq!(g.neighbour(0, 12, 22), Some(if horizontal { 2 } else { 1 }));
+                for n in 0..12 {
+                    assert_eq!(g.index(g.cell(n), n), n);
+                }
+            }
+        }
+        b.filter = 1;
+        assert_eq!(Grid::for_settings(&b, &s).count(), 20);
+    }
     #[test]
     fn neighbour_never_wraps_lanes_or_the_partial_last_strip() {
         let mut b = Browser::new(crate::browse::showroom(), false);

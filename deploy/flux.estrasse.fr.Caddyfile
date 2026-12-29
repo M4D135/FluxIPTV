@@ -5,11 +5,11 @@ flux.estrasse.fr {
         root * /home/ddd/apps/fluxiptv-web/current
 
         @androidTV path /tv /tv/
-        redir @androidTV /telechargements/rust-tv-0.2.20-0.2.32/Dock-Player-Android-TV-0.2.20.apk 302
+        redir @androidTV /telechargements/rust-tv-0.2.21-0.2.33/Dock-Player-Android-TV-0.2.21.apk 302
         @androidNear path_regexp (?i)^/(tv[\s.,;:!_-]+|tv\.apk|apk|android|androidtv|android-tv|box)/?$
         redir @androidNear /tv 302
         @windowsShortcut path /windows /windows/
-        redir @windowsShortcut /telechargements/rust-0.2.19/Dock-Player-Windows-x64.zip 302
+        redir @windowsShortcut /telechargements/rust-0.2.20/Dock-Player-Windows-x64.zip 302
         @home path /applications.html /lg /lg/ /lg.html /iphone /iphone/
         redir @home / 302
 
@@ -20,7 +20,7 @@ flux.estrasse.fr {
         respond @retiredBrowser 410
         @oldPackages {
             path /telechargements/*
-            not path /telechargements/0.10.0/FLUX-Windows-x64.zip /telechargements/0.10.1/FLUX-Windows-x64.zip /telechargements/0.10.2/FLUX-Windows-x64.zip /telechargements/rust-0.2.13/* /telechargements/rust-0.2.14/* /telechargements/rust-0.2.15/* /telechargements/rust-0.2.16/* /telechargements/rust-0.2.17/* /telechargements/rust-tv-0.2.15-0.2.28/* /telechargements/rust-tv-0.2.16-0.2.29/* /telechargements/rust-android-0.2.17/* /telechargements/rust-tv-0.2.18-0.2.30/* /telechargements/decodeur-android-0c32e70-84177b2/* /telechargements/0.10.3/FLUX-Windows-x64.zip /telechargements/rust-0.2.18/* /telechargements/rust-tv-0.2.19-0.2.31/* /telechargements/0.10.4/FLUX-Windows-x64.zip /telechargements/rust-0.2.19/* /telechargements/rust-tv-0.2.20-0.2.32/*
+            not path /telechargements/0.10.0/FLUX-Windows-x64.zip /telechargements/0.10.1/FLUX-Windows-x64.zip /telechargements/0.10.2/FLUX-Windows-x64.zip /telechargements/rust-0.2.13/* /telechargements/rust-0.2.14/* /telechargements/rust-0.2.15/* /telechargements/rust-0.2.16/* /telechargements/rust-0.2.17/* /telechargements/rust-tv-0.2.15-0.2.28/* /telechargements/rust-tv-0.2.16-0.2.29/* /telechargements/rust-android-0.2.17/* /telechargements/rust-tv-0.2.18-0.2.30/* /telechargements/decodeur-android-0c32e70-84177b2/* /telechargements/0.10.3/FLUX-Windows-x64.zip /telechargements/rust-0.2.18/* /telechargements/rust-tv-0.2.19-0.2.31/* /telechargements/0.10.4/FLUX-Windows-x64.zip /telechargements/rust-0.2.19/* /telechargements/rust-tv-0.2.20-0.2.32/* /telechargements/0.10.5/FLUX-Windows-x64.zip /telechargements/rust-0.2.20/* /telechargements/rust-tv-0.2.21-0.2.33/*
         }
         respond @oldPackages 410
         # Reconnaître la migration Windows avant de retirer les requêtes du lecteur Web.
@@ -92,6 +92,11 @@ flux.estrasse.fr {
     header @android20APK {
         >Content-Type application/vnd.android.package-archive
         >Content-Disposition "attachment; filename=\"Dock-Player-Android-TV-0.2.20.apk\""
+    }
+    @android21APK path /telechargements/rust-tv-0.2.21-0.2.33/Dock-Player-Android-TV-0.2.21.apk
+    header @android21APK {
+        >Content-Type application/vnd.android.package-archive
+        >Content-Disposition "attachment; filename=\"Dock-Player-Android-TV-0.2.21.apk\""
     }
     encode zstd gzip
     header {

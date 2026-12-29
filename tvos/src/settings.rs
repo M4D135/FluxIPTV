@@ -429,6 +429,11 @@ impl Tv {
                 self.desk.reorder = dest;
             }
             268 => s.order = DESTINATIONS.to_vec(),
+            1800..=1801 => s.pointer = tag == 1801,
+            1802..=1804 => s.pointer_speed = (tag - 1802) as usize,
+            1805..=1807 => s.pointer_size = (tag - 1805) as usize,
+            1808..=1809 => s.pointer_circle = tag == 1809,
+            1810..=1811 => s.back_direct = tag == 1811,
             870..=874 => s.edge = (tag - 870) as usize,
             875..=879 => s.loupe = (tag - 875) as usize,
             880..=882 => s.focus = (tag - 880) as usize,
@@ -690,7 +695,7 @@ impl Tv {
             830,
             890 + (self.library.settings.preview % 3) as isize,
             870 + (self.library.settings.edge % 5) as isize,
-            203,
+            1800 + isize::from(self.library.settings.pointer),
             53,
             201,
             214,
@@ -1240,20 +1245,12 @@ impl Tv {
             self.canvas = root;
             return;
         }
-        if section == 2 || section == 3 {
+        if (2..=4).contains(&section) {
             self.display_options(section, body, y, width);
             return;
         }
         let s = &self.library.settings;
         let choices = match section {
-            4 => vec![
-                (203, "Mode souris, pointeur et touches".into()),
-                (250, format!("Mode souris     ·     {}", state(s.pointer))),
-                (
-                    209,
-                    format!("Retour direct     ·     {}", state(s.back_direct)),
-                ),
-            ],
             5 => vec![
                 (
                     53,
@@ -1400,7 +1397,40 @@ impl Tv {
         let s = &self.library.current.settings;
         let dock = section == 3;
         let edge = s.edge % 5;
-        let entries: &[(&str, isize, usize, &[&str])] = if dock {
+        let entries: &[(&str, isize, usize, &[&str])] = if section == 4 {
+            &[
+                (
+                    "Mode",
+                    1800,
+                    usize::from(s.pointer),
+                    &["Classique", "Souris"],
+                ),
+                (
+                    "Vitesse",
+                    1802,
+                    s.pointer_speed % 3,
+                    &["Lente", "Normale", "Rapide"],
+                ),
+                (
+                    "Taille",
+                    1805,
+                    s.pointer_size % 3,
+                    &["Petite", "Moyenne", "Grande"],
+                ),
+                (
+                    "Pointeur",
+                    1808,
+                    usize::from(s.pointer_circle),
+                    &["Flèche", "Rond"],
+                ),
+                (
+                    "Retour direct",
+                    1810,
+                    usize::from(s.back_direct),
+                    &["Non", "Oui"],
+                ),
+            ]
+        } else if dock {
             &[
                 (
                     "Loupe",
@@ -1510,10 +1540,32 @@ impl Tv {
                 }
             }
         }
-        let offset = if dock { 261. } else { 0. };
+        let offset = if dock {
+            261.
+        } else if section == 4 {
+            lines(
+                c,
+                rect(x + 14., y, w - 28., 43.),
+                "Mode souris, pointeur et touches",
+                24.,
+                0.43,
+                INK,
+                1,
+            );
+            56.
+        } else {
+            0.
+        };
         for (row, &(title, first, selection, values)) in entries.iter().enumerate() {
             let top = y + offset + row as f64 * 110.;
-            let frame = panel(c, rect(x, top, w, 96.), 0, 0.43, 20.);
+            let frame = if section == 4
+                && !is_hd()
+                && !unsafe { UIAccessibilityIsReduceTransparencyEnabled() }
+            {
+                panel(c, rect(x, top, w, 96.), 0xcac1cf, 0.12, 20.)
+            } else {
+                panel(c, rect(x, top, w, 96.), 0, 0.43, 20.)
+            };
             stroke(frame, INK, 0.15, 1.);
             lines(frame, rect(22., 0., 320., 96.), title, 22., 0.3, INK, 1);
             let pitch = ((w - 365.) / values.len() as f64).min(219.);
@@ -1553,7 +1605,9 @@ impl Tv {
             }
         }
         let top = y + offset + entries.len() as f64 * 110.;
-        let more = if dock {
+        let more = if section == 4 {
+            vec![(203, "Lecture/Pause".into())]
+        } else if dock {
             vec![
                 (241, "Ordre des destinations".to_string()),
                 (202, "Thème et fonds".to_string()),

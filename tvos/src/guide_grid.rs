@@ -471,15 +471,14 @@ impl Tv {
                 "chevron.down",
             );
         }
-        let shell = glass(
+        let shell = surface::plate(
             c,
             rect(65., 146., 1790., 852.),
-            0x09131f,
-            if is_hd() { 0.93 } else { 0.52 },
             34.,
-            !is_hd(),
+            self.window_skin(),
+            surface::Surface::Window,
         );
-        stroke(shell, INK, 0.24, 1.3);
+        stroke(shell, INK, 0.22, 1.3);
         if search {
             let n = epg::search_page(self.grid.search_page, self.grid.channels.len()).len();
             let count = if language::english() {

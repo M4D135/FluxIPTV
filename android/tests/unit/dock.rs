@@ -257,3 +257,23 @@ fn favorite_lists_reorder_by_kind_pin_and_keep_deck_and_child_permissions() {
     assert!(!restored.dock.has_folder(1, restored.folders[1].section));
     assert_eq!(restored.dock.focus, Some(Key::Room(4)));
 }
+
+#[test]
+fn shelf_uses_provider_dates_then_daily_rotation_without_escaping_filter() {
+    let mut items = crate::browse::showroom().items;
+    let ids = (24..36).collect::<Vec<_>>();
+    assert_eq!(super::home_picks(&items, &[], 1), Vec::<usize>::new());
+    assert_eq!(super::home_picks(&items, &ids, 0), ids);
+    assert_eq!(super::home_picks(&items, &ids, 1)[0], 31);
+    assert_eq!(super::home_picks(&items, &ids, 13)[0], 31);
+    for &i in &ids[0..7] {
+        items[i].added_on = Some(i as u16);
+    }
+    assert_eq!(
+        super::home_picks(&items, &ids, 1),
+        [30, 29, 28, 27, 26, 25, 24]
+    );
+    items[30].logo.clear();
+    assert_eq!(super::home_picks(&items, &ids[1..], 1)[0], 32);
+    assert_eq!(super::home_picks(&items, &ids, 1), [29, 28, 27, 26, 25, 24]);
+}

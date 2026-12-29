@@ -164,8 +164,8 @@ impl App {
                 }
             }
             None => {
-                let page = crate::browse_grid::Grid::new(b, self.house.current.settings.horizontal)
-                    .count();
+                let page =
+                    crate::browse_grid::Grid::for_settings(b, &self.house.current.settings).count();
                 for &i in b.matches.iter().skip(b.selected / page * page).take(page) {
                     consider(&b.catalog.items[i]);
                 }

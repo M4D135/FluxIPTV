@@ -205,6 +205,7 @@ pub struct Person {
     pub last_episode: BTreeMap<String, String>,
     pub contrast: bool,
     pub still: bool,
+    pub no_resume_prompt: bool,
     pub audio: String,
     pub sub: String,
     pub pinned: Vec<String>,
@@ -286,6 +287,8 @@ pub struct Home {
     pub selection: usize,
     pub shade: crate::backdrop::Shade,
     pub back_mode: usize,
+    pub seek_seconds: u32,
+    pub disable_glass: bool,
     pub sound_delay: i32,
     pub external: bool,
     pub auto_preview: bool,
@@ -311,6 +314,13 @@ pub struct SavedSource {
     pub provider: bool,
 }
 impl Home {
+    pub fn seek_seconds(&self) -> u32 {
+        match self.seek_seconds {
+            5 | 10 | 15 | 30 | 60 | 120 => self.seek_seconds,
+            _ => 15,
+        }
+    }
+
     pub fn stored(&mut self, s: &Source, name: &str, count: usize, updating: bool) {
         if updating {
             let id = s.id();

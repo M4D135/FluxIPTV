@@ -61,8 +61,10 @@ impl Preview {
 // Inset the image into the highlighted 16:9 channel cover. Coordinates are
 // relative to the root view, not physical display pixels or Android density.
 pub fn rectangle(selected: usize, width: i32, height: i32) -> (i32, i32, i32, i32) {
-    let x = 1930 + 1586 * (selected % 5) as i32;
-    let y = 1090 + 2160 * ((selected / 5) % 4) as i32;
+    // The unobstructed five-column grid starts at 20.5% and steps by
+    // 15.42%. Inset the video inside the sleeve, above the two captions.
+    let x = 2100 + 1542 * (selected % 5) as i32;
+    let y = 1040 + 2160 * ((selected / 5) % 4) as i32;
     (
         width * x / 10000,
         height * y / 10000,

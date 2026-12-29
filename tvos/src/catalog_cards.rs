@@ -17,11 +17,22 @@ impl CatalogLook {
     pub fn grid(self, edge: usize, expanded: bool) -> (usize, usize) {
         let (cols, rows) = match self {
             Self::Sleeves => (if matches!(edge, 2 | 3) { 6 } else { 7 }, 2),
-            Self::Large => (if edge == 0 { 5 } else { 4 }, 1),
-            Self::Wide => (4, 2),
+            Self::Large => (4, 1),
+            Self::Wide => (3, 2),
             Self::List => (2, 5),
         };
         (cols, if expanded { 1 } else { rows })
+    }
+
+    /// Compact layouts in the original add a column and an extra row.
+    /// Keep a single row when the full synopsis is open.
+    pub fn grid_with_spacing(self, edge: usize, expanded: bool, spacing: usize) -> (usize, usize) {
+        let (cols, rows) = self.grid(edge, expanded);
+        if spacing.is_multiple_of(3) && matches!(self, Self::List | Self::Wide) {
+            (cols + 1, rows + usize::from(!expanded))
+        } else {
+            (cols, rows)
+        }
     }
 
     pub fn gap(self, spacing: usize) -> f64 {
@@ -66,10 +77,36 @@ pub fn home_dock_sizes(width: f64, count: usize) -> (f64, f64) {
     (cell, (cell * 0.79).min(117.))
 }
 
+// HomePicks.ofTheDay in HomeShelf.swift. Jump through the entire library
+// rather than reshuffling a prefix whenever the remote crosses a button.
+pub fn discover(count: usize, day: i64) -> impl Iterator<Item = usize> {
+    let len = count.max(1);
+    let offset = day.rem_euclid(len as i64) as usize * 7 % len;
+    let limit = 16 * 6;
+    let step = (count / limit).max(1);
+    (0..count.min(limit)).map(move |turn| (offset + turn * step) % len)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::Options;
+
+    #[test]
+    fn discovery_changes_once_a_day_and_samples_the_whole_list() {
+        assert_eq!(discover(0, 0).next(), None);
+        assert_eq!(
+            discover(12, 1).collect::<Vec<_>>(),
+            [7, 8, 9, 10, 11, 0, 1, 2, 3, 4, 5, 6]
+        );
+        assert_eq!(discover(12, -1).next(), Some(5));
+        assert_eq!(discover(960, 0).last(), Some(950));
+        for count in 0..400 {
+            let ids: std::collections::BTreeSet<_> = discover(count, 19_700).collect();
+            assert_eq!(ids.len(), count.min(96));
+            assert!(ids.into_iter().all(|i| i < count));
+        }
+    }
 
     #[test]
     fn pinned_shortcuts_keep_separate_targets_at_maximum_zoom() {
@@ -102,6 +139,19 @@ mod tests {
         assert_eq!(settings.look, CatalogLook::Sleeves);
         assert!(!settings.sleeve_names);
         assert_eq!(settings.cache, 427);
+    }
+
+    #[test]
+    fn large_and_wide_follow_the_original_catalogue_counts() {
+        for edge in 0..5 {
+            assert_eq!(CatalogLook::Large.grid(edge, false), (4, 1));
+            assert_eq!(CatalogLook::Wide.grid(edge, false), (3, 2));
+            assert_eq!(CatalogLook::Wide.grid(edge, true), (3, 1));
+            assert_eq!(CatalogLook::List.grid(edge, false), (2, 5));
+            assert_eq!(CatalogLook::List.grid_with_spacing(edge, false, 0), (3, 6));
+            assert_eq!(CatalogLook::Wide.grid_with_spacing(edge, false, 0), (4, 3));
+            assert_eq!(CatalogLook::Wide.grid_with_spacing(edge, true, 0), (4, 1));
+        }
     }
 
     #[test]

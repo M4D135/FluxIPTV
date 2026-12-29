@@ -208,7 +208,7 @@ impl Tv {
         let ids = self.cinema.channels.ids();
         let first = hud.guide.first(ids.len());
         let visible = ids.iter().skip(first).take(ROWS).copied().collect();
-        panel(c, rect(0., 0., 1920., 1080.), 0x020712, 0.64, 0.);
+        panel(c, rect(0., 0., 1920., 1080.), 0x020712, 0.44, 0.);
         for (x, button, symbol_name) in [
             (70., 0, "chevron.left"),
             (1694., 6, "magnifyingglass"),
@@ -251,33 +251,31 @@ impl Tv {
             INK,
             1,
         ));
-        let shell = glass(
-            c,
-            rect(65., 146., 1790., 852.),
-            0x09131f,
-            if is_hd() { 0.93 } else { 0.52 },
-            34.,
-            !is_hd(),
-        );
-        stroke(shell, INK, 0.24, 1.3);
-        let labels = self.timetable(c, start, first, visible, Some(id));
-        let hud = &self.cinema.controls;
         let rows = self.schedule_for(id);
         let n = hud.guide.cell(rows).map(|(n, _)| n);
-        self.preview_schedule(labels, id, n);
         if hud.mode != 8 {
+            let shell = playback_glass(
+                c,
+                rect(65., 146., 1790., 852.),
+                0x09131f,
+                if is_hd() { 0.91 } else { 0.47 },
+                34.,
+            );
+            stroke(shell, INK, 0.24, 1.3);
+            let labels = self.timetable(c, start, first, visible, Some(id));
+            self.preview_schedule(labels, id, n);
             return;
         }
-        panel(c, rect(65., 146., 1790., 852.), 0, 0.74, 34.);
-        let card = glass(
+        // The programme sheet completely replaces the timetable. Avoid
+        // allocating, blurring and painting an entire schedule behind it.
+        let card = playback_glass(
             c,
             rect(105., 180., 1710., 766.),
-            0x0f151c,
-            0.86,
+            0x09070a,
+            if is_hd() { 0.86 } else { 0.49 },
             33.,
-            !is_hd(),
         );
-        stroke(card, INK, 0.17, 1.5);
+        stroke(card, INK, 0.1, 1.);
         let channel = &self.catalog.items[id];
         literal_lines(
             card,

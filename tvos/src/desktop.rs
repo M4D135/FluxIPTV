@@ -393,7 +393,14 @@ impl Tv {
             _ => None,
         };
         let personal = &self.library.current;
-        let mut rows: Vec<_> = if tag == 14 || kind.is_some() {
+        let mut rows: Vec<_> = if matches!(tag, 12 | 13) {
+            let source = &self.index.home_titles[(tag - 12) as usize];
+            catalog_cards::discover(source.len(), now().div_euclid(86400))
+                .map(|pos| source[pos])
+                .filter(|&i| personal.permits(&self.source_id, &self.catalog.items[i]))
+                .take(6)
+                .collect()
+        } else if tag == 14 || kind.is_some() {
             self.catalog
                 .items
                 .iter()
@@ -413,23 +420,40 @@ impl Tv {
             vec![]
         };
         let live = tag == 11;
-        // Two rows of live programmes, or six complete 2:3 covers under
+        // Two rows of four live programmes, or six complete 2:3 covers under
         // the heading. Keep UIKit focus targets inside the safe area,
         // including the last one when magnification is enabled.
         if live {
-            rows.sort_by_key(|&id| !personal.data.favorites.contains(&self.index.keys[id]));
+            let mut ranks = std::collections::HashMap::new();
+            for &id in &rows {
+                let rank = ranks.len();
+                ranks
+                    .entry(self.catalog.items[id].group.as_str())
+                    .or_insert(rank);
+            }
+            rows.sort_by_key(|&id| {
+                (
+                    !personal.data.favorites.contains(&self.index.keys[id]),
+                    ranks[self.catalog.items[id].group.as_str()],
+                )
+            });
         }
-        rows.truncate(if live { 10 } else { 6 });
+        rows.truncate(if live { 8 } else { 6 });
         self.layout.list = rows.clone();
         let instant = now();
         for (n, &id) in rows.iter().enumerate() {
             let item = self.catalog.items[id].clone();
-            let (w, h) = if live { (248., 139.5) } else { (260., 390.) };
-            let (column, row) = if live { (n / 2, n % 2) } else { (n, 0) };
+            let (w, h) = if live { (272., 153.) } else { (274., 411.) };
+            let (column, row) = if live {
+                let cols = rows.len().div_ceil(2);
+                (n % cols, n / cols)
+            } else {
+                (n, 0)
+            };
             let b = self.hit(
                 rect(
                     73. + column as f64 * (w + 26.),
-                    337. + row as f64 * 216.,
+                    if live { 338. + row as f64 * 213. } else { 337. },
                     w,
                     h + if live { 49.25 } else { 0. },
                 ),
@@ -706,7 +730,10 @@ impl Tv {
                 plate.y + (plate.h - h) / 2.
             };
             let b = self.hit(rect(x, y, w, h), tag, title);
-            dock_halo(b, side, palette(tag));
+            let floating = skin.0 == "Sans fond";
+            if !floating {
+                dock_halo(b, side, palette(tag));
+            }
             let surface = panel(
                 b,
                 rect(
@@ -750,6 +777,15 @@ impl Tv {
                 );
             } else if !icon.is_null() {
                 image(surface, rect(0., 0., side, side), icon, true);
+            } else if floating {
+                paint(surface, 0, 0.4, side * 0.285);
+                let tint = if active { palette(tag) } else { INK };
+                image(
+                    surface,
+                    rect(side * 0.21, side * 0.21, side * 0.58, side * 0.58),
+                    symbol(name, tint),
+                    true,
+                );
             } else if self.layout.vivid && matches!(tag, 10..=14 | 16) {
                 vivid_destination(surface, side, home, tag, active, name);
             } else {
@@ -814,11 +850,19 @@ impl Tv {
         let home = self.desk.screen == Panel::Home;
         let s = &self.library.settings;
         let selected = self.layout.dock.iter().position(|v| v.1 == button);
+        let floating = self.dock_skin().0 == "Sans fond";
         if let Some(r) = self.layout.plate {
             let mut weights = Vec::new();
             for i in 0..self.layout.dock.len() {
                 let delta = selected.map_or(3, |at| at.abs_diff(i));
-                let zoom = [0., 0.56, 1., 1.2, 1.35][s.loupe % 5];
+                let zoom = [0., 0.56, 1., 1.2, 1.35][s.loupe % 5]
+                    * if home {
+                        0.67
+                    } else if floating {
+                        0.42
+                    } else {
+                        1.
+                    };
                 weights.push(
                     1. + zoom
                         * if delta == 0 {
@@ -897,7 +941,7 @@ impl Tv {
                 v!(l,"setCenter:",Point=>Point{x:surface_center.x,y:if home{157.-24.*(z-1.)}else{89.}});
                 let font_size = if home { 19.5 + (z - 1.) * 10. } else { 18. };
                 v!(l,"setFont:",Obj=>font(font_size,if selected{0.40}else{0.2}));
-                if vivid {
+                if vivid || floating {
                     continue;
                 }
                 let focused_alpha = if selected && s.focus % 3 == 1 {

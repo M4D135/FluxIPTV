@@ -159,7 +159,7 @@ impl Tv {
         // never the decoded picture. Leave the middle of the frame untouched.
         for (start, height, stops) in [
             (0., 0.26, [(0, 0.66), (0, 0.)]),
-            (0.58, 0.42, [(0, 0.), (0, 0.72)]),
+            (0.6, 0.4, [(0, 0.), (0, 0.67)]),
         ] {
             let frame = rect(0., 1080. * start, 1920., 1080. * height);
             gradient(
@@ -170,23 +170,18 @@ impl Tv {
             );
         }
         if live {
-            let area = rect(151., 94., 70., 42.);
+            let area = rect(145., 65., 70., 42.);
             if item.url == "demo" {
                 demo::poster(c, &item, area)
             } else {
                 let target = image(c, area, NIL, true);
                 self.cinema.logos.show(target, &item.logo);
             }
-            panel(c, rect(243., 127., 11., 11.), 0xff4650, 1., 5.5);
+            panel(c, rect(237., 97., 11., 11.), 0xff4650, 1., 5.5);
         }
         let title = literal_lines(
             c,
-            rect(
-                if live { 243. } else { 145. },
-                if live { 78. } else { 76. },
-                1340.,
-                48.,
-            ),
+            rect(if live { 237. } else { 135. }, 51., 1340., 48.),
             &item.title,
             29.5,
             0.40,
@@ -244,14 +239,14 @@ impl Tv {
         }
         shadow(lines(
             c,
-            rect(if live { 269. } else { 145. }, 117., 1450., 32.),
+            rect(if live { 263. } else { 135. }, 89., 1450., 32.),
             &sub,
             18.,
             0.1,
             0xd3cdd5,
             1,
         ));
-        let back = chrome(c, rect(70., 87., 54., 54.), 0x151114, 0.32, 27., !is_hd());
+        let back = chrome(c, rect(62., 57., 54., 54.), 0x151114, 0.32, 27., !is_hd());
         stroke(back, INK, 0.36, 1.);
         image(
             back,
@@ -260,7 +255,7 @@ impl Tv {
             true,
         );
         if live {
-            let b = chrome(c, rect(1790., 87., 58., 54.), 0x151114, 0.32, 27., !is_hd());
+            let b = chrome(c, rect(1726., 57., 58., 54.), 0x151114, 0.32, 27., !is_hd());
             stroke(
                 b,
                 if hud.at == 7 { col } else { INK },
@@ -399,16 +394,15 @@ impl Tv {
             let bar = Bar::new(live, self.episode.is_some(), p.window.ready());
             let w = bar.width();
             let timeline = !live || p.window.ready();
-            let (top, h) = if timeline { (847., 171.) } else { (884., 134.) };
-            let row = chrome(
+            let (top, h) = if timeline { (865., 171.) } else { (915., 134.) };
+            let row = playback_glass(
                 c,
                 rect((1920. - w) / 2. - 1., top, w, h),
-                0x151114,
-                if is_hd() { 0.68 } else { 0.13 },
+                0x08070b,
+                if timeline { 0.37 } else { 0.22 },
                 39.,
-                !is_hd(),
             );
-            stroke(row, INK, 0.08, 1.);
+            stroke(row, INK, 0.035, 1.);
             let order = bar.buttons();
             let skip = self.library.settings.skip;
             let back = format!("gobackward.{skip}");
@@ -638,13 +632,12 @@ impl Tv {
             let tracks = [p.track_names(0), p.track_names(1)];
             let rows = tracks.iter().map(Vec::len).max().unwrap_or(1).clamp(1, 7);
             let h = 132. + rows as f64 * 61.;
-            let boxview = chrome(
+            let boxview = playback_glass(
                 c,
-                rect(480., 1032. - h, 960., h),
-                0x101419,
-                if is_hd() { 0.78 } else { 0.20 },
+                rect(480., 1042. - h, 960., h),
+                0x080509,
+                if is_hd() { 0.78 } else { 0.54 },
                 28.,
-                !is_hd(),
             );
             image(
                 boxview,

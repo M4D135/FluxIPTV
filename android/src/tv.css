@@ -18,8 +18,8 @@ body.tv-high #wall{display:none}
 .tv-typing button{display:block;flex:1;padding:.47em;font-size:1.23em;font-weight:600;min-width:0}
 .tv-typing p{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:1.2em;padding:.6em;border-radius:.5em;background:#0006}
 .tv-remote .media-grid{overflow:hidden}
-/* A horizontal Dock shortens the grid. Fit the full poster inside the cell. */
-body.android-tv[data-dock=on]:not([data-dock-position=leading]):not([data-dock-position=trailing]) #main .media-grid.posters .media-item>.sleeve{
+/* A permanent Dock reduces the viewport. Fit the full poster inside the cell. */
+body.android-tv[data-dock=on] #main .media-grid.posters .media-item>.sleeve{
  height:100%;width:auto;max-width:100%;margin-inline:auto;flex:none;aspect-ratio:2/3
 }
 .tv-remote .home-tile.cover{max-width:15.2vw}
@@ -34,7 +34,7 @@ body.android-tv[data-dock=on]:not([data-dock-position=leading]):not([data-dock-p
 .tv-order button:disabled{opacity:.25}
 /* Remote dock over the current catalogue. Reserve an outline for the
    focused shortcut, without discarding the programme selected underneath. */
-body.remote-dock-open .catalog {filter:brightness(.7)}
+body.remote-dock-open .catalog {filter:brightness(.92)}
 body.remote-dock-open #desk-bar {z-index:16}
 body.remote-dock-open #dock .magnified .dock-tile {
   outline:var(--selection-line) solid var(--selection);
@@ -744,3 +744,120 @@ body.android-tv .desktop-guide .guide-track button.on-air{background:#2177808c;b
 body.android-tv .desktop-guide .guide-track button.on-air::after{background:#71dbd4}
 body.android-tv .desktop-guide .guide-track button.tv-focus{box-shadow:inset 0 0 0 1px #fff5}
 body.android-tv .desktop-guide .guide-hours{color:#e2ebf5}
+
+/* Live TV uses a 1440 × 900 logical canvas. Leave a separate inner gutter
+   around all five columns so that focused edge cells never hit the sidebar. */
+body.android-tv[data-space=direct] #main .catalog:not(.tv-column){
+ grid-template-columns:17.2vw minmax(0,1fr);column-gap:.6vw
+}
+body.android-tv[data-space=direct] #main .catalog:not(.tv-column) .grid-stage{
+ margin:.65vh .94vw .45vh
+}
+body.android-tv[data-dock=on][data-dock-position=bottom] .catalog,
+body.android-tv[data-space=direct][data-dock=on] .catalog{--dock-height:9.2vh}
+body.android-tv[data-space=direct][data-dock=on] #main .media-grid.channels .media-item{
+ font-size:min(.88vw,1.49vh);padding:.1vh .05vw
+}
+body.android-tv[data-space=direct] #main .media-grid.channels .media-item>.sleeve.screen-face{
+ border-radius:.36vw
+}
+body.android-tv[data-space=direct]:not(.tv-high) .catalog-top .catalog-search{
+ flex:0 1 32vw;margin-inline:auto
+}
+body.android-tv:not(.tv-high):is([data-theme=phosphor],[data-theme=greenDesk],[data-theme=neon]) #main .catalog .catalog-content{
+ background:rgba(0,0,0,.92)!important
+}
+body.android-tv:not(.tv-high)[data-theme=neon] #main .catalog :is(.catalog-content,.sidebar,.catalog-search){
+ box-shadow:inset 0 0 0 1px #e65dba,0 0 .45vw #5dd2ef86
+}
+body.android-tv[data-theme=glass]:not(.tv-high) #desk-bar #dock{
+ background:linear-gradient(165deg,#b2b9c117,#1217211e) #080c1535;border-color:#edf6ff1a;
+ box-shadow:inset 0 1px #ffffff1a,0 .4vw 1.4vw #0004
+}
+body.android-tv:not(.tv-high)[data-theme=glass] #desk-bar #dock .dock-item[data-room] .dock-tile{
+ color:white;background:linear-gradient(150deg,var(--bright),var(--dark));border:1px solid #ffffff1a
+}
+body.android-tv.room-home #desk-bar{padding-bottom:3.6vh}
+body.android-tv.room-home #desk-bar #dock{min-height:0;padding:1.55vh 1.8vw 1.8vh}
+body.android-tv.room-home #main .home-column .home-tile.screen .sleeve.screen-face{height:13vh}
+
+body.android-tv.room-home #main .home-group.screen .home-columns{gap:1.04vw}
+body.android-tv.room-home #main .home-group.screen .home-column{gap:1.1vh}
+body.android-tv.room-home #main .home-group.screen .home-tile>strong{margin-top:.25vh}
+body.android-tv.room-home #main .home-group.screen .home-tile{justify-content:flex-start}
+body.android-tv.room-home #main .home-group.screen .home-tile>.sleeve.screen-face{flex-shrink:0}
+body.android-tv:not(.tv-high) .dock-fan .dock-fan-item{font-weight:500;gap:.8em;border-radius:1vw}
+body.android-tv:not(.tv-high) .dock-fan .dock-fan-item:not(.tv-focus){background:#20222aa0}
+body.android-tv .dock-fan .dock-fan-item img{width:3.75vw;height:3.75vw;object-fit:cover;border-radius:.9vw}
+body.android-tv[data-space=direct]:not(.tv-high) #main .media-grid.channels .media-item>strong{font-weight:500}
+body.android-tv[data-space=direct]:not(.tv-high) #main .media-grid.channels .media-item .sleeve.screen-face{
+ background:linear-gradient(180deg,#1d2027ec,#0a0c12e6);border-color:#ffffff08
+}
+body.android-tv[data-space=direct]:not(.tv-high) #main .media-grid.channels .channel-no{font-size:.77em;opacity:.8}
+body.android-tv[data-space=direct][data-theme=neon]:not(.tv-high) #main .catalog :is(.sidebar.glass,.catalog-content){
+ background:#080511de!important;box-shadow:inset 0 0 0 2px #dd508f,0 0 .45vw #5dd2ef86
+}
+body.android-tv[data-space=direct][data-theme=neon]:not(.tv-high) #main .catalog-top .catalog-search{
+ background:#100b17!important;border:2px solid #d859a2
+}
+body.android-tv[data-space=direct]:not(.tv-high) #main .catalog:not(.tv-column) .catalog-top .title-block{
+ margin-left:.65vw
+}
+body.android-tv[data-quality=fluid][data-theme=glass]:not(.tv-high) #main .workbench.settings .glass{
+ background:linear-gradient(165deg,#0709116b,#07090c64)!important;box-shadow:inset 0 0 0 1px #ffffff11!important
+}
+body.android-tv:not(.tv-high) #main .workbench.settings .settings-heading{
+ background:linear-gradient(125deg,#33334066,#39394b25);padding-block:1.35vh
+}
+body.android-tv:not(.tv-high) #main .workbench.settings .prefs-card{
+ background:#090a0d61;box-shadow:inset 0 0 0 1px #eee2
+}
+body.android-tv .studio .studio-choices[data-shelf=theme]{padding-top:2.55vh;row-gap:2.3vh}
+body.android-tv .studio .studio-choices[data-shelf=theme] button{background:#090b1133;height:20.8vh}
+body.android-tv .studio .studio-choices[data-shelf=theme] button[aria-pressed=true]{background:#35485d66}
+body.android-tv .studio .studio-choices[data-shelf=theme] button strong{font-size:1.18vw}
+
+/* An open fan stays next to the Dock, including top and side positions.
+   The selected entry is already labelled by the fan itself. */
+body.remote-dock-open.fan-open #dock .magnified .dock-label{visibility:hidden}
+body.remote-dock-open[data-dock-position=top] .dock-fan{top:16.5vh;bottom:auto}
+body.remote-dock-open[data-dock-position=bottom] .dock-fan{bottom:16.5vh}
+body.remote-dock-open[data-dock-position=leading] .dock-fan{left:10vw!important;right:auto!important;bottom:15vh}
+body.remote-dock-open[data-dock-position=trailing] .dock-fan{right:10vw!important;left:auto!important;bottom:15vh}
+body.remote-dock-open[data-dock-position=leading] .dock-fan-item{flex-direction:row;margin-inline:0 auto}
+body.remote-dock-open[data-dock-position=trailing] .dock-fan-item{flex-direction:row-reverse;margin-inline:auto 0}
+body.android-tv[data-dock=on]:is([data-dock-position=leading],[data-dock-position=trailing]) .catalog-banner{height:18.65vh}
+body.android-tv .media-grid.posters[data-catalog-lanes='5']{--catalog-columns:5;grid-template-columns:repeat(5,minmax(0,1fr))}
+@media(min-width:1960px){
+ body.android-tv[data-space=direct][data-dock=off] #main .catalog:not(.tv-column){inset:2.45vh 1.8vw 3.17vh}
+ body.android-tv[data-space=direct][data-dock=off] #main .catalog-top{min-height:5.2vh}
+}
+
+body.android-tv .media-grid .is-favorite .saved-star{
+ display:grid!important;place-items:center;right:.4vw;top:.4vw;width:1.75vw;height:1.75vw;
+ font-size:1.05vw;line-height:1;background:#0a0a0beb;border-radius:50%;color:#ffdc5e!important
+}
+body.android-tv[data-dock-position=bottom][data-dock=on] #main .catalog-banner{height:20.9vh}
+body.android-tv[data-dock-position=bottom][data-dock=on]:is([data-space=films],[data-space=series]) #main .catalog:not(.tv-column) .grid-stage{margin-inline:.9vw}
+body.remote-dock-open:not(.fan-open)[data-dock-position=bottom] #dock .dock-item:not(.magnified) .dock-label,
+body.remote-dock-open:not(.fan-open)[data-dock-position=top] #dock .dock-item:not(.magnified) .dock-label{visibility:visible}
+body.remote-dock-open .dock-fan .dock-fan-item{padding:.32vw .7vw;min-height:5.6vh;font-size:1.02vw;margin-top:.7vh}
+body.remote-dock-open .dock-fan .dock-fan-item img{width:3.1vw;height:3.1vw}
+body.remote-dock-open:is([data-dock-position=top],[data-dock-position=bottom]) .dock-fan[data-align=end]{transform:translateX(-4vw)}
+body.remote-dock-open:is([data-dock-position=top],[data-dock-position=bottom]) .dock-fan[data-align=start]{transform:translateX(4vw)}
+body.android-tv #main .tv-preferences[data-section='4'] .prefs-card{width:100%;max-width:100%;padding-block:.45vw}
+body.android-tv #main .tv-preferences .keyboard-map dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.6vh;margin:0}
+body.android-tv .keyboard-map dl div{display:flex;align-items:center;gap:.8em;padding:.35vh .54vw;background:#ffffff11;border-radius:.5vw}
+body.android-tv .keyboard-map dt{padding:.15em .5em;background:#eee3;border:1px solid #fff4;border-radius:.3em}
+body.android-tv .keyboard-map dd{margin:0;color:#fff}
+/* A fan dims only the catalogue, never the active title or the Dock. */
+body.remote-dock-open.fan-open .catalog{filter:brightness(.62)}
+body.android-tv[data-theme=glass]:not(.tv-high) #main .tv-preferences .sidebar.glass{background:#0505088f!important}
+body.android-tv[data-theme=glass]:not(.tv-high) #main .tv-preferences[data-section='0'] .settings-heading{background:#07090d33}
+body.android-tv[data-theme=glass]:not(.tv-high) #main .tv-preferences[data-section='4'] .settings-panel.glass{
+ background:linear-gradient(150deg,#312b28a6,#27232475)!important
+}
+body.android-tv[data-theme=glass]:not(.tv-high) #main .tv-preferences[data-section='4'] .prefs-card{
+ background:#f7eeee0c;border-color:#fff1;box-shadow:none
+}
+body.android-tv[data-theme=eightColor] .tv-preferences{--tv-pane:#0b2856f5}

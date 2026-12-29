@@ -1371,3 +1371,205 @@ fn television_settings_preview_and_every_remote_focus() {
         }
     }
 }
+
+#[test]
+fn television_remote_edges_and_dock_fans_render_selected_states() {
+    use crate::house::{Folder, Section};
+    use crate::multiple::Tool;
+    let art = Map::new();
+    let mut member = Member::new("Maison", false);
+    let mut b = Browser::new(showroom(), false);
+    let render = |name: &str, b: &Browser, m: &Member, screen| {
+        let view = UI {
+            guide: None,
+            bar: &Bar::build(b, m, "demo"),
+            member: m,
+            browser: b,
+            scope: "demo",
+            note: "",
+            art: &art,
+            group: "",
+            folder: None,
+        };
+        let html = view.render(screen);
+        let body = html.split_once("<body").unwrap().1;
+        assert!(!body.contains("<script") && !body.contains("https://"));
+        assert!(
+            body.contains("id='dock'") != name.starts_with("dock-hidden"),
+            "{name}"
+        );
+        if name.starts_with("dock-folder") || name == "dock-overflow" {
+            assert_eq!(body.matches("dock-fan-item tv-focus").count(), 1, "{name}");
+        }
+        capture(name, &html);
+    };
+    let demo = "Catalogue local de démonstration";
+    let time = "samedi 26 décembre  20:26";
+    member.settings.dock_visible = false;
+    render(
+        "keys-no-dock-home",
+        &b,
+        &member,
+        Screen::Home(1, demo, time, None),
+    );
+    b.filter = 1;
+    b.refresh(&member.library);
+    render("dock-hidden-live", &b, &member, Screen::Catalog);
+    member.settings.dock_visible = true;
+    b.toolbar = Some(Tool::Axis);
+    render("keys-up-axis", &b, &member, Screen::Catalog);
+    b.toolbar = Some(Tool::Query);
+    render("keys-up-search", &b, &member, Screen::Catalog);
+    b.toolbar = None;
+    b.selected = 5;
+    render("keys-edge-right", &b, &member, Screen::Catalog);
+    render("keys-dock", &b, &member, Screen::Quick(0, None));
+    member.settings.dock_look = 1;
+    render("keys-edge-ring", &b, &member, Screen::Quick(4, None));
+    member.settings.dock_look = 0;
+    b.filter = 2;
+    b.selected = 0;
+    b.refresh(&member.library);
+    member.settings.dock_visible = false;
+    render("dock-hidden", &b, &member, Screen::Catalog);
+    member.settings.dock_visible = true;
+    for (name, horizontal) in [
+        ("keys-axis-horizontal", true),
+        ("keys-axis-vertical", false),
+    ] {
+        member.settings.horizontal = horizontal;
+        b.toolbar = Some(Tool::Axis);
+        render(name, &b, &member, Screen::Catalog);
+    }
+    b.toolbar = Some(Tool::Query);
+    render("keys-edge-down", &b, &member, Screen::Quick(4, None));
+    b.toolbar = None;
+    render("keys-edge-top", &b, &member, Screen::Quick(1, None));
+    render(
+        "keys-settings-appearance-bottom",
+        &b,
+        &member,
+        Screen::Focused("Apparence", 6),
+    );
+    render(
+        "keys-settings-pages",
+        &b,
+        &member,
+        Screen::Focused("Vidéo", 0),
+    );
+    member.settings.theme = 11;
+    render(
+        "keys-settings-themes",
+        &b,
+        &member,
+        Screen::Focused("Apparence", 1),
+    );
+    member.settings.theme = 0;
+    member.settings.dock_recent = 12;
+    member.dock.pins = (0..4).map(|i| format!("demo-film-{i}")).collect();
+    member.folders.push(Folder {
+        section: Section::Dock,
+        name: "La soirée".into(),
+        ids: (0..5).map(|i| format!("demo-film-{i}")).collect(),
+        parent: None,
+    });
+    member
+        .library
+        .favorites
+        .extend(member.folders[0].ids.iter().cloned());
+    b.refresh(&member.library);
+    let mut rows: Vec<_> = b
+        .catalog
+        .items
+        .iter()
+        .filter(|item| member.library.favorites.contains(&item.id))
+        .map(|item| item.title.as_str())
+        .collect();
+    rows.push("Voir dans Favoris");
+    let bar = Bar::build(&b, &member, "demo");
+    let index = bar.index(Some(&Key::Folder(0)));
+    assert!(matches!(bar.tiles[index].key, Key::Folder(0)));
+    render("dock-shortcuts", &b, &member, Screen::Quick(1, None));
+    render(
+        "home-dock-title",
+        &b,
+        &member,
+        Screen::Home(index, demo, time, Some(1)),
+    );
+    for (name, side, top) in [
+        ("dock-folder", 0, false),
+        ("dock-folder-top", 0, true),
+        ("dock-folder-leading", 1, false),
+        ("dock-folder-trailing", 2, false),
+    ] {
+        member.settings.dock_side = side;
+        member.settings.dock_top = top;
+        render(name, &b, &member, Screen::Quick(index, Some((&rows, 1))));
+    }
+    member.settings.dock_side = 0;
+    member.dock.pins = b.catalog.items.iter().map(|it| it.id.clone()).collect();
+    let bar = Bar::build(&b, &member, "demo");
+    let index = bar.index(Some(&Key::More));
+    assert!(matches!(bar.tiles[index].key, Key::More));
+    let extra: Vec<_> = bar.extra.iter().map(|tile| tile.label.as_str()).collect();
+    render("dock-full", &b, &member, Screen::Quick(0, None));
+    render(
+        "dock-overflow",
+        &b,
+        &member,
+        Screen::Quick(index, Some((&extra, 1))),
+    );
+}
+
+#[test]
+fn home_uses_the_focused_room_or_the_configured_wall() {
+    let mut m = Member::new("Maison", false);
+    m.dock.order = vec![2, 0, 1, 3, 4, 5];
+    let b = Browser::new(showroom(), false);
+    let art = Map::new();
+    let render = |member: &Member, index| {
+        UI {
+            guide: None,
+            member,
+            browser: &b,
+            scope: "demo",
+            note: "",
+            art: &art,
+            group: "",
+            folder: None,
+            bar: &Bar::build(&b, member, "demo"),
+        }
+        .render(Screen::Home(index, "Test", "", None))
+    };
+    for (index, wall) in [(0, "series"), (1, "direct"), (2, "cinema")] {
+        assert!(render(&m, index).contains(&format!("src='assets/walls-tv/{wall}.jpg'")));
+    }
+    m.settings.art = 3;
+    assert!(render(&m, 2).contains("src='assets/walls-tv/tv-3.jpg'"));
+}
+
+#[test]
+fn keyboard_summary_follows_the_remapped_controller_profile() {
+    let mut member = Member::new("Maison", false);
+    let mut cards = String::new();
+    assert!(preferences::cards(
+        &mut cards,
+        "Télécommande",
+        &member.settings,
+        None
+    ));
+    assert!(cards.contains("<dt>D</dt><dd>Dock</dd>"));
+    let back = crate::remote::ACTIONS
+        .iter()
+        .position(|(_, code)| *code == 4)
+        .unwrap();
+    assert!(member.settings.remote.bind(32, back));
+    cards.clear();
+    assert!(preferences::cards(
+        &mut cards,
+        "Télécommande",
+        &member.settings,
+        None
+    ));
+    assert!(cards.contains("<dt>D</dt><dd>Retour</dd>"));
+}

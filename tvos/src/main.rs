@@ -846,7 +846,7 @@ impl Tv {
             }
             if arg("--test-films") {
                 self.switch(12);
-                self.draw(101);
+                self.draw(100);
             }
             if arg("--test-channels") {
                 // TVCatalogUISmoke disables automatic preview in still captures.
@@ -903,7 +903,8 @@ impl Tv {
             }
             if arg("--test-title") {
                 self.switch(12);
-                self.select(101);
+                self.select(100);
+                assert_eq!(self.item().title, "La dernière séance");
                 #[cfg(target_abi = "sim")]
                 {
                     let bounds = send!(self.control(950),"bounds";Rect);

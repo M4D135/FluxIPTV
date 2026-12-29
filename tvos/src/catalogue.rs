@@ -41,9 +41,22 @@ impl Tv {
         let x = left + if opt.hide_sidebar { 86. } else { 345. };
         let live = self.desk.tab == 1 || matches!(self.desk.tab, 0 | 4) && self.search_scope() == 1;
         let (columns, rows) = if live {
-            (if opt.hide_sidebar { 6 } else { 5 }, 4)
+            (
+                if opt.hide_sidebar {
+                    6
+                } else if matches!(edge, 2 | 3) {
+                    4
+                } else {
+                    5
+                },
+                4,
+            )
         } else {
-            opt.look.grid(edge, opt.expanded)
+            let mut size = opt.look.grid_with_spacing(edge, opt.expanded, opt.spacing);
+            if opt.layout % 2 == 1 && opt.look == CatalogLook::Sleeves {
+                size.0 = size.0.min(5);
+            }
+            size
         };
         Grid {
             columns,
@@ -553,31 +566,59 @@ impl Tv {
             CatalogLook::Wide => {
                 let landscape = panel(button, area, 0x151b26, 1., 15.);
                 v!(landscape,"setClipsToBounds:",bool=>true);
-                if !self.art.hide_posters {
-                    if item.url == "demo" || item.id == "demo_series" {
-                        let scene = panel(landscape, rect(0., 0., 1920., 1080.), 0, 0., 0.);
-                        let index = item
-                            .id
-                            .trim_start_matches("demo")
-                            .parse::<usize>()
-                            .unwrap_or(0);
-                        demo::scenery(scene, index);
-                        scale(scene, w / 1920.);
-                        v!(scene,"setCenter:",Point=>Point{x:w/2.,y:h/2.});
-                    } else if !item.logo.is_empty() {
-                        self.art
-                            .show(image(landscape, area, NIL, false), &item.logo);
+                // Keep portrait art intact when a source has no landscape.
+                // The text column also works with missing or disabled artwork.
+                let backdrop = match item.kind {
+                    Kind::Series if item.id == "demo_series" => Some(2),
+                    _ if item.url == "demo" => item
+                        .id
+                        .strip_prefix("demo")
+                        .and_then(|n| n.parse::<usize>().ok())
+                        .filter(|&n| n < 4),
+                    _ => None,
+                };
+                if let Some(index) = backdrop.filter(|_| !self.art.hide_posters) {
+                    let scene = panel(landscape, rect(0., 0., 1920., 1080.), 0, 0., 0.);
+                    demo::scenery(scene, index);
+                    scale(scene, w / 1920.);
+                    v!(scene,"setCenter:",Point=>Point{x:w/2.,y:h/2.});
+                    gradient(landscape, area, &[(0, 0.), (0, 0.12), (0, 0.93)], false);
+                    (14., h - 69.)
+                } else {
+                    let sleeve = if self.art.hide_posters {
+                        0.
+                    } else {
+                        (h - 20.) / 1.5
+                    };
+                    if sleeve > 0. {
+                        tile(
+                            landscape,
+                            item,
+                            rect(10., 10., sleeve, h - 20.),
+                            &mut self.art,
+                        );
                     }
+                    let x = if sleeve > 0. { sleeve + 25. } else { 15. };
+                    if h > 108. {
+                        literal_lines(
+                            landscape,
+                            rect(x, 82., w - x - 16., h - 92.),
+                            &item.description,
+                            18.,
+                            0.12,
+                            0xd1d3d9,
+                            4,
+                        );
+                    }
+                    (x, 13.)
                 }
-                gradient(landscape, area, &[(0, 0.), (0, 0.12), (0, 0.93)], false);
-                (14., h - 69.)
             }
             CatalogLook::List => {
                 let card = panel(button, area, 0x09090d, 0.57, 15.);
                 stroke(card, INK, 0.12, 1.);
                 let sleeve = (h - 14.) / 1.5;
                 tile(card, item, rect(7., 7., sleeve, h - 14.), &mut self.art);
-                (sleeve + 25., h / 2. - 32.)
+                (sleeve + 25., (h / 2. - 30.).max(0.))
             }
         };
         let mut facts = Vec::new();
@@ -592,21 +633,28 @@ impl Tv {
             facts.push(format!("★ {:.1}", f64::from(score) / 1000.));
         }
         let facts = facts.join("   ·   ");
-        let width = w - x - 39.;
+        let width = w - x - 16.;
+        let compact = h < 65.;
+        let title_h = if compact { h * 0.52 } else { 34. };
         literal_lines(
             button,
-            rect(x, y, width, 34.),
+            rect(x, y, width, title_h),
             &item.title,
-            23.,
+            if compact { 19. } else { 23. },
             0.42,
             INK,
             1,
         );
         literal_lines(
             button,
-            rect(x, y + 35., width, 24.),
+            rect(
+                x,
+                y + title_h,
+                width,
+                if compact { h - title_h } else { 24. },
+            ),
             &facts,
-            17.,
+            if compact { 15. } else { 17. },
             0.14,
             0xd1d3d9,
             1,
@@ -631,7 +679,7 @@ impl Tv {
         };
         let demo = self.source_id == "demo";
         let search = self.desk.tab == 0;
-        if g.live && !matches!(self.window_skin().0, "Verre" | "Couleurs" | "Sans fond") {
+        if g.live && !matches!(self.window_skin().0, "Verre" | "Couleurs") {
             surface::plate(
                 c,
                 rect(g.x - 6., g.top, g.right - g.x + 6., g.bottom - g.top),
@@ -656,7 +704,20 @@ impl Tv {
             let area = rect(441.6, 0., 1612.8, 907.2);
             if demo && posters && !self.matches.is_empty() {
                 let scene = panel(backdrop, rect(0., 0., 1920., 1080.), 0, 0., 0.);
-                demo::scenery(scene, if self.desk.tab == 0 { 0 } else { 1 });
+                let index = self
+                    .matches
+                    .get(self.desk.page * slots)
+                    .map(|id| &self.catalog.items[*id]);
+                let palette = match index {
+                    Some(item) if item.kind == Kind::Series => 2,
+                    Some(item) => item
+                        .id
+                        .strip_prefix("demo")
+                        .and_then(|id| id.parse().ok())
+                        .unwrap_or_default(),
+                    None => 0,
+                };
+                demo::scenery(scene, palette);
                 scale(scene, 0.84);
                 v!(scene,"setCenter:",Point=>Point{x:area.x+area.w/2.,y:area.h/2.});
             }
@@ -741,7 +802,7 @@ impl Tv {
         self.top_bar(&g);
         let top = g.top
             + if g.live {
-                73.
+                82.
             } else if expanded {
                 504.
             } else if search {
@@ -749,7 +810,7 @@ impl Tv {
             } else if self.library.settings.edge % 5 == 4 {
                 364.
             } else {
-                321.
+                335.
             };
         let height = g.bottom - top + if g.live { 2. } else { -7. };
         let has_next = (self.desk.page + 1) * slots < self.matches.len();
@@ -970,12 +1031,10 @@ impl Tv {
         ];
         let mut rating = None;
         if demo {
-            if !lines[0].contains("AVENTURE") {
-                lines[0].push_str(" · AVENTURE");
-            }
-            lines[2] = "2024  ·  1 h 58 min  ·  Aventure, Drame".into();
-            rating = Some("8,4".into());
-            lines[4]="Avec Camille Morel, Gabriel Martin, Louise Perrin   ·   Réalisation : Alexandre Laurent".into();
+            lines[2] = format!(
+                "{}  ·  1 h 48  ·  Aventure · Drame",
+                item.year.unwrap_or(2011)
+            );
         }
         let mut fallback;
         let display = if demo {

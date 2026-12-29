@@ -717,3 +717,83 @@ fn dock_magnifier_tracks_a_pointer_beyond_the_resting_plate_only_after_entry() {
     assert_eq!(moved(600.), None);
     assert_eq!(moved(684.), None);
 }
+
+#[test]
+fn original_catalogue_toolbar_keeps_the_selected_movie_and_returns_home() {
+    use catalog_keys::Target;
+    let ctx = Context::default();
+    for hidden in [false, true] {
+        let mut d = sample_home();
+        d.desk.home.hide_bar = hidden;
+        d.desk.keys = true;
+        d.desk.columns = 4;
+        d.desk.cursor = 1;
+        d.desk.home.back_mode = 3;
+        assert!(d.catalogue_key(&ctx, 0, -1, false));
+        assert_eq!(d.desk.target, Some(Target::Axis));
+        assert!(d.catalogue_key(&ctx, 0, 0, true));
+        assert!(d.desk.home.horizontal);
+        assert!(d.catalogue_key(&ctx, 0, 1, false));
+        assert_eq!(d.desk.cursor, 1);
+        assert_eq!(d.desk.zone, 0);
+        d.back();
+        assert_eq!(d.desk.target, Some(Target::Back));
+        d.back();
+        assert_eq!(d.desk.space, 0);
+        assert_eq!(d.desk.home.order[d.desk.focus], 2);
+    }
+}
+
+#[test]
+fn guide_and_fold_are_reachable_with_short_presses() {
+    use catalog_keys::Target;
+    let ctx = Context::default();
+    let mut d = sample_home();
+    for item in &mut d.catalog.items {
+        item.kind = Kind::Live;
+    }
+    d.desk.index(&d.catalog);
+    d.go(1);
+    d.desk.keys = true;
+    d.desk.columns = 5;
+    let key = |d: &mut Dock, x, y| assert!(d.catalogue_key(&ctx, x, y, x == 0 && y == 0));
+    key(&mut d, -1, 0);
+    key(&mut d, -1, 0);
+    assert_eq!(d.desk.target, Some(Target::Guide));
+    key(&mut d, 0, 0);
+    assert_eq!(d.desk.space, 7);
+    d.back();
+    assert_eq!((d.desk.space, d.desk.zone, d.desk.category), (1, 2, 0));
+    for _ in 0..3 {
+        key(&mut d, 0, -1);
+    }
+    assert_eq!(d.desk.target, Some(Target::Back));
+    key(&mut d, 1, 0);
+    key(&mut d, 1, 0);
+    assert_eq!(d.desk.target, Some(Target::Fold));
+    key(&mut d, 0, 0);
+    assert!(d.desk.folded);
+    assert_eq!(d.desk.zone, 0);
+}
+
+#[test]
+fn player_arrows_skip_spacers_and_preferences_survive_loading_old_profiles() {
+    let keys = [31, 12, 32, 0, 35, 33, 92, 14];
+    let mut chosen = 11;
+    for _ in 0..3 {
+        chosen = player_ui::next_action(&keys, chosen, 1).unwrap();
+    }
+    assert_eq!(chosen, 33);
+    assert_eq!(player_ui::next_action(&keys, 31, -1), Some(14));
+    assert_eq!(player_ui::next_action(&keys, 5, 0), Some(35));
+    assert_eq!(player_ui::next_action(&[], 5, 0), None);
+    let mut home: personal::Home = serde_json::from_str("{}").unwrap();
+    assert!(!home.disable_glass);
+    assert_eq!(home.seek_seconds(), 15);
+    home.seek_seconds = 120;
+    let saved = serde_json::to_string(&home).unwrap();
+    let mut loaded: personal::Home = serde_json::from_str(&saved).unwrap();
+    assert_eq!(loaded.seek_seconds(), 120);
+    loaded.seek_seconds = u32::MAX;
+    assert_eq!(loaded.seek_seconds(), 15);
+}

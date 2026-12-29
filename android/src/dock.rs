@@ -232,6 +232,54 @@ pub struct Bar {
     pub editable: Vec<Key>,
     pub folders: Vec<Vec<usize>>,
 }
+// HomeShelf.swift chooses recent additions when the provider dates them,
+// otherwise a daily sample with the same UTC boundary and seven-step offset.
+// Only indices from the profile-filtered catalogue can enter the shelf.
+fn home_picks(items: &[Item], choices: &[usize], day: u64) -> Vec<usize> {
+    const LIMIT: usize = 16;
+    const SCAN: usize = LIMIT * 6;
+    if choices.is_empty() {
+        return Vec::new();
+    }
+    let count = choices.len();
+    let offset = (day % count as u64 * 7 % count as u64) as usize;
+    let stride = (count / SCAN).max(1);
+    let mut best = Vec::new();
+    for require_picture in [true, false] {
+        let eligible = |&n: &usize| !require_picture || !items[n].logo.is_empty();
+        let mut latest: Vec<_> = choices
+            .iter()
+            .copied()
+            .filter(eligible)
+            .filter(|&n| items[n].added_on.is_some())
+            .collect();
+        let by_date = |&n: &usize| (std::cmp::Reverse(items[n].added_on), n);
+        if latest.len() > LIMIT {
+            latest.select_nth_unstable_by_key(LIMIT, by_date);
+            latest.truncate(LIMIT);
+        }
+        latest.sort_unstable_by_key(by_date);
+        let sample = || {
+            (0..count.min(SCAN))
+                .map(|k| choices[(offset + k * stride) % count])
+                .filter(eligible)
+                .take(LIMIT)
+                .collect::<Vec<_>>()
+        };
+        for group in [latest, sample()] {
+            if group.len() >= 6 {
+                return group;
+            }
+            if group.len() > best.len() {
+                best = group;
+            }
+        }
+        if !choices.iter().any(|&i| items[i].logo.is_empty()) {
+            break;
+        }
+    }
+    best
+}
 impl Bar {
     pub fn build(b: &Browser, m: &Member, scope: &str) -> Self {
         let mut rooms: Vec<_> = (0..ROOMS.len()).map(Tile::room).collect();
@@ -249,6 +297,7 @@ impl Bar {
         let mut recent = Vec::new();
         let mut listed_films = HashSet::new();
         let mut favorite_films = HashSet::new();
+        let mut safe_group = HashMap::new();
         let settings = &m.settings;
         let history = !settings.private && (settings.dock_resume || settings.dock_recent > 0);
         for (i, it) in items.iter().enumerate() {
@@ -289,9 +338,21 @@ impl Bar {
                 if history && it.id == m.last_live {
                     last = Some(i);
                 }
-            } else if rooms[index].items.len() < 16 && !adult(&it.group) && !separator(&it.title) {
+            } else if !separator(&it.title)
+                && *safe_group
+                    .entry(it.group.as_str())
+                    .or_insert_with(|| !adult(&it.group))
+            {
                 rooms[index].items.push(i)
             }
+        }
+        let day = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs()
+            / 86_400;
+        for room in &mut rooms[1..=2] {
+            room.items = home_picks(items, &room.items, day);
         }
         let live = &mut rooms[0].items;
         for i in last.into_iter().chain(favorites) {

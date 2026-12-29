@@ -161,10 +161,12 @@ impl Tv {
                 director: "Alexandre Laurent".into(),
                 cast: "Camille Morel, Gabriel Martin, Louise Perrin".into(),
                 genre: "Aventure, Drame".into(),
-                release_date: if arg("--vhs") { "1995" } else { "18 mars 2026" }.into(),
-                country: "France".into(),
-                duration: "1 h 58 min".into(),
-                rating: Some(8.4),
+                release_date: if arg("--vhs") {
+                    "1995".into()
+                } else {
+                    item.year.unwrap_or(2011).to_string()
+                },
+                duration: "1 h 48".into(),
                 ..Default::default()
             }
         } else {

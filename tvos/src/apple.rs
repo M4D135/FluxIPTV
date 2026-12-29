@@ -471,6 +471,13 @@ pub fn chrome(parent: Obj, area: Rect, tint: u32, alpha: f64, radius: f64, blur:
     material(parent, area, tint, alpha, radius, blur, false)
 }
 
+/// Keep the moving image sharp behind the larger overlays. Reserve live
+/// glass for the individual controls, avoiding a second blur over the video.
+/// Reduce Transparency makes this surface opaque, including on Apple TV HD.
+pub fn playback_glass(parent: Obj, area: Rect, tint: u32, alpha: f64, radius: f64) -> Obj {
+    glass(parent, area, tint, alpha, radius, false)
+}
+
 /// The dock sits over artwork. Use clear glass there and regular glass under text.
 pub fn dock_glass(parent: Obj, area: Rect, radius: f64, blur: bool) -> Obj {
     let light = !crate::is_hd() && !unsafe { UIAccessibilityIsReduceTransparencyEnabled() };
@@ -479,7 +486,9 @@ pub fn dock_glass(parent: Obj, area: Rect, radius: f64, blur: bool) -> Obj {
     } else {
         0x171217
     };
-    let alpha = if light {
+    let alpha = if light && area.h > 200. && area.w > area.h {
+        0.075
+    } else if light {
         0.13
     } else if radius > 40. {
         0.42

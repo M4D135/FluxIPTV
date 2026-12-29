@@ -3,18 +3,20 @@ use super::*;
 use egui::{vec2, Align2, Button, FontId, Frame, Rect, Sense, Stroke, StrokeKind};
 
 const CYAN: Color = Color::from_rgb(83, 211, 242);
-const SECONDARY: Color = Color::from_rgb(214, 221, 231);
+const SECONDARY: Color = Color::from_rgba_premultiplied(204, 204, 204, 204);
 
+// The GL compositor blends premultiplied sRGB. from_white_alpha(16)
+// would encode a much brighter linear white than the 6% wash in Swift.
 pub(super) fn frame(u: f32) -> Frame {
     Frame::NONE
         .inner_margin((23. * u) as i8)
         .corner_radius(26. * u)
         .fill(Color::from_black_alpha(84))
-        .stroke(Stroke::new(1., Color::from_white_alpha(34)))
+        .stroke(Stroke::new(1., Color::WHITE.gamma_multiply_u8(34)))
 }
 pub(super) fn caption(ui: &mut Ui, u: f32, title: &str, description: &str) {
     ui.set_width(ui.available_width());
-    ui.spacing_mut().item_spacing = vec2(12., 9.) * u;
+    ui.spacing_mut().item_spacing = vec2(12., 6.) * u;
     ui.label(
         RichText::new(title)
             .font(chrome::bold((28. * u).max(16.)))
@@ -25,9 +27,10 @@ pub(super) fn caption(ui: &mut Ui, u: f32, title: &str, description: &str) {
             .size((22. * u).max(13.))
             .color(SECONDARY),
     );
-    ui.add_space(3. * u);
+    ui.add_space(7. * u);
     ui.separator();
-    ui.add_space(3. * u);
+    ui.add_space(7. * u);
+    ui.spacing_mut().item_spacing.y = 11. * u;
 }
 pub(super) fn choice(ui: &mut Ui, u: f32, title: &str, active: bool, check: bool) -> bool {
     let name = if check && active {
@@ -49,14 +52,14 @@ pub(super) fn choice(ui: &mut Ui, u: f32, title: &str, active: bool, check: bool
             .fill(if active {
                 CYAN.gamma_multiply(0.34)
             } else {
-                Color::from_white_alpha(21)
+                Color::WHITE.gamma_multiply_u8(21)
             })
             .stroke(Stroke::new(
                 1.,
                 if active {
                     CYAN
                 } else {
-                    Color::from_white_alpha(46)
+                    Color::WHITE.gamma_multiply_u8(46)
                 },
             )),
     )
@@ -69,7 +72,13 @@ fn line(ui: &mut Ui, u: f32, title: &str) {
             .color(Color::WHITE),
     );
 }
-fn options(ui: &mut Ui, u: f32, title: &str, labels: &[&str], value: &mut usize) -> bool {
+pub(super) fn options(
+    ui: &mut Ui,
+    u: f32,
+    title: &str,
+    labels: &[&str],
+    value: &mut usize,
+) -> bool {
     let old = *value;
     line(ui, u, title);
     ui.horizontal_wrapped(|ui| {
@@ -82,7 +91,7 @@ fn options(ui: &mut Ui, u: f32, title: &str, labels: &[&str], value: &mut usize)
     });
     old != *value
 }
-fn switch(ui: &mut Ui, u: f32, english: bool, title: &str, active: &mut bool) -> bool {
+pub(super) fn switch(ui: &mut Ui, u: f32, english: bool, title: &str, active: &mut bool) -> bool {
     let text = match (*active, english) {
         (true, false) => "Oui",
         (false, false) => "Non",
@@ -108,7 +117,7 @@ fn switch(ui: &mut Ui, u: f32, english: bool, title: &str, active: &mut bool) ->
     p.rect_filled(
         row,
         15. * u,
-        Color::from_white_alpha(if response.hovered() || response.has_focus() {
+        Color::WHITE.gamma_multiply_u8(if response.hovered() || response.has_focus() {
             36
         } else {
             15
@@ -126,14 +135,14 @@ fn switch(ui: &mut Ui, u: f32, english: bool, title: &str, active: &mut bool) ->
         if *active {
             CYAN.gamma_multiply(0.32)
         } else {
-            Color::from_white_alpha(23)
+            Color::WHITE.gamma_multiply_u8(23)
         },
         Stroke::new(
             1.,
             if *active {
                 CYAN
             } else {
-                Color::from_white_alpha(55)
+                Color::WHITE.gamma_multiply_u8(55)
             },
         ),
         StrokeKind::Inside,
@@ -157,6 +166,11 @@ fn switch(ui: &mut Ui, u: f32, english: bool, title: &str, active: &mut bool) ->
 fn columns(width: f32, gap: f32, min: f32) -> usize {
     (((width + gap) / (min + gap)).floor() as usize).max(1)
 }
+// Round down before handing the widths to egui. It snaps every placement
+// separately, which otherwise wraps the last tile at fractional DPI.
+fn tile_width(width: f32, gap: f32, count: usize) -> f32 {
+    (((width + gap) / count as f32 - gap).floor() - 1.).max(1.)
+}
 fn indicator(screen: Rect, edge: usize, pt: f32) -> Rect {
     let (anchor, size) = match edge {
         1 => (screen.center_top() + vec2(0., 10.) * pt, vec2(44., 7.)),
@@ -176,7 +190,7 @@ fn position_tiles(ui: &mut Ui, u: f32, english: bool, edge: &mut usize) -> bool 
     let pt = 1.35 * u;
     let gap = 12. * pt;
     let count = columns(ui.available_width(), gap, 142. * pt);
-    let width = ((ui.available_width() + gap) / count as f32 - gap).max(1.);
+    let width = tile_width(ui.available_width(), gap, count);
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = Vec2::splat(gap);
         for (i, title) in labels.into_iter().enumerate() {
@@ -195,7 +209,7 @@ fn position_tiles(ui: &mut Ui, u: f32, english: bool, edge: &mut usize) -> bool 
             p.rect(
                 r,
                 16. * pt,
-                Color::from_white_alpha(if selected || hover { 36 } else { 13 }),
+                Color::WHITE.gamma_multiply_u8(if selected || hover { 36 } else { 13 }),
                 Stroke::new(
                     2.,
                     if selected {
@@ -214,7 +228,7 @@ fn position_tiles(ui: &mut Ui, u: f32, english: bool, edge: &mut usize) -> bool 
                 screen,
                 9. * pt,
                 Color::from_black_alpha(64),
-                Stroke::new(1.5, Color::from_white_alpha(115)),
+                Stroke::new(1.5, Color::WHITE.gamma_multiply_u8(115)),
                 StrokeKind::Inside,
             );
             p.rect_filled(
@@ -223,7 +237,7 @@ fn position_tiles(ui: &mut Ui, u: f32, english: bool, edge: &mut usize) -> bool 
                 if selected { CYAN } else { Color::WHITE },
             );
             p.text(
-                r.center_top() + vec2(0., 94.) * pt,
+                r.center_top() + vec2(0., 91.) * pt,
                 Align2::CENTER_CENTER,
                 title,
                 if selected {
@@ -244,6 +258,149 @@ fn position_tiles(ui: &mut Ui, u: f32, english: bool, edge: &mut usize) -> bool 
     previous != *edge
 }
 impl Dock {
+    pub(super) fn video_settings(&mut self, ui: &mut Ui) -> bool {
+        let u = chrome::unit(ui.ctx().screen_rect().size());
+        let en = self.desk.home.english;
+        let changed = frame(u)
+            .show(ui, |ui| {
+                caption(
+                    ui,
+                    u,
+                    if en { "Playback" } else { "Lecture" },
+                    if en {
+                        "Choose how to skip and continue watching videos."
+                    } else {
+                        "Réglez les déplacements dans la vidéo et la reprise de la lecture."
+                    },
+                );
+                line(
+                    ui,
+                    u,
+                    if en {
+                        "Player · VLC"
+                    } else {
+                        "Moteur de lecture · VLC"
+                    },
+                );
+                ui.add_space(12. * u);
+                self.video_controls(ui)
+            })
+            .inner;
+        frame(u).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            self.preferences(ui);
+        });
+        changed
+    }
+
+    fn video_controls(&mut self, ui: &mut Ui) -> bool {
+        let u = chrome::unit(ui.ctx().screen_rect().size());
+        let target = self.settings_preview("keys-settings-pages");
+        let h = &mut self.desk.home;
+        let en = h.english;
+        let mut changed = false;
+        line(
+            ui,
+            u,
+            if en {
+                "Skip forwards / backwards"
+            } else {
+                "Saut avant / arrière"
+            },
+        );
+        ui.horizontal_wrapped(|ui| {
+            for seconds in [5, 10, 15, 30, 60, 120] {
+                let active = h.seek_seconds() == seconds;
+                let id = ui.next_auto_id();
+                if choice(ui, u, &format!("{seconds} s"), active, false) {
+                    h.seek_seconds = seconds;
+                    changed = true;
+                }
+                if let Some(response) = ui.ctx().read_response(id) {
+                    if target && seconds == 5 {
+                        response.request_focus();
+                    }
+                    if response.has_focus() {
+                        ui.painter().rect_stroke(
+                            response.rect.expand(2.),
+                            24. * u,
+                            Stroke::new(2., chrome::selection(h.selection)),
+                            StrokeKind::Outside,
+                        );
+                    }
+                }
+            }
+        });
+        let mut prompt = !self.desk.person.no_resume_prompt;
+        if switch(
+            ui,
+            u,
+            en,
+            if en {
+                "Ask before resuming movies and episodes"
+            } else {
+                "Proposer de reprendre les films et les épisodes"
+            },
+            &mut prompt,
+        ) {
+            self.desk.person.no_resume_prompt = !prompt;
+            changed = true;
+        }
+        ui.label(RichText::new(if en {
+            "When this is off, playback resumes automatically from the saved position."
+        } else {
+            "Si cette option est désactivée, la lecture reprend automatiquement à la position enregistrée."
+        }).size((18.*u).max(12.)).color(SECONDARY));
+        changed |= switch(
+            ui,
+            u,
+            en,
+            if en {
+                "Play episodes automatically"
+            } else {
+                "Enchaîner les épisodes"
+            },
+            &mut self.desk.person.autoplay,
+        );
+        use crate::live::Mode;
+        line(
+            ui,
+            u,
+            if en {
+                "Live TV rewind"
+            } else {
+                "Tampon du direct"
+            },
+        );
+        ui.horizontal_wrapped(|ui| {
+            for (mode, fr, eng) in [
+                (Mode::QuarterHour, "15 min", "15 min"),
+                (Mode::Extended, "Réserve étendue", "Extended buffer"),
+                (Mode::Off, "Désactivé", "Off"),
+            ] {
+                if choice(
+                    ui,
+                    u,
+                    if en { eng } else { fr },
+                    h.live_history == mode,
+                    false,
+                ) {
+                    h.live_history = mode;
+                    changed = true;
+                }
+            }
+        });
+        ui.label(
+            RichText::new(if en {
+                "HTTP MPEG-TS only. The buffer clears when you switch channels."
+            } else {
+                "Pour les flux HTTP MPEG-TS. Le tampon se vide au changement de chaîne."
+            })
+            .size((18. * u).max(12.))
+            .color(SECONDARY),
+        );
+        changed
+    }
     pub(super) fn dock_settings(&mut self, ui: &mut Ui) -> bool {
         let u = chrome::unit(ui.ctx().screen_rect().size());
         let h = &mut self.desk.home;
@@ -252,14 +409,15 @@ impl Dock {
         let mut changed = false;
         frame(u).show(ui, |ui| {
             caption(ui,u,t("Emplacement","Position"),t(
-                "Le dock affiche ses raccourcis en haut ou en bas du catalogue, ou sur un bord de l’écran. Sur l’accueil, il reste en bas.",
+                "Au-dessus ou en dessous de la colonne de navigation, le dock affiche ses raccourcis et laisse toute la hauteur au catalogue. Vous pouvez aussi le placer sur un bord de l’écran. Sur l’accueil, il reste en bas.",
                 "Keep shortcuts at the top, bottom or either side of the catalogue. On the Home screen the Dock stays at the bottom."));
+            ui.spacing_mut().item_spacing.y = 20. * u;
             let mut shown = !h.hide_bar;
             if switch(ui,u,en,t("Afficher le dock sur les écrans","Show Dock on all screens"),&mut shown) {
                 h.hide_bar = !shown;
                 changed = true;
             }
-            ui.label(RichText::new(t("Masqué, il laisse toute la fenêtre au catalogue. Retour et Accueil restent accessibles en haut de la colonne.",
+            ui.label(RichText::new(t("Masqué, il laisse toute la fenêtre au catalogue. Retour et Accueil passent en haut de la colonne. L’accueil garde son dock pour aller partout.",
                 "Hiding the Dock gives the catalogue the full window. Back and Home stay at the top of the sidebar.")).size((18. * u).max(12.)).color(SECONDARY));
             ui.add_enabled_ui(shown, |ui| changed |= position_tiles(ui,u,en,&mut h.edge));
         });
@@ -414,6 +572,7 @@ impl Dock {
                 .size((18. * u).max(12.))
                 .color(SECONDARY),
             );
+            ui.spacing_mut().item_spacing.y = 10. * u;
             let modifier = if cfg!(target_os = "macos") {
                 "⌘ F"
             } else {
@@ -452,12 +611,12 @@ impl Dock {
                 let (r, _) = ui.allocate_exact_size(
                     vec2(
                         ui.available_width(),
-                        (65. * u).max(label.size().y + 14. * u),
+                        (67. * u).max(label.size().y + 14. * u),
                     ),
                     Sense::hover(),
                 );
                 let p = ui.painter();
-                p.rect_filled(r, 16. * u, Color::from_white_alpha(16));
+                p.rect_filled(r, 16. * u, Color::WHITE.gamma_multiply_u8(16));
                 p.galley(
                     r.left_center() + vec2(17. * u, -label.size().y / 2.),
                     label,
@@ -489,7 +648,7 @@ impl Dock {
                 "Tab and Shift+Tab move between areas. Use Command or Ctrl with the arrows to reach search, Dock, sidebar or content."));
             changed |= switch(ui,u,en,t("Télécommande à l’écran","On-screen remote"),&mut h.remote);
             changed |= options(ui,u,t("Retour","Back"),
-                &if en { ["Go to Dock","Exit screen","Show layout"] } else { ["Remonter à la barre","Quitter l’écran","Montrer le plan"] },&mut h.back_mode);
+                &if en { ["Go to Dock","Exit screen","Show layout","Back button"] } else { ["Remonter à la barre","Quitter l’écran","Montrer le plan","Bouton Retour"] },&mut h.back_mode);
         });
         changed
     }
@@ -601,6 +760,7 @@ impl Dock {
     }
 
     pub(super) fn graphics_settings(&mut self, ui: &mut Ui) -> bool {
+        let focus_fluid = self.settings_preview("keys-settings");
         let u = chrome::unit(ui.ctx().screen_rect().size());
         let en = self.desk.home.english;
         let t = |fr, eng| if en { eng } else { fr };
@@ -609,19 +769,19 @@ impl Dock {
         let mut changed = false;
         frame(u).show(ui,|ui| {
             caption(ui,u,t("Qualité graphique","Graphics quality"),t(
-                "Un préréglage adapte les animations de l’interface et l’aperçu des chaînes. Chaque option reste modifiable séparément.",
-                "A preset adjusts interface animations and live channel previews. You can change each option individually."));
+                "Un préréglage ajuste en une fois le verre, les animations de l’interface et l’aperçu des chaînes. Automatique applique le réglage conseillé pour cet appareil.",
+                "A preset adjusts glass, interface animations and live channel previews. Automatic applies the recommendation for this device."));
             let profiles = [
                 (23,t("Automatique","Automatic"),t("Appliquer le réglage conseillé pour cet appareil.","Apply the suggested settings for this device.")),
-                (11,t("Fluide","Smooth"),t("Moins d’animations, aucun aperçu vidéo.","Reduce motion and disable live previews.")),
-                (87,t("Équilibré","Balanced"),t("Animations actives, sans aperçu vidéo.","Keep animations without live previews.")),
-                (22,t("Qualité","Quality"),t("Animations et aperçu vidéo des chaînes.","Enable animations and live channel previews.")),
+                (11,t("Fluide","Smooth"),t("Panneaux opaques, moins d’animations, aucun aperçu vidéo.","Opaque panels, reduced motion and no live previews.")),
+                (87,t("Équilibré","Balanced"),t("Verre et animations, sans aperçu vidéo.","Glass and animation without live previews.")),
+                (22,t("Qualité","Quality"),t("Verre, animations et aperçu vidéo des chaînes.","Glass, animations and live channel previews.")),
             ];
-            let selected = match (person.still,h.auto_preview) {
-                (true,false) => 1,
-                (false,false) => 2,
-                (false,true) => 3,
-                (true,true) => 0,
+            let selected = match (h.disable_glass,person.still,h.auto_preview) {
+                (true,true,false) => 1,
+                (false,false,false) => 2,
+                (false,false,true) => 3,
+                _ => 0,
             };
             static CORES: std::sync::LazyLock<usize> = std::sync::LazyLock::new(|| std::thread::available_parallelism().map_or(4, |n| n.get()));
             let recommended = match *CORES {
@@ -631,14 +791,15 @@ impl Dock {
             };
             let platform = if cfg!(target_os="macos") { "Mac" } else if cfg!(windows) { "Windows" } else { "Linux" };
             ui.label(format!("{} · {platform}     {} · {}",t("Appareil détecté","Device"),t("Conseillé","Recommended"),profiles[recommended].1));
+            ui.add_space(7. * u);
             let gap = 16. * u;
-            let count = columns(ui.available_width(),gap,(248. * u).max(142.)).min(4);
+            let count = columns(ui.available_width(),gap,(248. * u).max(134.)).min(4);
             let across = if count == 3 { 2 } else { count };
-            let width = ((ui.available_width() + gap) / across as f32 - gap).max(1.);
+            let width = tile_width(ui.available_width(), gap, across);
             let padding = 18. * u;
             let descriptions = profiles.map(|(_,_,subtitle)|ui.painter().layout(
                 subtitle.into(),FontId::proportional((18. * u).max(12.)),SECONDARY,(width-2.*padding).max(1.)));
-            let height = (216. * u).max(descriptions.iter().map(|g|g.size().y).fold(0.,f32::max)+117.*u);
+            let height = (222. * u).max(descriptions.iter().map(|g|g.size().y).fold(0.,f32::max)+117.*u);
             ui.horizontal_wrapped(|ui|{
                 ui.spacing_mut().item_spacing=Vec2::splat(gap);
                 for (i,(icon,title,_)) in profiles.into_iter().enumerate() {
@@ -646,20 +807,31 @@ impl Dock {
                     let (r,response)=ui.allocate_exact_size(vec2(width,height),Sense::click());
                     response.widget_info(||egui::WidgetInfo::selected(egui::WidgetType::Button,ui.is_enabled(),active,title));
                     let p=ui.painter();
+                    if focus_fluid && i == 1 { response.request_focus(); }
                     let hover=response.hovered()||response.has_focus();
-                    p.rect(r,18.*u,Color::from_white_alpha(if active||hover {38} else {17}),
-                        Stroke::new(if active {3.*u} else {1.},if active {chrome::selection(h.selection)} else if hover {CYAN} else {Color::from_white_alpha(22)}),StrokeKind::Inside);
+                    p.rect(r,18.*u,Color::WHITE.gamma_multiply_u8(if active||hover {36} else {13}),
+                        Stroke::new(if hover {2.} else {1.5},if response.has_focus() {chrome::selection(h.selection)} else if active || hover {CYAN} else {Color::TRANSPARENT}),StrokeKind::Inside);
                     if let Some(texture)=self.desk.art.symbol(ui.ctx(),icon) {
                         art::paint(p,Rect::from_min_size(r.min+Vec2::splat(padding),Vec2::splat(32.*u)),texture,false);
                     }
-                    if active || i == recommended {
-                        p.text(r.right_top()+vec2(-18.,32.)*u,Align2::RIGHT_CENTER,
-                            if active {"✓"} else {t("CONSEILLÉ","SUGGESTED")},chrome::bold(if active {22.*u} else {(15.*u).max(10.)}),CYAN);
+                    let right = r.right_top()+vec2(-18.,32.)*u;
+                    if active {
+                        p.text(right, Align2::RIGHT_CENTER,"✓",chrome::bold((22.*u).max(13.)),CYAN);
+                    }
+                    if i == recommended {
+                        let text = p.layout_no_wrap(t("CONSEILLÉ","SUGGESTED").into(), chrome::bold((14.*u).max(10.)), CYAN);
+                        let pos = right - vec2(text.size().x + if active {32.*u} else {8.*u}, text.size().y / 2.);
+                        let badge = Rect::from_min_size(pos,text.size()).expand2(vec2(7.,3.)*u);
+                        if badge.left() > r.left()+52.*u {
+                            p.rect_filled(badge,badge.height()/2.,CYAN.gamma_multiply(0.18));
+                            p.galley(pos,text,CYAN);
+                        }
                     }
                     p.text(r.min+vec2(18.,61.)*u,Align2::LEFT_TOP,title,chrome::bold((22.*u).max(13.)),Color::WHITE);
                     p.galley(r.min+vec2(18.,95.)*u,descriptions[i].clone(),SECONDARY);
                     if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                         let preset = if i == 0 {recommended} else {i};
+                        h.disable_glass=preset==1;
                         person.still=preset==1;
                         h.auto_preview=preset==3;
                         changed=true;
@@ -677,6 +849,11 @@ impl Dock {
                     "Display, motion and channel previews.",
                 ),
             );
+            let mut glass = !h.disable_glass;
+            if switch(ui, u, en, "Liquid Glass", &mut glass) {
+                h.disable_glass = !glass;
+                changed = true;
+            }
             changed |= switch(
                 ui,
                 u,
@@ -752,6 +929,16 @@ impl Dock {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn quality_tiles_fit_a_single_row_at_fractional_scales() {
+        for (width, u) in [(600., 0.53), (826.5, 0.75), (1199.5, 1.), (1954., 1.65)] {
+            let gap = 16. * u;
+            let tile = tile_width(width, gap, 4);
+            assert!(4. * tile + 3. * gap.ceil() <= width);
+            assert!(tile > 130.);
+        }
+    }
+
     #[test]
     fn four_dock_previews_track_the_same_edges_as_the_player() {
         for pt in [0.675, 1.0125, 1.35, 2.43] {

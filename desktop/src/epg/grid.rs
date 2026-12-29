@@ -128,9 +128,9 @@ impl Schedules {
 }
 impl Dock {
     pub(crate) fn preview_listing(&mut self, mode: &str) {
-        let start = slot(now() as i64);
+        let start = self.epg.preview_time.unwrap_or_else(|| slot(now() as i64));
         if mode == "guide-search" {
-            self.epg.find_show(start, "edition");
+            self.epg.find_show(start, "phare");
         } else if mode == "guide-detail" {
             if let Some(&i) = self.results.get(1) {
                 let it = &self.catalog.items[i];
@@ -223,7 +223,7 @@ impl Dock {
         };
         let en = self.desk.home.english;
         let t = |fr: &'static str, other: &'static str| if en { other } else { fr };
-        let now = now() as i64;
+        let now = self.epg.preview_time.unwrap_or_else(|| now() as i64);
         let mut start = self.epg.start.unwrap_or_else(|| slot(now));
         let current = Local::now().date_naive();
         let day = |s: i64| {
@@ -258,6 +258,32 @@ impl Dock {
             ui.allocate_exact_size(vec2(ui.available_width(), 66. * u), egui::Sense::hover());
         let p = ui.painter();
         let mut header = header;
+        if !playing {
+            let r = Rect::from_center_size(
+                header.right_center() - vec2(72. * u, 0.),
+                Vec2::splat(40. * u),
+            );
+            let (symbol, label) = if self.epg.expanded {
+                ("↙", t("Restaurer la colonne", "Show sidebar"))
+            } else {
+                ("↗", t("Agrandir le guide", "Expand guide"))
+            };
+            if ui
+                .interact(r, ui.id().with("expand-guide"), egui::Sense::click())
+                .on_hover_text(label)
+                .clicked()
+            {
+                self.epg.expanded = !self.epg.expanded;
+            }
+            p.circle_filled(r.center(), r.width() / 2., Color::from_white_alpha(26));
+            p.text(
+                r.center(),
+                Align2::CENTER_CENTER,
+                symbol,
+                chrome::bold(21. * u),
+                Color::WHITE,
+            );
+        }
         if playing {
             let at = header.left_center() + vec2(23. * u, 0.);
             let button = Rect::from_center_size(at, Vec2::splat(42. * u));
@@ -338,7 +364,11 @@ impl Dock {
         ui.painter().rect_filled(
             block,
             30. * u,
-            Color::from_rgba_unmultiplied(25, 27, 34, 205),
+            if self.epg.expanded || self.desk.theme() == 3 {
+                Color::from_black_alpha(80)
+            } else {
+                Color::from_rgba_unmultiplied(25, 27, 34, 205)
+            },
         );
         let mut play = None;
         let mut replay = None;

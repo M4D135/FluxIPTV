@@ -71,7 +71,12 @@ impl Dock {
         if progress.0[0] == Stage::Pending {
             return false;
         }
-        if self.draw_loading(ctx, &progress) {
+        self.loading_step(ctx, &progress);
+        true
+    }
+
+    pub(super) fn loading_step(&mut self, ctx: &Context, progress: &Progress) {
+        if self.draw_loading(ctx, progress) {
             self.import = None;
             self.refresh.cancel();
             self.prompt = Default::default();
@@ -83,7 +88,6 @@ impl Dock {
             .into();
             ctx.request_repaint();
         }
-        true
     }
 
     pub(super) fn loading_fixture(&mut self, ctx: &Context) -> bool {
@@ -92,7 +96,15 @@ impl Dock {
             return false;
         }
         let guide = mode == "loading-guide";
-        let state = if guide {
+        let state = if mode == "loading-form" {
+            self.loading_form = true;
+            Progress([
+                Stage::Reading,
+                Stage::Pending,
+                Stage::Pending,
+                Stage::Pending,
+            ])
+        } else if guide {
             Progress([
                 Stage::Received(24665),
                 Stage::Received(58093),
@@ -116,19 +128,38 @@ impl Dock {
     }
 
     pub(super) fn draw_loading(&mut self, ctx: &Context, state: &Progress) -> bool {
-        let screen = ctx.screen_rect();
+        let window = ctx.screen_rect();
+        let p = ctx.layer_painter(egui::LayerId::background());
+        let screen = if self.loading_form {
+            // The account form stays at its original size while opening a list.
+            p.rect_filled(window, 0, Color::from_gray(41));
+            let size = vec2(680., 650.).min(window.size());
+            Rect::from_center_size(window.center(), size)
+        } else {
+            window
+        };
         let k = chrome::unit(screen.size())
             .min(screen.width() / 1050.)
             .min(screen.height() / 410.)
             .max(0.01);
-        let p = ctx.layer_painter(egui::LayerId::background());
-        p.rect_filled(screen, 0, INK);
+        p.rect_filled(screen, if self.loading_form { 12 } else { 0 }, INK);
         self.desk.art.poll(ctx);
         if !self.desk.person.contrast {
             let picture = self.desk.art.get(ctx, "favoris-festival");
             self.desk.preview_waiting_wall = self.desk.preview_path.is_some() && picture.is_none();
             if let Some(t) = picture {
-                art::paint(&p, screen, t, true);
+                if self.loading_form {
+                    let (id, sz) = t;
+                    let scale = screen.size() / sz;
+                    let uv = screen.size() / (sz * scale.x.max(scale.y));
+                    let crop = Rect::from_center_size(egui::pos2(0.5, 0.5), uv);
+                    p.add(
+                        egui::epaint::RectShape::filled(screen, 12., Color::WHITE)
+                            .with_texture(id, crop),
+                    );
+                } else {
+                    art::paint(&p, screen, t, true);
+                }
             }
         }
         let en = self.desk.home.english;
@@ -167,7 +198,12 @@ impl Dock {
             let color = if i == 3 {
                 Color::from_rgb(92, 120, 250)
             } else {
-                chrome::color(i + 1)
+                self.desk
+                    .home
+                    .accents
+                    .get(&(i + 1))
+                    .map(|&[r, g, b]| Color::from_rgb(r, g, b))
+                    .unwrap_or_else(|| chrome::color(i + 1))
             };
             let tile = Rect::from_center_size(at(x, -66.), Vec2::splat(74. * k));
             chrome::tile(&p, tile, (20. * k) as u8, color, false, 0);

@@ -53,6 +53,10 @@ Dans **Direct**, **Films** ou **Séries**, ouvrir la colonne avec Gauche au bord
 
 Dans **Favoris**, ouvrir la colonne puis sélectionner une liste ou une collection avec **OK**. **Monter** et **Descendre** déplacent la liste parmi les autres listes du même type. **Épingler au Dock** et **Retirer du Dock** modifient son raccourci. La liste ouverte et l’ordre de ses titres sont conservés.
 
+Sur l’accueil, le fond automatique suit la rubrique sélectionnée. Un fond ou un diaporama personnalisé reste prioritaire. Les films et séries affichent les ajouts récents si le fournisseur les date. Sinon, le choix tourne chaque jour.
+
+Avec le Dock permanent à gauche ou à droite, les affiches occupent deux rangées de cinq. Les flèches et les sauts de page suivent la même grille, y compris en défilement horizontal. Un dossier ouvert se place à côté du Dock.
+
 ## Personnaliser le dock
 
 Dans **Réglages → Apparence → Studio**, les flèches permettent de prévisualiser les fonds et les thèmes du Dock. **OK** applique le choix à l’écran sélectionné ou à tous les écrans. Les réglages du Dock restent propres au profil. La préférence de barre expérimentale de l’édition de test précédente est ignorée et disparaît à la sauvegarde suivante. Le réglage de verre du panneau **Graphismes** existait déjà dans la version historique. Il modifie le rendu général. **Apparence** propose la langue de l’appareil, le français et l’anglais. La traduction utilise les libellés historiques et reste partielle pour les dialogues natifs.

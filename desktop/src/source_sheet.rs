@@ -249,7 +249,11 @@ impl Dock {
         let rect = Rect::from_center_size(screen.center(), size);
         let painter = ctx.layer_painter(egui::LayerId::background());
         painter.rect_filled(screen, 0., Color::from_black_alpha(64));
-        liquid::Glass::plate(self.liquid.as_ref(), &painter, rect, 26.);
+        if self.desk.home.disable_glass {
+            painter.rect_filled(rect,26.,Color::from_rgb(14,19,30));
+        } else {
+            liquid::Glass::plate(self.liquid.as_ref(), &painter, rect, 26.);
+        }
         painter.rect_filled(rect, 26., Color::from_rgba_unmultiplied(14, 19, 30, 192));
         painter.rect_stroke(
             rect,

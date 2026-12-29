@@ -182,6 +182,7 @@ pub struct Rail {
     more: Vec<Entry>,
     path: Vec<Destination>,
     pages: Vec<usize>,
+    parents: Vec<usize>,
     cursor: usize,
     pub chosen: Option<usize>,
     pub manage: Option<usize>,
@@ -198,6 +199,45 @@ impl Rail {
             )
         });
     }
+    pub(super) fn preview_stack(
+        &mut self,
+        mode: &str,
+        nested: bool,
+        overflow: bool,
+    ) -> Option<usize> {
+        let first = if overflow {
+            Destination::More
+        } else {
+            Destination::Folder(usize::from(nested))
+        };
+        let i = self.visible.iter().position(|e| e.dest == first)?;
+        if mode == "keys-folder-back" {
+            return Some(i);
+        }
+        self.enter(first);
+        if overflow {
+            let page = usize::from(mode.ends_with("back") && self.more.len() > 6);
+            self.pages[0] = page;
+            let entry = self
+                .more
+                .iter()
+                .skip(6 * page)
+                .position(|e| matches!(e.dest, Destination::Folder(_)))?;
+            self.cursor = entry;
+            self.enter(self.more[6 * page + entry].dest.clone());
+            if mode.ends_with("back") {
+                self.up();
+            }
+        } else if matches!(mode, "keys-dossier" | "keys-dossier-back") {
+            self.enter(Destination::Folder(2));
+            if mode.ends_with("back") {
+                self.up();
+            }
+        } else if mode == "keys-folder" {
+            self.cursor = 1;
+        }
+        Some(i)
+    }
     pub fn open(&self) -> bool {
         !self.path.is_empty()
     }
@@ -205,19 +245,23 @@ impl Rail {
         self.anchor = None;
         self.path.clear();
         self.pages.clear();
+        self.parents.clear();
         self.cursor = 0;
     }
     fn up(&mut self) {
         self.path.pop();
         self.pages.pop();
-        self.cursor = 0;
+        self.cursor = self.parents.pop().unwrap_or_default();
     }
     fn enter(&mut self, d: Destination) {
         if self.path.len() < 5 {
+            self.parents.push(self.cursor);
             self.path.push(d);
             self.pages.push(0);
             self.opened = Some(Instant::now());
-            self.cursor = 0;
+            // Nested fans begin with the "previous folder" control. Focus the
+            // first usable item. Going back restores the parent page and row.
+            self.cursor = usize::from(self.path.len() > 1);
         }
     }
     pub fn breaks(&self, count: usize) -> Vec<usize> {

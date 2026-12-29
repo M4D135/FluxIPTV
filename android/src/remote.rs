@@ -247,8 +247,8 @@ pub fn live_cell(x: f32, y: f32, selected: usize, count: usize) -> Option<usize>
         let x = (x * 10000.) as i32;
         let y = (y * 10000.) as i32;
         (first + i < count
-            && (left - 40..left + w + 40).contains(&x)
-            && (top - 40..top + h + 390).contains(&y))
+            && (left - 50..left + w + 50).contains(&x)
+            && (top - 50..top + h + 520).contains(&y))
         .then_some(first + i)
     })
 }
@@ -349,6 +349,11 @@ mod tests {
         assert_eq!(live_cell(0.22, 0.2, 21, 35), Some(20));
         assert_eq!(live_cell(0.94, 0.8, 21, 35), None);
         assert_eq!(live_cell(0.1, 0.2, 0, 20), None);
+        // Right edge of column 1 and left edge of column 2. Captions are
+        // clickable without mapping the gutter to the previous programme.
+        assert_eq!(live_cell(0.354, 0.28, 0, 20), Some(0));
+        assert_eq!(live_cell(0.357, 0.28, 0, 20), None);
+        assert_eq!(live_cell(0.36, 0.28, 0, 20), Some(1));
     }
 }
 

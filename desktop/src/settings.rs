@@ -33,6 +33,7 @@ pub(super) fn device_english() -> bool {
 fn reset_appearance(h: &mut personal::Home) {
     h.theme = 0;
     h.theme_target = 0;
+    h.disable_glass = false;
     h.themes.clear();
     h.scene = 0;
     h.scenes.clear();
@@ -115,11 +116,14 @@ impl Dock {
         });
     }
     pub(super) fn settings_glass(&self, ui:&Ui, slot: egui::layers::ShapeIdx, rect:egui::Rect, radius:f32) {
-        if !self.desk.person.contrast && (self.desk.home.theme_target == 1 || self.desk.theme() <= 1) {
+        if !self.desk.home.disable_glass && !self.desk.person.contrast && (self.desk.home.theme_target == 1 || self.desk.theme() <= 1) {
             if let Some(glass) = self.liquid.as_ref() {
                 glass.behind(ui.painter(),slot,rect,radius);
             }
         }
+    }
+    fn settings_preview(&self, scene: &str) -> bool {
+        self.desk.preview_path.is_some() && std::env::args().nth(4).as_deref() == Some(scene)
     }
     pub fn settings(&mut self, ui: &mut Ui) {
         let u = chrome::unit(ui.ctx().screen_rect().size());
@@ -185,15 +189,38 @@ impl Dock {
         let mut persist = false;
         let content_spacing = ui.spacing().item_spacing.x;
         ui.spacing_mut().item_spacing.x = 18. * pt;
+        // The Eight Color skin uses a square blue pane with a raised silver rim.
+        let retro = self.desk.home.theme_target != 1 && self.desk.theme() == 11;
+        let opaque = self.desk.home.disable_glass || self.desk.person.contrast;
+        let pane = |ui: &Ui, r: Rect| {
+            if opaque {
+                ui.painter().rect(r,25.*pt,Color::from_rgb(25,29,36),
+                    Stroke::new(1.,Color::WHITE.gamma_multiply(0.13)),StrokeKind::Inside);
+            } else if retro {
+                ui.painter().rect(r,0.,Color::from_rgb(17,44,97).gamma_multiply(0.97),
+                    Stroke::new(2.*pt, Color::from_gray(192)),StrokeKind::Inside);
+                ui.painter().rect_stroke(r.shrink(2.*pt),0.,Stroke::new(pt,Color::BLACK),StrokeKind::Inside);
+            }
+        };
         ui.horizontal_top(|ui| {
             let (_, column) = ui.allocate_space(vec2(330. * u, bounds.height()));
+            pane(ui,column);
             let nav = column.shrink(13. * u);
             let mut side = ui.new_child(egui::UiBuilder::new().max_rect(nav).layout(egui::Layout::top_down(egui::Align::Min)));
             side.set_clip_rect(nav.intersect(ui.clip_rect()));
             side.spacing_mut().item_spacing = vec2(8. * u, 12. * pt);
             side.add_space(1.);
             side.horizontal(|ui| {
+                let back = ui.next_auto_id();
                 if self.nav_icon(ui, 7, self.desk.t("Retour"), 28. * pt) { self.back() }
+                if let Some(response) = ui.ctx().read_response(back) {
+                    if self.settings_preview("keys-settings-edge") || (!self.desk.bar && !ui.ctx().wants_keyboard_input() && ui.input(|i|i.key_pressed(Key::ArrowLeft))) {
+                        response.request_focus();
+                    }
+                    if response.has_focus() {
+                        ui.painter().circle_stroke(response.rect.center(), response.rect.width()/2.,Stroke::new(2.,chrome::selection(self.desk.home.selection)));
+                    }
+                }
                 if self.nav_icon(ui, 0, self.desk.t("Accueil"), 28. * pt) { self.go(0) }
                 Line {size: (21. * u).max(11.), weight: 0.3, tracking: 1.5}.paint(
                     ui.painter(), ui.available_rect_before_wrap().left_center(),
@@ -241,6 +268,7 @@ impl Dock {
                 ui.add_space(4. * pt);
             });
             ui.vertical(|ui| {
+                pane(ui,ui.available_rect_before_wrap());
                 ui.spacing_mut().item_spacing.x = content_spacing;
                 let n=self.desk.settings;
                 let (_,title,icon)=panels.iter().find(|t|t.0==n).copied().unwrap_or((3,if n==5{"Famille"}else{"Sauvegarde"},29));
@@ -303,7 +331,7 @@ impl Dock {
                 if !self.notice.is_empty(){ui.horizontal_wrapped(|ui|{ui.colored_label(MINT,&self.notice);if ui.small_button("×").clicked(){self.notice.clear()}});}
                 egui::ScrollArea::vertical().id_salt(("settings",n)).show(ui,|ui|{
                     ui.set_width(ui.available_width().max(120.));
-                    if !child && matches!(n, 1 | 2 | 4 | 7 | 8 | 11) {
+                    if !child && matches!(n, 0 | 1 | 2 | 4 | 7 | 8 | 11) {
                         ui.horizontal_top(|ui| {
                             ui.add_space(34. * u);
                             ui.vertical(|ui| {
@@ -313,6 +341,7 @@ impl Dock {
                                 ui.add_space(4. * u);
                                 ui.spacing_mut().item_spacing.y = 12. * u;
                                 persist |= match n {
+                                    0 => self.video_settings(ui),
                                     2 => self.dock_settings(ui),
                                     4 => { self.sources(ui); false },
                                     7 => self.graphics_settings(ui),
@@ -498,6 +527,8 @@ impl Dock {
         ));
     }
     fn appearance(&mut self, ui: &mut Ui) {
+        let end = self.settings_preview("keys-settings-appearance-bottom");
+        let exit = self.settings_preview("keys-settings-appearance-exit");
         let u = chrome::unit(ui.ctx().screen_rect().size());
         let h = &mut self.desk.home;
         {
@@ -714,8 +745,27 @@ impl Dock {
                         }
                     });
                 }
-                ui.checkbox(&mut h.grid,tx("Affichage en grille"));
-                ui.checkbox(&mut h.show_titles,tx("Titres sous les jaquettes"));
+                let mut look = if h.grid { h.display.min(2) } else { 3 };
+                if panels::options(ui,u,if en {"Movies and shows"} else {"Présentation des films et des séries"},
+                    &if en { ["Sleeves","Large sleeves","Wide cards","List"] } else { ["Jaquettes","Grandes jaquettes","Cartes larges","Liste"] }, &mut look) {
+                    h.grid = look != 3;
+                    if h.grid { h.display=look; }
+                    self.desk.jump=true;
+                }
+                let mut names = usize::from(!h.show_titles);
+                if panels::options(ui,u,if en {"Titles under posters"} else {"Noms sous les jaquettes"},
+                    &if en { ["Visible","Hidden"] } else { ["Affichés","Masqués"] },&mut names) {
+                    h.show_titles = names==0;
+                    self.desk.jump=true;
+                }
+                let mut size = usize::from(h.compact);
+                if panels::options(ui,u,if en {"Card size"} else {"Taille des cartes"},
+                    &if en { ["Full size","Compact"] } else { ["Grand écran","Compact"] }, &mut size) {
+                    h.compact = size == 1;
+                    self.desk.jump=true;
+                }
+                self.desk.jump |= panels::options(ui,u,if en {"Spacing"} else {"Espace entre les titres"},
+                    &if en { ["Tight","Regular","Wide"] } else { ["Serré","Normal","Large"] }, &mut h.spacing);
                 ui.horizontal_wrapped(|ui|{
                     for (n,t) in ["Automatique","DVD","VHS"].iter().enumerate(){
                         if choice(ui,t,n==h.case_format,false){h.case_format=n;}
@@ -730,7 +780,7 @@ impl Dock {
                     "Télécommande à l’écran",
                     "La télécommande dessinée sur le catalogue, et son allure.",
                 );
-                ui.checkbox(&mut h.remote, tx("Afficher la télécommande virtuelle"));
+                panels::switch(ui,u,en,tx("Afficher la télécommande virtuelle"),&mut h.remote);
                 ui.horizontal_wrapped(|ui| {
                     if choice(ui, "Noire tactile", !h.silver_remote, false) {
                         h.silver_remote = false;
@@ -741,15 +791,16 @@ impl Dock {
                 });
             });
             gap(ui);
-            panel.show(ui, |ui| {
-                caption(
-                    ui,
-                    "Apparence par défaut",
-                    "Réinitialiser l’apparence de tous les écrans.",
-                );
+            ui.horizontal_wrapped(|ui| {
+                let reset = ui.next_auto_id();
                 if choice(ui, "Apparence par défaut", false, false) {
                     reset_appearance(h);
                     self.cycle = Default::default();
+                }
+                if let Some(response) = ui.ctx().read_response(reset) {
+                    if end { response.request_focus(); }
+                    if end || exit { response.scroll_to_me(Some(egui::Align::BOTTOM)); }
+                    response.on_hover_text(tx("Réinitialiser l’apparence de tous les écrans."));
                 }
             });
         }
@@ -905,7 +956,6 @@ impl Dock {
         }
     }
     fn source_guide(&mut self, ui: &mut Ui) {
-        ui.label(RichText::new(self.desk.t("Guide XMLTV")).font(chrome::bold(18.)));
         let hint=RichText::new(self.desk.t("URL XMLTV ou fichier local")).color(MUTED);
         let text=ui.add(
             egui::TextEdit::singleline(&mut self.desk.guide_url)

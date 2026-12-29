@@ -110,8 +110,16 @@ impl Browser {
                 ui.style_mut().always_scroll_the_only_direction = true;
                 ui.set_min_size(size);
                 let panel = Rect::from_min_size(ui.min_rect().min, size);
-                desk.art
-                    .dock_plate(ui.painter(), panel, 28. * k, desk.home.theme);
+                if desk.home.disable_glass {
+                    ui.painter()
+                        .rect_filled(panel, 28. * k, Color::from_rgb(18, 18, 24));
+                } else if desk.home.theme == 0 {
+                    ui.painter()
+                        .rect_filled(panel, 28. * k, Color::from_black_alpha(120));
+                } else {
+                    desk.art
+                        .dock_plate(ui.painter(), panel, 28. * k, desk.home.theme);
+                }
                 let at = |a, b| panel.min + vec2(a * k, b * k);
                 let cross = Rect::from_min_size(at(0., 12.) + vec2(x, 0.), vec2(46., 46.) * k);
                 if ui
@@ -314,7 +322,11 @@ impl Card<'_> {
         let pic = Rect::from_min_size(card.min, vec2(336., 189.) * k);
         let p = ui.painter();
 
-        let tint = if focused { Color::WHITE } else { LILAC };
+        let tint = if focused {
+            chrome::selection(desk.home.selection)
+        } else {
+            LILAC
+        };
         p.rect_filled(pic, 14. * k, TILE);
         let logo = if masked || ep.logo.is_empty() {
             &show.logo
@@ -336,7 +348,7 @@ impl Card<'_> {
         }
         if selected || focused {
             p.rect_stroke(
-                pic.expand(4. * k),
+                if focused { card } else { pic }.expand(4. * k),
                 17. * k,
                 Stroke::new(4. * k, tint),
                 StrokeKind::Outside,

@@ -187,6 +187,7 @@ pub struct Desk {
     pub search_focus: bool,
     pub folded: bool,
     pub zone: usize,
+    pub target: Option<catalog_keys::Target>,
     pub category: usize,
     pub last_pointer: Option<egui::Pos2>,
     pub hovered_dock: Option<(usize, usize)>,
@@ -240,6 +241,9 @@ pub struct Desk {
     pub subset: [usize; 3],
     pub preview_play: bool,
     pub flyout: usize,
+    pub transport_focus: Option<usize>,
+    pub show_channel: bool,
+    pub dock_rect: Option<Rect>,
     pub keys: bool,
     pub updating: Option<String>,
     pub key_since: Option<Instant>,
@@ -446,6 +450,7 @@ impl Dock {
     }
     pub fn enter(&mut self, mut loc: Place) {
         self.epg.close_panel();
+        self.epg.expanded = false;
         if loc.space != 6 {
             self.tmdb_input.clear();
             self.tmdb_status.clear();
@@ -457,7 +462,12 @@ impl Dock {
         self.desk.map = false;
         self.desk.rail.close();
         self.desk.home_focus = None;
+        self.desk.target = None;
+        self.desk.search_focus = false;
         self.desk.zone = 0;
+        if let Some(index) = self.desk.home.order.iter().position(|&s| s == loc.space) {
+            self.desk.focus = index;
+        }
         self.desk.scope = 0;
         self.desk.space = loc.space;
         // History may predate a new choice in this room or in the guide.
@@ -566,6 +576,21 @@ impl Dock {
             return;
         }
         if self.desk.space == 0 {
+            return;
+        }
+        if self.desk.space == 7 && self.epg.expanded {
+            self.epg.expanded = false;
+            return;
+        }
+        if self.desk.space == 7 && self.desk.locations.last().is_some_and(|p| p.space == 1) {
+            self.go(1);
+            self.desk.zone = 2;
+            self.desk.category = 0;
+            return;
+        }
+        if self.desk.keys && self.desk.home.back_mode == 3 && matches!(self.desk.space, 1..=3)
+            && !self.desk.map && self.desk.target != Some(catalog_keys::Target::Back) {
+            self.target(catalog_keys::Target::Back);
             return;
         }
         if !self.desk.map && !self.desk.bar && !self.desk.home.hide_bar {
@@ -684,11 +709,14 @@ impl Dock {
                     .strip_prefix("demo-movie-")?
                     .parse::<usize>()
                     .ok()
-                    .filter(|v| *v < 4)
+                    .filter(|v| *v < 4 || (it.logo.is_empty() && !self.desk.locale.is_empty()))
             }
         });
         let title_wall = matches!(space, 2 | 3) && pick == 0 && !self.desk.home.hide_artwork;
-        let mut key = if pick >= 2 {
+        let expanded_guide = self.desk.space == 7 && self.epg.expanded;
+        let mut key = if expanded_guide && pick == 0 {
+            "films-1".to_string()
+        } else if pick >= 2 {
             SCENES[(pick - 2) % SCENES.len()].0.to_string()
         } else {
             SCENE[section.min(9)].to_string()
@@ -771,7 +799,9 @@ impl Dock {
                 p.rect_filled(
                     region,
                     0,
-                    Color::from_black_alpha(if space == 1 {
+                    Color::from_black_alpha(if expanded_guide {
+                        138
+                    } else if space == 1 {
                         32
                     } else if space == 5 {
                         6
@@ -804,11 +834,14 @@ impl Dock {
         if self.desk.rail.open() {
             return;
         }
-        if ctx.input(|i| !i.keys_down.is_empty()) {
+        if ctx.input(|i| !i.keys_down.is_empty() || i.events.iter().any(|e| matches!(e, egui::Event::Key { pressed:true,.. }))) {
             self.desk.keys = true
         }
         if ctx.input(|i| i.pointer.delta() != Vec2::ZERO) {
-            self.desk.keys = false
+            self.desk.keys = false;
+            if self.desk.target.take().is_some() {
+                self.desk.zone = 0;
+            }
         }
         let esc = ctx.input(|i| i.key_down(Key::Escape));
         if !esc {
@@ -937,6 +970,9 @@ impl Dock {
                 i.key_pressed(Key::Enter) || i.key_pressed(Key::Space),
             )
         });
+        if self.catalogue_key(ctx, x, y, activate) {
+            return;
+        }
         if self.desk.zone == 2 && !self.desk.bar {
             if x != 0 {
                 self.set_zone(ctx, if x < 0 { 1 } else { 0 });
@@ -1061,6 +1097,11 @@ impl Dock {
                 m.surrender_focus(id)
             }
         });
+        self.desk.target = None;
+        if zone == 3 && matches!(self.desk.space, 1..=3) {
+            self.target(catalog_keys::Target::Search);
+            return;
+        }
         self.desk.zone = zone;
         self.desk.bar = zone == 1;
         self.desk.search_focus = zone == 3;
@@ -1074,6 +1115,7 @@ impl Dock {
         let active = self.desk.space;
         let edge = if active == 0 { 0 } else { self.desk.home.edge };
         self.desk.catalog_bounds = None;
+        self.desk.dock_rect = None;
         if active != 0 && self.desk.home.hide_bar {
             self.desk.hovered_dock = None;
             return;
@@ -1192,6 +1234,7 @@ impl Dock {
         let b = baseline + if vertical { 0. } else { drop };
         let plate =
             Rect::from_two_pos(at(-pad, b - size / 2.), at(m.length() + pad, b + size / 2.));
+        self.desk.dock_rect=Some(plate);
         let extended = pointer_zone(plate, edge, if hero { 62. * k } else { 40. * k });
         let mut show = |ui: &mut Ui| {
             let previous = self.desk.last_pointer;
@@ -1242,7 +1285,9 @@ impl Dock {
                     at(m.length() + layout.trailing + pad, b + size / 2.),
                 );
                 let radius = if hero { 46. * k } else { 28. * k };
-                if matches!(theme, 0 | 1) {
+                if self.desk.home.disable_glass {
+                    painter.rect_filled(region,radius,Color::from_rgb(25,27,34));
+                } else if matches!(theme, 0 | 1) {
                     liquid::Glass::plate(self.liquid.as_ref(), &painter, region, radius);
                 } else {
                     self.desk.art.dock_plate(&painter, region, radius, theme);
@@ -1574,11 +1619,23 @@ impl Dock {
                 id: format!("demo-live-{n}"),
                 title: format!("{} {}", title, n + 1),
                 group: group.into(),
-                url: if n == 0 { theatre.clone() } else { url.clone() },
+                url: if n <= 1 { theatre.clone() } else { url.clone() },
                 logo: format!("demo-tv-{n}"),
                 kind: Kind::Live,
                 ..Default::default()
             });
+        }
+        if self.desk.preview_path.is_some() && self.desk.preview_space == 7 {
+            let on_demand = matches!(std::env::args().nth(4).as_deref(),Some("guide-ondemand"|"guide-room-neon"|"guide-room-default"));
+            let channels = if on_demand {
+                ["Horizon","Studio Cinéma","Panorama Info","Grand Sport","Ondes Culture","Canal sans guide"]
+            } else {
+                ["Horizon","Studio Cinéma","Panorama","Grand Sport","Ondes","Canal sans guide"]
+            };
+            items.truncate(channels.len());
+            for (it,name) in items.iter_mut().zip(channels) {
+                it.title=name.into();
+            }
         }
         let movies = [
             "La dernière séance",
@@ -1602,7 +1659,7 @@ impl Dock {
             title: "Les saisons".into(),
             group: "Séries · Drame".into(),
             kind: Kind::Series,
-            url: url.clone(),
+            url: theatre,
             logo: "demo-serie".into(),
             year: Some(2014),
             description: "Une description IPTV locale accompagne cette série de douze saisons."

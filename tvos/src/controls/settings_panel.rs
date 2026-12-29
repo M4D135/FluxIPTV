@@ -208,16 +208,15 @@ impl Tv {
             c,
             rect(0., 0., 1920., 1080.),
             0,
-            if is_hd() { 0.44 } else { 0.34 },
+            if is_hd() { 0.33 } else { 0.08 },
             0.,
         );
-        let menu = chrome(
+        let menu = playback_glass(
             c,
             rect(196., 108., 327., 884.),
-            0x151217,
-            if is_hd() { 0.86 } else { 0.15 },
+            0x09070a,
+            if is_hd() { 0.86 } else { 0.36 },
             31.,
-            !is_hd(),
         );
         stroke(menu, INK, 0.12, 1.);
         typography(
@@ -278,15 +277,14 @@ impl Tv {
             0.07,
             MUTE,
         );
-        let main = chrome(
+        let main = playback_glass(
             c,
             rect(552., 108., 1173., 884.),
-            0x1b141d,
-            if is_hd() { 0.86 } else { 0.15 },
+            0x0b080b,
+            if is_hd() { 0.86 } else { 0.36 },
             33.,
-            !is_hd(),
         );
-        stroke(main, INK, 0.19, 1.5);
+        stroke(main, INK, 0.08, 1.);
         let (title, icon, hint) = settings::SECTIONS[TABS[hud.section]];
         gradient(
             main,

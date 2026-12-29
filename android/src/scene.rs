@@ -252,24 +252,22 @@ impl UI<'_> {
         }
         escape(self.member.title(it))
     }
+    fn tile_art(&self, it: &Item) -> String {
+        if !self.member.settings.visuals {
+            return String::new();
+        }
+        let url = self
+            .art
+            .get(&it.id)
+            .filter(|s| !s.is_empty())
+            .map(String::as_str)
+            .or_else(|| image(&it.logo));
+        url.map(|value| format!("<img src='{}' alt=''>", escape_url(value)))
+            .unwrap_or_default()
+    }
     fn cover(&self, it: &Item, channel: bool, extra: &str) -> String {
         let title = self.title(it);
-        let img = self
-            .member
-            .settings
-            .visuals
-            .then(|| {
-                self.art
-                    .get(&it.id)
-                    .filter(|s| !s.is_empty())
-                    .map(String::as_str)
-                    .or_else(|| image(&it.logo))
-            })
-            .flatten();
-        let mut pic = String::new();
-        if let Some(url) = img {
-            let _ = write!(pic, "<img src='{}' alt=''>", escape_url(url));
-        }
+        let pic = self.tile_art(it);
         let star = if self.member.library.favorites.contains(&it.id) {
             "<span class='saved-star' style='display:block'>★</span>"
         } else {
@@ -281,7 +279,7 @@ impl UI<'_> {
         } else {
             ""
         };
-        format!("<span class='sleeve {} {}'>{glyph}<strong>{title}</strong>{pic}{star}{seen}{extra}</span>",if img.is_some(){"pictured"}else{""},if channel{"screen-face"}else{""})
+        format!("<span class='sleeve {} {}'>{glyph}<strong>{title}</strong>{pic}{star}{seen}{extra}</span>",if !pic.is_empty(){"pictured"}else{""},if channel{"screen-face"}else{""})
     }
     fn dock(&self, focus: Option<usize>, home: bool) -> String {
         let m = self.member;
@@ -310,17 +308,7 @@ impl UI<'_> {
             let (room, label, glyph) =
                 if let Some(tile) = tile.filter(|d| !matches!(d.key, Key::Room(_))) {
                     if let Some(it) = tile.art().and_then(|n| self.browser.catalog.items.get(n)) {
-                        if m.settings.visuals {
-                            let cover = self
-                                .art
-                                .get(&it.id)
-                                .map(String::as_str)
-                                .filter(|s| !s.is_empty())
-                                .or_else(|| image(&it.logo));
-                            if let Some(url) = cover {
-                                let _ = write!(art, "<img src='{}' alt=''>", escape_url(url));
-                            }
-                        }
+                        art = self.tile_art(it);
                         if tile.resumable {
                             if let Some(h) = m.library.history.get(&it.id) {
                                 let progress = h.at.saturating_mul(100) / h.length.max(1);
@@ -358,7 +346,7 @@ impl UI<'_> {
         rows: &[&str],
         selected: usize,
     ) -> String {
-        let mut out = self.home(index, source, clock, None);
+        let mut out = Self::home_header(source, clock);
         out.push_str(&self.fan_items(index, rows, selected));
         out
     }
@@ -379,17 +367,35 @@ impl UI<'_> {
         let start = selected / PAGE * PAGE;
         for (i, row) in rows.iter().enumerate().skip(start).take(PAGE).rev() {
             let class = if i == selected { "tv-focus" } else { "" };
-            let glyph = if *row == "Voir dans Favoris" {
-                "star"
-            } else if matches!(self.bar.tiles.get(index).map(|t| &t.key), Some(Key::More)) {
-                self.bar.extra.get(i).map_or("folder", |t| t.glyph)
-            } else {
-                "play"
+            // The fan and its row labels share the same order as the Dock menu.
+            // A nested folder may be open above a parent tile. Never pair a
+            // different title with the parent's artwork in that case.
+            let (glyph, item) = match self.bar.tiles.get(index).map(|t| &t.key) {
+                Some(Key::More) => self
+                    .bar
+                    .extra
+                    .get(i)
+                    .map_or(("folder", None), |t| (t.glyph, t.art())),
+                Some(Key::Folder(n)) if *row != "Voir dans Favoris" => {
+                    let item = self
+                        .bar
+                        .folders
+                        .get(*n)
+                        .and_then(|list| list.get(i))
+                        .copied();
+                    (if item.is_some() { "play" } else { "folder" }, item)
+                }
+                _ => ("star", None),
             };
+            let art = item
+                .and_then(|n| self.browser.catalog.items.get(n))
+                .filter(|it| self.member.title(it) == *row && self.member.visible(it, self.scope))
+                .map(|it| self.tile_art(it))
+                .unwrap_or_default();
+            let symbol = if art.is_empty() { icon(glyph) } else { art };
             let _ = write!(
                 out,
-                "<button class='dock-fan-item {class}'>{}<span dir='auto'>{}</span></button>",
-                icon(glyph),
+                "<button class='dock-fan-item {class}'>{symbol}<span dir='auto'>{}</span></button>",
                 escape(row)
             );
         }
@@ -437,12 +443,26 @@ impl UI<'_> {
         out.push_str("</section></section></section>");
         out
     }
+    fn home_header(source: &str, clock: &str) -> String {
+        format!("<header id='home-bar'><span class='pill'>{}<strong>DOCK PLAYER</strong><span id='home-source'>{}</span></span><time class='pill' id='clock'>{}</time></header>",icon("flux"),escape(source),escape(clock))
+    }
     fn home(&self, index: usize, source: &str, clock: &str, shelf: Option<usize>) -> String {
         let Some(tile) = self.bar.tiles.get(index) else {
             return String::new();
         };
         let b = self.browser;
         let total = tile.total;
+        let picks = if !tile.items.is_empty()
+            && tile.items.iter().all(|&n| {
+                b.catalog
+                    .items
+                    .get(n)
+                    .is_some_and(|it| it.added_on.is_some())
+            }) {
+            "Nouveautés"
+        } else {
+            "À découvrir"
+        };
         let (heading, title, line) = match tile.key {
             Key::Room(0) => (
                 "En direct",
@@ -453,13 +473,13 @@ impl UI<'_> {
                 ),
             ),
             Key::Room(1) => (
-                "Films",
-                "Cinéma".into(),
+                picks,
+                "Films".into(),
                 format!("{total} film{}", if total == 1 { "" } else { "s" }),
             ),
             Key::Room(2) => (
-                "Séries",
-                "Vidéoclub".into(),
+                picks,
+                "Séries".into(),
                 format!("{total} série{}", if total == 1 { "" } else { "s" }),
             ),
             Key::Room(3) => (
@@ -501,7 +521,7 @@ impl UI<'_> {
                 )
             }
         };
-        let mut header = String::new();
+        let mut header = Self::home_header(source, clock);
         let (start, visible) = tile.shelf(shelf);
         let chosen: Vec<_> = visible
             .iter()
@@ -526,14 +546,15 @@ impl UI<'_> {
         };
         let title = active.map_or(title, |it| self.title(it));
         let line = active.map_or(line, |it| self.programme(it));
-        let _=write!(header,"<header id='home-bar'><span class='pill'>{}<strong>DOCK PLAYER</strong><span id='home-source'>{}</span></span><time class='pill' id='clock'>{}</time></header>",icon("flux"),escape(source),escape(clock));
+
         if chosen.is_empty() {
             let _=write!(header,"<section class='home-name'><h1 id='room-title'>{title}</h1><p id='room-line'>{line}</p></section>");
             return header;
         }
+        let heading = self.t(heading);
         let screen = tile.live;
         let shape = if screen { "screen" } else { "cover" };
-        let _=write!(header,"<section class='home-name over-shelf' style='top:8.931%;height:14.905%'><h1 id='room-title'>{title}</h1><p id='room-line'>{line}</p><p id='room-story'></p></section><section class='home-shelf' style='top:26.29%;--cover-w:15.1875vw;--cover-h:40.556vh;--screen-w:14.375vw;--screen-h:19vh;--plate-w:14.375vw;--plate-h:19vh;--u:.09434vh;--screen-text:1'><div class='home-strip'><section class='home-group {shape}'><h2>{heading}</h2><div class='home-columns'>");
+        let _=write!(header,"<section class='home-name over-shelf' style='top:10%;height:14.905%'><h1 id='room-title'>{title}</h1><p id='room-line'>{line}</p><p id='room-story'></p></section><section class='home-shelf' style='top:26.29%;--cover-w:14.1vw;--cover-h:37.6vh;--screen-w:14vw;--screen-h:18.3vh;--plate-w:14.375vw;--plate-h:19vh;--u:.09434vh;--screen-text:1'><div class='home-strip'><section class='home-group {shape}'><h2>{heading}</h2><div class='home-columns'>");
         for (i, it) in chosen.iter().take(if screen { 10 } else { 5 }).enumerate() {
             if !screen || i % 2 == 0 {
                 header.push_str("<div class='home-column'>");
@@ -735,9 +756,9 @@ impl UI<'_> {
                 "<h2>Aucun résultat</h2><p>Essayez un autre mot ou changez de catégorie.</p>",
             );
         }
-        let cols = lanes(b);
+        let grid = crate::browse_grid::Grid::for_settings(b, &p.settings);
+        let cols = grid.columns();
         let _=write!(out,"</div><div class='grid-stage glass'><div class='media-grid {} continuous-grid' data-catalog-lanes='{cols}'>",if channels{"channels"}else{"posters"});
-        let grid = crate::browse_grid::Grid::new(b, p.settings.horizontal);
         let page = grid.count();
         let first = live.map_or_else(|| b.selected / page * page, |g| g.first());
         let end = live.map_or_else(|| (first + page).min(matches), |g| g.last());
@@ -779,7 +800,9 @@ impl UI<'_> {
             // The original continuous-grid layout measures clientWidth/Height
             // in whole CSS pixels, then positions each cell without rounding
             // the stride. Older WebViews use the percentage fallback.
-            let (width, step, top, height) = if !channels {
+            let (width, step, top, height) = if !channels && cols == 5 {
+                (19.62345, 20.09414, 1.2 + 49.25 * row as f64, 47.7)
+            } else if !channels {
                 (
                     13.94084,
                     14.34321,
@@ -916,6 +939,7 @@ impl UI<'_> {
         slides: &mut studio::Slides,
         key_hint: &mut KeyHint,
     ) -> String {
+        let quick_fan = matches!(&screen, Screen::Quick(_, Some(_)));
         let studio = match &screen {
             Screen::Studio(value) => Some(*value),
             _ => None,
@@ -1107,18 +1131,25 @@ impl UI<'_> {
             content = crate::locale::static_labels(&content);
         }
         let scope = studio::scope(room);
+        // Follow the destination under the cursor. A custom Home backdrop
+        // or album keeps priority. A folder opens over Home's own wallpaper.
+        let picture_scope = if home == "room-home" && s.default_wall(scope) {
+            match focus
+                .and_then(|index| self.bar.tiles.get(index))
+                .map(|t| &t.key)
+            {
+                Some(Key::Room(id)) => studio::scope(ROOMS[*id].0),
+                Some(Key::Title(_)) => studio::scope(ROOMS[self::room(self.browser)].0),
+                _ => scope,
+            }
+        } else {
+            scope
+        };
         let (picture, fade) = if studio.is_some() {
             *slides = Default::default();
             (s.first_picture(scope), false)
         } else {
-            slides.picture(s, scope, std::time::Instant::now())
-        };
-        // Do not override a chosen wallpaper or a slideshow.
-        // The default Home room uses the same living room as the original Mac.
-        let picture = if home == "room-home" && s.default_wall(scope) {
-            Some(1)
-        } else {
-            picture
+            slides.picture(s, picture_scope, std::time::Instant::now())
         };
         let backdrop =
             if catalog_view && self.folder.is_none() && s.default_wall(scope) && !s.contrast {
@@ -1199,7 +1230,13 @@ impl UI<'_> {
             )
         };
         let quick = home.is_empty() && focus.is_some();
-        let overlay = if quick { "remote-dock-open" } else { "" };
+        let overlay = if quick_fan {
+            "remote-dock-open fan-open"
+        } else if quick {
+            "remote-dock-open"
+        } else {
+            ""
+        };
         let dock = if full_screen || home.is_empty() && !s.dock_visible && !quick {
             String::new()
         } else {

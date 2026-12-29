@@ -1,8 +1,14 @@
 # Dock Player pour tvOS
 
-Version de travail 0.2.32, build 35, pour tvOS 17 ou supérieur.
+Version de travail 0.2.33, build 36, pour tvOS 17 ou supérieur.
 
 Le code applicatif et l’outil d’assemblage sont en Rust. UIKit, SceneKit, AVKit, AVFoundation, Security et le décodeur tiers VLCKit sont appelés avec leur ABI native arm64. La version d’essai utilise son propre identifiant `com.m4d135.FluxIPTV.RustTV`. Elle ne lit pas le trousseau de la version historique.
+
+## Changements de la 0.2.33
+
+En cours de lecture, ouvrez **Épisodes**. Utilisez haut et bas pour changer de saison, gauche et droite pour parcourir les cinq vignettes visibles. Le bouton central lit l’épisode choisi. La vidéo continue pendant la navigation. Les vignettes utilisent l’image de l’épisode ou, à défaut, l’affiche de la série. La désactivation des illustrations est respectée.
+
+L’accueil reprend la sélection quotidienne des films et des séries. Dans le catalogue, les grandes affiches sont présentées par quatre et les cartes larges par rangées de trois. En mode compact, les cartes larges passent à quatre colonnes sur trois rangées et les listes à trois colonnes sur six rangées. Les choix de télécommande sont accessibles directement dans les réglages. Sur la vidéo, les grands volets translucides laissent l’image nette et suivent **Réduire la transparence**.
 
 ## Changements de la 0.2.32
 

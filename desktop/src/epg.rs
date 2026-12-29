@@ -22,6 +22,8 @@ type Request = Receiver<Result<Vec<Programme>, String>>;
 
 #[derive(Default)]
 pub(super) struct Schedules {
+    pub expanded: bool,
+    pub preview_time: Option<i64>,
     active: HashMap<String, Request>,
     cache: HashMap<String, Schedule>,
     disk: disk::Cache,
@@ -364,3 +366,109 @@ pub(super) fn sample(catalog: &Catalog) -> Guide {
 #[cfg(test)]
 #[path = "../tests/unit/epg.rs"]
 mod tests;
+
+// CatalogUISmoke uses two distinct six-channel listings. Keep the final
+// channel empty so navigation also exercises the missing programme state.
+impl Dock {
+    pub(super) fn preview_guide(&mut self, mode: &str) {
+        use chrono::{Local, TimeZone};
+        let now = Local
+            .from_local_datetime(&Local::now().date_naive().and_hms_opt(8, 42, 0).unwrap())
+            .earliest()
+            .unwrap_or_else(Local::now)
+            .timestamp();
+        self.epg.preview_time = Some(now);
+        self.epg.expanded = matches!(mode, "normal" | "guide-ondemand");
+        let requested = matches!(
+            mode,
+            "guide-ondemand" | "guide-room-neon" | "guide-room-default"
+        );
+        if mode == "guide-room-neon" {
+            self.desk.home.theme = 3;
+        }
+        let schedules: [&[(&str, i64, i64)]; 5] = [
+            &[
+                ("Édition spéciale", -45, -10),
+                ("Les gardiens du phare", -10, 35),
+                ("Météo côtière", 35, 45),
+                ("Cinéma d’été · L’œil du crépuscule", 45, 180),
+            ],
+            &[
+                ("Les Enfants du Paradis", -30, 110),
+                ("Court-métrage · Le quai", 110, 125),
+            ],
+            &[
+                ("Flash éco", -5, 7),
+                ("Journal télévisé", 7, 37),
+                ("Débat d’été", 37, 82),
+            ],
+            &[
+                ("Avant-match", -25, -5),
+                ("Tournoi d’été — Finale", -5, 130),
+            ],
+            &[("À l’affiche", -15, 25), ("Théâtre d’aujourd’hui", 25, 125)],
+        ];
+        let titles = [
+            [
+                "Le large",
+                "Les gardiens du phare",
+                "Traversée de nuit",
+                "Carnet des îles",
+            ],
+            [
+                "Travelling",
+                "Le grand atelier",
+                "Première séance",
+                "La relève",
+            ],
+            [
+                "Panorama matin",
+                "Le journal",
+                "Regards croisés",
+                "Le grand reportage",
+            ],
+            ["Avant-match", "En piste", "Chrono", "Retour au stade"],
+            [
+                "À l’affiche",
+                "Sessions acoustiques",
+                "Jazz en scène",
+                "Ondes de nuit",
+            ],
+        ];
+        let mut guide = Guide::default();
+        for (i, it) in self
+            .catalog
+            .items
+            .iter()
+            .filter(|it| it.kind == Kind::Live)
+            .take(5)
+            .enumerate()
+        {
+            let id = i.to_string();
+            let offsets = [-66, -8, 24 + i as i64 * 3, 73 + i as i64, 143];
+            let programme = |name: &str, a: i64, b: i64| {
+                Programme{
+                title:name.into(),start:now+a*60,end:now+b*60,category:it.group.clone(),
+                description:if i==0 {"Sur le littoral, une équipe veille sur le phare et accompagne les navires au passage de la marée."} else {"Une émission de démonstration du guide FLUX."}.into(),
+            }
+            };
+            let rows = if requested {
+                schedules[i]
+                    .iter()
+                    .map(|&(name, a, b)| programme(name, a, b))
+                    .collect()
+            } else {
+                titles[i]
+                    .iter()
+                    .enumerate()
+                    .map(|(n, name)| programme(name, offsets[n], offsets[n + 1]))
+                    .collect()
+            };
+            guide
+                .names
+                .insert(dock_core::discovery::fold(&it.title), Some(id.clone()));
+            guide.schedules.insert(id, rows);
+        }
+        self.guide = Some(guide);
+    }
+}

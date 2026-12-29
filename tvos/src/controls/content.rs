@@ -65,49 +65,56 @@ impl Tv {
         let n = hud.at;
         let col = settings::COLORS[self.library.settings.color % 8].1;
         if hud.mode == 7 {
-            let Some(chosen) = self.episodes.get(n) else {
+            if n >= self.episodes.len() {
                 return;
-            };
-            let card = glass(
-                p.tray,
-                rect(69., 652., 1782., 362.),
-                0x0e1119,
-                0.82,
-                34.,
-                !is_hd(),
-            );
-            stroke(card, INK, 0.18, 1.4);
-            let season = self
-                .desk
-                .seasons
+            }
+            let card = playback_glass(p.tray, rect(60., 707., 1800., 331.), 0x060609, 0.43, 27.);
+            let seasons = &self.desk.seasons;
+            let index = seasons
                 .iter()
-                .find(|r| r.contains(&n))
+                .position(|r| r.contains(&n))
+                .unwrap_or_default();
+            let season = seasons
+                .get(index)
                 .cloned()
                 .unwrap_or(0..self.episodes.len());
+            let start = strip_first(index, 0, seasons.len(), episodes::SEASON_SLOTS);
+            for (column, range) in seasons
+                .iter()
+                .skip(start)
+                .take(episodes::SEASON_SLOTS)
+                .enumerate()
+            {
+                let name = self.episodes[range.start]
+                    .group
+                    .rsplit(" · ")
+                    .next()
+                    .unwrap_or_default();
+                let selected = range.contains(&n);
+                let tab = chrome(
+                    card,
+                    rect(7. + column as f64 * 193., 6., 184., 43.),
+                    if selected { 0x8e78c3 } else { 0x191319 },
+                    if selected { 0.72 } else { 0.41 },
+                    21.5,
+                    !is_hd(),
+                );
+                stroke(tab, INK, if selected { 0.50 } else { 0.09 }, 1.);
+                literal_lines(tab, rect(14., 0., 108., 43.), name, 21., 0.33, INK, 1);
+                panel(tab, rect(122., 9., 51., 25.), INK, 0.14, 12.5);
+                center(label(
+                    tab,
+                    rect(122., 9., 51., 25.),
+                    &range.len().to_string(),
+                    16.,
+                    0.32,
+                    INK,
+                ));
+            }
+            panel(card, rect(1754., 8., 38., 38.), INK, 0.13, 19.);
+            image(card, rect(1764., 18., 18., 18.), symbol("xmark", INK), true);
             let first = strip_first(n, season.start, season.end, 5);
-            lines(
-                card,
-                rect(39., 15., 1680., 58.),
-                &format!(
-                    "{}    ·    Épisode {}    ·    {}",
-                    chosen.group,
-                    n - season.start + 1,
-                    chosen.title
-                ),
-                31.,
-                0.53,
-                INK,
-                1,
-            );
-            lines(
-                card,
-                rect(39., 74., 1690., 38.),
-                &chosen.description,
-                21.,
-                0.10,
-                MUTE,
-                1,
-            );
+            let series = &self.catalog.items[self.selection];
             for (i, item) in self
                 .episodes
                 .iter()
@@ -116,39 +123,79 @@ impl Tv {
                 .skip(first)
                 .take(5)
             {
-                let selected = i == n;
+                let number = i + 1 - season.start;
                 let active = self.episode == Some(i);
                 let tile = panel(
                     card,
-                    rect(38. + 343. * (i - first) as f64, 134., 327., 149.),
-                    if active { TEAL } else { INK },
-                    if selected || active { 0.18 } else { 0.08 },
-                    17.,
+                    rect(22. + 355. * (i - first) as f64, 66., 336., 257.),
+                    0,
+                    0.51,
+                    16.,
                 );
-                if selected {
-                    stroke(tile, col, 1., 4.);
-                }
-                let state = if active { "    ·    En cours" } else { "" };
-                lines(
+                let clip = episodes::episode_still(
                     tile,
-                    rect(16., 10., 297., 43.),
-                    &format!("Épisode {}{state}", i + 1 - season.start),
+                    &mut self.cinema.logos,
+                    if item.logo.is_empty() {
+                        &series.logo
+                    } else {
+                        &item.logo
+                    },
+                    self.library.settings.artwork,
+                    (item.url == "demo").then_some(index + 1 + number),
+                );
+                if active {
+                    panel(clip, rect(8., 8., 33., 33.), 0, 0.65, 16.5);
+                    image(
+                        clip,
+                        rect(15., 15., 19., 19.),
+                        symbol("play.fill", INK),
+                        true,
+                    );
+                }
+                let key = item_key(&self.source_id, item);
+                if let Some(b) = self.library.data.history.get(&key).filter(|b| b.length > 0) {
+                    panel(
+                        clip,
+                        rect(
+                            0.,
+                            184.,
+                            336. * (b.at as f64 / b.length as f64).clamp(0., 1.),
+                            5.,
+                        ),
+                        TEAL,
+                        1.,
+                        2.,
+                    );
+                }
+                let title = episodes::episode_name(&item.title, number);
+                let subtitle = if active {
+                    "En cours"
+                } else if title.is_empty() {
+                    &item.description
+                } else {
+                    &title
+                };
+                label(
+                    tile,
+                    rect(10., 193., 316., 31.),
+                    &format!("Épisode {number}"),
                     22.,
                     0.45,
+                    INK,
+                );
+                literal_lines(
+                    tile,
+                    rect(10., 225., 316., 28.),
+                    subtitle,
+                    18.,
+                    0.14,
                     if active { TEAL } else { MUTE },
                     1,
                 );
-                lines(
-                    tile,
-                    rect(16., 53., 297., 79.),
-                    &item.title,
-                    23.,
-                    0.34,
-                    INK,
-                    2,
-                );
+                if i == n {
+                    stroke(tile, col, 1., 4.);
+                }
             }
-            lines(card,rect(38.,299.,1704.,41.),"Gauche, droite    ·    Épisode          Haut, bas    ·    Saison          OK    ·    Regarder          Retour    ·    Commandes",20.,0.14,MUTE,1);
             return;
         }
         self.draw_player_guide();

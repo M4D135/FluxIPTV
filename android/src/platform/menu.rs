@@ -2130,7 +2130,7 @@ impl App {
                 }
                 if fresh
                     && key == 19
-                    && crate::browse_grid::Grid::new(b, s.horizontal)
+                    && crate::browse_grid::Grid::for_settings(b, s)
                         .neighbour(b.selected, b.matches.len(), 19)
                         .is_none()
                 {
@@ -2142,7 +2142,7 @@ impl App {
                     return self.draw(env);
                 }
                 let at_edge = fresh
-                    && crate::browse_grid::Grid::new(b, s.horizontal).edge(
+                    && crate::browse_grid::Grid::for_settings(b, s).edge(
                         s.dock_side,
                         s.dock_top,
                         key,
@@ -2267,7 +2267,7 @@ impl App {
                 4 => self.back(env)?,
                 19..=22 if !b.episodes => {
                     let grid =
-                        crate::browse_grid::Grid::new(b, self.house.current.settings.horizontal);
+                        crate::browse_grid::Grid::for_settings(b, &self.house.current.settings);
                     if let Some(i) = grid.neighbour(b.selected, b.matches.len(), key) {
                         b.selected = i;
                     } else if fresh && key == 21 && !b.batch.active {
@@ -2283,7 +2283,7 @@ impl App {
                     let step = if b.episodes {
                         PAGE
                     } else {
-                        crate::browse_grid::Grid::new(b, self.house.current.settings.horizontal)
+                        crate::browse_grid::Grid::for_settings(b, &self.house.current.settings)
                             .count()
                     } as isize;
                     b.step(if matches!(key, 92 | 166) { -step } else { step });

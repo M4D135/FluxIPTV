@@ -909,14 +909,36 @@ pub fn transport_size(keys: &[usize], u: f32, screen: f32) -> (f32, f32) {
     (pitch * fit, fit)
 }
 
+pub fn next_action(keys: &[usize], current: usize, step: isize) -> Option<usize> {
+    let pair = |id| match id {
+        11 | 12 => 12,
+        5 | 35 => 35,
+        14 | 93 => 14,
+        _ => id,
+    };
+    let mut at = keys
+        .iter()
+        .position(|&id| pair(id) == pair(current))
+        .or_else(|| keys.iter().position(|&id| matches!(id, 11 | 12)))?;
+    for _ in 0..keys.len() {
+        at = (at as isize + step).rem_euclid(keys.len() as isize) as usize;
+        if keys[at] != 0 {
+            return Some(keys[at]);
+        }
+    }
+    None
+}
+
 pub fn transport(
     ui: &mut Ui,
-    art: &mut art::Art,
+    desk: &mut desk::Desk,
     keys: &[usize],
     k: f32,
-    en: bool,
     live: bool,
+    seek_seconds: u32,
 ) -> Option<usize> {
+    let en = desk.home.english;
+    let art = &mut desk.art;
     let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 78.3 * k), Sense::hover());
     let mut x = row.left();
     let mut chosen = None;
@@ -958,8 +980,26 @@ pub fn transport(
         let center = egui::pos2(x + 54. * k, row.center().y);
         let r = Rect::from_center_size(center, Vec2::splat(size));
         let response = ui.put(r, |ui: &mut Ui| {
-            chrome::control(art, ui, id, if en { english } else { fr }, size, id == 5)
+            let label = if en { english } else { fr };
+            if matches!(id, 31 | 32) && seek_seconds != 15 {
+                let label = label.replace("15", &seek_seconds.to_string());
+                let sign = if id == 31 { "−" } else { "+" };
+                ui.add_sized(
+                    Vec2::splat(size),
+                    egui::Button::new(format!("{sign}{seek_seconds}")).corner_radius(size * 0.5),
+                )
+                .on_hover_text(label)
+            } else {
+                chrome::control(art, ui, id, label, size, id == 5)
+            }
         });
+        if desk.transport_focus == Some(id) {
+            ui.painter().circle_stroke(
+                center,
+                size * 0.52,
+                egui::Stroke::new(3. * k, Color::from_rgb(255, 73, 55)),
+            );
+        }
         if response.clicked() {
             chosen = Some(id)
         }
@@ -1127,3 +1167,81 @@ impl Dial {
 #[cfg(test)]
 #[path = "../tests/unit/player_ui.rs"]
 mod tests;
+
+/// Compact status on a channel change. The full controls are still available
+/// immediately on input. Long programme names never displace the clock.
+pub fn channel_banner(
+    ctx: &Context,
+    desk: &mut desk::Desk,
+    item: &Item,
+    programme: Option<&Programme>,
+) {
+    let screen = ctx.screen_rect();
+    let k = chrome::unit(screen.size()).min(screen.width() / 980.);
+    let p = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Foreground,
+        egui::Id::new("channel-banner"),
+    ));
+    let origin = screen.center_bottom() - vec2(458., 142.) * k;
+    let at = |x, y| origin + vec2(x, y) * k;
+    let line = |size: f32, weight| type_line::Line {
+        size: size * k,
+        weight,
+        tracking: 0.,
+    };
+    let white = Color::WHITE;
+    line(62., 0.62).paint(
+        &p,
+        at(80., 0.),
+        Align2::RIGHT_CENTER,
+        &(desk.zap_cursor + 1).to_string(),
+        Color::from_rgb(73, 222, 244),
+        105. * k,
+    );
+    if let Some(pic) = desk.art.get(ctx, &item.logo) {
+        art::paint(
+            &p,
+            Rect::from_center_size(at(146., 0.), vec2(95., 69.) * k),
+            pic,
+            false,
+        );
+    }
+    line(33., 0.55).paint(
+        &p,
+        at(214., -18.),
+        Align2::LEFT_CENTER,
+        &item.title,
+        white,
+        540. * k,
+    );
+    let subtitle = programme.map_or(item.group.as_str(), |v| v.title.as_str());
+    line(20., 0.1).paint(
+        &p,
+        at(214., 22.),
+        Align2::LEFT_CENTER,
+        subtitle,
+        white,
+        540. * k,
+    );
+    let clock = if desk.preview_path.is_some() {
+        "08:42".into()
+    } else {
+        chrono::Local::now().format("%H:%M").to_string()
+    };
+    line(32., 0.45).paint(
+        &p,
+        at(916., -18.),
+        Align2::RIGHT_CENTER,
+        &clock,
+        white,
+        144. * k,
+    );
+    line(17., 0.25).paint(
+        &p,
+        at(916., 22.),
+        Align2::RIGHT_CENTER,
+        if desk.home.english { "LIVE" } else { "DIRECT" },
+        white,
+        144. * k,
+    );
+}

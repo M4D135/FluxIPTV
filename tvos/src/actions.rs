@@ -883,6 +883,9 @@ impl Tv {
             840..=869 if self.desk.screen == Panel::Settings && self.desk.section == 1 => {
                 self.appearance_action(tag)
             }
+            1800..=1811 if self.desk.screen == Panel::Settings && self.desk.section == 4 => {
+                self.setting(tag)
+            }
             870..=882 if self.desk.screen == Panel::Settings && self.desk.section == 3 => {
                 self.setting(tag)
             }

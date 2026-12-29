@@ -1,18 +1,18 @@
 //! Offline catalogue. No host names or subscription data enter this fixture.
 use super::*;
 pub const MOVIES: [&str; 12] = [
-    "Au-delà des dunes",
     "La dernière séance",
+    "Au-delà des dunes",
     "Les lumières du port",
-    "Les couleurs",
-    "Lumières",
-    "Horizon",
-    "Contraste",
-    "Le mouvement",
-    "Le rythme",
-    "Saturation",
-    "L’instant",
-    "Plein cadre",
+    "L’été suspendu",
+    "Les passagers du ciel",
+    "La ville endormie",
+    "Sur la route du nord",
+    "Le jardin des possibles",
+    "Un monde à part",
+    "Les jours bleus",
+    "La mémoire des vagues",
+    "Le grand départ",
 ];
 const CHANNELS: [&str; 6] = [
     "Horizon",
@@ -30,31 +30,25 @@ const CATEGORIES: [&str; 6] = [
     "Musique",
     "Sports",
 ];
-pub const SUMMARY:&str="À la veille de la fermeture de son cinéma, une projectionniste retrouve une bobine oubliée. Les images la conduisent vers une petite ville du littoral, où personne ne semble se souvenir du tournage. Avec un jeune musicien et une ancienne comédienne, elle remonte le fil d’une histoire qui relie trois générations. Un voyage entre mémoire, transmission et promesses, porté par les paysages de la côte et les lumières de la dernière séance.";
+pub const SUMMARY: &str = "Une équipe rejoint un observatoire isolé pour une dernière nuit sous les étoiles. Les souvenirs des voyageurs se croisent et font naître une nouvelle aventure. Le synopsis reste lisible à distance dans cette fiche plein écran.";
 pub fn items() -> Vec<Item> {
     let mut items: Vec<_> = MOVIES
         .iter()
-        .take(if arg("--test-films") { 3 } else { 12 })
         .enumerate()
         .map(|(i, title)| Item {
             title: title.to_string(),
             id: format!("demo{i}"),
             url: "demo".into(),
             kind: Kind::Movie,
-            description: if i < 3 {
-                SUMMARY
-            } else {
-                "Mire vidéo locale, sans son. Testez le lecteur et la reprise sans connexion."
-            }
-            .into(),
+            description: SUMMARY.into(),
+            year: Some(if i % 4 == 1 { 1994 } else { 2011 }),
+            genre: Some("Aventure · Drame".into()),
             group: if cfg!(target_abi = "sim") && arg("--test-languages") {
                 ["FR | Drame", "EN | Drama", "DE | Kino"][i % 3].into()
-            } else if arg("--test-films") {
+            } else if i.is_multiple_of(2) {
                 "Cinéma · Aventure".into()
-            } else if i < 6 {
-                "Cinéma".into()
             } else {
-                "Mouvement".into()
+                "Cinéma · Classiques".into()
             },
             ..Default::default()
         })
@@ -72,7 +66,9 @@ pub fn items() -> Vec<Item> {
         title: "Les saisons".into(),
         kind: Kind::Series,
         id: "demo_series".into(),
-        group: "Série".into(),
+        group: "Séries · Drame".into(),
+        year: Some(2014),
+        genre: Some("Drame".into()),
         ..Default::default()
     });
     let named = arg("--test-zapping-list") || arg("--test-live") || arg("--test-zap");
@@ -118,18 +114,26 @@ pub fn items() -> Vec<Item> {
     }
     items
 }
-// TVCatalogUISmoke renders CGColorCreateGenericRGB into its image.
-// Convert those fixed fixture colours to sRGB once, before UIKit draws them.
+// CatalogUISmoke.swift uses six fixed colours, offset by two for films.
+// Render the original 1.3-width circle and text on the actual tile, including
+// the small copies used in live lists and the programme guide.
 pub fn color_for(i: &Item) -> u32 {
-    if i.kind == Kind::Series {
-        return 0x8e62ae;
-    }
-    let n =
-        i.id.trim_start_matches("demo_tv_")
-            .trim_start_matches("demo")
-            .parse::<usize>()
-            .unwrap_or(1);
-    [0xce843f, 0x2e8cbc, 0x24977e, 0x8e62ae][n % 4]
+    let n = match i.kind {
+        Kind::Series | Kind::Episode => 7,
+        Kind::Live => {
+            i.id.trim_start_matches("demo_tv_")
+                .parse::<usize>()
+                .unwrap_or(0)
+        }
+        Kind::Movie => {
+            2 + i
+                .id
+                .trim_start_matches("demo")
+                .parse::<usize>()
+                .unwrap_or(0)
+        }
+    };
+    [0x308dbc, 0xcf5737, 0x4f8e63, 0x9062ac, 0xb88d28, 0x259696][n % 6]
 }
 pub fn poster(host: Obj, item: &Item, r: Rect) {
     let live = item.kind == Kind::Live;
@@ -137,60 +141,72 @@ pub fn poster(host: Obj, item: &Item, r: Rect) {
     v!(card,"setClipsToBounds:",bool=>true);
     let col = color_for(item);
     panel(card, rect(0., 0., r.w, r.h), col, 0.20, 0.);
-    let width = r.w * 1.50;
+    let width = r.w * 1.30;
     panel(
         card,
-        rect((r.w - width) / 2., r.h * 0.74 - width, width, width),
+        rect(-r.w * 0.18, r.h * 0.73 - width, width, width),
         col,
         1.,
         width / 2.,
     );
-    panel(
+    panel(card, rect(0., r.h * 0.68, r.w, r.h * 0.32), 0, 0.45, 0.);
+    let title = if live {
+        let n = item
+            .id
+            .trim_start_matches("demo_tv_")
+            .parse::<usize>()
+            .unwrap_or(0);
+        format!("TV {}", n + 1)
+    } else {
+        item.title.to_uppercase()
+    };
+    let words: Vec<_> = title.split_whitespace().collect();
+    let split = if words.len() > 3 {
+        words.len() / 2
+    } else {
+        words.len()
+    };
+    for (n, part) in [&words[..split], &words[split..]].into_iter().enumerate() {
+        if part.is_empty() {
+            continue;
+        }
+        let text = part.join(" ");
+        let size = (r.w * 0.075).min(r.w * 1.35 / text.chars().count() as f64);
+        center(literal_lines(
+            card,
+            rect(0., r.h * (0.774 + n as f64 * 0.047), r.w, size * 1.17),
+            &text,
+            size,
+            0.55,
+            0xffffff,
+            1,
+        ));
+    }
+    let subtitle = if live {
+        "DÉMO LOCALE".to_owned()
+    } else {
+        format!(
+            "JAQUETTE LOCALE · {}",
+            if arg("--vhs") {
+                1995
+            } else {
+                item.year.unwrap_or(2011)
+            }
+        )
+    };
+    let foot = literal_lines(
         card,
-        rect(0., r.h * 0.70, r.w, r.h * 0.30),
-        0x080808,
-        0.82,
-        0.,
-    );
-    let title = lines(
-        card,
-        rect(
-            2.,
-            r.h * if live { 0.715 } else { 0.730 },
-            r.w - 4.,
-            r.h * 0.145,
-        ),
-        &item.title.to_uppercase(),
-        if live {
-            r.h * 0.128
-        } else {
-            r.w * (34. / 480.)
-        },
-        0.44,
+        rect(0., r.h * 0.918, r.w, r.w * 0.035),
+        &subtitle,
+        r.w * 0.027,
+        0.48,
         0xffffff,
         1,
-    );
-    center(title);
-    let foot = label(
-        card,
-        rect(2., r.h * 0.875, r.w - 4., r.h * 0.086),
-        if live {
-            "CHAÎNE LOCALE"
-        } else if item.kind == Kind::Series {
-            "JAQUETTE LOCALE · 2014"
-        } else if arg("--vhs") {
-            "JAQUETTE LOCALE · 1995"
-        } else {
-            "JAQUETTE LOCALE · 2024"
-        },
-        r.h * if live { 0.053 } else { 0.025 },
-        0.25,
-        0xffffff,
     );
     center(foot);
 }
 
-/// Deterministic two-ridge fixture used by the original TV catalogue tests.
+/// Two-ridge landscape shared by the Swift catalogues.
 pub fn scenery(host: Obj, index: usize) {
     let (top, horizon, sun, far, near) = [
         (0x221e54, 0xf9985e, 0xffd596, 0x654564, 0x1e1425),

@@ -1,9 +1,43 @@
 //! tvOS episode browser. The empty parent series remains the library key,
 //! while playback and resume use the provider's exact episode identifier.
 use super::*;
-const SEASON_SLOTS: usize = 9;
+pub(super) const SEASON_SLOTS: usize = 9;
 
-fn episode_name(title: &str, n: usize) -> String {
+/// The browser and the in-player tray each own their image destinations.
+/// Never retain a view from one player after swapping to the next episode.
+pub(super) fn episode_still(
+    parent: Obj,
+    art: &mut artwork::Artwork,
+    logo: &str,
+    posters: bool,
+    preview: Option<usize>,
+) -> Obj {
+    let clip = panel(parent, rect(0., 0., 336., 189.), 0x232531, 1., 16.);
+    v!(clip,"setClipsToBounds:",bool=>true);
+    match preview {
+        Some(scene) if posters => {
+            let still = panel(clip, rect(0., 0., 1920., 1080.), 0, 0., 0.);
+            demo::scenery(still, scene % 3);
+            scale(still, 336. / 1920.);
+            v!(still,"setCenter:",Point=>Point{x:168.,y:94.5});
+        }
+        None if posters && !logo.is_empty() => {
+            let im = image(clip, rect(0., 0., 336., 189.), NIL, false);
+            art.show(im, logo);
+        }
+        _ => {
+            image(
+                clip,
+                rect(135., 64., 66., 61.),
+                symbol("play.rectangle", MUTE),
+                true,
+            );
+        }
+    }
+    clip
+}
+
+pub(super) fn episode_name(title: &str, n: usize) -> String {
     let own = title
         .strip_prefix(&format!("E{n} · "))
         .unwrap_or(title)
@@ -425,18 +459,13 @@ impl Tv {
             };
             let base = panel(b, rect(0., 0., 336., 257.), 0x0e131a, 0.82, 16.);
             stroke(base, INK, 0.15, 1.);
-            let clip = panel(base, rect(0., 0., 336., 189.), 0x232531, 1., 16.);
-            v!(clip,"setClipsToBounds:",bool=>true);
-            if demo && posters {
-                let still = panel(clip, rect(0., 0., 1920., 1080.), 0, 0., 0.);
-                demo::scenery(still, (index + 1 + number) % 3);
-                scale(still, 336. / 1920.);
-                v!(still,"setCenter:",Point=>Point{x:168.,y:94.5});
-            } else if posters && (!logo.is_empty() || !series.logo.is_empty()) {
-                let im = image(clip, rect(0., 0., 336., 189.), NIL, false);
-                self.art
-                    .show(im, if logo.is_empty() { &series.logo } else { &logo });
-            }
+            let clip = episode_still(
+                base,
+                &mut self.art,
+                if logo.is_empty() { &series.logo } else { &logo },
+                posters,
+                demo.then_some(index + 1 + number),
+            );
             if k == n {
                 panel(clip, rect(8., 8., 33., 33.), 0, 0.65, 16.5);
                 image(

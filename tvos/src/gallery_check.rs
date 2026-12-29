@@ -39,7 +39,26 @@ impl Tv {
                 self.desk.section = page - 40;
                 self.draw(800 + self.desk.section as isize);
                 assert_eq!(self.desk.screen, Panel::Settings);
-                if page == 43 {
+                if page == 44 {
+                    // Verify direct choices and restore defaults before capture.
+                    let saved = self.library.settings.clone();
+                    for choice in [
+                        1801, 1800, 1802, 1804, 1803, 1805, 1807, 1806, 1809, 1808, 1811, 1810,
+                    ] {
+                        assert!(!self.control(choice).is_null());
+                        self.select(choice);
+                        let s = &self.library.current.settings;
+                        match choice {
+                            1800..=1801 => assert_eq!(s.pointer, choice == 1801),
+                            1802..=1804 => assert_eq!(s.pointer_speed, (choice - 1802) as usize),
+                            1805..=1807 => assert_eq!(s.pointer_size, (choice - 1805) as usize),
+                            1808..=1809 => assert_eq!(s.pointer_circle, choice == 1809),
+                            _ => assert_eq!(s.back_direct, choice == 1811),
+                        }
+                    }
+                    self.library.settings = saved;
+                    self.draw(804);
+                } else if page == 43 {
                     for choice in [874, 870, 879, 877, 882, 881] {
                         assert!(!self.control(choice).is_null());
                         self.select(choice);
@@ -104,6 +123,70 @@ impl Tv {
                 }
                 self.select(if page == 70 { 2110 } else { 2114 });
                 assert!(self.desk.studio.themes);
+            }
+            72..=76 => {
+                let s = &mut self.library.current.settings;
+                match page {
+                    72 => s.shade = 0,
+                    73 => s.shade = 3,
+                    74 => s.spacing = 2,
+                    75 => {
+                        s.hide_sidebar = true;
+                        s.edge = 3;
+                    }
+                    _ => {
+                        s.hide_sidebar = true;
+                        s.edge = 4;
+                    }
+                }
+                self.switch(if page == 76 { 11 } else { 12 });
+                assert!(!self.control(100).is_null());
+                assert_eq!(self.layout.dock.is_empty(), page == 76);
+            }
+            77 => {
+                self.switch(16);
+                self.desk.section = 1;
+                self.draw(841);
+                self.select(841);
+                assert!(!self.desk.studio.themes);
+            }
+            78..=79 | 82 => {
+                let size = if page == 82 { 6 } else { 5 };
+                for i in [13, 1, 0, 14, 15, 2].into_iter().take(size) {
+                    self.library.toggle_pin(self.index.keys[i].clone());
+                    self.library.data.favorite(&self.index.keys[i]);
+                }
+                if page == 79 {
+                    self.home();
+                    self.focus_tag(501);
+                } else {
+                    self.switch(12);
+                }
+                assert!(!self.control(499 + size as isize).is_null());
+            }
+            80 | 83 | 84 | 85 | 87 => {
+                self.library.settings.layout = usize::from(page == 84);
+                self.switch(if matches!(page, 80 | 87) { 11 } else { 12 });
+                let tag = match page {
+                    84 | 85 => 464,
+                    87 => 19,
+                    _ => 30,
+                };
+                self.focus_tag(tag);
+                assert_eq!(self.focused_tag, tag);
+            }
+            81 | 86 => {
+                self.library.settings.theme = if page == 81 { 11 } else { 0 };
+                self.switch(16);
+                self.desk.section = if page == 81 { 1 } else { 3 };
+                self.draw(if page == 81 { 801 } else { 803 });
+                assert_eq!(self.desk.screen, Panel::Settings);
+            }
+            88 => {
+                self.library.settings.theme = 3;
+                self.switch(11);
+                self.setup_guide();
+                assert_eq!(self.desk.screen, Panel::Guide);
             }
             _ => panic!("État de galerie inconnu"),
         }
