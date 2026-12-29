@@ -342,13 +342,18 @@ jobs:
           GALLIUM_DRIVER: llvmpipe
         run: |
           mkdir -p screens
+          output="$PWD/screens"
+          if [[ "$RUNNER_OS" == Windows ]]; then output=$(cygpath -m "$output"); fi
+          # With core.autocrlf a carriage return would become part of the PNG filename.
+          tr -d '\r' < desktop/tests/visual-scenes.txt > screens/inputs.txt
           runner=()
           if [[ "$RUNNER_OS" == Linux ]]; then runner=(xvfb-run -a -s '-screen 0 1600x1000x24'); fi
           while IFS=: read -r space mode view; do
+            [[ "$view" =~ ^[a-z0-9-]+$ ]]
             echo "$view"
-            /usr/bin/timeout 50s "${runner[@]}" "$APP" --preview "screens/$view.png" "$space" "$mode"
+            /usr/bin/timeout 50s "${runner[@]}" "$APP" --preview "$output/$view.png" "$space" "$mode"
             test -s "screens/$view.png"
-          done < desktop/tests/visual-scenes.txt
+          done < screens/inputs.txt
       - uses: actions/upload-artifact@v4
         if: "!cancelled() && env.APP != ''"
         with:
