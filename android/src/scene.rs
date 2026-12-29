@@ -11,7 +11,7 @@ pub mod studio;
 mod timeline;
 use super::{
     browse::{Browser, Entry, PAGE},
-    dock::{self, Bar, Key},
+    dock::{self, Bar, FanDirection, Key},
     house::Member,
 };
 use dock_core::{Item, Kind};
@@ -153,17 +153,32 @@ pub fn lanes(b: &Browser) -> usize {
 fn intro(yes: bool) -> String {
     format!("<section class='welcome'>{}<h1>Bienvenue dans Dock Player</h1><p>Ouvrez vos vidéos, vos playlists et vos chaînes.</p><div class='welcome-types'>{}<span>Xtream Codes</span>{}<span>Lien vidéo ou M3U</span>{}<span>Vidéo ou M3U</span></div><span class='captioned-key'><button class='sign-key accent welcome-load {}' aria-label='Ouvrir une source'>{}</button><span class='key-caption'>Ouvrir une source</span></span></section>",icon("flux"),icon("server"),icon("link"),icon("file"),if yes{"tv-focus"}else{""},icon("plusbox"))
 }
+#[derive(Clone, Copy)]
+pub struct Fan<'a> {
+    folder: Option<usize>,
+    rows: &'a [&'a str],
+    selected: usize,
+}
+impl<'a> Fan<'a> {
+    pub fn new(folder: Option<usize>, rows: &'a [&'a str], selected: usize) -> Self {
+        Self {
+            folder,
+            rows,
+            selected,
+        }
+    }
+}
 pub enum Screen<'a> {
     Welcome(Option<usize>),
     Home(usize, &'a str, &'a str, Option<usize>),
-    Fan(usize, &'a str, &'a str, &'a [&'a str], usize),
+    Fan(usize, &'a str, &'a str, Fan<'a>),
     Order(&'a [&'a str], usize),
     Catalog,
     Column(Column<'a>),
     Episodes(&'a Item),
     Timeline(&'a crate::epg::grid::Grid, fn(i64) -> (String, String)),
     Guide(&'a Item, i64, fn(i64) -> (String, String)),
-    Quick(usize, Option<(&'a [&'a str], usize)>),
+    Quick(usize, Option<Fan<'a>>),
     Preferences(&'a str, &'a [&'a str], usize),
     Studio(studio::Studio),
     Focused(&'a str, usize),
@@ -186,6 +201,7 @@ pub enum Screen<'a> {
 /// the label for the same 2.5 seconds even when artwork finishes loading.
 #[derive(Default)]
 pub struct KeyHint {
+    last_side_fan: Option<(usize, Option<usize>)>,
     focused: Option<usize>,
     pub next: Option<std::time::Instant>,
 }
@@ -281,7 +297,7 @@ impl UI<'_> {
         };
         format!("<span class='sleeve {} {}'>{glyph}<strong>{title}</strong>{pic}{star}{seen}{extra}</span>",if !pic.is_empty(){"pictured"}else{""},if channel{"screen-face"}else{""})
     }
-    fn dock(&self, focus: Option<usize>, home: bool) -> String {
+    fn dock(&self, focus: Option<usize>, home: bool, side_fan: Option<&str>) -> String {
         let m = self.member;
         let strength = dock::strength(m);
         let rooms = m.dock.rooms();
@@ -333,63 +349,67 @@ impl UI<'_> {
             let scale = 1. + strength * (1. + (std::f64::consts::PI * distance).cos()) / 2.;
             let sel = if focus == Some(i) { "magnified" } else { "" };
             let shortcut = if room.is_empty() { "dock-shortcut" } else { "" };
+            let fan = side_fan.filter(|_| focus == Some(i));
+            if fan.is_some() {
+                value.push_str("<div class='fan-anchor'>");
+            }
             let _=write!(value,"<a class='dock-item {sel} {shortcut}' {room} style='--dock-scale:{scale:.4}' aria-label='{label}'><span class='dock-tile'>{}{art}</span><span class='dock-label'>{label}</span></a>",icon(glyph));
+            if let Some(html) = fan {
+                value.push_str(html);
+                value.push_str("</div>");
+            }
         }
         value.push_str("</nav></footer>");
         value
     }
-    fn fan(
-        &self,
-        index: usize,
-        source: &str,
-        clock: &str,
-        rows: &[&str],
-        selected: usize,
-    ) -> String {
-        let mut out = Self::home_header(source, clock);
-        out.push_str(&self.fan_items(index, rows, selected));
-        out
-    }
-    fn fan_items(&self, index: usize, rows: &[&str], selected: usize) -> String {
+    fn fan_items(&self, index: usize, fan: Fan<'_>, axis: FanDirection) -> String {
+        let Fan {
+            folder,
+            rows,
+            selected,
+        } = fan;
         let mut out = String::new();
-        let center = (index as f32 + 0.5) / self.bar.tiles.len().max(1) as f32;
-        let distance = (0.5 - center).abs() * 0.8;
-        let margin = 100. * (0.5 - distance);
-        let (side, align) = if center >= 0.5 {
-            ("right", "end")
+        let count = self.bar.tiles.len();
+        if axis.horizontal() {
+            // The Dock is centred. Five positions below the middle (5.3vh
+            // each) puts the tile in the bottom quarter, even on a short Dock.
+            let captions = if index >= count / 2 + 5 {
+                "above"
+            } else {
+                "below"
+            };
+            let _ = write!(out, "<div class='dock-fan' data-captions='{captions}'>");
         } else {
-            ("left", "start")
-        };
-        let _ = write!(
-            out,
-            "<div class='dock-fan' data-align='{align}' style='{side}:{margin:.2}vw'>"
-        );
+            let center = (index as f32 + 0.5) / count.max(1) as f32;
+            let margin = 100. * (0.5 - (0.5 - center).abs() * 0.8);
+            let (side, align) = if center >= 0.5 {
+                ("right", "end")
+            } else {
+                ("left", "start")
+            };
+            let _ = write!(
+                out,
+                "<div class='dock-fan' data-align='{align}' style='{side}:{margin:.2}vw'>"
+            );
+        }
         let start = selected / PAGE * PAGE;
-        for (i, row) in rows.iter().enumerate().skip(start).take(PAGE).rev() {
+        let end = start.saturating_add(PAGE).min(rows.len());
+        for pos in start..end {
+            let i = if axis == FanDirection::Up {
+                end - 1 - (pos - start)
+            } else {
+                pos
+            };
+            let row = rows[i];
             let class = if i == selected { "tv-focus" } else { "" };
-            // The fan and its row labels share the same order as the Dock menu.
-            // A nested folder may be open above a parent tile. Never pair a
-            // different title with the parent's artwork in that case.
-            let (glyph, item) = match self.bar.tiles.get(index).map(|t| &t.key) {
-                Some(Key::More) => self
-                    .bar
-                    .extra
-                    .get(i)
-                    .map_or(("folder", None), |t| (t.glyph, t.art())),
-                Some(Key::Folder(n)) if *row != "Voir dans Favoris" => {
-                    let item = self
-                        .bar
-                        .folders
-                        .get(*n)
-                        .and_then(|list| list.get(i))
-                        .copied();
-                    (if item.is_some() { "play" } else { "folder" }, item)
-                }
-                _ => ("star", None),
+            let (glyph, item) = if row == "Voir dans Favoris" && folder.is_some() {
+                ("star", None)
+            } else {
+                self.bar.fan_item(folder, i)
             };
             let art = item
                 .and_then(|n| self.browser.catalog.items.get(n))
-                .filter(|it| self.member.title(it) == *row && self.member.visible(it, self.scope))
+                .filter(|it| self.member.title(it) == row && self.member.visible(it, self.scope))
                 .map(|it| self.tile_art(it))
                 .unwrap_or_default();
             let symbol = if art.is_empty() { icon(glyph) } else { art };
@@ -940,6 +960,16 @@ impl UI<'_> {
         key_hint: &mut KeyHint,
     ) -> String {
         let quick_fan = matches!(&screen, Screen::Quick(_, Some(_)));
+        let axis = FanDirection::from_dock(&self.member.settings, quick_fan);
+        let side_fan = match &screen {
+            Screen::Quick(i, Some(fan)) if axis.horizontal() => Some((*i, fan.folder)),
+            _ => None,
+        };
+        // WebView replaces its document for every remote action and artwork
+        // update. Only animate entering a new fan, never a focus change.
+        let opening = side_fan.is_some() && key_hint.last_side_fan != side_fan;
+        key_hint.last_side_fan = side_fan;
+        let mut anchored_fan = None;
         let studio = match &screen {
             Screen::Studio(value) => Some(*value),
             _ => None,
@@ -994,17 +1024,21 @@ impl UI<'_> {
                 Some(i),
                 self.home(i, source, clock, shelf),
             ),
-            Screen::Fan(i, source, clock, rows, sel) => (
-                "accueil",
-                "room-home",
-                Some(i),
-                self.fan(i, source, clock, rows, sel),
-            ),
+            Screen::Fan(i, source, clock, fan) => {
+                let mut content = Self::home_header(source, clock);
+                content.push_str(&self.fan_items(i, fan, axis));
+                ("accueil", "room-home", Some(i), content)
+            }
             Screen::Order(rows, sel) => ("reglages", "", None, self.order(rows, sel)),
             Screen::Quick(i, fan) => {
                 let mut content = self.catalog();
-                if let Some((rows, sel)) = fan {
-                    content.push_str(&self.fan_items(i, rows, sel));
+                if let Some(fan) = fan {
+                    let html = self.fan_items(i, fan, axis);
+                    if axis.horizontal() {
+                        anchored_fan = Some(html);
+                    } else {
+                        content.push_str(&html);
+                    }
                 }
                 (
                     if self.folder.is_some() {
@@ -1230,7 +1264,9 @@ impl UI<'_> {
             )
         };
         let quick = home.is_empty() && focus.is_some();
-        let overlay = if quick_fan {
+        let overlay = if opening {
+            "remote-dock-open fan-open fan-enter"
+        } else if quick_fan {
             "remote-dock-open fan-open"
         } else if quick {
             "remote-dock-open"
@@ -1240,7 +1276,7 @@ impl UI<'_> {
         let dock = if full_screen || home.is_empty() && !s.dock_visible && !quick {
             String::new()
         } else {
-            self.dock(focus, !home.is_empty())
+            self.dock(focus, !home.is_empty(), anchored_fan.as_deref())
         };
         let quality = ["quality", "balanced", "fluid"][s.level() as usize];
         let glass = if s.glass { "on" } else { "off" };

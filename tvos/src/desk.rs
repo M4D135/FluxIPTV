@@ -193,6 +193,9 @@ impl Tv {
         self.switch(9)
     }
     pub fn back(&mut self) {
+        if self.layout.fan.is_some() {
+            return self.back_fan();
+        }
         if self.desk.screen == Panel::Studio && self.studio_back() {
             return;
         }

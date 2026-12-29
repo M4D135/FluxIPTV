@@ -277,3 +277,36 @@ fn shelf_uses_provider_dates_then_daily_rotation_without_escaping_filter() {
     assert_eq!(super::home_picks(&items, &ids[1..], 1)[0], 32);
     assert_eq!(super::home_picks(&items, &ids, 1), [29, 28, 27, 26, 25, 24]);
 }
+
+#[test]
+fn fan_arrows_follow_each_edge_and_clamp_across_pages() {
+    use FanDirection::*;
+    let mut m = Member::new("Maison", false);
+    for (side, top, direction, next, prev) in [
+        (1, false, Right, 22, 21),
+        (2, true, Left, 21, 22),
+        (0, false, Up, 19, 20),
+        (0, true, Down, 20, 19),
+    ] {
+        m.settings.dock_side = side;
+        m.settings.dock_top = top;
+        assert_eq!(FanDirection::from_dock(&m.settings, true), direction);
+        assert_eq!(FanDirection::from_dock(&m.settings, false), Up);
+        for count in [0, 1, PAGE, PAGE + 1, 23] {
+            let last = count.saturating_sub(1);
+            for i in 0..=last {
+                assert_eq!(direction.step(i, count, next), (i + 1).min(last));
+                assert_eq!(direction.step(i, count, prev), i.saturating_sub(1));
+                assert_eq!(direction.step(i, count, 93), (i + PAGE).min(last));
+                assert_eq!(direction.step(i, count, 92), i.saturating_sub(PAGE));
+                for key in [4, 23, 66] {
+                    assert_eq!(direction.step(i, count, key), i);
+                }
+                if direction.horizontal() {
+                    assert_eq!(direction.step(i, count, 19), i);
+                    assert_eq!(direction.step(i, count, 20), i);
+                }
+            }
+        }
+    }
+}

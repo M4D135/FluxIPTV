@@ -170,6 +170,20 @@ impl App {
                     consider(&b.catalog.items[i]);
                 }
             }
+            Some((&Page::Fan(folder), selected)) => {
+                let start = selected / PAGE * PAGE;
+                for row in std::iter::once(selected).chain(start..start + PAGE) {
+                    if let Some(item) = self
+                        .bar
+                        .fan_item(folder, row)
+                        .1
+                        .and_then(|i| self.root().catalog.items.get(i))
+                        .filter(|it| self.house.current.visible(it, &self.scope))
+                    {
+                        consider(item);
+                    }
+                }
+            }
             Some((Page::Dock | Page::Quick, slot)) => {
                 if let Some(tile) = self.bar.tiles.get(slot.saturating_sub(1)) {
                     for &i in tile.shelf(self.shelf).1 {

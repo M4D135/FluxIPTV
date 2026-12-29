@@ -188,6 +188,69 @@ impl Tv {
                 self.setup_guide();
                 assert_eq!(self.desk.screen, Panel::Guide);
             }
+            89..=102 => {
+                use dock_fan::{Entry, FIRST, SLOTS};
+                let edge = match page {
+                    97 | 99 | 102 => 2,
+                    98 | 100 => 3,
+                    101 => 0,
+                    _ => (page - 89) % 4,
+                };
+                self.library.settings.edge = edge;
+                let root = self.library.add_list("Pour ce soir", None).unwrap();
+                self.library.lists[root].pinned = true;
+                let child = self.library.add_list("Cinéma", Some(root)).unwrap();
+                for i in [13, 0, 1, 14, 2, 3, 4, 5, 6, 7, 8] {
+                    self.library.lists[root]
+                        .ids
+                        .push(self.index.keys[i].clone());
+                    self.library.lists[child]
+                        .ids
+                        .push(self.index.keys[i].clone());
+                    self.library.toggle_pin(self.index.keys[i].clone());
+                }
+                if page == 102 {
+                    self.library.child = true;
+                    self.library.allowed.insert(self.index.keys[0].clone());
+                }
+                if page == 101 {
+                    self.home();
+                } else {
+                    self.switch(if matches!(page, 99 | 100) { 16 } else { 12 });
+                }
+                let tag = if (93..=96).contains(&page) { 69 } else { 510 };
+                self.focus_tag(tag);
+                assert_eq!(self.focused_tag, tag);
+                self.select(tag);
+                let fan = self.layout.fan.as_ref().unwrap();
+                assert_eq!(fan.geometry.edge, edge);
+                assert_eq!(fan.rows.last(), Some(&Entry::All));
+                if page == 102 {
+                    assert_eq!(
+                        fan.rows,
+                        [Entry::Folder(child), Entry::Title(0), Entry::All]
+                    );
+                } else {
+                    assert_eq!(fan.rows.len(), SLOTS);
+                }
+                assert_eq!(self.focused_tag, FIRST);
+                let forward = [1, 2, 8, 4][edge];
+                let neighbor = fan.geometry.next(0, fan.rows.len(), forward);
+                self.focus_tag(FIRST + neighbor as isize);
+                assert_eq!(self.focused_tag, FIRST + 1);
+                self.back();
+                assert!(self.layout.fan.is_none());
+                assert_eq!(self.focused_tag, tag);
+                self.select(tag);
+                self.select(FIRST);
+                let fan = self.layout.fan.as_ref().unwrap();
+                assert_eq!(fan.rows[0], Entry::Parent);
+                assert_eq!(self.focused_tag, FIRST + 1);
+                if !matches!(page, 97 | 98) {
+                    self.back();
+                    assert_eq!(self.focused_tag, FIRST);
+                }
+            }
             _ => panic!("État de galerie inconnu"),
         }
         eprintln!("PASS galerie {page}");

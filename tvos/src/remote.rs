@@ -35,7 +35,7 @@ pub extern "C" fn focus(_: Obj, _: Obj, ctx: Obj, _: Obj) {
 }
 pub extern "C" fn play(_: Obj, _: Obj, _: Obj) {
     with_tv(|tv| {
-        if !tv.can_navigate() {
+        if !tv.can_navigate() || tv.layout.fan.is_some() {
             return;
         }
         if matches!(
@@ -68,7 +68,7 @@ pub extern "C" fn hold_play(_: Obj, _: Obj, g: Obj) {
         return;
     }
     with_tv(|tv| {
-        if tv.can_navigate() && tv.library.settings.toggle_mouse {
+        if tv.can_navigate() && tv.layout.fan.is_none() && tv.library.settings.toggle_mouse {
             tv.library.settings.pointer = !tv.library.settings.pointer;
             tv.persist();
             tv.draw(tv.focused_tag);
@@ -80,7 +80,7 @@ pub extern "C" fn hold_ok(_: Obj, _: Obj, g: Obj) {
         return;
     }
     with_tv(|tv| {
-        if !tv.can_navigate() {
+        if !tv.can_navigate() || tv.layout.fan.is_some() {
             return;
         }
         let tag = tv.focused_tag;
@@ -203,6 +203,11 @@ impl Tv {
         if button.is_null() {
             return;
         }
+        if self.layout.fan.is_some() {
+            self.focused_tag = tag;
+            self.highlight_fan();
+            return;
+        }
         if self.desk.screen == Panel::Connect && !matches!(tag, 293 | 316) {
             self.reveal_password(false);
         }
@@ -273,6 +278,25 @@ impl Tv {
 pub extern "C" fn should_focus(root: Obj, _: Obj, ctx: Obj) -> bool {
     let mut approve = true;
     with_tv(|tv| {
+        if let Some(open) = &tv.layout.fan {
+            let next = o!(ctx, "nextFocusedView");
+            approve = tv.buttons.iter().any(|e| e.1 == next);
+            let dir = send!(ctx,"focusHeading";usize);
+            if !matches!(dir, 1 | 2 | 4 | 8) {
+                return;
+            }
+            let old = o!(ctx, "previouslyFocusedView");
+            let Some(i) = tv.buttons.iter().position(|v| v.1 == old) else {
+                return;
+            };
+            let index = open.geometry.next(i, open.rows.len(), dir);
+            let view = tv.buttons[index].1;
+            approve = view == next;
+            if !approve && index != i {
+                v!(root,"performSelector:withObject:afterDelay:",Obj=>sel("deferredFocus:\0"),Obj=>view,f64=>0.);
+            }
+            return;
+        }
         if tv.desk.screen == Panel::Case
             && tv.focused_tag == 950
             && matches!(send!(ctx,"focusHeading";usize), 4 | 8)

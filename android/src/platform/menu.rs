@@ -2160,6 +2160,28 @@ impl App {
                 }
             }
         }
+        // The native fallback is a vertical list even when the Dock is on
+        // a side. Only remap the keys for a visible WebView fan.
+        if self.entry.is_none()
+            && self.play.is_none()
+            && self
+                .menu
+                .last()
+                .is_some_and(|m| matches!(m.page, Page::Fan(_)))
+            && matches!(key, 19..=22 | 92 | 93 | 166 | 167)
+            && self.view.web.as_ref().is_some_and(|w| !w.broken.get())
+        {
+            let quick = self.menu.iter().any(|m| matches!(m.page, Page::Quick));
+            let axis = crate::dock::FanDirection::from_dock(&self.house.current.settings, quick);
+            if let Some(m) = self.menu.last_mut() {
+                let next = axis.step(m.selected, m.rows.len(), key);
+                if next == m.selected {
+                    return Ok(());
+                }
+                m.selected = next;
+            }
+            return self.draw(env);
+        }
         if let Some(editor) = self.entry.as_mut() {
             match editor.remote(key) {
                 EditAction::Continue => {}
@@ -2224,8 +2246,6 @@ impl App {
                 return self.draw(env);
             }
             let jump = match key {
-                19 if matches!(m.page, Page::Fan(_)) => 1,
-                20 if matches!(m.page, Page::Fan(_)) => -1,
                 22 if matches!(m.page, Page::Settings) => 0,
                 21 if matches!(m.page, Page::Item) => -1,
                 22 if matches!(m.page, Page::Item) => 1,

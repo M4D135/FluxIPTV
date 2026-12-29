@@ -202,7 +202,7 @@ fn dock_uses_stable_identity_for_magnification_and_escaped_fan_labels() {
         "Les lumières du port",
         "Voir dans Favoris",
     ];
-    let fan = draw(Screen::Fan(7, source, time, &rows, 1));
+    let fan = draw(Screen::Fan(7, source, time, Fan::new(Some(0), &rows, 1)));
     assert!(fan.contains("dock-fan-item tv-focus"));
     assert!(fan.find("Voir dans Favoris").unwrap() < fan.rfind("La dernière séance").unwrap());
     capture("Dossier", &fan);
@@ -219,7 +219,13 @@ fn dock_uses_stable_identity_for_magnification_and_escaped_fan_labels() {
     assert!(order.contains("order-label"));
     capture("Ordre", &order);
     let malicious = ["<script>", "Voir dans Favoris"];
-    assert!(!draw(Screen::Fan(7, source, time, &malicious, 0)).contains("<script>"));
+    assert!(!draw(Screen::Fan(
+        7,
+        source,
+        time,
+        Fan::new(Some(0), &malicious, 0)
+    ))
+    .contains("<script>"));
 }
 #[test]
 fn expanded_dock_and_overflow_never_lose_the_selected_tile() {
@@ -246,8 +252,7 @@ fn expanded_dock_and_overflow_never_lose_the_selected_tile() {
         bar.tiles.len() - 1,
         "Catalogue local de démonstration",
         "samedi 26 décembre  20:26",
-        &rows,
-        1,
+        Fan::new(None, &rows, 1),
     ));
     assert!(fan.contains("data-focus-look='ring'"));
     assert!(fan.contains("aria-label='Autres'"));
@@ -345,7 +350,10 @@ fn secondary_dock_retains_the_catalogue_and_works_on_all_four_sides() {
         assert!(quick.contains("data-dock='on'"));
         assert_eq!(quick.matches("aria-selected='true'").count(), 1);
         capture(file, &quick);
-        let fan = ui.render(Screen::Quick(6, Some((&["Le port", "La voie"], 1))));
+        let fan = ui.render(Screen::Quick(
+            6,
+            Some(Fan::new(Some(0), &["Le port", "La voie"], 1)),
+        ));
         assert!(fan.contains("dock-fan-item tv-focus"));
         assert_eq!(ui.render(Screen::Catalog), catalog);
     }
@@ -1504,7 +1512,12 @@ fn television_remote_edges_and_dock_fans_render_selected_states() {
     ] {
         member.settings.dock_side = side;
         member.settings.dock_top = top;
-        render(name, &b, &member, Screen::Quick(index, Some((&rows, 1))));
+        render(
+            name,
+            &b,
+            &member,
+            Screen::Quick(index, Some(Fan::new(Some(0), &rows, 1))),
+        );
     }
     member.settings.dock_side = 0;
     member.dock.pins = b.catalog.items.iter().map(|it| it.id.clone()).collect();
@@ -1517,7 +1530,7 @@ fn television_remote_edges_and_dock_fans_render_selected_states() {
         "dock-overflow",
         &b,
         &member,
-        Screen::Quick(index, Some((&extra, 1))),
+        Screen::Quick(index, Some(Fan::new(None, &extra, 1))),
     );
 }
 
@@ -1572,4 +1585,112 @@ fn keyboard_summary_follows_the_remapped_controller_profile() {
         None
     ));
     assert!(cards.contains("<dt>D</dt><dd>Retour</dd>"));
+}
+
+#[test]
+fn side_fans_keep_their_anchor_and_show_the_current_folders_art_once_per_page() {
+    use crate::house::{Folder, Section};
+    let mut member = Member::new("Maison", false);
+    member.settings.dock_recent = 12;
+    let art = Map::new();
+    let mut b = Browser::new(showroom(), false);
+    b.filter = 2;
+    b.refresh(&member.library);
+    for (name, parent, ids) in [("Soirée", None, 0..1), ("Classiques", Some(0), 1..11)] {
+        member.folders.push(Folder {
+            section: Section::Dock,
+            name: name.into(),
+            parent,
+            ids: ids.map(|i| format!("demo-film-{i}")).collect(),
+        });
+    }
+    let captures = std::env::var_os("DOCK_ANDROID_FANS").is_some();
+    for (side, edge) in [(1, "leading"), (2, "trailing")] {
+        member.settings.dock_side = side;
+        for more in [false, true] {
+            member.dock.pins.clear();
+            if more {
+                member
+                    .dock
+                    .pins
+                    .extend(b.catalog.items.iter().map(|it| it.id.clone()));
+            }
+            let bar = Bar::build(&b, &member, "demo");
+            let index = bar.index(Some(&Key::Folder(0)));
+            assert_eq!(
+                bar.tiles[index].key,
+                if more { Key::More } else { Key::Folder(0) }
+            );
+            let ui = UI {
+                member: &member,
+                browser: &b,
+                bar: &bar,
+                art: &art,
+                scope: "demo",
+                guide: None,
+                note: "",
+                group: "",
+                folder: None,
+            };
+            let mut hint = KeyHint::default();
+            let mut slides = studio::Slides::default();
+            let mut render = |folder, rows: &[&str], selected| {
+                ui.document(
+                    Screen::Quick(index, Some(Fan::new(folder, rows, selected))),
+                    &mut slides,
+                    &mut hint,
+                )
+            };
+            if more {
+                let rows: Vec<_> = bar.extra.iter().map(|t| t.label.as_str()).collect();
+                for selected in [0, PAGE, rows.len() - 1] {
+                    let html = render(None, &rows, selected);
+                    let body = html.split_once("<body").unwrap().1;
+                    assert_eq!(body.contains("fan-enter"), selected == 0);
+                    assert_eq!(body.matches("dock-fan-item tv-focus").count(), 1);
+                    if captures {
+                        capture(&format!("fan-{edge}-more-{selected}"), &html);
+                    }
+                }
+            }
+            let parent = [
+                b.catalog.items[bar.folders[0][0]].title.as_str(),
+                "Classiques",
+                "Voir dans Favoris",
+            ];
+            let html = render(Some(0), &parent, 1);
+            let body = html.split_once("<body").unwrap().1;
+            assert!(body.contains("fan-enter"));
+            assert!(body.contains("<div class='fan-anchor'><a class='dock-item magnified"));
+            let fan = body.split_once("<div class='dock-fan'").unwrap().1;
+            let placement = if more { "above" } else { "below" };
+            assert!(fan.starts_with(&format!(" data-captions='{placement}'")));
+            if captures {
+                capture(&format!("fan-{edge}-parent-{more}"), &html);
+            }
+            assert!(fan.find(parent[0]).unwrap() < fan.find(parent[1]).unwrap());
+            let mut child: Vec<_> = bar.folders[1]
+                .iter()
+                .map(|&i| b.catalog.items[i].title.as_str())
+                .collect();
+            child.push("Voir dans Favoris");
+            for selected in [0, 1, PAGE, child.len() - 1] {
+                let html = render(Some(1), &child, selected);
+                let body = html.split_once("<body").unwrap().1;
+                assert_eq!(body.contains("fan-enter"), selected == 0);
+                let fan = body.split_once("<div class='dock-fan'").unwrap().1;
+                let start = selected / PAGE * PAGE;
+                assert_eq!(
+                    fan.matches("<button").count(),
+                    (child.len() - start).min(PAGE)
+                );
+                let first = &b.catalog.items[bar.folders[1][start]];
+                assert!(fan.contains(&ui.tile_art(first)) && !ui.tile_art(first).is_empty());
+                assert_eq!(fan.matches("dock-fan-item tv-focus").count(), 1);
+                if captures {
+                    capture(&format!("fan-{edge}-nested-{more}-{selected}"), &html);
+                }
+            }
+        }
+    }
 }

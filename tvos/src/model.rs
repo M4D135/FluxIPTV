@@ -5,6 +5,7 @@ pub mod catalog_cache;
 pub mod catalog_cards;
 pub use catalog_cards::CatalogLook;
 pub mod cinema_info;
+pub mod dock_fan;
 pub mod editions;
 pub mod epg;
 pub mod epg_cursor;

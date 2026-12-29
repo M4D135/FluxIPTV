@@ -67,12 +67,18 @@ impl Tv {
     }
     fn shortcut(&mut self, n: usize) {
         if let Some(&id) = self.desk.quick.get(n) {
-            self.open_title(id, true);
-            if self.catalog.items[id].kind == Kind::Series && self.catalog.items[id].url.is_empty()
-            {
-                self.desk.shortcut = self.library.episode_pins.get(&self.catalog_key()).cloned();
-                self.open_episodes()
-            }
+            self.open_shortcut(id);
+        }
+    }
+    pub fn open_shortcut(&mut self, id: usize) {
+        self.open_title(id, true);
+        if self.desk.screen == Panel::Detail
+            && self.selection == id
+            && self.catalog.items[id].kind == Kind::Series
+            && self.catalog.items[id].url.is_empty()
+        {
+            self.desk.shortcut = self.library.episode_pins.get(&self.catalog_key()).cloned();
+            self.open_episodes();
         }
     }
     fn save_assignment(&mut self) {
@@ -419,6 +425,9 @@ impl Tv {
             }
             return;
         }
+        if self.layout.fan.is_some() {
+            return self.select_fan(tag);
+        }
         self.note.clear();
         if self.library.child
             && matches!(tag,1..=4|17|60|61|468|245..=249|270..=274|280|282|283|290|296|297|362|379)
@@ -665,7 +674,7 @@ impl Tv {
                 self.persist();
                 self.draw(tag)
             }
-            69 => self.go(Panel::Shortcuts, 100),
+            69 => self.open_fan(tag, None),
             100..=139 => {
                 let slots = self.slots();
                 let p = if self.desk.screen == Panel::Browse {
@@ -905,7 +914,7 @@ impl Tv {
             500..=509 => self.shortcut((tag - 500) as usize),
             510..=514 => {
                 if let Some(&idx) = self.layout.folder_links.get((tag - 510) as usize) {
-                    self.open_list(idx)
+                    self.open_fan(tag, Some(idx))
                 }
             }
             _ => {}

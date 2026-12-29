@@ -44,6 +44,11 @@ impl Tv {
             self.focus_tag(510);
             assert_eq!(self.focused_tag, 510);
             self.select(510);
+            assert_eq!(
+                self.layout.fan.as_ref().unwrap().rows,
+                [dock_fan::Entry::Title(2), dock_fan::Entry::All]
+            );
+            self.select(dock_fan::FIRST + 1);
             assert_eq!(self.desk.list, Some(0));
             assert_eq!(self.matches, [2]);
             self.select(400);

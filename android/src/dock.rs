@@ -1,8 +1,8 @@
 //! One projection for the D-pad, the local HTML and the native fallback.
 //! Rebuilt when entering the dock, never by repeating an arrow key.
 use super::{
-    browse::Browser,
-    house::{Member, Section},
+    browse::{Browser, PAGE},
+    house::{Member, Section, Settings},
     scene::ROOMS,
 };
 use dock_core::{Item, Kind};
@@ -121,6 +121,42 @@ fn swap<T: PartialEq>(keys: &mut [T], a: &T, b: &T) -> bool {
     keys.swap(i, j);
     true
 }
+/// A fan advances away from the tile on its first page and on each subsequent
+/// page. Only the secondary Dock follows the user-selected edge on Android.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum FanDirection {
+    Up,
+    Down,
+    Right,
+    Left,
+}
+impl FanDirection {
+    pub fn from_dock(settings: &Settings, quick: bool) -> Self {
+        match (quick, settings.dock_side) {
+            (true, 1) => Self::Right,
+            (true, 2) => Self::Left,
+            (true, _) if settings.dock_top => Self::Down,
+            _ => Self::Up,
+        }
+    }
+    pub fn horizontal(self) -> bool {
+        matches!(self, Self::Left | Self::Right)
+    }
+    pub fn step(self, selected: usize, count: usize, key: i32) -> usize {
+        use FanDirection::*;
+        let delta = match (self, key) {
+            (Up, 19) | (Down, 20) | (Left, 21) | (Right, 22) => 1,
+            (Up, 20) | (Down, 19) | (Left, 22) | (Right, 21) => -1,
+            (Up | Down, 21) | (_, 92 | 166) => -(PAGE as isize),
+            (Up | Down, 22) | (_, 93 | 167) => PAGE as isize,
+            _ => 0,
+        };
+        selected
+            .saturating_add_signed(delta)
+            .min(count.saturating_sub(1))
+    }
+}
+
 pub struct Tile {
     pub key: Key,
     pub label: String,
@@ -465,6 +501,20 @@ impl Bar {
             extra,
             folders,
             editable,
+        }
+    }
+    /// The open folder can be a child or be reached through More. Its parent
+    /// stays highlighted and must never be used to resolve the child’s covers.
+    pub fn fan_item(&self, folder: Option<usize>, row: usize) -> (&'static str, Option<usize>) {
+        match folder {
+            Some(id) => match self.folders.get(id).and_then(|items| items.get(row)) {
+                Some(&i) => ("play", Some(i)),
+                None => ("folder", None),
+            },
+            None => self
+                .extra
+                .get(row)
+                .map_or(("folder", None), |t| (t.glyph, t.art())),
         }
     }
     pub fn index(&self, focus: Option<&Key>) -> usize {

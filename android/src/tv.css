@@ -822,10 +822,6 @@ body.android-tv .studio .studio-choices[data-shelf=theme] button strong{font-siz
 body.remote-dock-open.fan-open #dock .magnified .dock-label{visibility:hidden}
 body.remote-dock-open[data-dock-position=top] .dock-fan{top:16.5vh;bottom:auto}
 body.remote-dock-open[data-dock-position=bottom] .dock-fan{bottom:16.5vh}
-body.remote-dock-open[data-dock-position=leading] .dock-fan{left:10vw!important;right:auto!important;bottom:15vh}
-body.remote-dock-open[data-dock-position=trailing] .dock-fan{right:10vw!important;left:auto!important;bottom:15vh}
-body.remote-dock-open[data-dock-position=leading] .dock-fan-item{flex-direction:row;margin-inline:0 auto}
-body.remote-dock-open[data-dock-position=trailing] .dock-fan-item{flex-direction:row-reverse;margin-inline:auto 0}
 body.android-tv[data-dock=on]:is([data-dock-position=leading],[data-dock-position=trailing]) .catalog-banner{height:18.65vh}
 body.android-tv .media-grid.posters[data-catalog-lanes='5']{--catalog-columns:5;grid-template-columns:repeat(5,minmax(0,1fr))}
 @media(min-width:1960px){
@@ -861,3 +857,51 @@ body.android-tv[data-theme=glass]:not(.tv-high) #main .tv-preferences[data-secti
  background:#f7eeee0c;border-color:#fff1;box-shadow:none
 }
 body.android-tv[data-theme=eightColor] .tv-preferences{--tv-pane:#0b2856f5}
+
+/* The actual folder is the anchor even with a full or reduced-size Dock.
+   The first tile always touches the Dock end of the row. Keep text upright. */
+body.remote-dock-open #dock .fan-anchor{position:relative;flex:none}
+body.remote-dock-open #dock .fan-anchor .dock-fan{
+ --fan-gap:min(.52vw,1vh);--caption:min(3vw,5.6vh);--art:min(6.2vw,11vh);
+ position:absolute;display:flex;align-items:center;gap:min(.9vw,1.8vh);
+ top:50%;bottom:auto;margin:0;padding:0;max-width:none;max-height:none;overflow:visible;
+ width:max-content;direction:ltr;transform:translateY(calc(-50% + (var(--caption) + var(--fan-gap)) * .5))
+}
+body.remote-dock-open[data-dock-position=leading] #dock .fan-anchor .dock-fan{
+ left:calc(100% + 1.65vw);flex-direction:row;--fan-from:-1vw
+}
+body.remote-dock-open[data-dock-position=trailing] #dock .fan-anchor .dock-fan{
+ right:calc(100% + 1.65vw);flex-direction:row-reverse;--fan-from:1vw
+}
+body.remote-dock-open #dock .fan-anchor .dock-fan-item{
+ display:flex;flex-direction:column;align-items:center;justify-content:center;
+ flex:none;position:relative;margin:0;padding:min(.78vw,1.2vh) .55vw;
+ width:12.35vw;height:auto;min-width:0;min-height:0;
+ gap:var(--fan-gap);font-size:min(1.11vw,2.1vh);text-align:center;line-height:1.16;
+ color:white;border:1px solid #ffffff3b;background:#141721ec;
+ box-shadow:inset 0 1px 0 #ffffff17,0 .45vw 1.1vw #0005
+}
+body.remote-dock-open[data-glass=on]:not(.tv-high):not([data-quality=fluid]) #dock .fan-anchor .dock-fan-item:not(.tv-focus){
+ background:linear-gradient(155deg,#ffffff1c,transparent 58%),#12151edb;
+ -webkit-backdrop-filter:var(--tv-dock-glass,saturate(1.45) blur(18px));backdrop-filter:var(--tv-dock-glass,saturate(1.45) blur(18px))
+}
+body.remote-dock-open #dock .fan-anchor .dock-fan-item.tv-focus{color:var(--selection-ink)}
+body.remote-dock-open #dock .fan-anchor .dock-fan-item img,
+body.remote-dock-open #dock .fan-anchor .dock-fan-item .symbol{
+ flex:none;height:var(--art);width:var(--art);object-fit:contain;filter:drop-shadow(0 1px 3px #0005)
+}
+body.remote-dock-open #dock .fan-anchor .dock-fan-item .symbol{padding:1vw}
+body.remote-dock-open #dock .fan-anchor .dock-fan-item span{
+ display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;
+ white-space:normal;overflow-wrap:anywhere;width:100%;height:var(--caption)
+}
+body.remote-dock-open #dock .fan-anchor .dock-fan[data-captions=above]{
+ transform:translateY(calc(-50% - (var(--caption) + var(--fan-gap)) * .5))
+}
+body.remote-dock-open #dock .fan-anchor .dock-fan[data-captions=above] .dock-fan-item{flex-direction:column-reverse}
+@keyframes tv-fan-open{from{transform:translateX(var(--fan-from));opacity:0}to{transform:translateX(0);opacity:1}}
+@media (prefers-reduced-motion:no-preference) {
+ body.fan-enter[data-motion=on]:not([data-quality=fluid]) #dock .fan-anchor .dock-fan-item{
+  animation:tv-fan-open .16s ease-out both
+ }
+}

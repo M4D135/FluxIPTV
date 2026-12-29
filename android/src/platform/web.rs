@@ -1,6 +1,6 @@
 //! Android's system WebView is only a local renderer. All user input stays in
 //! NativeActivity. Do not enable script, file reads, cookies or HTTP loading.
-use super::super::scene::{Screen, UI};
+use super::super::scene::{Fan, Screen, UI};
 use super::*;
 use std::cell::Cell;
 pub(super) struct Surface {
@@ -334,9 +334,10 @@ impl App {
                 .map(|m| m.selected.saturating_sub(1));
             match m.page {
                 Page::Quick => Screen::Quick(m.selected.saturating_sub(1), None),
-                Page::Fan(_) if quick.is_some() => {
-                    Screen::Quick(quick.unwrap_or_default(), Some((&all, m.selected)))
-                }
+                Page::Fan(folder) if quick.is_some() => Screen::Quick(
+                    quick.unwrap_or_default(),
+                    Some(Fan::new(folder, &all, m.selected)),
+                ),
                 Page::Dock if self.browser.catalog.items.is_empty() => {
                     Screen::Welcome(m.selected.checked_sub(1))
                 }
@@ -351,15 +352,14 @@ impl App {
                         editing: matches!(m.page, Page::Categories),
                     })
                 }
-                Page::Fan(_) => Screen::Fan(
+                Page::Fan(folder) => Screen::Fan(
                     self.menu
                         .iter()
                         .find(|m| matches!(m.page, Page::Dock))
                         .map_or(0, |m| m.selected.saturating_sub(1)),
                     &text,
                     &time,
-                    &all,
-                    m.selected,
+                    Fan::new(folder, &all, m.selected),
                 ),
                 Page::Add => Screen::Source(self.format, sel),
                 Page::Options => Screen::Options(self.format, sel, &self.options),

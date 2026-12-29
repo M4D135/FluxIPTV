@@ -4,9 +4,9 @@ La racine et `/rust/` servent la même page. Les numéros de version sont propre
 
 | Plateforme | Version (build) | Répertoire sous `/telechargements/` | Empreintes dans le dépôt |
 | --- | --- | --- | --- |
-| macOS, Windows, Linux | 0.2.21 (24) | `rust-0.2.21/` | [SHA256SUMS-desktop](rust/SHA256SUMS-desktop) |
-| Android TV | 0.2.21 (24) | `rust-tv-0.2.21-0.2.33/` | [SHA256SUMS-tv](rust/SHA256SUMS-tv) |
-| Apple TV | 0.2.33 (36) | `rust-tv-0.2.21-0.2.33/` | [SHA256SUMS-tv](rust/SHA256SUMS-tv) |
+| macOS, Windows, Linux | 0.2.22 (25) | `rust-0.2.22/` | [SHA256SUMS-desktop](rust/SHA256SUMS-desktop) |
+| Android TV | 0.2.22 (25) | `rust-tv-0.2.22-0.2.34/` | [SHA256SUMS-tv](rust/SHA256SUMS-tv) |
+| Apple TV | 0.2.34 (37) | `rust-tv-0.2.22-0.2.34/` | [SHA256SUMS-tv](rust/SHA256SUMS-tv) |
 
 Les applications de bureau consultent `/version.json`. Sur Android TV, `/android-version.json` identifie l’APK signé et `/tv` mène directement à ce fichier.
 
@@ -16,13 +16,13 @@ La page présente six paquets natifs pour cinq plateformes. Les anciennes archiv
 
 Arrêter la lecture. Dans « Profils », choisir « Exporter la sauvegarde » depuis un profil adulte, puis garder le fichier JSON à part. Depuis l’accueil, ouvrir « Réglages » puis « Diagnostic » et choisir « Rechercher une mise à jour… ». Le bouton est masqué pendant la lecture. Le programme portable doit se trouver dans un dossier accessible en écriture. Si cette version ne dispose pas du bouton, [télécharger le ZIP Windows](https://flux.estrasse.fr/windows) et le décompresser dans un nouveau dossier.
 
-La transition 0.10.6 (206) installe le lecteur Rust 0.2.21 (24). Prévoir VLC 3 en 64 bits. Le profil de Dock IPTV reste sur disque. Le lecteur Rust utilise un espace de données distinct. Reconnecter chaque source depuis un profil adulte. Dans « Sauvegarde et transfert », indiquer le chemin du fichier JSON puis choisir « Prévisualiser ». Associer les sources et importer dans de nouveaux profils. Les identifiants restent à saisir séparément.
+La transition 0.10.7 (207) installe le lecteur Rust 0.2.22 (25). Prévoir VLC 3 en 64 bits. Le profil de Dock IPTV reste sur disque. Le lecteur Rust utilise un espace de données distinct. Reconnecter chaque source depuis un profil adulte. Dans « Sauvegarde et transfert », indiquer le chemin du fichier JSON puis choisir « Prévisualiser ». Associer les sources et importer dans de nouveaux profils. Les identifiants restent à saisir séparément.
 
 ### Compatibilité avec le programme de mise à jour installé
 
 La 0.9.92 (136) refuse un numéro de version ou de build inférieur. Caddy reconnaît le client Windows sur `/version.json` avant la règle du Web. La réponse varie selon Origin, User-Agent et Sec-Fetch-Mode. Ces en-têtes servent au routage. La preuve d’authenticité est la signature Ed25519 du manifeste `/windows-update.json`, vérifiée par le client avec sa clé intégrée. Les clients Rust ne changent pas de canal.
 
-La transition actuelle utilise `/telechargements/0.10.6/FLUX-Windows-x64.zip`. Les clients ayant déjà reçu un manifeste signé peuvent toujours télécharger les versions précédentes à leurs adresses d’origine `/telechargements/0.10.0/FLUX-Windows-x64.zip` et `/telechargements/0.10.1/FLUX-Windows-x64.zip`. Conserver les trois archives immuables. Chaque archive contient les trois fichiers exigés par DockUpdate, sans entrée de répertoire.
+La transition actuelle utilise `/telechargements/0.10.7/FLUX-Windows-x64.zip`. Les clients ayant déjà reçu un manifeste signé peuvent toujours télécharger les versions précédentes à leurs adresses d’origine `/telechargements/0.10.0/FLUX-Windows-x64.zip` et `/telechargements/0.10.1/FLUX-Windows-x64.zip`. Conserver les trois archives immuables. Chaque archive contient les trois fichiers exigés par DockUpdate, sans entrée de répertoire.
 
 - `Dock IPTV/Dock IPTV.exe` correspond octet pour octet au lecteur du ZIP Rust Windows x64 correspondant à cette publication. Son ancien nom préserve les raccourcis.
 - `Dock IPTV/resources/DockUpdate.exe` est l’aide native compilée depuis `desktop/windows_migration.rs` pour x86_64 Windows. Son option `--verify` vérifie les ressources sans ouvrir de fenêtre. En utilisation interactive, elle ouvre la page officielle sur demande.

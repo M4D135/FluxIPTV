@@ -15,6 +15,7 @@ mod detail;
 mod enhancement;
 mod episodes;
 mod facet_picker;
+mod fan;
 #[cfg(target_abi = "sim")]
 mod gallery_check;
 mod guide_grid;

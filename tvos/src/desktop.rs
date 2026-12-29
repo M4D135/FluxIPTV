@@ -13,6 +13,7 @@ pub struct Layout {
     pub inline: Option<player::Preview>,
     pub countdown: Option<Obj>,
     pub list: Vec<usize>,
+    pub fan: Option<fan::OpenFan>,
     pub folder_links: Vec<usize>,
     pub dock: Vec<(isize, Obj, Obj, Obj)>,
     pub plate: Option<Rect>,
@@ -240,6 +241,9 @@ impl Tv {
         }
     }
     pub fn tick_desktop(&mut self) {
+        if let Some(fan) = self.layout.fan.as_mut() {
+            fan.art.tick();
+        }
         self.slide_tick();
         if let Some(art) = self.layout.art.filter(|_| self.library.settings.artwork) {
             self.layout.ink.update(art, &self.layout.headline, false);
@@ -618,13 +622,13 @@ impl Tv {
         self.desk.quick = quick;
         let count = self.desk.quick.len();
         let folders = self.library.lists.iter().any(|e| e.pinned);
-        let max = if vertical { 7 } else { 12 };
+        let max = if vertical { 8 } else { 12 };
         let limit = if folders || count > max - 6 {
             max - 7
         } else {
             max - 6
         };
-        // Keep the overflow menu for nested lists and for vertical docks.
+        // Keep a direct folder anchor even on a side dock, plus More for overflow.
         self.layout.folder_links = self
             .library
             .lists
