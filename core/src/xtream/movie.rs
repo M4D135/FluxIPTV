@@ -10,6 +10,8 @@ pub struct MovieInfo {
     pub cast: String,
     pub genre: String,
     pub release_date: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backdrop: Option<Box<str>>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub duration: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -174,6 +176,11 @@ pub fn movie_info_with(
         }
     }
     let (duration, country) = movie_facts(rows);
+    let backdrop = rows
+        .into_iter()
+        .find_map(backdrop)
+        .or_else(|| backdrop(&data))
+        .or_else(|| movie.backdrop.clone());
     Ok(MovieInfo {
         description: text(&["plot", "description", "overview", "storyline"])
             .chars()
@@ -183,6 +190,7 @@ pub fn movie_info_with(
         director: text(&["director"]),
         cast: text(&["cast", "actors"]),
         genre: text(&["genre"]),
+        backdrop,
         release_date: text(&["release_date", "releaseDate", "releasedate", "year"]),
         duration,
         country,
@@ -209,6 +217,37 @@ pub fn movie_info(source: &Source, movie: &Item) -> Result<MovieInfo, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scenes_use_valid_remote_images_and_allow_legacy_catalogues() {
+        let row = serde_json::json!({
+            "backdrop_path": [null, 1, "ftp://invalid/b.jpg", "https://user@example.org/b.jpg",
+                "https://img.example/first.jpg", "https://img.example/second.jpg"],
+            "backdrop": "https://img.example/other.jpg",
+            "duration": "0", "episode_run_time": 44
+        });
+        assert_eq!(
+            backdrop(&row).as_deref(),
+            Some("https://img.example/first.jpg")
+        );
+        assert_eq!(runtime(&row).as_deref(), Some("44"));
+        assert_eq!(backdrop(&serde_json::json!({"backdrop_path": "file:///x", "backdrop":"https://img.example/b.jpg"})).as_deref(), Some("https://img.example/b.jpg"));
+        assert_eq!(
+            backdrop(&serde_json::json!({"backdrop_path": [null, 1]})),
+            None
+        );
+        let v = serde_json::to_value(Item::default()).unwrap();
+        assert!(v.get("backdrop").is_none() && v.get("runtime").is_none());
+        let item = serde_json::from_value::<Item>(v).unwrap();
+        assert!(item.backdrop.is_none() && item.runtime.is_none());
+        let v = serde_json::to_value(MovieInfo::default()).unwrap();
+        assert!(v.get("backdrop").is_none());
+        assert!(serde_json::from_value::<MovieInfo>(v)
+            .unwrap()
+            .backdrop
+            .is_none());
+    }
+
     #[test]
     fn movie_facts_support_alternate_units_and_legacy_cached_movies() {
         let row = serde_json::json!({"duration":"00:00:00","duration_secs":"6480","production_countries":[{"name":"France"},"Italie"]});

@@ -38,6 +38,10 @@ pub struct Item {
     /// Genres as supplied by the catalogue. Legacy caches leave this absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub genre: Option<Box<str>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backdrop: Option<Box<str>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime: Option<Box<str>>,
     pub description: String,
     #[serde(default)]
     pub catchup: Option<Catchup>,
@@ -429,9 +433,9 @@ pub fn live_catalog(source: &Source) -> Result<Catalog, String> {
 
 pub fn load(source: &Source) -> Result<Catalog, String> {
     if let Source::Playlist(path) = source {
-        #[cfg(feature="network")]
-        if let Some((folder,true,url))=folder::Folder::decode(path) {
-            return folder::webdav(folder,url);
+        #[cfg(feature = "network")]
+        if let Some((folder, true, url)) = folder::Folder::decode(path) {
+            return folder::webdav(folder, url);
         }
         if !path.contains("://") {
             return local_playlist(path);
@@ -518,10 +522,10 @@ pub fn episodes_with(
     xtream::episodes(source, series, get).map(|(items, _)| items)
 }
 
+pub mod folder;
 mod m3u;
 pub mod media;
 pub mod sleeve;
-pub mod folder;
 pub use m3u::parse_m3u;
 mod xtream;
 pub use xtream::{
@@ -588,12 +592,12 @@ pub use guide::{
 
 pub mod locale;
 pub use locale::{country, country_name, language, language_name, locale_index, title_label};
+#[cfg(any(target_os = "macos", target_os = "tvos", test))]
+pub mod apple_cloud;
 pub mod discovery;
 pub mod enrichment;
 pub mod online;
 pub mod portable;
-#[cfg(any(target_os="macos",target_os="tvos",test))]
-pub mod apple_cloud;
 pub mod sidebar;
 
 pub mod versions;

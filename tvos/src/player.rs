@@ -817,6 +817,7 @@ impl Player {
                     stats.video, stats.shown, stats.late, stats.lost, stats.audio
                 );
             }
+            let losses_changed = self.lost != stats.lost;
             self.shown = stats.shown;
             self.lost = stats.lost;
             let total = vlc_time(o!(media, "length"), 0).unwrap_or(0);
@@ -847,6 +848,11 @@ impl Player {
                 } else {
                     send!(self.decoder,"hasVideoOut";bool)
                 };
+            if self.live && (losses_changed || !self.ready && visible) && crate::arg("--trace-live")
+            {
+                eprintln!("DP PROBE t={now} first_visible={} decoded={} shown={} late={} lost={} audio={} audio_lost={}",
+                    (!self.ready && visible) as u8, stats.video, stats.shown, stats.late, stats.lost, stats.audio, stats.lost_audio);
+            }
             if !self.ready && visible {
                 self.ready = true;
                 if self.delay_us != 0 {

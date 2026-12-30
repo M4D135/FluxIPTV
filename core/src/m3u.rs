@@ -235,6 +235,8 @@ pub fn parse_m3u(text: &str, base_url: &str) -> Result<Catalog, String> {
                 })
             });
         list.items.push(Item {
+            backdrop: None,
+            runtime: None,
             id,
             title,
             kind,

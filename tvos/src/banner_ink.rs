@@ -70,20 +70,26 @@ impl BannerInk {
 
             let ink = 0x121620;
             let wall = rect(0., 0., 1920., 1080.);
-            positioned_gradient(
-                backdrop,
-                wall,
-                &[(tint, 1.), (tint, 1.), (tint, 0.)],
-                &[0., 0.30, 0.66],
-                true,
-            );
-            positioned_gradient(
-                backdrop,
-                wall,
-                &[(tint, 0.), (tint, 0.), (tint, 1.)],
-                &[0., 0.48, 0.84],
-                false,
-            );
+            if !image.is_null() && send!(image,"size";Point).x == 12. {
+                v!(view,"setFrame:",Rect=>wall);
+                panel(backdrop, wall, tint, self.shade.strength() * 0.5, 0.);
+            } else {
+                v!(view,"setFrame:",Rect=>rect(441.6,0.,1612.8,907.2));
+                positioned_gradient(
+                    backdrop,
+                    wall,
+                    &[(tint, 1.), (tint, 1.), (tint, 0.)],
+                    &[0., 0.30, 0.66],
+                    true,
+                );
+                positioned_gradient(
+                    backdrop,
+                    wall,
+                    &[(tint, 0.), (tint, 0.), (tint, 1.)],
+                    &[0., 0.48, 0.84],
+                    false,
+                );
+            }
             if self.shade.strength() > 0. {
                 draw(&mut self.pixels, host);
                 let [side, head, foot, hold] = self.shade.masks(&self.pixels);

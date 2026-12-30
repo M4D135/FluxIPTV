@@ -686,6 +686,10 @@ impl Tv {
                 return self.check_assignment();
             }
             #[cfg(target_abi = "sim")]
+            if arg("--test-scenes") {
+                return artwork::check_scenes(self);
+            }
+            #[cfg(target_abi = "sim")]
             if arg("--test-artwork-lifetime") {
                 return artwork::check_delivery(self);
             }

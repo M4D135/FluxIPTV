@@ -34,6 +34,12 @@ pub fn genre_or_group(item: &Item) -> &str {
 }
 /// Provider metadata wins. Do not copy the provider's category into a genre.
 pub fn complete_from_catalogue(info: &mut MovieInfo, item: &Item) {
+    if matches!(field(&info.duration), "" | "00:00:00") {
+        info.duration = item.runtime.as_deref().unwrap_or_default().into();
+    }
+    if info.backdrop.is_none() {
+        info.backdrop.clone_from(&item.backdrop);
+    }
     if field(&info.genre).is_empty() {
         info.genre = item.genre.as_deref().map(field).unwrap_or_default().into();
     }
@@ -89,6 +95,32 @@ pub fn rating(info: &MovieInfo) -> Option<String> {
         .filter(|v| v.is_finite() && *v > 0.)
         .map(|v| format!("{v:.1}").replace('.', ","))
 }
+pub fn card_facts(item: &Item) -> String {
+    let parts = [
+        item.year.map(|year| year.to_string()).unwrap_or_default(),
+        dock_core::enrichment::title_duration(item.runtime.as_deref().unwrap_or_default()),
+        item.rating_milli
+            .filter(|n| *n > 0)
+            .map(|score| format!("Note {:.1}", f32::from(score) / 1000.).replace('.', ","))
+            .unwrap_or_default(),
+        names(item.genre.as_deref().unwrap_or_default())
+            .take(2)
+            .collect::<Vec<_>>()
+            .join(", "),
+    ];
+    let facts = parts
+        .iter()
+        .filter(|s| !s.is_empty())
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .join(" · ");
+    if facts.is_empty() {
+        item.group.clone()
+    } else {
+        facts
+    }
+}
+
 pub fn facts(info: &MovieInfo) -> String {
     [
         year(&info.release_date).into(),
@@ -431,6 +463,27 @@ pub fn lookup(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn card_respects_catalogue_metadata_and_fallback() {
+        let mut item = Item {
+            group: "Archives".into(),
+            ..Item::default()
+        };
+        assert_eq!(card_facts(&item), "Archives");
+        item.year = Some(1989);
+        item.genre = Some("Aventure / Comédie / Action".into());
+        item.runtime = Some("01:48:00".into());
+        item.rating_milli = Some(7300);
+        assert_eq!(
+            card_facts(&item),
+            "1989 · 1 h 48 · Note 7,3 · Aventure, Comédie"
+        );
+        let mut info = MovieInfo::default();
+        complete_from_catalogue(&mut info, &item);
+        assert_eq!(info.duration, "01:48:00");
+    }
+
     use serde_json::json;
     #[test]
     fn cast_uses_full_sheet_and_resets_after_metadata_changes() {

@@ -373,7 +373,8 @@ impl Tv {
                 self.layout.scene = None;
                 let item = &self.catalog.items[id];
                 if !self.art.hide_posters {
-                    self.art.replace(image, &item.logo);
+                    let scene = self.art.scene(item).map(str::to_owned);
+                    self.art.banner(image, scene.as_deref(), &item.logo);
                 }
                 if item.kind == Kind::Movie && self.layout.pending_meta.is_none() {
                     if let Some(src @ Source::Xtream { .. }) = self.source.clone() {
@@ -393,6 +394,16 @@ impl Tv {
                     self.layout.pending_meta = None;
                     if self.layout.focus_index == Some(id) {
                         if let Some(m) = m {
+                            let item = &self.catalog.items[id];
+                            if let (Some(image), Some(wide)) =
+                                (self.layout.art, m.backdrop.as_deref())
+                            {
+                                if !self.art.hide_posters && self.art.scene(item) != Some(wide) {
+                                    self.art.remember_scene(item, wide);
+                                    self.art.banner(image, Some(wide), &item.logo);
+                                    self.update_panorama(id, wide);
+                                }
+                            }
                             self.headline(id, Some(&m));
                         }
                     } else if let (Some(next), Some(image)) =
@@ -1310,6 +1321,13 @@ impl Tv {
             let is_card = (100..desk::BROWSE_TILE_END).contains(&t) || (700..712).contains(&t);
             let channel = is_card && !o!(b,"viewWithTag:",isize=>-120).is_null();
             let live = channel || home;
+            if is_card && !live && !s.look.is_sleeve() {
+                let surface = o!(b,"viewWithTag:",isize=>catalogue::CARD_SURFACE);
+                if !surface.is_null() {
+                    v!(surface,"setBackgroundColor:",Obj=>opacity(0,if focused {0.62} else {0.46}));
+                    stroke(surface, INK, if focused { 0. } else { 0.10 }, 1.);
+                }
+            }
             if channel && !home {
                 v!(b,"setBackgroundColor:",Obj=>opacity(0x090b11,if focused{1.}else{0.}));
             }

@@ -29,6 +29,7 @@ pub fn items() -> Vec<Item> {
             kind: Kind::Movie,
             description: SUMMARY.into(),
             year: Some(if i % 4 == 1 { 1994 } else { 2011 }),
+            runtime: Some("01:48:00".into()),
             genre: Some("Aventure · Drame".into()),
             group: if cfg!(target_abi = "sim") && arg("--test-languages") {
                 ["FR | Drame", "EN | Drama", "DE | Kino"][i % 3].into()

@@ -186,9 +186,13 @@ impl Tv {
         };
         if demo && !self.art.hide_posters {
             demo::scenery(c, self.selection);
-        } else if !self.art.hide_posters && !item.logo.is_empty() {
+        } else if !self.art.hide_posters {
             let im = image(c, rect(0., 0., 1920., 1080.), NIL, false);
-            self.art.show(im, &item.logo);
+            self.art.banner(
+                im,
+                info.backdrop.as_deref().or(item.backdrop.as_deref()),
+                &item.logo,
+            );
         }
         reading_scrim(c);
         self.glyph(rect(37., 46., 48., 66.), 8, "Retour", "chevron.left");

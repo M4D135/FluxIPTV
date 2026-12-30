@@ -1,6 +1,38 @@
 use super::*;
 use desktop::{tile, GOLD, TEAL};
 
+pub(crate) const PANORAMA: isize = -734;
+pub(crate) const CARD_SURFACE: isize = -735;
+
+fn landscape_caption(host: Obj, item: &Item, facts: &str, area: Rect) {
+    positioned_gradient(host, area, &[(0, 0.), (0, 0.88)], &[0.30, 1.], false);
+    let width = area.w - 28.;
+    let bottom = area.h - 12.;
+    let title = literal_lines(
+        host,
+        rect(14., 0., width, 58.),
+        &item.title,
+        23.,
+        0.42,
+        INK,
+        2,
+    );
+    let height = send!(title,"sizeThatFits:",Point=>Point{x:width,y:58.};Point)
+        .y
+        .ceil()
+        .min(58.);
+    v!(title,"setFrame:",Rect=>rect(14.,bottom-25.-height,width,height));
+    literal_lines(
+        host,
+        rect(14., bottom - 22., width, 22.),
+        facts,
+        17.,
+        0.14,
+        0xbdbdbd,
+        1,
+    );
+}
+
 pub(crate) struct Grid {
     pub columns: usize,
     pub rows: usize,
@@ -651,119 +683,153 @@ impl Tv {
         let ring = panel(button, rect(-4., -4., w + 8., h + caption + 8.), 0, 0., 15.);
         v!(ring,"setTag:",isize=>-121);
         let look = self.library.settings.look;
-        let (x, y) = match look {
-            CatalogLook::Sleeves | CatalogLook::Large => {
-                tile(button, item, area, &mut self.art);
-                if caption > 0. {
-                    center(literal_lines(
-                        button,
-                        rect(1., h + 2., w - 2., caption - 2.),
-                        dock_core::sleeve::printed_name(&item.title).0,
-                        17.,
-                        0.23,
-                        INK,
-                        2,
-                    ));
-                }
-                return;
+        if look.is_sleeve() {
+            tile(button, item, area, &mut self.art);
+            if caption > 0. {
+                center(literal_lines(
+                    button,
+                    rect(1., h + 2., w - 2., caption - 2.),
+                    dock_core::sleeve::printed_name(&item.title).0,
+                    17.,
+                    0.23,
+                    INK,
+                    2,
+                ));
             }
-            CatalogLook::Wide => {
-                let landscape = panel(button, area, 0x151b26, 1., 15.);
-                v!(landscape,"setClipsToBounds:",bool=>true);
-                // Keep portrait art intact when a source has no landscape.
-                // The text column also works with missing or disabled artwork.
-                let backdrop = match item.kind {
-                    Kind::Series if item.id == "demo_series" => Some(2),
-                    _ if item.url == "demo" => item
-                        .id
-                        .strip_prefix("demo")
-                        .and_then(|n| n.parse::<usize>().ok())
-                        .filter(|&n| n < 4),
-                    _ => None,
-                };
-                if let Some(index) = backdrop.filter(|_| !self.art.hide_posters) {
-                    let scene = panel(landscape, rect(0., 0., 1920., 1080.), 0, 0., 0.);
-                    demo::scenery(scene, index);
-                    scale(scene, w / 1920.);
-                    v!(scene,"setCenter:",Point=>Point{x:w/2.,y:h/2.});
-                    gradient(landscape, area, &[(0, 0.), (0, 0.12), (0, 0.93)], false);
-                    (14., h - 69.)
-                } else {
-                    let sleeve = if self.art.hide_posters {
-                        0.
-                    } else {
-                        (h - 20.) / 1.5
-                    };
-                    if sleeve > 0. {
-                        tile(
-                            landscape,
-                            item,
-                            rect(10., 10., sleeve, h - 20.),
-                            &mut self.art,
-                        );
-                    }
-                    let x = if sleeve > 0. { sleeve + 25. } else { 15. };
-                    if h > 108. {
-                        literal_lines(
-                            landscape,
-                            rect(x, 82., w - x - 16., h - 92.),
-                            &item.description,
-                            18.,
-                            0.12,
-                            0xd1d3d9,
-                            4,
-                        );
-                    }
-                    (x, 13.)
-                }
-            }
-            CatalogLook::List => {
-                let card = panel(button, area, 0x09090d, 0.57, 15.);
-                stroke(card, INK, 0.12, 1.);
-                let sleeve = (h - 14.) / 1.5;
-                tile(card, item, rect(7., 7., sleeve, h - 14.), &mut self.art);
-                (sleeve + 25., (h / 2. - 30.).max(0.))
-            }
+            return;
+        }
+        let wide = look == CatalogLook::Wide;
+        let card = panel(button, area, 0, 0.46, 15.);
+        v!(card,"setTag:",isize=>CARD_SURFACE);
+        stroke(card, INK, 0.10, 1.);
+        v!(card,"setClipsToBounds:",bool=>true);
+        let facts = cinema_info::card_facts(item);
+        v!(button,"setAccessibilityLabel:",Obj=>string(&format!("{}, {}",item.title,facts)));
+        let demo = match item.kind {
+            Kind::Series if item.id == "demo_series" => Some(2),
+            _ if item.url == "demo" => item
+                .id
+                .strip_prefix("demo")
+                .and_then(|n| n.parse::<usize>().ok())
+                .filter(|&n| n < 4),
+            _ => None,
         };
-        let mut facts = Vec::new();
-        if let Some(year) = item.year {
-            facts.push(year.to_string());
+        if let Some(index) = demo.filter(|_| wide && !self.art.hide_posters) {
+            let scene = panel(card, rect(0., 0., 1920., 1080.), 0, 0., 0.);
+            demo::scenery(scene, index);
+            scale(scene, w / 1920.);
+            v!(scene,"setCenter:",Point=>Point{x:w/2.,y:h/2.});
+            landscape_caption(card, item, &facts, area);
+            return;
         }
-        let genre = cinema_info::genre_or_group(item);
-        if !genre.is_empty() {
-            facts.push(genre.into());
-        }
-        if let Some(score) = item.rating_milli {
-            facts.push(format!("★ {:.1}", f64::from(score) / 1000.));
-        }
-        let facts = facts.join("   ·   ");
-        let width = w - x - 16.;
-        let compact = h < 65.;
-        let title_h = if compact { h * 0.52 } else { 34. };
-        literal_lines(
-            button,
-            rect(x, y, width, title_h),
+
+        // This card remains readable while a panorama is arriving, on failure
+        // and for a source with no wide art. Keep the true sleeve aspect ratio.
+        let margin = 7.;
+        let left = if self.art.hide_posters {
+            14.
+        } else {
+            let cover_h = h - margin * 2.;
+            let sleeve = cover_h / 1.5;
+            tile(
+                card,
+                item,
+                rect(margin, margin, sleeve, cover_h),
+                &mut self.art,
+            );
+            margin + sleeve + 14.
+        };
+        let width = w - left - if wide { 14. } else { 44. };
+        let title_lines = if wide {
+            3
+        } else if h < 96. {
+            1
+        } else {
+            2
+        };
+        let story = if wide && !item.description.trim().is_empty() {
+            Some(literal_lines(
+                card,
+                rect(left, 0., width, 92.),
+                &item.description,
+                18.,
+                0.,
+                0xc7c7c7,
+                4,
+            ))
+        } else {
+            None
+        };
+        let title = literal_lines(
+            card,
+            rect(left, 0., width, h),
             &item.title,
-            if compact { 19. } else { 23. },
+            23.,
             0.42,
             INK,
-            1,
+            title_lines,
         );
+        let measured = send!(title,"sizeThatFits:",Point=>Point{x:width,y:h};Point);
+        let gap = if wide { 7. } else { 4. };
+        let title_h = measured
+            .y
+            .ceil()
+            .clamp(28., (h - 2. * margin - gap - 22.).max(28.));
+        let copy_room = h - 2. * margin - title_h - 22. - 2. * gap;
+        let story_h = story.filter(|_| copy_room >= 22.).map_or(0., |label| {
+            let measured = send!(label,"sizeThatFits:",Point=>Point{x:width,y:92.};Point);
+            measured
+                .y
+                .ceil()
+                .min((copy_room / 22.).floor() * 22.)
+                .min(92.)
+        });
+        let height = title_h + gap + 22. + if story_h > 0. { gap + story_h } else { 0. };
+        let top = ((h - height) * 0.5).max(0.);
+        v!(title,"setFrame:",Rect=>rect(left,top,width,title_h));
         literal_lines(
-            button,
-            rect(
-                x,
-                y + title_h,
-                width,
-                if compact { h - title_h } else { 24. },
-            ),
+            card,
+            rect(left, top + title_h + gap, width, 22.),
             &facts,
-            if compact { 15. } else { 17. },
+            17.,
             0.14,
-            0xd1d3d9,
+            0xbdbdbd,
             1,
         );
-        v!(button,"setAccessibilityLabel:",Obj=>string(&format!("{}, {}",item.title,facts)));
+        if let Some(label) = story {
+            v!(label,"setFrame:",Rect=>rect(left,top+height-story_h,width,story_h));
+        }
+        if wide && !self.art.hide_posters {
+            let picture = image(card, area, NIL, false);
+            v!(picture,"setTag:",isize=>PANORAMA);
+            v!(picture,"setHidden:",bool=>true);
+            landscape_caption(picture, item, &facts, area);
+            if let Some(url) = self.art.scene(item).map(str::to_owned) {
+                self.art.panorama(picture, &url);
+            }
+        }
+    }
+
+    /// The movie details may supply better art than the initial catalogue.
+    /// Resolve the current slot again: a scroll can have replaced its views.
+    pub(crate) fn update_panorama(&mut self, id: usize, url: &str) {
+        if self.library.settings.look != CatalogLook::Wide {
+            return;
+        }
+        let first = self.desk.first;
+        let n = self
+            .matches
+            .iter()
+            .skip(first)
+            .take(self.grid_slots())
+            .position(|&i| i == id);
+        if let Some(n) = n {
+            let button = self.control(100 + n as isize);
+            let image = o!(button,"viewWithTag:",isize=>PANORAMA);
+            if !image.is_null() {
+                self.art.panorama(image, url);
+            }
+        }
     }
 
     pub(crate) fn install_edge_sentinels(&self) {
@@ -937,12 +1003,12 @@ impl Tv {
                 );
             }
             if self.library.watched.contains(key) {
-                image(
-                    b,
-                    rect(w - 36., h - 34., 26., 26.),
-                    symbol("checkmark.circle.fill", TEAL),
-                    true,
-                );
+                let badge = if !g.live && !self.library.settings.look.is_sleeve() {
+                    rect(10., 10., 26., 26.)
+                } else {
+                    rect(w - 36., h - 34., 26., 26.)
+                };
+                image(b, badge, symbol("checkmark.circle.fill", TEAL), true);
             }
             if let Some(a) = self.library.data.history.get(key).filter(|v| v.length > 0) {
                 panel(
@@ -1201,6 +1267,7 @@ impl Tv {
         if self.layout.focus_index != Some(id) {
             self.layout.focus_index = Some(id);
             if let Some(im) = self.layout.art {
+                self.art.detach(im);
                 self.layout.scene = Some((Instant::now(), id, im));
             }
         }

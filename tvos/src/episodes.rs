@@ -161,8 +161,12 @@ impl Tv {
             v!(sky,"setCenter:",Point=>Point{x:1248.,y:454.});
         }
         let bg = image(panel_wall, rect(441.6, 0., 1612.8, 907.2), NIL, false);
-        if posters && !demo && !series.logo.is_empty() {
-            self.art.show(bg, &series.logo);
+        if posters && !demo {
+            self.art.banner(
+                bg,
+                item.backdrop.as_deref().or(series.backdrop.as_deref()),
+                &series.logo,
+            );
         }
         self.layout.art = posters.then_some(bg);
         if posters {

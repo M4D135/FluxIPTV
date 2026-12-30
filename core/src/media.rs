@@ -59,39 +59,6 @@ pub fn network_video(source: &Source) -> Option<Catalog> {
     })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn direct_video_skips_playlist_transport_and_keeps_signed_query_private() {
-        let address = "http://nas.local:8080/films/test.MKV?preview=a%2Bb";
-        let src = Source::parse(address).unwrap();
-        let c = crate::load_with(&src, |_| panic!("video fetched as a playlist")).unwrap();
-        assert_eq!(c.items.len(), 1);
-        let movie = &c.items[0];
-        assert_eq!(movie.kind, Kind::Movie);
-        assert_eq!(movie.url, address);
-        assert!(!movie.title.contains("test"));
-        assert!(!movie.id.contains("preview"));
-        assert_eq!(movie.id, network_video(&src).unwrap().items[0].id);
-    }
-
-    #[test]
-    fn playlists_credentials_and_local_capabilities_are_never_network_videos() {
-        for url in [
-            "https://example.org/index.m3u8",
-            "https://example.org/list.m3u?x=.ts",
-            "https://example.org/movie.mp4/other",
-            "https://u:p@example.org/x.mov",
-            "file:///private/clip.mkv",
-            "content://documents/x.mp4",
-            "javascript:alert.mp4",
-        ] {
-            assert!(network_video(&Source::Playlist(url.into())).is_none());
-        }
-    }
-}
-
 /// Precomputed once per import. Unknown dates preserve provider order.
 /// Profile restrictions still apply before any artwork is requested.
 pub fn recent(catalog: &Catalog) -> Vec<usize> {
@@ -124,4 +91,37 @@ pub const DEMO_TITLES: [&str; 12] = [
 ];
 pub fn demo_poster(index: usize) -> Option<usize> {
     [2, 4, 6, 7, 0, 1, 5, 3].get(index).copied()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn direct_video_skips_playlist_transport_and_keeps_signed_query_private() {
+        let address = "http://nas.local:8080/films/test.MKV?preview=a%2Bb";
+        let src = Source::parse(address).unwrap();
+        let c = crate::load_with(&src, |_| panic!("video fetched as a playlist")).unwrap();
+        assert_eq!(c.items.len(), 1);
+        let movie = &c.items[0];
+        assert_eq!(movie.kind, Kind::Movie);
+        assert_eq!(movie.url, address);
+        assert!(!movie.title.contains("test"));
+        assert!(!movie.id.contains("preview"));
+        assert_eq!(movie.id, network_video(&src).unwrap().items[0].id);
+    }
+
+    #[test]
+    fn playlists_credentials_and_local_capabilities_are_never_network_videos() {
+        for url in [
+            "https://example.org/index.m3u8",
+            "https://example.org/list.m3u?x=.ts",
+            "https://example.org/movie.mp4/other",
+            "https://u:p@example.org/x.mov",
+            "file:///private/clip.mkv",
+            "content://documents/x.mp4",
+            "javascript:alert.mp4",
+        ] {
+            assert!(network_video(&Source::Playlist(url.into())).is_none());
+        }
+    }
 }

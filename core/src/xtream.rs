@@ -136,6 +136,27 @@ fn direct(value: &Value) -> Option<String> {
     remote(value.as_str()?).ok().map(Into::into)
 }
 
+fn backdrop(row: &Value) -> Option<Box<str>> {
+    ["backdrop_path", "backdrop"].into_iter().find_map(|key| {
+        let value = &row[key];
+        match value {
+            Value::Array(values) => values.iter().find_map(direct),
+            _ => direct(value),
+        }
+        .map(String::into_boxed_str)
+    })
+}
+
+fn runtime(row: &Value) -> Option<Box<str>> {
+    ["duration", "episode_run_time", "runtime"]
+        .into_iter()
+        .find_map(|key| {
+            let raw = field(row, &[key]);
+            (raw.len() <= 64 && !matches!(raw.as_str(), "" | "0" | "00:00:00"))
+                .then(|| raw.into_boxed_str())
+        })
+}
+
 fn field(data: &Value, keys: &[&str]) -> String {
     keys.iter()
         .find_map(|key| match &data[key] {
@@ -445,6 +466,16 @@ pub(super) fn catalog_progress(
                         ],
                     )),
                     rating_milli: rating_milli(&row),
+                    backdrop: if kind == Kind::Live {
+                        None
+                    } else {
+                        backdrop(&row)
+                    },
+                    runtime: if kind == Kind::Live {
+                        None
+                    } else {
+                        runtime(&row)
+                    },
                     genre: if kind == Kind::Live {
                         None
                     } else {
@@ -540,6 +571,10 @@ pub(super) fn episodes(
                 title,
                 group: format!("{} · Saison {season}", series.title),
                 kind: Kind::Episode,
+                backdrop: backdrop(info)
+                    .or_else(|| backdrop(row))
+                    .or_else(|| series.backdrop.clone()),
+                runtime: runtime(info).or_else(|| runtime(row)),
                 url: login.media(row, "series", &id),
                 logo: direct(&info["movie_image"])
                     .or_else(|| direct(&row["movie_image"]))
