@@ -36,6 +36,18 @@ impl PcrBias {
         Some(false)
     }
 
+    /// Keep a short positive or invalid verdict. Only incomplete evidence
+    /// warrants a longer, already buffered sample. Do not re-bias the clock.
+    pub fn buffered_audio(prefix: &[u8]) -> Option<bool> {
+        const SHORT: usize = 188 * 8192;
+        let result = Self::hevc_audio(&prefix[..prefix.len().min(SHORT)]);
+        if result == Some(false) && prefix.len() > SHORT {
+            Self::hevc_audio(&prefix[..prefix.len().min(2 * SHORT)])
+        } else {
+            result
+        }
+    }
+
     /// Missing bytes can be retried. Invalid evidence is always final.
     pub fn needs_more_audio(&self, prefix: &[u8]) -> bool {
         self.epochs.is_some() && probe(self, prefix) == Some(false)

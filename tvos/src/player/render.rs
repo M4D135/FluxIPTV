@@ -238,6 +238,9 @@ impl Output {
         let adjust = live && self.matched == Some(true);
         let paced = adjust && super::opening::paced(layer);
         if paced && aligned && super::opening::take_resumed(layer) {
+            if crate::arg("--trace-live") {
+                eprintln!("DP PROBE relock_ms={now}");
+            }
             self.refresh.resample(now);
         }
         self.margin.update(layer, sample, adjust && !paced);

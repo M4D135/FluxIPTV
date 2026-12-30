@@ -302,3 +302,70 @@ fn opening_snapshot_crosses_spool_boundary_and_never_uses_an_expired_head() {
     store.floor = 188;
     assert_eq!(store.copy_opening(&mut out).unwrap(), 0);
 }
+
+#[test]
+fn independent_segment_wait_is_bounded_and_only_for_advancing_media() {
+    // Measured first bursts before the two 8-drop handoffs in 0.3.7.
+    for (ms, elapsed) in [(3000, 3545), (2700, 3800), (9099, 500)] {
+        assert!(wait_for_segment(ms, elapsed, 3000));
+    }
+    assert!(!wait_for_segment(15_000, 30, 3000));
+    assert!(!wait_for_segment(9000, 12_000, u64::MAX));
+    assert!(!wait_for_segment(0, 0, 3000));
+    assert!(!wait_for_segment(500, 300, 0));
+    assert!(!wait_for_segment(3000, 2000, 500));
+}
+
+#[test]
+fn cold_reader_preserves_space_in_memory_and_disk_rings() {
+    let mut r = Reserve::new(None, 256, false);
+    assert!(r.room_for_opening());
+    r.start = (HOT - BLOCK) as u64;
+    assert!(!r.room_for_opening());
+    r.file = Some(file());
+    assert!(r.room_for_opening());
+    r.start += r.capacity;
+    assert!(!r.room_for_opening());
+    r.start = 100;
+    r.floor = 1;
+    assert!(!r.room_for_opening());
+}
+
+#[test]
+fn segmented_head_tolerates_a_burst_gap_without_resetting_the_deadline() {
+    // Two 9 s groups with independent PCR origins and a clipped packet
+    // between them. Feed the actual DVR index in unaligned reads.
+    let mut group = Vec::new();
+    for frame in 0..=450 {
+        let mut packet = video_packet(frame * 1800);
+        if frame == 0 {
+            packet[5] |= 0x80;
+        }
+        group.extend_from_slice(&packet);
+    }
+    for (gap, expected) in [(11_000, 11_000), (13_500, 12_000)] {
+        let mut store = Reserve::new(None, 64, false);
+        store.index = video_index();
+        let mut started = None;
+        for ms in (0..=28_000u64).step_by(20) {
+            if ms == 0 || ms == gap {
+                if ms != 0 {
+                    store.append(&video_packet(0)[..71]);
+                }
+                for chunk in group.chunks(211) {
+                    store.append(chunk);
+                }
+            }
+            let media = store.opening_ms();
+            if started.is_none() && !wait_for_segment(media, ms, 3000) {
+                started = Some(ms);
+            }
+            if let Some(t) = started {
+                // One picture must be available every 20 ms from frame one.
+                assert!(media >= ms - t + 20);
+            }
+        }
+        assert_eq!(started, Some(expected));
+        assert!(store.opening_ms().abs_diff(18_000) <= 1);
+    }
+}

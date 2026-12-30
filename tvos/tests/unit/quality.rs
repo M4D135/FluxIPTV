@@ -1323,3 +1323,21 @@ fn refresh_is_reacquired_before_the_first_picture_after_input_starvation() {
     assert!(!input.stalled(3000, 40, 36, 10, false));
     assert!(!input.resample_due());
 }
+
+#[test]
+fn hevc_relock_confirms_a_short_gap_against_the_host_clock() {
+    // At 50 Hz the next deadline can be nine pictures away, but the
+    // old one is not necessarily overdue. Never relock on a redraw.
+    assert!(hevc_relock(false, 6., 0.180, 0.031));
+    assert!(hevc_relock(false, 6., 0.120, 0.025));
+    assert!(!hevc_relock(false, 6., 0.180, 0.110));
+    assert!(!hevc_relock(true, 6., 0.180, 0.031));
+    assert!(!hevc_relock(false, 2., 0.180, 0.031));
+    for gap in [0.020, 0.040, 0.080, f64::NAN] {
+        assert!(!hevc_relock(false, 6., gap, 0.010));
+    }
+    for lead in [-0.030, 0., 0.150, f64::INFINITY, f64::NAN] {
+        assert!(!hevc_relock(false, 6., 0.180, lead));
+    }
+    assert!(hevc_relock(false, 6., 0.770, 0.));
+}

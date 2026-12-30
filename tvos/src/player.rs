@@ -947,11 +947,13 @@ impl Player {
                         return Status::Failed;
                     }
                 }
-                // Acquire a fresh display timestamp while waiting for
-                // network data. At the first new frame a UI tick is too late.
+                // A short cut can begin and end between two UI ticks. Keep
+                // the refresh timestamp fresh on verified segmented 50p input.
+                // Other streams only request it while stalled.
                 if live_margin
-                    && self.live_input.resample_due()
-                    && self.transport.as_ref().is_some_and(Transport::aligned)
+                    && self.transport.as_ref().is_some_and(|t| {
+                        t.aligned() && (t.segmented() || self.live_input.resample_due())
+                    })
                 {
                     self.rendering.prepare_resume(now);
                 }

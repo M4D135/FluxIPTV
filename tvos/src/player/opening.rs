@@ -237,8 +237,10 @@ extern "C" fn enqueue(layer: Obj, cmd: Obj, sample: Obj) {
                     }
                 }
                 let movie_gap = movie && valid && dock_tv::quality::movie_handoff(same, age, delta);
-                let resumed =
-                    hevc && paced && valid && dock_tv::quality::hevc_resumed(same, age, delta);
+                let resumed = hevc
+                    && paced
+                    && valid
+                    && dock_tv::quality::hevc_relock(same, age, delta, pts.seconds() - time);
                 if resumed || (movie_gap && age >= 0.620) {
                     let yes = o!(class("NSNumber"),"numberWithBool:",bool=>true);
                     objc_setAssociatedObject(layer, &RESUMED, yes, RETAIN_ATOMIC);

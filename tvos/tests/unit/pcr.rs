@@ -1159,3 +1159,22 @@ fn clipped_restart_refuses_bad_tables_unmarked_clocks_and_partial_eof() {
         assert_eq!(out, [&first[..], &input[group.len()..]].concat());
     }
 }
+
+#[test]
+fn buffered_audio_checks_late_second_pes_and_rejects_corruption() {
+    let v = sbr_program();
+    let mut delayed = v[..21].to_vec();
+    let mut null = packet(8191, 0);
+    null[1] &= !64;
+    delayed.resize(9000, null);
+    delayed.extend_from_slice(&v[21..]);
+    let data = delayed.as_flattened();
+    assert_eq!(PcrBias::hevc_audio(&data[..8192 * 188]), Some(false));
+    assert_eq!(PcrBias::buffered_audio(data), Some(true));
+    let mut beyond = delayed[..9000].to_vec();
+    beyond.resize(16384, null);
+    beyond.extend_from_slice(&v[21..]);
+    assert_eq!(PcrBias::buffered_audio(beyond.as_flattened()), Some(false));
+    delayed[19][3] ^= 1;
+    assert_eq!(PcrBias::buffered_audio(delayed.as_flattened()), None);
+}

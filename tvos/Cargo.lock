@@ -235,7 +235,7 @@ dependencies = [
 
 [[package]]
 name = "dock-tv"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
  "block2",
  "chrono",

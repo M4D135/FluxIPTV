@@ -117,12 +117,14 @@ impl Shared {
         while !abort.load(Ordering::Acquire)
             && !store.done
             && store.hevc()
-            && dock_tv::transport::wait_for_live_head(
-                store.opening_ms(),
-                began.elapsed().as_millis() as u64,
-                cache_ms,
-                segmented,
-            )
+            && store.room_for_opening()
+            && {
+                let elapsed = began.elapsed().as_millis() as u64;
+                let available = store.opening_ms();
+                dock_tv::transport::wait_for_live_head(available, elapsed, cache_ms, segmented)
+                    || segmented
+                        && dock_tv::transport::wait_for_segment(available, elapsed, cache_ms)
+            }
         {
             store = self
                 .wake
@@ -250,7 +252,9 @@ struct Input {
     aligned: Arc<AtomicBool>,
     start: Option<std::sync::mpsc::Sender<Option<Cursor>>>,
     audio: Option<std::sync::mpsc::Receiver<(bool, f64)>>,
-    deadline: Option<std::time::Instant>,
+    // Only the verified segmented worker can extend the preparation budget.
+    segmented: Arc<AtomicBool>,
+    preparing: Option<std::time::Instant>,
     pending_media: Obj,
     reader: Obj,
     stopped: Arc<AtomicBool>,
@@ -268,6 +272,8 @@ impl Input {
         let stopped = Arc::new(AtomicBool::new(false));
         let aligned = Arc::new(AtomicBool::new(false));
         let active = aligned.clone();
+        let segmented_stream = Arc::new(AtomicBool::new(false));
+        let marked = segmented_stream.clone();
         let abort = stopped.clone();
         let writer = writer as usize;
         let probe = cold && !crate::is_hd();
@@ -296,26 +302,41 @@ impl Input {
             let mut cuts = None;
             if probe {
                 let segmented = bias.as_ref().is_some_and(PcrBias::segmented);
+                marked.store(segmented, Ordering::Release);
                 owner.buffer_head(&abort, cache_ms, segmented);
                 // The first probe can time out before 16 pictures arrive.
                 // Recheck the cold HEVC prefix after buffering, even if marked
                 // tables rule out the unmarked-cut filter. Keep the same strict
                 // validation, never seek or wait for more bytes here.
                 let mut prime = false;
-                if !segmented && owner.hevc.load(Ordering::Acquire) {
-                    let mut prefix = vec![0; 188 * 8192];
+                if (!segmented || !sbr) && owner.hevc.load(Ordering::Acquire) {
+                    // A second timed AAC PES can fall outside the clock probe,
+                    // especially on high-bitrate random-access pictures.
+                    let mut prefix = vec![0; 188 * if sbr { 8192 } else { 16_384 }];
                     let read = {
                         let store = owner.store.lock().unwrap();
-                        cuts = store.hevc_cuts();
+                        if !segmented {
+                            cuts = store.hevc_cuts();
+                        }
                         store.copy_opening(&mut prefix)
                     };
                     if let Ok(n) = read {
-                        let head = &prefix[..n];
-                        sbr |= PcrBias::hevc_audio(head) == Some(true);
+                        let head = &prefix[..n.min(188 * 8192)];
+                        if !sbr {
+                            let detected = PcrBias::buffered_audio(&prefix[..n]);
+                            if trace {
+                                eprintln!(
+                                    "DP PROBE audio_bytes={n} proof={}",
+                                    detected.map_or(2, u8::from)
+                                );
+                            }
+                            sbr = detected == Some(true);
+                        }
                         if bias.is_none() {
                             if let Some(clock) = PcrBias::buffered_segment(head) {
                                 *owner.continuation.lock().unwrap() =
                                     Continuation::from_opening(&clock, head);
+                                marked.store(true, Ordering::Release);
                                 bias = Some(clock);
                                 if trace {
                                     eprintln!("DP PROBE recovered_clock=1 prefix={n}");
@@ -435,7 +456,8 @@ impl Input {
             stopped,
             start: cold.then_some(start),
             audio: probe.then_some(audio),
-            deadline: None,
+            segmented: segmented_stream,
+            preparing: None,
             pending_media: NIL,
         })
     }
@@ -585,6 +607,12 @@ impl Transport {
         (rx, done, self.aligned() as u8, self.avc() as u8)
     }
 
+    pub fn segmented(&self) -> bool {
+        self.input
+            .as_ref()
+            .is_some_and(|i| i.segmented.load(Ordering::Acquire))
+    }
+
     pub fn aligned(&self) -> bool {
         self.input
             .as_ref()
@@ -621,12 +649,15 @@ impl Transport {
         let Some(audio) = &input.audio else {
             return true;
         };
-        let until = input
-            .deadline
-            .get_or_insert_with(|| std::time::Instant::now() + Duration::from_secs(8));
+        let waited = input
+            .preparing
+            .get_or_insert_with(std::time::Instant::now)
+            .elapsed();
+        let marked = input.segmented.load(Ordering::Acquire);
+        let budget = Duration::from_secs(if marked { 20 } else { 8 });
         let hint = audio.try_recv();
         match hint {
-            Err(std::sync::mpsc::TryRecvError::Empty) if std::time::Instant::now() < *until => {
+            Err(std::sync::mpsc::TryRecvError::Empty) if waited < budget => {
                 return false;
             }
             Ok((true, _)) => {
@@ -643,14 +674,11 @@ impl Transport {
         if crate::arg("--trace-live") {
             if let Ok(store) = self.shared.store.try_lock() {
                 eprintln!(
-                    "DP PROBE head={} rx={} wait={}",
+                    "DP PROBE head={} rx={} wait={} segmented={}",
                     store.opening_ms(),
                     store.received(),
-                    8000_u128.saturating_sub(
-                        until
-                            .saturating_duration_since(std::time::Instant::now())
-                            .as_millis()
-                    )
+                    waited.as_millis(),
+                    marked as u8
                 );
             }
             eprintln!(

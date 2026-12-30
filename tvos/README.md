@@ -1,8 +1,14 @@
 # Dock Player pour tvOS
 
-Version de travail 0.3.7, build 59, pour tvOS 17 ou supérieur.
+Version de travail 0.3.8, build 60, pour tvOS 17 ou supérieur.
 
 Le code applicatif et l’outil d’assemblage sont en Rust. UIKit, SceneKit, AVKit, AVFoundation, Security et le décodeur tiers VLCKit sont appelés avec leur ABI native arm64. La version d’essai utilise son propre identifiant `com.m4d135.FluxIPTV.RustTV`. Elle ne lit pas le trousseau de la version historique.
+
+## Changements de la 0.3.8
+
+- Sur un direct HEVC 50 i/s avec remises à zéro d’horloge confirmées, le lecteur peut accumuler davantage de vidéo avant le démarrage. Avec un cache de 3 s, il vise 15 s de réserve, dans la limite de 12 s d’attente et de la place disponible. Le délai de sécurité de la préparation passe de 8 à 20 s uniquement dans ce cas. Cela peut augmenter le délai du direct. Une coupure qui épuise la réserve reste visible.
+- Si le premier échantillon audio est incomplet, le lecteur vérifie jusqu’au double de données déjà reçues pour reconnaître le HE-AAC. Il conserve les contrôles de validité sur les paquets et leur cadence.
+- Après une coupure de 100 à 300 ms, le lecteur peut recaler l’affichage HEVC à 50 Hz quand l’image précédente est en retard d’au moins 80 ms et que la suivante est encore affichable. Les compteurs de pertes restent actifs dès le démarrage.
 
 ## Changements de la 0.3.7
 

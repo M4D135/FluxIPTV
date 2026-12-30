@@ -1001,6 +1001,19 @@ pub fn hevc_resumed(same: bool, age: f64, delta: f64) -> bool {
     !same && age.is_finite() && age >= 3. && delta.is_finite() && delta >= 0.300
 }
 
+/// A short timestamp jump alone may be a picture submitted early. Relock
+/// only if the previous deadline is already four 50 Hz refreshes behind
+/// the host, and the incoming picture still has a usable display deadline.
+pub fn hevc_relock(same: bool, age: f64, delta: f64, lead: f64) -> bool {
+    hevc_resumed(same, age, delta)
+        || (!same
+            && age.is_finite()
+            && age >= 3.
+            && (0.100..0.300).contains(&delta)
+            && (0.001..0.150).contains(&lead)
+            && delta - lead >= 0.080)
+}
+
 /// Align a scheduled picture to halfway between two refreshes. Only the
 /// short-lived startup display link supplies a fresh reference.
 pub fn refresh_margin_us(pts: f64, now: f64, refresh: f64) -> Option<i64> {

@@ -21,6 +21,15 @@ pub fn wait_for_live_head(buffer_ms: u64, elapsed_ms: u64, cache_ms: u64, segmen
     elapsed_ms < target && buffer_ms < goal
 }
 
+/// An independently clocked segment is commonly 9–11 s. Do not start
+/// the decoder on its first few pictures if the DVR can hold two bursts.
+/// Only extend the ordinary probe once a progressing, marked 50p stream
+/// has been identified. No extra delay for other streams or a disabled cache.
+pub fn wait_for_segment(buffer_ms: u64, elapsed_ms: u64, cache_ms: u64) -> bool {
+    let target = cache_ms.min(3000);
+    buffer_ms > 0 && buffer_ms < 5 * target && elapsed_ms < 4 * target
+}
+
 const PACKET: usize = 188;
 const BLOCK: usize = 1 << 20;
 const HOT: usize = 8 * BLOCK;
@@ -376,6 +385,18 @@ impl Reserve {
     /// No seeking or conversion from bitrate. PCR resets add no duration.
     pub fn opening_ms(&self) -> u64 {
         (self.index.elapsed * 1000.) as u64
+    }
+
+    /// Leave space for the pending read. If spilling to disk is unavailable
+    /// start playing before the head falls out of the hot ring.
+    pub fn room_for_opening(&self) -> bool {
+        let disk = if self.file.is_some() {
+            self.capacity
+        } else {
+            0
+        };
+        self.floor == 0
+            && self.received().saturating_add(BLOCK as u64) < disk + self.hot_limit as u64
     }
 
     pub fn received(&self) -> u64 {
