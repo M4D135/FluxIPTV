@@ -100,9 +100,61 @@ pub(super) struct Timeline {
     pending_audio: bool,
     last_pcr: Option<u64>,
     pub(super) fill: Option<u64>,
+    pub(super) realignments: u32,
 }
 
 impl Timeline {
+    // A remux can cut the final packet mid-payload and begin a new
+    // independent segment. Only the private VLC copy may omit that fragment.
+    // None asks the caller to retain the suffix until the restart is proven.
+    pub(super) fn fragment(&self, data: &[u8], clock: &PcrBias) -> Option<usize> {
+        if self.next.is_none()
+            || self.pending_audio
+            || self.tables != 0
+            || data[0] != 0x47
+            || data.get(188) == Some(&0x47)
+        {
+            return Some(0);
+        }
+        // Look inside just the packet whose successor lost sync. The first
+        // four bytes also identify an SDT header split between two reads.
+        const SDT: [u8; 4] = [0x47, 0x40, 0x11, 0x30];
+        for at in 1..188 {
+            if data[at] != 0x47 {
+                continue;
+            }
+            let tail = &data[at..];
+            let n = tail.len().min(SDT.len());
+            if tail[..n] != SDT[..n] {
+                continue;
+            }
+            if !opening(tail.get(..188)?) {
+                continue;
+            }
+            let head = tail.get(..4 * 188)?;
+            // Replay on fresh state. CRC, same PAT/PMT, marked counters,
+            // random access and the zero-based PTS/DTS/PCR must all agree.
+            let mut probe = Self::default();
+            let valid = head.chunks_exact(188).all(|p| {
+                let mut packet: [u8; 188] = p.try_into().unwrap();
+                probe
+                    .apply(
+                        &mut packet,
+                        clock.video,
+                        clock.audio,
+                        &clock.pat,
+                        &clock.pmt,
+                        clock.shift,
+                    )
+                    .is_some()
+            });
+            if valid && probe.next.is_some() && probe.pending_audio {
+                return Some(at);
+            }
+        }
+        Some(0)
+    }
+
     // Two new AAC PES can precede the first picture at a forward clock
     // change. Inspect the untouched suffix first. Never commit just audio.
     fn audio_first(&self, data: &[u8], video: u16, audio: u16, advance: u64) -> Option<Splice> {

@@ -1097,3 +1097,65 @@ fn buffered_epoch_recovers_after_a_short_first_burst_and_corrects_resets() {
     assert!(PcrBias::buffered_segment(&snapshot[..n]).is_none());
     assert!(PcrBias::buffered_segment(sample((1 + MASK) - 63000).as_flattened()).is_none());
 }
+
+fn rewritten_epochs(input: &[u8], split: usize) -> (PcrBias, Vec<u8>) {
+    let Opening::Ready(mut clock) = PcrBias::probe(input) else {
+        panic!()
+    };
+    let mut buffer = input.to_vec();
+    let mut scratch = Vec::new();
+    let (n, prefix) = clock.rewrite(&mut buffer[..split], &mut scratch);
+    let mut output = prefix.to_vec();
+    let (m, suffix) = clock.rewrite(&mut buffer[n..], &mut scratch);
+    output.extend_from_slice(suffix);
+    // At EOF the pump forwards any unconfirmed suffix untouched.
+    output.extend_from_slice(&buffer[n + m..]);
+    (clock, output)
+}
+
+#[test]
+fn segmented_clock_repairs_clipped_packet_at_every_phase_without_touching_payloads() {
+    let ts = segment();
+    let group = ts.as_flattened();
+    let continuous = [group, group].concat();
+    let (_, expected) = rewritten_epochs(&continuous, group.len());
+    let partial = packet(0x6bb, 0);
+    for clipped in 1..188 {
+        let input = [group, &partial[..clipped], group].concat();
+        for split in [0, 188, clipped + 3, clipped + 188, clipped + 4 * 188 - 1] {
+            let (clock, actual) = rewritten_epochs(&input, group.len() + split);
+            assert!(clock.active(), "fragment {clipped}, split {split}");
+            assert_eq!(clock.realignments(), 1);
+            assert_eq!(actual, expected, "fragment {clipped}, split {split}");
+        }
+    }
+}
+
+#[test]
+fn clipped_restart_refuses_bad_tables_unmarked_clocks_and_partial_eof() {
+    let ts = segment();
+    let group = ts.as_flattened();
+    let fragment = packet(0x6bb, 0);
+    let (_, first) = rewritten_epochs(group, 0);
+    for (i, b, mask) in [
+        (0, 5, 128),
+        (1, 12, 1),
+        (2, 16, 1),
+        (3, 5, 64),
+        (3, 3, 1),
+        (3, 30, 2),
+    ] {
+        let mut bad = segment();
+        bad[i][b] ^= mask;
+        let input = [group, &fragment[..180], bad.as_flattened()].concat();
+        let (clock, _) = rewritten_epochs(&input, group.len() + 188);
+        assert_eq!(clock.realignments(), 0);
+        assert!(!clock.active());
+    }
+    for end in [8, 188, 2 * 188, 4 * 188 - 1] {
+        let input = [group, &fragment[..180], &group[..end]].concat();
+        let (clock, out) = rewritten_epochs(&input, group.len() + 188);
+        assert_eq!(clock.realignments(), 0);
+        assert_eq!(out, [&first[..], &input[group.len()..]].concat());
+    }
+}

@@ -370,7 +370,11 @@ impl Input {
                     drop(store);
                     let available = held + count;
                     let (consumed, output) = if let Some(clock) = bias.as_mut().filter(|_| !end) {
+                        let previous = clock.realignments();
                         let batch = clock.rewrite(&mut chunk[..available], &mut scratch);
+                        if trace && clock.realignments() != previous {
+                            eprintln!("DP PROBE realigned={}", clock.realignments());
+                        }
                         if !clock.active() {
                             if let Some(guard) = owner.continuation.lock().unwrap().as_mut() {
                                 guard.disable();

@@ -345,6 +345,10 @@ impl PcrBias {
         self.active
     }
 
+    pub fn realignments(&self) -> u32 {
+        self.epochs.as_ref().map_or(0, |e| e.realignments)
+    }
+
     /// Return the complete prefix to write. The caller retains any partial
     /// packet or unconfirmed audio-first splice (under 64 packets) and
     /// passes it through unchanged at EOF.
@@ -357,6 +361,18 @@ impl PcrBias {
         let mut copied = 0;
         let mut pos = 0;
         while pos + 188 <= data.len() && self.active {
+            if let Some(timeline) = &self.epochs {
+                let Some(fragment) = timeline.fragment(&data[pos..], self) else {
+                    break;
+                };
+                if fragment != 0 {
+                    scratch.extend_from_slice(&data[copied..pos]);
+                    pos += fragment;
+                    copied = pos;
+                    let epoch = self.epochs.as_mut().unwrap();
+                    epoch.realignments = epoch.realignments.saturating_add(1);
+                }
+            }
             if data[pos + 1] & 64 != 0
                 && pid(&data[pos + 1..]) == self.audio
                 && self.epochs.as_mut().is_some_and(|timeline| {
@@ -389,7 +405,7 @@ impl PcrBias {
         }
         let consumed = if self.active { pos } else { data.len() };
         if scratch.is_empty() {
-            (consumed, &data[..consumed])
+            (consumed, &data[copied..consumed])
         } else {
             scratch.extend_from_slice(&data[copied..consumed]);
             (consumed, scratch)

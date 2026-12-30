@@ -1,8 +1,13 @@
 # Dock Player pour tvOS
 
-Version de travail 0.3.6, build 58, pour tvOS 17 ou supérieur.
+Version de travail 0.3.7, build 59, pour tvOS 17 ou supérieur.
 
 Le code applicatif et l’outil d’assemblage sont en Rust. UIKit, SceneKit, AVKit, AVFoundation, Security et le décodeur tiers VLCKit sont appelés avec leur ABI native arm64. La version d’essai utilise son propre identifiant `com.m4d135.FluxIPTV.RustTV`. Elle ne lit pas le trousseau de la version historique.
+
+## Changements de la 0.3.7
+
+- Certains directs HEVC 50 i/s démarrent un nouveau segment au milieu du dernier paquet MPEG-TS. Le lecteur vérifie le marqueur de début, les deux tables du programme et les horodatages de la première image avant de reprendre sur ce segment. Si ces vérifications réussissent, seul le fragment incomplet est écarté de la copie destinée à VLC. La réserve de direct reste intacte.
+- En mode diagnostic, `realigned` compte ces raccords par ouverture. Il ne mesure ni les pertes d’images ni les interruptions de réception. Le lecteur ne peut pas restituer les données manquantes.
 
 ## Changements de la 0.3.6
 
