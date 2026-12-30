@@ -287,3 +287,18 @@ fn opening_reserve_uses_programme_time_but_bounds_even_a_dead_feed() {
     assert!(!wait_for_live_head(600, 3000, 60000, true));
     assert!(!wait_for_live_head(0, 0, 0, true));
 }
+
+#[test]
+fn opening_snapshot_crosses_spool_boundary_and_never_uses_an_expired_head() {
+    let mut store = Reserve::new(Some(file()), 32, false);
+    store.hot_limit = BLOCK;
+    let data = video_packet(0).repeat(12_000);
+    store.append(&data);
+    assert!(store.start > 0);
+    let mut out = vec![0; 188 * 8192];
+    let n = store.copy_opening(&mut out).unwrap();
+    assert_eq!(n, out.len());
+    assert_eq!(out, data[..n]);
+    store.floor = 188;
+    assert_eq!(store.copy_opening(&mut out).unwrap(), 0);
+}

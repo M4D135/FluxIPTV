@@ -1056,3 +1056,44 @@ fn double_interval_requires_the_same_gap_on_each_track_in_either_order() {
         }
     }
 }
+
+#[test]
+fn buffered_epoch_recovers_after_a_short_first_burst_and_corrects_resets() {
+    let source = segment();
+    let mut store = crate::transport::Reserve::new(None, 0, false);
+    let mut snapshot = vec![0; 8192 * 188];
+    let split = 7 * 188 + 15;
+    let bytes = source.as_flattened();
+    store.append(&bytes[..split]);
+    let n = store.copy_opening(&mut snapshot).unwrap();
+    assert!(matches!(
+        PcrBias::probe(&snapshot[..n]),
+        Opening::Incomplete
+    ));
+    assert!(PcrBias::buffered_segment(&snapshot[..n]).is_none());
+    store.append(&bytes[split..]);
+    let n = store.copy_opening(&mut snapshot).unwrap();
+    assert_eq!(&snapshot[..n], bytes);
+    let mut clock = PcrBias::buffered_segment(&snapshot[..n]).unwrap();
+    let mut last = None;
+    for _ in 0..3 {
+        for &ts in &source {
+            let mut out = ts;
+            clock.packet(&mut out);
+            assert!(clock.active());
+            let p = parse(&out, true).unwrap();
+            if p.id == 0x6bb && p.start {
+                let t = epochs::dts(p.body).unwrap();
+                if let Some(prev) = last {
+                    assert_eq!(t, prev + STEP);
+                }
+                last = Some(t);
+            }
+        }
+    }
+    assert_eq!(store.copy_opening(&mut snapshot).unwrap(), n);
+    assert_eq!(&snapshot[..n], bytes);
+    snapshot[188 + 5] ^= 128;
+    assert!(PcrBias::buffered_segment(&snapshot[..n]).is_none());
+    assert!(PcrBias::buffered_segment(sample((1 + MASK) - 63000).as_flattened()).is_none());
+}

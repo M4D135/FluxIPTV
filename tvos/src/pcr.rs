@@ -214,6 +214,18 @@ impl PcrBias {
         }
     }
 
+    /// A second snapshot may complete a previously short segmented opening.
+    /// Never change the clock policy for an ordinary continuous transport.
+    pub fn buffered_segment(prefix: &[u8]) -> Option<Self> {
+        if !prefix.get(..188).is_some_and(epochs::opening) {
+            return None;
+        }
+        match Self::probe(prefix) {
+            Opening::Ready(clock) if clock.segmented() => Some(clock),
+            _ => None,
+        }
+    }
+
     fn scan(
         prefix: &[u8],
         initial_live: bool,

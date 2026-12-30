@@ -1,15 +1,20 @@
 # Dock Player pour tvOS
 
-Version de travail 0.3.5, build 57, pour tvOS 17 ou supérieur.
+Version de travail 0.3.6, build 58, pour tvOS 17 ou supérieur.
 
 Le code applicatif et l’outil d’assemblage sont en Rust. UIKit, SceneKit, AVKit, AVFoundation, Security et le décodeur tiers VLCKit sont appelés avec leur ABI native arm64. La version d’essai utilise son propre identifiant `com.m4d135.FluxIPTV.RustTV`. Elle ne lit pas le trousseau de la version historique.
+
+## Changements de la 0.3.6
+
+- À l’ouverture d’un direct HEVC segmenté sur Apple TV 4K, si la première arrivée de données était trop courte, le lecteur vérifie à nouveau les horodatages avant la première image. Il utilise uniquement le début déjà en mémoire ou sur le disque temporaire. Cette vérification ne retarde pas le démarrage pour attendre des données supplémentaires.
+- La correction ne s’active que si le lecteur reconnaît les tables, les marqueurs de réinitialisation et la cadence du flux. Elle s’applique à la copie transmise à VLC. La réserve de retour en arrière reste intacte. Une interruption de réception peut toujours épuiser cette réserve.
 
 ## Changements de la 0.3.5
 
 - Le mode **Cartes larges** utilise les panoramas des films et des séries quand la source les fournit. La jaquette et le résumé restent visibles en attendant une image adaptée. Les cartes et les listes affichent les renseignements disponibles dans l’ordre du Mac, avec l’année, la durée, la note et les deux premiers genres.
 - Le bandeau, la fiche et les épisodes peuvent utiliser les décors du fournisseur. Sans image large, les couleurs de la jaquette forment un fond diffus. L’option de masquage des illustrations reste prioritaire.
 - Les anciens catalogues restent lisibles. Une actualisation de la source récupère les nouveaux champs. Les images du catalogue partagent trois téléchargements simultanés et un cache limité à 64 images et 16 mégapixels. Les réponses tardives ne remplacent plus l’illustration du titre sélectionné entre-temps.
-- Sur simulateur isolé, `--test-scenes` présente des cartes avec des décors locaux et `--test-artwork-lifetime` vérifie les changements rapides, le format des images, les erreurs, le masquage et la libération des vues.
+- Sur simulateur isolé, `--test-panoramas` présente des cartes avec des décors locaux et `--test-artwork-lifetime` vérifie les changements rapides, le format des images, les erreurs, le masquage et la libération des vues.
 - Sur Apple TV, `--trace-live` relève le premier signal vidéo et les changements du compteur des pertes VLC. Ces relevés du lecteur ne mesurent pas la sortie HDMI.
 
 ## Changements de la 0.3.4

@@ -454,6 +454,25 @@ impl Reserve {
             }
         }
     }
+    /// Snapshot from byte zero for the cold reader only. Unlike a DVR seek,
+    /// an expired prefix must not advance to the next random access point.
+    /// A short read can also mean the head straddles the file and hot tail.
+    pub fn copy_opening(&self, output: &mut [u8]) -> std::io::Result<usize> {
+        if self.floor != 0 {
+            return Ok(0);
+        }
+        let mut cursor = Cursor::first();
+        let mut copied = 0;
+        while copied < output.len() {
+            let count = self.read(&mut cursor, &mut output[copied..])?;
+            if count == 0 {
+                break;
+            }
+            copied += count;
+        }
+        Ok(copied)
+    }
+
     pub fn read(&self, cursor: &mut Cursor, output: &mut [u8]) -> std::io::Result<usize> {
         if cursor.offset < self.floor {
             *cursor = self

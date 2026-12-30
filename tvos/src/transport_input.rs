@@ -297,26 +297,39 @@ impl Input {
             if probe {
                 let segmented = bias.as_ref().is_some_and(PcrBias::segmented);
                 owner.buffer_head(&abort, cache_ms, segmented);
-                if !segmented && owner.hevc.load(Ordering::Acquire) {
-                    cuts = owner.store.lock().unwrap().hevc_cuts();
-                }
-                // A short probe can see a PMT but not the next AAC PES.
-                // Recheck the now-buffered opening without waiting again,
-                // holding the store lock only while copying from its head.
+                // The first probe can time out before 16 pictures arrive.
+                // Recheck the cold HEVC prefix after buffering, even if marked
+                // tables rule out the unmarked-cut filter. Keep the same strict
+                // validation, never seek or wait for more bytes here.
                 let mut prime = false;
-                if let Some(filter) = cuts.as_mut() {
+                if !segmented && owner.hevc.load(Ordering::Acquire) {
                     let mut prefix = vec![0; 188 * 8192];
-                    let read = owner
-                        .store
-                        .lock()
-                        .unwrap()
-                        .read(&mut Cursor::first(), &mut prefix);
+                    let read = {
+                        let store = owner.store.lock().unwrap();
+                        cuts = store.hevc_cuts();
+                        store.copy_opening(&mut prefix)
+                    };
                     if let Ok(n) = read {
                         let head = &prefix[..n];
                         sbr |= PcrBias::hevc_audio(head) == Some(true);
-                        prime = filter.prime(head);
-                        if prime && filter.explicit_dts(head) {
-                            bias = None;
+                        if bias.is_none() {
+                            if let Some(clock) = PcrBias::buffered_segment(head) {
+                                *owner.continuation.lock().unwrap() =
+                                    Continuation::from_opening(&clock, head);
+                                bias = Some(clock);
+                                if trace {
+                                    eprintln!("DP PROBE recovered_clock=1 prefix={n}");
+                                }
+                            }
+                        }
+                        if let Some(filter) = cuts
+                            .as_mut()
+                            .filter(|_| !bias.as_ref().is_some_and(PcrBias::segmented))
+                        {
+                            prime = filter.prime(head);
+                            if prime && filter.explicit_dts(head) {
+                                bias = None;
+                            }
                         }
                     }
                 }
