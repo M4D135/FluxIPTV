@@ -1,8 +1,19 @@
 # Dock Player pour tvOS
 
-Version de travail 0.3.3, build 55, pour tvOS 17 ou supérieur.
+Version de travail 0.3.4, build 56, pour tvOS 17 ou supérieur.
 
 Le code applicatif et l’outil d’assemblage sont en Rust. UIKit, SceneKit, AVKit, AVFoundation, Security et le décodeur tiers VLCKit sont appelés avec leur ABI native arm64. La version d’essai utilise son propre identifiant `com.m4d135.FluxIPTV.RustTV`. Elle ne lit pas le trousseau de la version historique.
+
+## Changements de la 0.3.4
+
+- Le catalogue 1080p avec volet et Dock en bas affiche **deux rangées de sept jaquettes** en mode compact. Les grandes jaquettes restent sur une rangée de quatre. Le bouton du bandeau permet de déplier le synopsis. Avec les noms sous les jaquettes, les titres peuvent occuper deux lignes.
+- Si une source ne fournit aucune affiche, le lecteur utilise le titre, l’année disponible et les mêmes huit couleurs que sur ordinateur.
+- Haut et Bas font défiler les catégories et les listes sans quitter le volet. Les flèches du mode pointeur restent accessibles. Le mode **Organiser** suit la ligne déplacée au-delà du bord.
+- Dans le Dock, maintenez le centre du pavé, glissez et relâchez pour déposer. L’icône suit le geste entre les emplacements et les icônes voisines s’écartent. Avec **Réduire les animations**, un contour indique la sélection sans tremblement. Retour annule le déplacement. Vous pouvez aussi passer par **Réglages → Dock → Déplacer les icônes du Dock**.
+
+### Comparaison locale avec le Mac
+
+Sur simulateur isolé, `--test-gallery --swift-fixture` reprend les affiches de `CatalogUISmoke.swift`. Ajoutez `--many-films` pour retrouver les 58 093 films. Les scènes 105 à 108 montrent le glissement sur les quatre bords. Les contrôles `--test-column-scroll`, `--test-dock-order` et `--test-grille` vérifient les déplacements, les annulations et le rétablissement du focus. Ils ne sollicitent aucun abonnement.
 
 ## Changements de la 0.3.3
 

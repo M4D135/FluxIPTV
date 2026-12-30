@@ -715,6 +715,7 @@ impl Tv {
             }
             #[cfg(target_abi = "sim")]
             if arg("--test-organize")
+                || arg("--test-column-scroll")
                 || arg("--test-list-order")
                 || arg("--test-languages")
                 || arg("--test-countries")
@@ -810,6 +811,10 @@ impl Tv {
             }
             #[cfg(target_abi = "sim")]
             if arg("--test-cards") {
+                // Compact cards may fit all twelve sample films without scrolling.
+                if arg("--long-library") {
+                    self.install_rich_offline_fixture();
+                }
                 self.switch(16);
                 self.desk.section = 1;
                 self.draw(801);

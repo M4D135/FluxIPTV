@@ -159,6 +159,9 @@ impl Tv {
         self.desk.dock_release = Some((mv.tag, Instant::now()));
         if mv.dragged || cancelled {
             self.finish_dock_move(!cancelled);
+        } else {
+            // A small motion leaves the Dock in keyboard/arrow edit mode.
+            self.highlight();
         }
     }
     pub(crate) fn dock_release_event(&mut self, tag: isize) -> bool {
@@ -393,6 +396,7 @@ impl Tv {
             }
             desk::Deferred::Tag(tag) => self.focus_tag(tag),
             desk::Deferred::Scroll(first, slot) => self.refresh_browse_tiles(first, slot),
+            desk::Deferred::Sidebar(first, tag) => self.shift_sidebar(first, tag),
             desk::Deferred::CloseTempDock => self.close_temp_dock(),
             desk::Deferred::DockStep(slot) => self.move_dock_to_slot(slot),
         }

@@ -112,6 +112,63 @@ pub fn tile(host: Obj, item: &Item, area: Rect, art: &mut artwork::Artwork) {
     render_tile(host, item, area, art, false)
 }
 
+// The same eight inks and shortened title as CatalogSleeveArtwork.SleevePrint.
+fn printed_cover(card: Obj, item: &Item, w: f64, h: f64) {
+    use dock_core::sleeve::{ink, printed_name, release_year, INKS};
+    let (title, _) = printed_name(&item.title);
+    let (a, b) = INKS[ink(title)];
+    gradient(card, rect(0., 0., w, h), &[(a, 1.), (b, 1.)], false);
+    let glyph = if item.kind == Kind::Series {
+        "square.stack.3d.up.fill"
+    } else {
+        "film.fill"
+    };
+    let icon = image(
+        card,
+        rect(w * 0.33, w * 0.18, w * 0.34, w * 0.30),
+        symbol(glyph, INK),
+        true,
+    );
+    v!(icon,"setAlpha:",f64=>0.16);
+    if w < 74. {
+        return;
+    }
+    gradient(
+        card,
+        rect(0., h * 0.42, w, h * 0.58),
+        &[(0, 0.), (0, 0.5)],
+        false,
+    );
+    let inset = w * 0.09;
+    let mut bottom = h - inset;
+    if let Some(year) = release_year(item) {
+        let size = (w * 0.075).max(10.);
+        bottom -= size * 1.25;
+        literal_lines(
+            card,
+            rect(inset, bottom, w - 2. * inset, size * 1.25),
+            &year.to_string(),
+            size,
+            0.18,
+            0xc0c0c0,
+            1,
+        );
+        bottom -= w * 0.025;
+    }
+    let size = (w * 0.105).max(12.);
+    let mut area = rect(
+        inset,
+        0.,
+        w - 2. * inset,
+        (bottom - w * 0.42).min(size * 5.),
+    );
+    let name = literal_lines(card, area, title, size, 0.44, INK, 4);
+    let measured = send!(name,"sizeThatFits:",Point=>Point{x:area.w,y:area.h};Point);
+    area.h = area.h.min(measured.y.ceil());
+    area.y = bottom - area.h;
+    v!(name,"setFrame:",Rect=>area);
+}
+
 // The wide home shelf and compact channel grid use different logo insets.
 fn render_tile(host: Obj, item: &Item, area: Rect, art: &mut artwork::Artwork, home: bool) {
     let live = item.kind == Kind::Live;
@@ -128,7 +185,10 @@ fn render_tile(host: Obj, item: &Item, area: Rect, art: &mut artwork::Artwork, h
     gradient(card, rect(0., 0., area.w, area.h), &colors, false);
     stroke(card, 0xffffff, 0.11, 1.);
     let art_enabled = live || !art.hide_posters;
-    if art_enabled && (item.url == "demo" || item.id == "demo_series") {
+    let local_art = item.url == "demo" || item.id == "demo_series";
+    if !live && area.h >= area.w * 1.3 && !local_art && item.logo.is_empty() && art_enabled {
+        printed_cover(card, item, area.w, area.h);
+    } else if art_enabled && local_art {
         let r = if live && home {
             rect(area.w * 0.23, area.h * 0.22, area.w * 0.54, area.h * 0.56)
         } else if live {
@@ -160,6 +220,34 @@ fn render_tile(host: Obj, item: &Item, area: Rect, art: &mut artwork::Artwork, h
         center(text)
     }
 }
+// Keep the spacing uniform in edit mode. The lifted button receives a
+// little extra space, independent of the magnification preference.
+const LIFT: f64 = 0.14;
+
+fn slide_neighbor(b: Obj, old: Point, vertical: bool) {
+    let end = send!(b,"center";Point);
+    let layer = o!(b, "layer");
+    let shown = o!(layer, "presentationLayer");
+    let start = if shown.is_null() {
+        old
+    } else {
+        send!(shown,"position";Point)
+    };
+    let (path, from, to) = if vertical {
+        ("position.y", start.y, end.y)
+    } else {
+        ("position.x", start.x, end.x)
+    };
+    if (from - to).abs() < 0.5 {
+        return;
+    }
+    let motion = o!(class("CABasicAnimation"),"animationWithKeyPath:",Obj=>string(path));
+    v!(motion,"setFromValue:",Obj=>o!(class("NSNumber"),"numberWithDouble:",f64=>from));
+    v!(motion,"setToValue:",Obj=>o!(class("NSNumber"),"numberWithDouble:",f64=>to));
+    v!(motion,"setDuration:",f64=>0.16);
+    v!(layer,"addAnimation:forKey:",Obj=>motion,Obj=>string("dock-slide"));
+}
+
 impl Tv {
     pub fn hit(&mut self, frame: Rect, tag: isize, title: &str) -> Obj {
         let b = o!(class("UIButton"),"buttonWithType:",isize=>0);
@@ -1073,6 +1161,14 @@ impl Tv {
         if let Some(r) = self.layout.plate {
             let mut weights = Vec::new();
             for i in 0..self.layout.dock.len() {
+                if let Some(mv) = &self.desk.dock_move {
+                    weights.push(if self.layout.dock[i].0 == mv.tag {
+                        1. + LIFT
+                    } else {
+                        1.
+                    });
+                    continue;
+                }
                 let delta = selected.map_or(3, |at| at.abs_diff(i));
                 let zoom = [0., 0.56, 1., 1.2, 1.35][s.loupe % 5]
                     * if home {
@@ -1129,11 +1225,9 @@ impl Tv {
                 let jiggling = self.desk.dock_move.as_ref().is_some_and(|m| m.tag == t);
                 set_jiggle(b, jiggling);
                 let layer = o!(b, "layer");
-                if self.desk.temp_dock {
-                    v!(layer,"setZPosition:",f64=>13.);
-                }
+                v!(layer,"setZPosition:",f64=>if jiggling {15.} else if self.desk.temp_dock {13.} else {0.});
                 let selected = b == button;
-                let lifted = selected && s.focus % 3 == 2;
+                let lifted = jiggling || (selected && s.focus % 3 == 2);
                 let edge = if home || self.desk.temp_dock {
                     0
                 } else {
@@ -1171,7 +1265,7 @@ impl Tv {
                     v!(view,"setCenter:",Point=>surface_center);
                     scale(view, z);
                 }
-                if selected && s.focus.is_multiple_of(3) {
+                if jiggling || (selected && s.focus.is_multiple_of(3)) {
                     stroke(surface, settings::COLORS[s.color % 8].1, 1., 4.);
                 } else if vivid {
                     stroke(surface, 0, 0., 0.);
@@ -1441,44 +1535,85 @@ impl Tv {
         let Some(pos) = self.layout.dock.iter().position(|e| e.0 == tag) else {
             return;
         };
+        let insert_at = (base + next_slot).min(self.layout.dock.len() - 1);
+        let mut neighbors = Vec::new();
+        if !unsafe { UIAccessibilityIsReduceMotionEnabled() } {
+            for &(t, button, _, _) in &self.layout.dock[pos.min(insert_at)..=pos.max(insert_at)] {
+                if t != tag {
+                    neighbors.push((button, send!(button,"center";Point)));
+                }
+            }
+        }
         let entry = self.layout.dock.remove(pos);
-        let insert_at = (base + next_slot).min(self.layout.dock.len());
         self.layout.dock.insert(insert_at, entry);
         if let Some(mv) = self.desk.dock_move.as_mut() {
             mv.slot = next_slot;
         }
         self.highlight();
+        let vertical = self.layout.plate.is_some_and(|r| r.h > r.w);
+        for (button, from) in neighbors {
+            slide_neighbor(button, from, vertical);
+        }
     }
 
     pub(crate) fn drag_dock_by(&mut self, state: isize, delta: Point) {
-        let home = self.desk.screen == Panel::Home;
-        let edge = if home || self.desk.temp_dock {
-            0
-        } else {
-            self.library.settings.edge % 5
-        };
-        let vertical = edge == 2 || edge == 3;
-        let Some(mv) = self.desk.dock_move.as_mut() else {
+        let Some(r) = self.layout.plate else {
             return;
         };
-        if !mv.holding {
+        let home = self.desk.screen == Panel::Home;
+        let vertical = !home && r.h > r.w;
+        let axis = if vertical { delta.y } else { delta.x };
+        if !matches!(state, 1..=3) || !axis.is_finite() {
             return;
         }
+        let Some(mv) = self.desk.dock_move.as_mut().filter(|mv| mv.holding) else {
+            return;
+        };
         if state == 1 {
             mv.pan_slot = mv.slot;
         }
-        if !matches!(state, 1..=3) {
+        // translationInView is cumulative. Use slot units only for the reorder,
+        // keeping the exact sub-slot position on the touch surface.
+        let stride = if home {
+            135.
+        } else if vertical {
+            106.
+        } else {
+            105.
+        };
+        let raw = mv.pan_slot as f64 + axis / stride;
+        let bound = raw.clamp(0., mv.original.len().saturating_sub(1) as f64);
+        let next = bound.round() as usize;
+        let tag = mv.tag;
+        mv.dragged |= next != mv.pan_slot || axis.abs() > 28.;
+        if next != mv.slot {
+            self.move_dock_to_slot(next);
+        }
+        let button = self.dock_button(tag);
+        if button.is_null() {
             return;
         }
-        let axis = if vertical { delta.y } else { delta.x };
-        let pitch = if home { 135. } else { 105. };
-        let offset = (axis / pitch).round() as isize;
-        if offset != 0 || axis.abs() > 28. {
-            mv.dragged = true;
-        }
-        let max = mv.original.len().saturating_sub(1) as isize;
-        let next = (mv.pan_slot as isize + offset).clamp(0, max) as usize;
-        self.move_dock_to_slot(next);
+        let base = usize::from(self.layout.dock.first().is_some_and(|e| e.0 == 9));
+        let span = if vertical {
+            r.h - 20.
+        } else {
+            r.w - if home { 27. } else { 18. }
+        };
+        let unit = span / (self.layout.dock.len() as f64 + LIFT);
+        let over = (raw - bound).clamp(-1., 1.) * 9.;
+        let pos = unit * (base as f64 + bound + (1. + LIFT) * 0.5) + over;
+        let center = if vertical {
+            Point {
+                x: r.x + r.w / 2.,
+                y: r.y + 10. + pos,
+            }
+        } else {
+            Point {
+                x: r.x + if home { 11. } else { 9. } + pos,
+                y: r.y + r.h / 2.,
+            }
+        };
+        v!(button,"setCenter:",Point=>center);
     }
 
     pub(crate) fn finish_dock_move(&mut self, save: bool) {
@@ -1512,6 +1647,7 @@ impl Tv {
         }
         for &(_, b, _, _) in &self.layout.dock {
             set_jiggle(b, false);
+            v!(o!(b,"layer"),"removeAnimationForKey:",Obj=>string("dock-slide"));
         }
         let home = self.desk.screen == Panel::Home;
         v!(self.menu,"setEnabled:",bool=>!home || self.desk.temp_dock);

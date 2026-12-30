@@ -685,18 +685,14 @@ pub fn set_jiggle(view: Obj, active: bool) {
     }
     let layer = o!(view, "layer");
     let key = string("dock-jiggle");
-    if !active {
+    if !active || unsafe { UIAccessibilityIsReduceMotionEnabled() } {
         v!(layer,"removeAnimationForKey:",Obj=>key);
         return;
     }
     if !o!(layer,"animationForKey:",Obj=>key).is_null() {
         return;
     }
-    let angle = if unsafe { UIAccessibilityIsReduceMotionEnabled() } {
-        0.025
-    } else {
-        0.065
-    };
+    let angle = 0.048;
     let anim = o!(
         class("CABasicAnimation"),
         "animationWithKeyPath:",

@@ -91,13 +91,7 @@ impl Tv {
         } else {
             let banner_y = top + if search { 78. } else { 66. };
             let area_h = (bottom - 6. - banner_y).max(320.);
-            let banner_floor = if opt.expanded {
-                348.
-            } else if search || edge == 4 {
-                218.
-            } else {
-                206.
-            };
+            let banner_floor = opt.look.banner_floor(opt.expanded, search || edge == 4);
             let plan = opt.look.plan(
                 width,
                 area_h,
@@ -117,7 +111,8 @@ impl Tv {
                 x,
                 banner_y,
                 banner_h: plan.banner,
-                grid_top: banner_y + plan.banner + 14.,
+                // Reserve enough room for the first row's focus ring.
+                grid_top: banner_y + plan.banner + if plan.banner < 206. { 18. } else { 14. },
                 cell_w: plan.width,
                 cell_h: plan.height,
                 caption: plan.caption,
@@ -370,20 +365,22 @@ impl Tv {
             }
             return;
         }
+        let row_height = if g.live { 48. } else { 44. };
+        let pitch = if g.live { 59. } else { 49. };
         let query = if self.desk.group_query.is_empty() {
             "Filtrer les catégories".to_owned()
         } else {
             self.desk.group_query.clone()
         };
         self.line_choice(
-            rect(left, y, 304., 48.),
+            rect(left, y, 304., row_height),
             &query,
             31,
             "magnifyingglass",
             TEAL,
             !self.desk.group_query.is_empty(),
         );
-        y += 59.;
+        y += pitch;
         let code = self.desk.facet.as_deref();
         let name: String = match code {
             Some(values) => {
@@ -398,7 +395,7 @@ impl Tv {
             None => "Toutes les langues".into(),
         };
         let menu = self.line_choice(
-            rect(left, y, 304., 47.),
+            rect(left, y, 304., row_height),
             &name,
             33,
             if g.live { "globe" } else { "character.bubble" },
@@ -408,12 +405,12 @@ impl Tv {
         if self.desk.facet.is_none() {
             image(
                 menu,
-                rect(272., 13., 17., 20.),
+                rect(272., row_height / 2. - 10., 17., 20.),
                 symbol("chevron.up.chevron.down", TEAL),
                 true,
             );
         }
-        y += 59.;
+        y += pitch;
         let title = if tab == 1 {
             "Toutes les chaînes"
         } else if tab == 2 {
@@ -436,11 +433,17 @@ impl Tv {
                 continue;
             }
             let selected = tag == 36 && self.desk.group.is_none();
-            let button =
-                self.line_choice(rect(left, y, 304., 49.), text, tag, icon, TEAL, selected);
+            let button = self.line_choice(
+                rect(left, y, 304., row_height),
+                text,
+                tag,
+                icon,
+                TEAL,
+                selected,
+            );
             let number = lines(
                 button,
-                rect(if selected { 214. } else { 232. }, 0., 60., 49.),
+                rect(if selected { 214. } else { 232. }, 0., 60., row_height),
                 &total.to_string(),
                 16.,
                 0.12,
@@ -448,7 +451,7 @@ impl Tv {
                 1,
             );
             v!(number,"setTextAlignment:",isize=>2);
-            y += 55.;
+            y += pitch.min(55.);
         }
         self.sidebar_rows(left, y, g.bottom);
     }
@@ -654,12 +657,12 @@ impl Tv {
                 if caption > 0. {
                     center(literal_lines(
                         button,
-                        rect(1., h, w - 2., caption),
-                        &item.title,
+                        rect(1., h + 2., w - 2., caption - 2.),
+                        dock_core::sleeve::printed_name(&item.title).0,
                         17.,
                         0.23,
                         INK,
-                        1,
+                        2,
                     ));
                 }
                 return;
@@ -1040,31 +1043,64 @@ impl Tv {
                 self.layout.ink.update(art, &[], true);
             }
             if let Some(id) = active_id {
-                let y = g.banner_y;
-                let credits_offset = (g.banner_h - 27.).max(176.);
-                let syn_h = (credits_offset - 104.).max(72.);
-                let syn_lines = if self.library.settings.expanded {
-                    ((syn_h / 26.).floor() as isize).clamp(6, 12)
+                // On a 16:9 screen the second row needs some of the banner.
+                // Keep credits beside the facts and give the synopsis the full width.
+                let short = g.banner_h < 206.;
+                let y = g.banner_y - if short { 4. } else { 0. };
+                let (title_y, title_h, facts_y, syn_y) = if short {
+                    (18., 36., 54., 84.)
                 } else {
-                    ((syn_h / 26.).floor() as isize).clamp(3, 5)
+                    (22., 46., 70., 103.)
                 };
-                for (offset, h, size, weight, lines_n) in [
-                    (0., 24., 16., 0.46, 1),
-                    (22., 46., 36., 0.44, 1),
-                    (70., 30., 20., 0.23, 1),
-                    (103., syn_h, 21., 0., syn_lines),
-                    (credits_offset, 26., 18., 0., 1),
-                ] {
-                    let l = lines(
-                        c,
-                        rect(x, y + offset, width.min(901.), h),
-                        "",
-                        size,
-                        weight,
-                        INK,
-                        lines_n,
-                    );
-                    if offset == 22. {
+                let (credits_x, credits_y, credits_w, syn_h) = if short {
+                    (940., facts_y + 2., width - 948., g.banner_h - syn_y)
+                } else {
+                    (0., g.banner_h - 27., 901., g.banner_h - 28. - syn_y)
+                };
+                let max_lines = if self.library.settings.expanded {
+                    12
+                } else {
+                    5
+                };
+                let (line_h, min_lines) = if short { (24., 2) } else { (26., 3) };
+                let syn_lines = ((syn_h / line_h).floor() as isize).clamp(min_lines, max_lines);
+                for (idx, (area, size, weight, lines_n)) in [
+                    (
+                        rect(x, y, 901., if short { 18. } else { 24. }),
+                        16.,
+                        0.46,
+                        1,
+                    ),
+                    (
+                        rect(x, y + title_y, 901., title_h),
+                        if short { 31. } else { 36. },
+                        0.44,
+                        1,
+                    ),
+                    (rect(x, y + facts_y, 901., 30.), 20., 0.23, 1),
+                    (
+                        rect(
+                            x,
+                            y + syn_y,
+                            if short { width.min(1280.) } else { 901. },
+                            syn_h,
+                        ),
+                        if short { 19. } else { 21. },
+                        0.,
+                        syn_lines,
+                    ),
+                    (
+                        rect(x + credits_x, y + credits_y, credits_w, 26.),
+                        18.,
+                        0.,
+                        1,
+                    ),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    let l = lines(c, area, "", size, weight, INK, lines_n);
+                    if idx == 1 {
                         v!(l,"setMinimumScaleFactor:",f64=>0.55);
                     }
                     if lines_n > 1 {
@@ -1072,14 +1108,22 @@ impl Tv {
                     }
                     self.layout.headline.push(l);
                 }
-                let score = lines(c, rect(x, y + 68., 104., 32.), "", 20., 0.23, INK, 1);
+                let score = lines(
+                    c,
+                    rect(x, y + facts_y - 1., 104., 32.),
+                    "",
+                    20.,
+                    0.23,
+                    INK,
+                    1,
+                );
                 center(score);
                 v!(score,"setBackgroundColor:",Obj=>opacity(0,0.65));
                 v!(score,"setClipsToBounds:",bool=>true);
                 v!(o!(score,"layer"),"setCornerRadius:",f64=>16.);
                 let star = image(
                     c,
-                    rect(x, y + 71., 24., 24.),
+                    rect(x, y + facts_y + 3., 24., 24.),
                     symbol("star.fill", GOLD),
                     true,
                 );
@@ -1296,6 +1340,11 @@ impl Tv {
             self.library.settings.edge % 5
         };
         let old_zone = self.zone_for(tag, old);
+        if old_zone == 2 {
+            if let Some(action) = self.sidebar_step(tag, heading) {
+                return Some(action);
+            }
+        }
         if old_zone == 0 && (100..desk::BROWSE_TILE_END).contains(&tag) {
             let slot = (tag - 100) as usize;
             if let Some((new_first, new_slot)) = self.browse_window().step(slot, heading) {

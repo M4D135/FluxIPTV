@@ -11,7 +11,9 @@ impl Tv {
 
     pub fn check_sidebar(&mut self) {
         self.library.settings.preview = 2;
-        if arg("--test-list-order") {
+        if arg("--test-column-scroll") {
+            self.check_column_scroll();
+        } else if arg("--test-list-order") {
             for name in ["À voir", "En famille", "Concerts", "Documentaires"] {
                 let i = self.library.add_list(name, None).unwrap();
                 self.library.lists[i].ids.push(self.index.keys[i].clone());
@@ -139,5 +141,56 @@ impl Tv {
                 eprintln!("PASS deux langues, huit films sur douze, conservation après relecture du profil");
             }
         }
+    }
+
+    fn check_column_scroll(&mut self) {
+        self.library.settings.pointer = false;
+        for i in 0..28 {
+            self.library
+                .add_list(&format!("Liste {i:02}"), None)
+                .unwrap();
+        }
+        for tab in [12, 14] {
+            self.switch(tab);
+            if tab == 12 {
+                self.desk.groups = (0..28).map(|i| (format!("Groupe {i:02}"), 1)).collect();
+                self.refresh_groups();
+                self.draw(400);
+            }
+            assert!(self.control(478).is_null() && self.control(479).is_null());
+            let host = self.layout.grid_host;
+            let fit = self.desk.sidebar_fit;
+            assert!((2..20).contains(&fit));
+            for (direction, tag) in [(2, 399 + fit as isize), (1, 400)] {
+                self.focus_tag(tag);
+                let button = self.control(tag);
+                for i in 1..=28 - fit {
+                    let action = self
+                        .browse_focus_redirect(button, tag, direction, NIL)
+                        .unwrap();
+                    let desk::Deferred::Sidebar(first, to) = action else {
+                        panic!("défilement colonne")
+                    };
+                    let start = if direction == 2 { i } else { 28 - fit - i };
+                    assert_eq!((first, to), (start, tag));
+                    self.shift_sidebar(first, to);
+                    assert_eq!(self.focus, button);
+                    assert_eq!(self.layout.grid_host, host);
+                    let prefix = if tab == 12 { "Groupe" } else { "Liste" };
+                    assert_eq!(
+                        rust_string(o!(self.control(400), "accessibilityLabel")),
+                        format!("{prefix} {start:02}")
+                    );
+                }
+                assert!(self.sidebar_step(tag, direction).is_none());
+            }
+            self.select(476);
+            let end = self.desk.sidebar_fit - 1;
+            self.select(440 + end as isize);
+            assert_eq!(self.desk.sidebar_start, 1);
+            assert_eq!(self.focused_tag, 440 + end as isize);
+            self.select(476);
+        }
+        eprintln!("PASS colonne continue, 28 catégories et listes dans les deux sens, organisation avec franchissement du bord");
     }
 }

@@ -1,5 +1,5 @@
 //! Native focus targets in the catalogue column. The name becomes the pin
-//! button while organising. Arrow buttons follow the moved item across pages.
+//! button while organising. Focus follows the moved item across visible rows.
 use super::*;
 use desktop::{GOLD, TEAL};
 
@@ -10,10 +10,20 @@ const ORGANIZE: isize = 476;
 const RESET: isize = 477;
 const PREV: isize = 478;
 const NEXT: isize = 479;
+const CONTENT: isize = -480;
+const THUMB: isize = -481;
 
 impl Tv {
     fn order_key(&self) -> String {
         format!("{}-{}", self.source_id, self.desk.tab)
+    }
+    fn sidebar_pitch(&self) -> f64 {
+        // Leave extra space for the editing arrows and live TV controls.
+        if matches!(self.desk.tab, 2 | 3) && !self.desk.organizing {
+            49.
+        } else {
+            54.
+        }
     }
     fn sidebar_len(&self) -> usize {
         if self.desk.tab >= 4 {
@@ -129,12 +139,13 @@ impl Tv {
                 self.draw(ORGANIZE);
             }
             PREV | NEXT => {
-                if tag == PREV {
-                    self.desk.sidebar_start = self.desk.sidebar_start.saturating_sub(fit);
+                let start = self.desk.sidebar_start;
+                let first = if tag == PREV {
+                    start.saturating_sub(1)
                 } else {
-                    self.desk.sidebar_start += fit;
-                }
-                self.draw(ROW)
+                    start + 1
+                };
+                self.shift_sidebar(first, tag);
             }
             ROW..=459 => {
                 let at = self.desk.sidebar_start + ((tag - ROW) % 20) as usize;
@@ -159,7 +170,12 @@ impl Tv {
                 }) else {
                     return;
                 };
-                self.desk.sidebar_start = to / fit * fit;
+                // Only scroll when the moved row crosses a visible boundary.
+                self.desk.sidebar_start = self
+                    .desk
+                    .sidebar_start
+                    .clamp((to + 1).saturating_sub(fit), to)
+                    .min(self.sidebar_len().saturating_sub(fit));
                 let base = if step != 0 && self.target(to, step).is_some() {
                     if step == 1 {
                         DOWN
@@ -170,7 +186,7 @@ impl Tv {
                     ROW
                 };
                 self.persist();
-                self.draw(base + (to % fit) as isize);
+                self.draw(base + (to - self.desk.sidebar_start) as isize);
             }
             _ => {}
         }
@@ -214,13 +230,101 @@ impl Tv {
             y += 51.;
         }
         let total = self.sidebar_len();
-        let capacity = ((bottom - y - 6.) / 54.).floor() as usize;
-        let fit = capacity
-            .saturating_sub(usize::from(total > capacity))
-            .clamp(1, 20);
-        let start = self.desk.sidebar_start.min(total.saturating_sub(1)) / fit * fit;
-        self.desk.sidebar_start = start;
+        let pitch = self.sidebar_pitch();
+        let capacity = ((bottom - y - 4.) / pitch).floor() as usize;
+        let pointer = self.library.settings.pointer && total > capacity;
+        let fit = capacity.saturating_sub(usize::from(pointer)).clamp(1, 20);
+        self.desk.sidebar_start = self.desk.sidebar_start.min(total.saturating_sub(fit));
         self.desk.sidebar_fit = fit;
+        self.paint_sidebar_rows(x, y, false);
+        if pointer {
+            let arrow_y = y + fit as f64 * pitch;
+            self.glyph(
+                rect(x + 99., arrow_y, 44., 44.),
+                PREV,
+                "Monter",
+                "chevron.up",
+            );
+            self.glyph(
+                rect(x + 161., arrow_y, 44., 44.),
+                NEXT,
+                "Descendre",
+                "chevron.down",
+            );
+        }
+    }
+
+    pub(crate) fn sidebar_step(&self, tag: isize, direction: usize) -> Option<desk::Deferred> {
+        if !(ROW..=459).contains(&tag) {
+            return None;
+        }
+        let slot = ((tag - ROW) % 20) as usize;
+        let d = &self.desk;
+        let next = match direction {
+            1 if slot == 0 && d.sidebar_start > 0 => d.sidebar_start - 1,
+            2 if slot + 1 == d.sidebar_fit
+                && d.sidebar_start + d.sidebar_fit < self.sidebar_len() =>
+            {
+                d.sidebar_start + 1
+            }
+            _ => return None,
+        };
+        Some(desk::Deferred::Sidebar(next, tag))
+    }
+
+    pub(crate) fn shift_sidebar(&mut self, first: usize, tag: isize) {
+        let row = self.control(ROW);
+        let fit = self.desk.sidebar_fit;
+        if self.desk.screen != Panel::Browse || row.is_null() || fit == 0 {
+            return;
+        }
+        let first = first.min(self.sidebar_len().saturating_sub(fit));
+        if first == self.desk.sidebar_start {
+            return;
+        }
+        self.desk.sidebar_start = first;
+        if self.desk.organizing {
+            // Moving onto a pinned or last item can remove an arrow.
+            let slot = (tag - ROW) % 20;
+            let focus = if (UP..=459).contains(&tag)
+                && self
+                    .target(first + slot as usize, if tag >= DOWN { 1 } else { -1 })
+                    .is_none()
+            {
+                ROW + slot
+            } else {
+                tag
+            };
+            self.draw(focus);
+        } else {
+            // Keep the focused UIButton and every thumbnail alive during the scroll.
+            let area = send!(row,"frame";Rect);
+            self.paint_sidebar_rows(area.x, area.y, true);
+        }
+    }
+
+    fn paint_sidebar_rows(&mut self, x: f64, mut y: f64, refresh: bool) {
+        let lists = self.desk.tab >= 4;
+        let editing = self.desk.organizing;
+        let key = self.order_key();
+        let total = self.sidebar_len();
+        let fit = self.desk.sidebar_fit;
+        let start = self.desk.sidebar_start;
+        let pitch = self.sidebar_pitch();
+        let height = (pitch - 5.).min(48.);
+        if total > fit {
+            let track = fit as f64 * pitch - 6.;
+            let thumb = (track * fit as f64 / total as f64).max(28.);
+            let offset = (track - thumb) * start as f64 / (total - fit) as f64;
+            let area = rect(x + 310., y + offset, 4., thumb);
+            if refresh {
+                let bar = o!(self.canvas,"viewWithTag:",isize=>THUMB);
+                v!(bar,"setFrame:",Rect=>area);
+            } else {
+                let bar = panel(self.canvas, area, INK, 0.38, 2.);
+                v!(bar,"setTag:",isize=>THUMB);
+            }
+        }
         for at in start..total.min(start + fit) {
             let n = (at - start) as isize;
             let (name, count, chosen, pin) = if lists {
@@ -246,11 +350,26 @@ impl Tv {
                 )
             };
             let w = if editing { 204. } else { 304. };
-            let b = self.hit(rect(x, y, w, 48.), ROW + n, &name);
+            let button = if refresh {
+                let button = self.control(ROW + n);
+                v!(
+                    o!(button,"viewWithTag:",isize=>CONTENT),
+                    "removeFromSuperview"
+                );
+                button
+            } else {
+                self.hit(rect(x, y, w, height), ROW + n, &name)
+            };
+            v!(button,"setAccessibilityLabel:",Obj=>string(&name));
             let tint = if chosen { TEAL } else { INK };
-            if chosen {
-                panel(b, rect(0., 0., w, 48.), TEAL, 0.22, 12.);
-            }
+            let b = panel(
+                button,
+                rect(0., 0., w, height),
+                TEAL,
+                if chosen { 0.22 } else { 0. },
+                12.,
+            );
+            v!(b,"setTag:",isize=>CONTENT);
             let icon = match (lists, pin) {
                 (true, true) => "pin.fill",
                 (false, true) => "star.fill",
@@ -260,14 +379,14 @@ impl Tv {
             };
             image(
                 b,
-                rect(11., 13., 22., 22.),
+                rect(11., height / 2. - 11., 22., 22.),
                 symbol(icon, if pin { GOLD } else { tint }),
                 true,
             );
             let show_count = !editing && count.is_some();
             literal_lines(
                 b,
-                rect(41., 0., w - if show_count { 102. } else { 48. }, 48.),
+                rect(41., 0., w - if show_count { 102. } else { 48. }, height),
                 &name,
                 20.,
                 0.2,
@@ -282,7 +401,7 @@ impl Tv {
                     (false, false) => "Épingler en haut",
                 };
                 let text = format!("{} · {name}", language::text(action));
-                v!(b,"setAccessibilityLabel:",Obj=>string(&text));
+                v!(button,"setAccessibilityLabel:",Obj=>string(&text));
                 for (offset, base, step, icon, title) in [
                     (210., UP, -1, "arrow.up", "Monter"),
                     (260., DOWN, 1, "arrow.down", "Descendre"),
@@ -304,7 +423,7 @@ impl Tv {
             } else if let Some(count) = count {
                 let l = lines(
                     b,
-                    rect(w - 61., 0., 51., 48.),
+                    rect(w - 61., 0., 51., height),
                     &count.to_string(),
                     16.,
                     0.12,
@@ -313,30 +432,7 @@ impl Tv {
                 );
                 v!(l,"setTextAlignment:",isize=>2);
             }
-            y += 54.;
-        }
-        if total > fit {
-            if start > 0 {
-                self.glyph(rect(x, y, 44., 44.), PREV, "Précédent", "chevron.left");
-            }
-            if start + fit < total {
-                self.glyph(
-                    rect(x + 260., y, 44., 44.),
-                    NEXT,
-                    "Suivant",
-                    "chevron.right",
-                );
-            }
-            let page = format!("{} / {}", start / fit + 1, total.div_ceil(fit));
-            center(lines(
-                self.canvas,
-                rect(x + 49., y, 206., 44.),
-                &page,
-                18.,
-                0.2,
-                MUTE,
-                1,
-            ));
+            y += pitch;
         }
     }
 }

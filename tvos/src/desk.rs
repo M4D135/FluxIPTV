@@ -45,6 +45,7 @@ pub enum Deferred {
     View(Obj),
     Tag(isize),
     Scroll(usize, usize),
+    Sidebar(usize, isize),
     CloseTempDock,
     DockStep(usize),
 }

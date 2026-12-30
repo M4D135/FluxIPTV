@@ -208,7 +208,7 @@ impl Tv {
                     240,
                     format!("Marges de l’écran   ·   {} %", s.overscan % 4 * 2),
                 ),
-                (241, "Ordre des destinations".into()),
+                (241, "Déplacer les icônes du Dock".into()),
                 (242, "Réinitialiser cet écran".into()),
                 (
                     243,
@@ -1581,7 +1581,7 @@ impl Tv {
             vec![(203, "Lecture/Pause".into())]
         } else if dock {
             vec![
-                (241, "Ordre des destinations".to_string()),
+                (241, "Déplacer les icônes du Dock".to_string()),
                 (268, "Ordre initial".to_string()),
                 (202, "Thème et fonds".to_string()),
                 (

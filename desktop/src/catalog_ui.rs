@@ -916,45 +916,7 @@ impl Dock {
     }
 }
 
-// CatalogSleeveArtwork / TitleFacts.printed: the provider's language prefix
-// and final year are separate from the title used for the printer's ink.
-pub(super) fn printed_name(name: &str) -> (&str, Option<&str>) {
-    let mut name = name.trim();
-    if let Some(prefix) = dock_core::title_label(name) {
-        let marker = Item {
-            group: prefix.to_owned(),
-            ..Default::default()
-        };
-        if dock_core::language(&marker) != "unclassified" {
-            let tail = name[prefix.len()..]
-                .trim_start()
-                .trim_start_matches(['-', '|', ':', '–', '—'])
-                .trim();
-            if !tail.is_empty() {
-                name = tail;
-            }
-        }
-    }
-    if let Some((title, year)) = name.strip_suffix(')').and_then(|s| s.rsplit_once('(')) {
-        if year.len() == 4
-            && year
-                .parse::<u16>()
-                .is_ok_and(|n| (1880..=2100).contains(&n))
-            && !title.trim().is_empty()
-        {
-            return (title.trim_end(), Some(year));
-        }
-    }
-    (name, None)
-}
-
-// Keep the provider's date when a profile has renamed a title. The original
-// name still carries the release year on playlists without a separate field.
-pub(super) fn release_year(item: &Item) -> Option<u16> {
-    item.year
-        .filter(|n| (1800..2200).contains(n))
-        .or_else(|| printed_name(&item.title).1?.parse().ok())
-}
+pub(super) use dock_core::sleeve::{ink, printed_name, release_year};
 
 #[test]
 fn sleeve_year_survives_rename_and_missing_provider_data() {
@@ -970,15 +932,6 @@ fn sleeve_year_survives_rename_and_missing_provider_data() {
     assert_eq!(release_year(&film), None);
 }
 
-fn ink(title: &str) -> usize {
-    title
-        .to_lowercase()
-        .chars()
-        .fold(2_166_136_261_u32, |hash, c| {
-            (hash ^ c as u32).wrapping_mul(16_777_619)
-        }) as usize
-        % 8
-}
 pub(super) fn sleeve_print(
     art: &mut art::Art,
     p: &egui::Painter,
@@ -986,20 +939,12 @@ pub(super) fn sleeve_print(
     name: &str,
     item: &Item,
 ) {
-    const INKS: [(Color, Color); 8] = [
-        (Color::from_rgb(41, 107, 120), Color::from_rgb(13, 41, 51)),
-        (Color::from_rgb(77, 69, 143), Color::from_rgb(26, 20, 61)),
-        (Color::from_rgb(133, 61, 102), Color::from_rgb(51, 18, 41)),
-        (Color::from_rgb(153, 84, 48), Color::from_rgb(59, 26, 15)),
-        (Color::from_rgb(97, 112, 56), Color::from_rgb(31, 41, 18)),
-        (Color::from_rgb(61, 92, 143), Color::from_rgb(18, 31, 61)),
-        (Color::from_rgb(140, 51, 56), Color::from_rgb(54, 15, 20)),
-        (Color::from_rgb(84, 92, 107), Color::from_rgb(26, 28, 36)),
-    ];
+    let color = |rgb: u32| Color::from_rgb((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8);
     let (title, _) = printed_name(name);
     let year = release_year(item);
     let series = item.kind == Kind::Series;
-    let (a, b) = INKS[ink(title)];
+    let (a, b) = dock_core::sleeve::INKS[ink(title)];
+    let (a, b) = (color(a), color(b));
     let p = p.with_clip_rect(rect.intersect(p.clip_rect()));
     let w = rect.width();
     chrome::gradient(&p, rect, a, b, false);

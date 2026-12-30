@@ -6,7 +6,7 @@
 use super::*;
 
 impl Tv {
-    fn install_rich_offline_fixture(&mut self) {
+    pub(crate) fn install_rich_offline_fixture(&mut self) {
         let mut items = Vec::new();
         for i in 0..44 {
             items.push(Item {
@@ -344,6 +344,44 @@ impl Tv {
                 assert_eq!(self.dock_tags(), [9, 12, 13, 11, 10, 14, 16]);
                 self.switch(12);
                 assert_eq!(self.dock_tags(), [11, 12, 13, 10, 14, 16]);
+
+                // The icon must follow the finger before a slot changes. Repeated
+                // translations and a return to the press point must not drift.
+                for edge in 0..4 {
+                    self.library.settings.edge = edge;
+                    self.switch(12);
+                    let axis = |p: Point| if edge >= 2 { p.y } else { p.x };
+                    let delta = |d| {
+                        if edge >= 2 {
+                            Point { x: 0., y: d }
+                        } else {
+                            Point { x: d, y: 0. }
+                        }
+                    };
+                    let button = self.dock_button(12);
+                    let coordinate = || axis(send!(button,"center";Point));
+                    assert!(self.begin_dock_move(12, true));
+                    let origin = coordinate();
+                    self.drag_dock_by(1, Point::default());
+                    self.drag_dock_by(2, delta(20.));
+                    let partial = coordinate();
+                    assert!((17.0..22.0).contains(&(partial - origin)));
+                    self.drag_dock_by(2, delta(20.));
+                    assert!((coordinate() - partial).abs() < 0.1);
+                    self.drag_dock_by(2, delta(56.));
+                    assert_eq!(self.dock_tags(), [11, 13, 12, 10, 14, 16]);
+                    assert!((coordinate() - origin - 55.).abs() < 2.);
+                    self.drag_dock_by(2, delta(-2000.));
+                    assert_eq!(self.dock_tags()[0], 12);
+                    assert!(coordinate() > origin - 120.);
+                    self.drag_dock_by(3, Point::default());
+                    assert!((coordinate() - origin).abs() < 0.1);
+                    self.release_dock_hold(true);
+                    assert_eq!(self.dock_tags(), [11, 12, 13, 10, 14, 16]);
+                    assert!(!self.library.settings.custom_order);
+                }
+                self.library.settings.edge = 0;
+                eprintln!("PASS glissement continu, quatre bords, maintien, retour au point initial et butées");
 
                 // 2. Réglages -> Dock : plus d’écran pleine page « Ordre du dock » (260 absent),
                 //    241 lance directement le tremblement dans le vrai Dock, Retour annule.

@@ -41,6 +41,10 @@ pub fn items() -> Vec<Item> {
         })
         .collect();
     #[cfg(target_abi = "sim")]
+    if arg("--swift-fixture") {
+        swift_movies(&mut items);
+    }
+    #[cfg(target_abi = "sim")]
     if arg("--test-versions") {
         items[1].title.push_str(" (2024)");
         let mut other = items[1].clone();
@@ -68,29 +72,43 @@ pub fn items() -> Vec<Item> {
         "FR: SCÈNE SPORT 360",
     ];
     let labels = ["ᴴᴰ", "ᴿᴬᵂ", "ᶠᴴᴰ", "⁴ᴷ", "ᴴᴰ", "ᴿᴬᵂ"];
-    for n in 0..18 {
+    let swift = cfg!(target_abi = "sim") && arg("--swift-fixture");
+    let channels = if swift { 60 } else { 18 };
+    for n in 0..channels {
         let series = if n >= 6 {
             format!(" {}", 1 + n / 6)
         } else {
             String::new()
         };
         items.push(Item {
-            title: if named {
+            title: if swift && n >= 24 {
+                format!("Chaîne {}", n + 1)
+            } else if named {
                 format!("{}{series} {}", names[n % 6], labels[n % 6])
             } else {
                 format!("{} {}", CHANNELS[n % 6], n + 1)
             },
             kind: Kind::Live,
             guide_id: "studio".into(),
-            channel_number: (n % 3 == 1).then_some(101 + n as u32),
-            group: if cfg!(target_abi = "sim") && arg("--test-countries") {
+            channel_number: (!swift && n % 3 == 1).then_some(101 + n as u32),
+            group: if swift {
+                [
+                    "Actualités",
+                    "Cinéma",
+                    "Culture et découverte",
+                    "Jeunesse",
+                    "Musique",
+                    "Sports",
+                ][n % 6]
+                    .into()
+            } else if cfg!(target_abi = "sim") && arg("--test-countries") {
                 ["FR | Cinéma", "DE | Sport", "IT | TV"][n % 3].into()
             } else if named {
                 format!("DIRECT - FR| {}", CATEGORIES[n % 6].to_uppercase())
             } else {
                 CATEGORIES[n % 6].into()
             },
-            catchup: (n % 4 == 1).then(|| dock_core::Catchup {
+            catchup: (!swift && n % 4 == 1).then(|| dock_core::Catchup {
                 days: 7,
                 ..Default::default()
             }),
@@ -130,6 +148,7 @@ pub fn poster(host: Obj, item: &Item, r: Rect) {
         .id
         .strip_prefix("demo")
         .and_then(|n| n.parse().ok())
+        .filter(|_| !(cfg!(target_abi = "sim") && arg("--swift-fixture")))
         .and_then(dock_core::media::demo_poster)
     {
         let poster = asset("bibliotheque.png");
@@ -263,5 +282,61 @@ pub fn scenery(host: Obj, index: usize) {
         v!(layer,"setPath:",Obj=>o!(path,"CGPath"));
         v!(layer,"setFillColor:",Obj=>o!(color(shade),"CGColor"));
         v!(o!(canvas,"layer"),"addSublayer:",Obj=>layer);
+    }
+}
+
+// Match the original CatalogUISmoke.swift data independently of the bundled artwork.
+#[cfg(target_abi = "sim")]
+fn swift_movies(items: &mut Vec<Item>) {
+    const TITLES: [&str; 12] = [
+        "La dernière séance",
+        "Au-delà des dunes",
+        "Les lumières du port",
+        "L’été suspendu",
+        "Les passagers du ciel",
+        "La ville endormie",
+        "Sur la route du nord",
+        "Le jardin des possibles",
+        "Un monde à part",
+        "Les jours bleus",
+        "La mémoire des vagues",
+        "Le grand départ",
+    ];
+    for (item, title) in items.iter_mut().zip(TITLES) {
+        item.title = title.into();
+    }
+    if arg("--many-films") {
+        let groups = [
+            "FR - LES DERNIERS AJOUTS",
+            "FR - HORREUR",
+            "FR - DRAME",
+            "FR - ACTION",
+            "FR - COMÉDIE",
+            "FR - THRILLER",
+            "EN - ACTION",
+            "EN - DRAMA",
+            "EN - HORROR",
+            "ES - ACCIÓN",
+            "ES - DRAMA",
+            "IT - AZIONE",
+        ];
+        items.extend((TITLES.len()..58_093).map(|i| {
+            let group = groups[i % groups.len()];
+            let year = 1990 + (i % 37) as u16;
+            Item {
+                title: format!(
+                    "{} - {} {} ({year})",
+                    &group[..2],
+                    TITLES[i % TITLES.len()],
+                    i / TITLES.len() + 1
+                ),
+                id: format!("demo{i}"),
+                group: group.into(),
+                kind: Kind::Movie,
+                year: Some(year),
+                description: "Un film local de démonstration, sans adresse de flux.".into(),
+                ..Default::default()
+            }
+        }));
     }
 }

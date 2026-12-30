@@ -24,11 +24,26 @@ pub struct CatalogPlan {
     pub banner: f64,
 }
 
+/// Shortest complete heading (category, title, facts, two lines of synopsis).
+pub const COMPACT_BANNER: f64 = 132.;
+
 impl CatalogLook {
     pub const ALL: [Self; 4] = [Self::Sleeves, Self::Large, Self::Wide, Self::List];
 
     pub fn is_sleeve(self) -> bool {
         matches!(self, Self::Sleeves | Self::Large)
+    }
+
+    pub fn banner_floor(self, expanded: bool, roomy: bool) -> f64 {
+        if expanded {
+            348.
+        } else if roomy {
+            218.
+        } else if self == Self::List {
+            206.
+        } else {
+            COMPACT_BANNER
+        }
     }
 
     pub fn least_rows(self) -> usize {
@@ -78,6 +93,7 @@ impl CatalogLook {
             (true, 1) => (18., 22.),
             (true, _) => (42., 44.),
             (false, 0) => (14., 14.),
+            (false, 1) if self == Self::List => (16., 16.),
             (false, 1) => (24., 24.),
             (false, _) => (44., 40.),
         }
@@ -110,7 +126,7 @@ impl CatalogLook {
         let inset = 8.;
         let outer = 6.;
         let usable_w = (width - 2. * inset).max(1.);
-        let caption = if self.is_sleeve() && names { 28. } else { 0. };
+        let caption = if self.is_sleeve() && names { 46. } else { 0. };
         let aim = self.aim(compact);
         let room = (area_height - banner_floor - banner_gap).max(120.);
         let estimated =
@@ -135,9 +151,9 @@ impl CatalogLook {
             Self::Wide => cell_w * 9. / 16.,
             Self::List => {
                 if compact {
-                    92.
+                    80.
                 } else {
-                    112.
+                    96.
                 }
             }
         };
@@ -239,6 +255,38 @@ mod tests {
     }
 
     #[test]
+    fn mac_catalogue_layouts_fit_the_bottom_dock_at_1080p() {
+        use CatalogLook::*;
+        for (look, spacing, names, expected) in [
+            (Sleeves, 0, false, (7, 2)),
+            (Sleeves, 1, false, (7, 2)),
+            (Sleeves, 2, false, (7, 2)),
+            (Sleeves, 0, true, (9, 2)),
+            (Large, 0, false, (4, 1)),
+            (Wide, 1, false, (3, 2)),
+            (Wide, 0, false, (4, 3)),
+            (List, 1, false, (2, 5)),
+            (List, 0, false, (3, 6)),
+        ] {
+            let p = look.plan(
+                1487.,
+                786.,
+                look.banner_floor(false, false),
+                spacing,
+                false,
+                names,
+            );
+            assert_eq!((p.cols, p.rows), expected, "{look:?} / {spacing} / {names}");
+            let cell = p.height + p.caption;
+            let zoom = cell * (look.scale() - 1.) / 2.;
+            let first = 106. + p.banner + if p.banner < 206. { 18. } else { 14. };
+            let bottom = first + p.rows as f64 * cell + (p.rows - 1) as f64 * p.row_gap;
+            assert!(bottom + zoom + 4. < 915.);
+            assert!(first - zoom - 4. >= 106. + COMPACT_BANNER);
+        }
+    }
+
+    #[test]
     fn tight_sleeves_and_four_styles_fill_columns_with_whole_rows() {
         for look in CatalogLook::ALL {
             for area_h in [774., 790., 944.] {
@@ -280,10 +328,7 @@ mod tests {
                                     assert!((folded.width / folded.height - 16. / 9.).abs() < 1e-8);
                                 }
                                 CatalogLook::List => {
-                                    assert_eq!(
-                                        folded.height,
-                                        if spacing == 0 { 92. } else { 112. }
-                                    );
+                                    assert_eq!(folded.height, if spacing == 0 { 80. } else { 96. });
                                     assert!(folded.width > folded.height * 3.);
                                 }
                             }

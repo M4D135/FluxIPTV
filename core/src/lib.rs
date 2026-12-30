@@ -520,6 +520,7 @@ pub fn episodes_with(
 
 mod m3u;
 pub mod media;
+pub mod sleeve;
 pub mod folder;
 pub use m3u::parse_m3u;
 mod xtream;

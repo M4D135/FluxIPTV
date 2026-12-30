@@ -82,7 +82,7 @@ impl Tv {
                 self.switch(if page < 55 { 11 } else { 12 });
                 assert_eq!(self.layout.dock.is_empty(), page % 5 == 4);
             }
-            60..=67 => {
+            60..=67 | 103..=104 => {
                 let s = &mut self.library.current.settings;
                 s.look = match page {
                     60 => CatalogLook::Large,
@@ -93,11 +93,21 @@ impl Tv {
                 s.spacing = match page {
                     62 | 64 => 0,
                     65 => 2,
+                    104 => 0,
                     _ => 1,
                 };
+                if arg("--swift-fixture") && matches!(page, 60 | 66 | 67) {
+                    s.spacing = 0;
+                }
                 s.sleeve_names = page == 66;
                 s.hide_sidebar = page == 67;
                 self.switch(12);
+                // Large catalogues run the production search off the main thread.
+                // The gallery replaces tick(), so consume its reply before measuring.
+                if let Some(rx) = self.pending.take() {
+                    let result = rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
+                    self.result(result);
+                }
                 assert!(!self.control(100).is_null());
             }
             68 => {
@@ -251,7 +261,34 @@ impl Tv {
                     assert_eq!(self.focused_tag, FIRST);
                 }
             }
+            105..=108 => {
+                let edge = page - 105;
+                self.library.settings.edge = edge;
+                self.switch(12);
+                assert!(self.begin_dock_move(12, true));
+                self.drag_dock_by(1, Point::default());
+                let d = if edge >= 2 {
+                    Point { x: 0., y: 129. }
+                } else {
+                    Point { x: 129., y: 0. }
+                };
+                self.drag_dock_by(2, d);
+                assert_eq!(self.dock_tags(), [11, 13, 12, 10, 14, 16]);
+            }
             _ => panic!("État de galerie inconnu"),
+        }
+        if arg("--swift-fixture") && matches!(page,50..=66|103..=104) {
+            self.focus_tag(36);
+            let g = self.grid();
+            eprintln!(
+                "Géométrie {page} {}x{} {:.1}x{:.1} y={:.1} titres={}",
+                g.columns,
+                g.rows,
+                g.cell_w,
+                g.cell_h,
+                g.grid_top,
+                self.matches.len()
+            );
         }
         eprintln!("PASS galerie {page}");
         std::fs::write(temp.join("docktv-gallery-ready"), value).unwrap();
