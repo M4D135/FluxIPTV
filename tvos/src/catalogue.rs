@@ -1,15 +1,24 @@
 use super::*;
 use desktop::{tile, GOLD, TEAL};
 
-struct Grid {
-    columns: usize,
-    rows: usize,
-    live: bool,
-    left: f64,
-    top: f64,
-    bottom: f64,
-    right: f64,
-    x: f64,
+pub(crate) struct Grid {
+    pub columns: usize,
+    pub rows: usize,
+    pub live: bool,
+    pub left: f64,
+    pub top: f64,
+    pub bottom: f64,
+    pub right: f64,
+    pub x: f64,
+    pub banner_y: f64,
+    pub banner_h: f64,
+    pub grid_top: f64,
+    pub cell_w: f64,
+    pub cell_h: f64,
+    pub caption: f64,
+    pub col_gap: f64,
+    pub row_gap: f64,
+    pub pad_x: f64,
 }
 impl Tv {
     fn search_scope(&self) -> usize {
@@ -27,7 +36,7 @@ impl Tv {
             _ => 0,
         }
     }
-    fn grid(&self) -> Grid {
+    pub(crate) fn grid(&self) -> Grid {
         let opt = &self.library.settings;
         let edge = opt.edge % 5;
         let left = if edge == 2 { 192. } else { 44. };
@@ -39,34 +48,83 @@ impl Tv {
         };
         let bottom = if edge == 0 { 898. } else { 1050. };
         let x = left + if opt.hide_sidebar { 86. } else { 345. };
+        let width = right - x;
+        let search = self.desk.tab == 0;
         let live = self.desk.tab == 1 || matches!(self.desk.tab, 0 | 4) && self.search_scope() == 1;
-        let (columns, rows) = if live {
-            (
-                if opt.hide_sidebar {
-                    6
-                } else if matches!(edge, 2 | 3) {
-                    4
-                } else {
-                    5
-                },
-                4,
-            )
-        } else {
-            let mut size = opt.look.grid_with_spacing(edge, opt.expanded, opt.spacing);
-            if opt.layout % 2 == 1 && opt.look == CatalogLook::Sleeves {
-                size.0 = size.0.min(5);
+        if live {
+            let columns = if opt.hide_sidebar {
+                6
+            } else if matches!(edge, 2 | 3) {
+                4
+            } else {
+                5
+            };
+            let rows = 4;
+            let grid_top = top + 82.;
+            let free = bottom - grid_top + 2.;
+            let col_gap = [2., 5., 10.][opt.spacing % 3];
+            let pad_x = 12.;
+            let cell_w = (width - 2. * pad_x - col_gap * (columns - 1) as f64) / columns as f64;
+            let pitch = free / rows as f64;
+            let caption = 44.75;
+            let cell_h = (pitch - 53.).min(cell_w * 9. / 16.);
+            let row_gap = (pitch - cell_h - caption).max(4.);
+            Grid {
+                columns,
+                rows,
+                live,
+                left,
+                top,
+                bottom,
+                right,
+                x,
+                banner_y: grid_top,
+                banner_h: 0.,
+                grid_top,
+                cell_w,
+                cell_h,
+                caption,
+                col_gap,
+                row_gap,
+                pad_x,
             }
-            size
-        };
-        Grid {
-            columns,
-            rows,
-            live,
-            left,
-            top,
-            bottom,
-            right,
-            x,
+        } else {
+            let banner_y = top + if search { 78. } else { 66. };
+            let area_h = (bottom - 6. - banner_y).max(320.);
+            let banner_floor = if opt.expanded {
+                348.
+            } else if search || edge == 4 {
+                218.
+            } else {
+                206.
+            };
+            let plan = opt.look.plan(
+                width,
+                area_h,
+                banner_floor,
+                opt.spacing,
+                opt.expanded,
+                opt.sleeve_names,
+            );
+            Grid {
+                columns: plan.cols,
+                rows: plan.rows,
+                live,
+                left,
+                top,
+                bottom,
+                right,
+                x,
+                banner_y,
+                banner_h: plan.banner,
+                grid_top: banner_y + plan.banner + 14.,
+                cell_w: plan.width,
+                cell_h: plan.height,
+                caption: plan.caption,
+                col_gap: plan.col_gap,
+                row_gap: plan.row_gap,
+                pad_x: plan.inset,
+            }
         }
     }
     pub fn grid_slots(&self) -> usize {
@@ -441,13 +499,15 @@ impl Tv {
             1,
         );
         let start = x + if tab == 0 {
-            330.
+            324.
         } else if g.live {
-            371.
+            354.
         } else {
-            340.
+            334.
         };
-        let field_w = if tab == 0 { 492. } else { 597. };
+        let right = g.right;
+        let reserve = if g.live { 312. } else { 370. };
+        let field_w = (right - reserve - start).clamp(260., if tab == 0 { 492. } else { 576. });
         surface::plate(
             self.canvas,
             rect(start, y + 10., field_w, 52.),
@@ -498,40 +558,37 @@ impl Tv {
                 true,
             );
         }
-        let right = g.right;
-        let zones = panel(
-            self.canvas,
+        let zones = self.hit(
             rect(right - 114., y + 17., 111., 38.),
-            0x222533,
-            0.28,
-            19.,
+            466,
+            "Changer de zone",
         );
-        stroke(zones, 0xadcae5, 0.28, 1.);
-        let map = self.hit(
-            rect(right - 113., y + 17., 65., 38.),
-            464,
-            "Sens du défilement",
-        );
-        let plan = panel(map, rect(7., 5., 50., 28.), 0, 0.28, 5.);
+        let capsule = panel(zones, rect(0., 0., 111., 38.), 0x222533, 0.28, 19.);
+        stroke(capsule, 0xadcae5, 0.28, 1.);
+        let plan = panel(zones, rect(8., 5., 50., 28.), 0, 0.28, 5.);
         stroke(plan, INK, 0.45, 1.5);
         let mut area = rect(4., 4., 42., 20.);
-        let edge = self.library.settings.edge % 5;
-        if edge != 4 {
-            let bar = if edge < 2 {
+        let raw_edge = self.library.settings.edge % 5;
+        let edge = if self.desk.temp_dock { 0 } else { raw_edge };
+        let bar = if edge == 1 {
+            area.h -= 6.;
+            area.y += 6.;
+            rect(14., 4., 22., 4.)
+        } else if edge == 2 || edge == 3 {
+            area.w -= 6.;
+            if edge == 2 {
+                area.x += 6.;
+            }
+            rect(if edge == 2 { 4. } else { 42. }, 8., 4., 12.)
+        } else {
+            if edge == 0 {
                 area.h -= 6.;
-                if edge == 1 {
-                    area.y += 6.;
-                }
-                rect(14., if edge == 1 { 4. } else { 20. }, 22., 4.)
-            } else {
-                area.w -= 6.;
-                if edge == 2 {
-                    area.x += 6.;
-                }
-                rect(if edge == 2 { 4. } else { 42. }, 8., 4., 12.)
-            };
-            self.layout.zone_parts[1] = panel(plan, bar, INK, 1., 2.);
-        }
+            }
+            rect(14., 20., 22., 4.)
+        };
+        let dock_part = panel(plan, bar, INK, 1., 2.);
+        v!(dock_part,"setHidden:",bool=>raw_edge == 4 && !self.desk.temp_dock);
+        self.layout.zone_parts[1] = dock_part;
         self.layout.zone_parts[3] = panel(plan, rect(area.x, area.y, area.w, 3.5), INK, 1., 1.7);
         area.y += 5.5;
         area.h -= 5.5;
@@ -550,28 +607,39 @@ impl Tv {
                 2.,
             );
         }
-        let key = self.hit(rect(right - 47., y + 17., 44., 38.), 466, "Zones");
-        let plate = panel(key, rect(5., 6., 34., 26.), 0, 0.33, 6.);
+        let plate = panel(zones, rect(70., 6., 34., 26.), 0, 0.33, 6.);
         stroke(plate, INK, 0.50, 1.5);
         image(
-            key,
-            rect(9., 10., 26., 18.),
+            zones,
+            rect(74., 10., 26., 18.),
             symbol("playpause.fill", INK),
             true,
         );
-        for (dx, tag, title, sys) in [
-            (165., 60, "Actualiser", "arrow.clockwise"),
-            (237., 34, "Trier", "arrow.up.arrow.down"),
+        let horizontal = self.horizontal_grid();
+        let axis = self.glyph(
+            rect(right - 296., y + 14., 52., 44.),
+            464,
+            "Sens du défilement",
+            if horizontal {
+                "arrow.left.arrow.right"
+            } else {
+                "arrow.up.arrow.down"
+            },
+        );
+        v!(axis,"setAccessibilityValue:",Obj=>ui(if horizontal{"Horizontal"}else{"Vertical"}));
+        for (x_pos, tag, title, sys) in [
+            (right - 236., 34, "Trier", "line.3.horizontal.decrease"),
+            (right - 176., 60, "Actualiser", "arrow.clockwise"),
         ] {
-            self.glyph(rect(right - dx - 26., y + 14., 52., 44.), tag, title, sys);
+            self.glyph(rect(x_pos, y + 14., 52., 44.), tag, title, sys);
         }
         if !g.live {
-            let area = if tab == 0 {
-                rect(start + field_w + 10., y + 3., 98., 65.)
-            } else {
-                rect(right - 330., y + 14., 52., 44.)
-            };
-            self.glyph(area, 465, "Lire tout le résumé", "text.alignleft");
+            self.glyph(
+                rect(right - 356., y + 14., 52., 44.),
+                465,
+                "Lire tout le résumé",
+                "text.alignleft",
+            );
         }
     }
 
@@ -695,177 +763,29 @@ impl Tv {
         v!(button,"setAccessibilityLabel:",Obj=>string(&format!("{}, {}",item.title,facts)));
     }
 
-    pub fn catalogue(&mut self) {
-        self.layout.custom = true;
-        let c = self.canvas;
-        let g = self.grid();
-        let slots = self.slots();
-        let x = g.x + if g.live { -1. } else { 1. };
-        let width = g.right - g.x;
-        let spread = self.library.settings.spacing % 3;
-        let look = self.library.settings.look;
-        let expanded = self.library.settings.expanded;
-        let gap = if g.live {
-            [2., 5., 10.][spread]
-        } else {
-            look.gap(spread)
-        };
-        let demo = self.source_id == "demo";
-        let search = self.desk.tab == 0;
-        if g.live && !matches!(self.window_skin().0, "Verre" | "Couleurs") {
-            surface::plate(
-                c,
-                rect(g.x - 6., g.top, g.right - g.x + 6., g.bottom - g.top),
-                28.,
-                self.window_skin(),
-                surface::Surface::Window,
-            );
+    pub(crate) fn install_edge_sentinels(&self) {
+        for (tag, area) in [
+            (-901, rect(0., 0., 1920., 2.)),
+            (-902, rect(0., 1078., 1920., 2.)),
+            (-904, rect(0., 0., 2., 1080.)),
+            (-908, rect(1918., 0., 2., 1080.)),
+        ] {
+            let s = o!(class("UIButton"),"buttonWithType:",isize=>0);
+            v!(s,"setFrame:",Rect=>area);
+            v!(s,"setTag:",isize=>tag);
+            v!(s,"setAlpha:",f64=>0.02);
+            v!(s,"setIsAccessibilityElement:",bool=>false);
+            v!(self.canvas,"addSubview:",Obj=>s);
         }
-        if !g.live {
-            let posters = self.library.settings.artwork;
-            let backdrop = panel(
-                c,
-                rect(0., 0., 1920., 1080.),
-                0x1a232e,
-                if posters && !self.matches.is_empty() {
-                    1.
-                } else {
-                    0.
-                },
-                0.,
-            );
-            let area = rect(441.6, 0., 1612.8, 907.2);
-            if demo && posters && !self.matches.is_empty() {
-                let scene = panel(backdrop, rect(0., 0., 1920., 1080.), 0, 0., 0.);
-                let index = self
-                    .matches
-                    .get(self.desk.page * slots)
-                    .map(|id| &self.catalog.items[*id]);
-                let palette = match index {
-                    Some(item) if item.kind == Kind::Series => 2,
-                    Some(item) => item
-                        .id
-                        .strip_prefix("demo")
-                        .and_then(|id| id.parse().ok())
-                        .unwrap_or_default(),
-                    None => 0,
-                };
-                demo::scenery(scene, palette);
-                scale(scene, 0.84);
-                v!(scene,"setCenter:",Point=>Point{x:area.x+area.w/2.,y:area.h/2.});
-            }
-            let art = image(backdrop, area, NIL, false);
-            self.layout.art = Some(art);
-            if posters {
-                self.layout.ink.update(art, &[], true);
-            }
-            if let Some(&id) = self.matches.get(self.desk.page * slots) {
-                let y = g.top + if search { 82. } else { 68. };
-                let extra_line = search || self.library.settings.edge % 5 == 4;
-                for (offset, h, size, weight, lines_n) in [
-                    (0., 32., 18., 0.46, 1),
-                    (30., 52., 39., 0.42, 1),
-                    (86., 34., 22., 0.23, 1),
-                    (
-                        122.,
-                        if expanded {
-                            264.
-                        } else if extra_line {
-                            111.
-                        } else {
-                            86.
-                        },
-                        22.,
-                        0.,
-                        if expanded {
-                            9
-                        } else if extra_line {
-                            4
-                        } else {
-                            3
-                        },
-                    ),
-                    (
-                        if expanded {
-                            390.
-                        } else if extra_line {
-                            234.
-                        } else {
-                            207.
-                        },
-                        31.,
-                        19.,
-                        0.,
-                        1,
-                    ),
-                ] {
-                    let l = lines(
-                        c,
-                        rect(x, y + offset, width.min(901.), h),
-                        "",
-                        size,
-                        weight,
-                        INK,
-                        lines_n,
-                    );
-                    if offset == 30. {
-                        v!(l,"setMinimumScaleFactor:",f64=>0.55);
-                    }
-                    if lines_n > 1 {
-                        v!(l,"setAdjustsFontSizeToFitWidth:",bool=>false);
-                    }
-                    self.layout.headline.push(l);
-                }
-                let score = lines(c, rect(x, y + 86., 104., 34.), "", 22., 0.23, INK, 1);
-                center(score);
-                v!(score,"setBackgroundColor:",Obj=>opacity(0,0.65));
-                v!(score,"setClipsToBounds:",bool=>true);
-                v!(o!(score,"layer"),"setCornerRadius:",f64=>17.);
-                let star = image(
-                    c,
-                    rect(x, y + 90., 26., 26.),
-                    symbol("star.fill", GOLD),
-                    true,
-                );
-                self.layout.rating = Some((score, star));
-                self.headline(id, None);
-            }
+    }
+
+    fn render_browse_tiles(&mut self, g: &Grid) {
+        let host = self.layout.grid_host;
+        if host.is_null() {
+            return;
         }
-        self.sidebar(&g);
-        self.top_bar(&g);
-        let top = g.top
-            + if g.live {
-                82.
-            } else if expanded {
-                504.
-            } else if search {
-                383.
-            } else if self.library.settings.edge % 5 == 4 {
-                364.
-            } else {
-                335.
-            };
-        let height = g.bottom - top + if g.live { 2. } else { -7. };
-        let has_next = (self.desk.page + 1) * slots < self.matches.len();
-        let paging = self.desk.page > 0 || has_next;
-        let free = height - if paging && !g.live { 57. } else { 0. };
-        let pitch = free / g.rows as f64;
-        let column = (width - if g.live { 32. } else { 15. } - gap * (g.columns - 1) as f64)
-            / g.columns as f64;
-        let (w, h, caption) = if g.live {
-            (column, (pitch - 55.).min(column * 9. / 16.), 44.75)
-        } else {
-            look.size(
-                column,
-                pitch - if search { 7. } else { 0. },
-                self.library.settings.sleeve_names,
-            )
-        };
-        // Render the whole column pitch even when the image needs to
-        // shrink to leave room for captions and paging controls.
-        let stride = column + gap;
-        let inset = (column - w) / 2.;
-        let first = self.desk.page * slots;
+        let slots = g.columns * g.rows;
+        let first = self.desk.first;
         let ids = self
             .matches
             .iter()
@@ -873,18 +793,27 @@ impl Tv {
             .take(slots)
             .copied()
             .collect::<Vec<_>>();
+        let x = g.x + g.pad_x;
+        let top = g.grid_top;
+        let w = g.cell_w;
+        let h = g.cell_h;
+        let caption = g.caption;
+        let col_stride = w + g.col_gap;
+        let row_stride = h + caption + g.row_gap;
+        let horizontal = self.horizontal_grid();
         if ids.is_empty() {
             label(
-                c,
-                rect(x + 30., top + 40., width - 50., 64.),
+                host,
+                rect(g.x + 30., top + 40., (g.right - g.x) - 50., 64.),
                 "Aucun titre dans cette sélection",
                 29.,
                 0.25,
                 INK,
             );
+            return;
         }
         for (n, id) in ids.into_iter().enumerate() {
-            let (col, row) = if self.library.settings.layout.is_multiple_of(2) {
+            let (col, row) = if !horizontal {
                 (n % g.columns, n / g.columns)
             } else {
                 (n / g.rows, n % g.rows)
@@ -892,21 +821,15 @@ impl Tv {
             let item = self.catalog.items[id].clone();
             let b = self.hit(
                 rect(
-                    x + if g.live {
-                        15.
-                    } else if search {
-                        8.
-                    } else {
-                        7.
-                    } + inset
-                        + col as f64 * stride,
-                    top + row as f64 * pitch,
+                    x + col as f64 * col_stride,
+                    top + row as f64 * row_stride,
                     w,
                     h + caption,
                 ),
                 100 + n as isize,
                 &item.title,
             );
+            v!(host,"addSubview:",Obj=>b);
             let area = rect(0., 0., w, h);
             if g.live {
                 tile(b, &item, area, &mut self.art);
@@ -924,7 +847,7 @@ impl Tv {
                     .channel_number
                     .map_or(first + n + 1, |v| v as usize)
                     .to_string();
-                let mut caption = number.clone();
+                let mut cap = number.clone();
                 let mut offset = 7. + number.len() as f64 * 8.;
                 let days = item.catchup.as_ref().map(|c| c.days).filter(|v| *v > 0);
                 let mut badge_width = offset + 7. + if favorite { 16. } else { 0. };
@@ -950,7 +873,7 @@ impl Tv {
                         true,
                     );
                     offset += 16.;
-                    caption.push_str(if language::english() {
+                    cap.push_str(if language::english() {
                         ", favorite"
                     } else {
                         ", favori"
@@ -973,14 +896,14 @@ impl Tv {
                         INK,
                         1,
                     );
-                    caption.push_str(&format!(", replay {days} {suffix}"));
+                    cap.push_str(&format!(", replay {days} {suffix}"));
                 }
                 let programme = epg::on_air(self.guide.rows(id, &item), now());
                 let detail = programme
                     .current
                     .filter(|p| !p.title.trim().is_empty())
                     .map_or(item.group.as_str(), |p| p.title.as_str());
-                v!(b,"setAccessibilityLabel:",Obj=>string(&format!("{caption}, {}, {detail}",item.title)));
+                v!(b,"setAccessibilityLabel:",Obj=>string(&format!("{cap}, {}, {detail}",item.title)));
                 let inset = w * 0.04 + 6.;
                 lines(
                     b,
@@ -1028,26 +951,147 @@ impl Tv {
                 );
             }
         }
-        if paging && g.live {
-            if self.desk.page > 0 {
-                self.glyph(
-                    rect(g.right - 449., g.top + 8., 46., 44.),
-                    41,
-                    "Page précédente",
-                    "chevron.left",
-                );
-            }
-            if has_next {
-                self.glyph(
-                    rect(g.right - 385., g.top + 8., 46., 44.),
-                    42,
-                    "Page suivante",
-                    "chevron.right",
-                );
-            }
-        } else if paging {
-            self.pagination(self.desk.page, self.matches.len(), x, g.bottom - 62., width);
+    }
+
+    pub(crate) fn refresh_browse_tiles(&mut self, first: usize, slot: usize) {
+        self.desk.first = first;
+        let tag = 100 + slot as isize;
+        self.desk.remembered_tag = tag;
+        self.desk.browse_item = self.browse_item_for_tag(tag);
+        let host = self.layout.grid_host;
+        if self.desk.screen != Panel::Browse || host.is_null() {
+            self.draw(tag);
+            return;
         }
+        if (100..desk::BROWSE_TILE_END).contains(&self.focused_tag) {
+            self.focus = NIL;
+            FOCUS.with(|f| f.set(NIL));
+        }
+        self.art.detach(host);
+        self.buttons
+            .retain(|&(t, _)| !(100..desk::BROWSE_TILE_END).contains(&t));
+        let children = o!(host, "subviews");
+        for i in (0..send!(children,"count";usize)).rev() {
+            v!(
+                o!(children,"objectAtIndex:",usize=>i),
+                "removeFromSuperview"
+            );
+        }
+        let g = self.grid();
+        self.render_browse_tiles(&g);
+        self.focus_tag(tag);
+    }
+
+    pub fn catalogue(&mut self) {
+        self.layout.custom = true;
+        if !self.matches.is_empty() && self.desk.first >= self.matches.len() {
+            self.sync_browse_window(false);
+        }
+        let c = self.canvas;
+        let g = self.grid();
+        let x = g.x + if g.live { -1. } else { 1. };
+        let width = g.right - g.x;
+        let demo = self.source_id == "demo";
+        let active_id = self
+            .browse_active_match()
+            .and_then(|idx| self.matches.get(idx).copied());
+        if g.live && !matches!(self.window_skin().0, "Verre" | "Couleurs") {
+            surface::plate(
+                c,
+                rect(g.x - 6., g.top, g.right - g.x + 6., g.bottom - g.top),
+                28.,
+                self.window_skin(),
+                surface::Surface::Window,
+            );
+        }
+        if !g.live {
+            let posters = self.library.settings.artwork;
+            let backdrop = panel(
+                c,
+                rect(0., 0., 1920., 1080.),
+                0x1a232e,
+                if posters && !self.matches.is_empty() {
+                    1.
+                } else {
+                    0.
+                },
+                0.,
+            );
+            let area = rect(441.6, 0., 1612.8, 907.2);
+            if demo && posters && !self.matches.is_empty() {
+                let scene = panel(backdrop, rect(0., 0., 1920., 1080.), 0, 0., 0.);
+                let item = active_id.map(|id| &self.catalog.items[id]);
+                let palette = match item {
+                    Some(item) if item.kind == Kind::Series => 2,
+                    Some(item) => item
+                        .id
+                        .strip_prefix("demo")
+                        .and_then(|id| id.parse().ok())
+                        .unwrap_or_default(),
+                    None => 0,
+                };
+                demo::scenery(scene, palette);
+                scale(scene, 0.84);
+                v!(scene,"setCenter:",Point=>Point{x:area.x+area.w/2.,y:area.h/2.});
+            }
+            let art = image(backdrop, area, NIL, false);
+            self.layout.art = Some(art);
+            if posters {
+                self.layout.ink.update(art, &[], true);
+            }
+            if let Some(id) = active_id {
+                let y = g.banner_y;
+                let credits_offset = (g.banner_h - 27.).max(176.);
+                let syn_h = (credits_offset - 104.).max(72.);
+                let syn_lines = if self.library.settings.expanded {
+                    ((syn_h / 26.).floor() as isize).clamp(6, 12)
+                } else {
+                    ((syn_h / 26.).floor() as isize).clamp(3, 5)
+                };
+                for (offset, h, size, weight, lines_n) in [
+                    (0., 24., 16., 0.46, 1),
+                    (22., 46., 36., 0.44, 1),
+                    (70., 30., 20., 0.23, 1),
+                    (103., syn_h, 21., 0., syn_lines),
+                    (credits_offset, 26., 18., 0., 1),
+                ] {
+                    let l = lines(
+                        c,
+                        rect(x, y + offset, width.min(901.), h),
+                        "",
+                        size,
+                        weight,
+                        INK,
+                        lines_n,
+                    );
+                    if offset == 22. {
+                        v!(l,"setMinimumScaleFactor:",f64=>0.55);
+                    }
+                    if lines_n > 1 {
+                        v!(l,"setAdjustsFontSizeToFitWidth:",bool=>false);
+                    }
+                    self.layout.headline.push(l);
+                }
+                let score = lines(c, rect(x, y + 68., 104., 32.), "", 20., 0.23, INK, 1);
+                center(score);
+                v!(score,"setBackgroundColor:",Obj=>opacity(0,0.65));
+                v!(score,"setClipsToBounds:",bool=>true);
+                v!(o!(score,"layer"),"setCornerRadius:",f64=>16.);
+                let star = image(
+                    c,
+                    rect(x, y + 71., 24., 24.),
+                    symbol("star.fill", GOLD),
+                    true,
+                );
+                self.layout.rating = Some((score, star));
+                self.headline(id, None);
+            }
+        }
+        self.sidebar(&g);
+        self.top_bar(&g);
+        self.install_edge_sentinels();
+        self.layout.grid_host = view(c, "UIView", rect(0., 0., 1920., 1080.));
+        self.render_browse_tiles(&g);
     }
     pub fn headline(&mut self, id: usize, m: Option<&MovieInfo>) {
         if self.layout.headline.len() != 5 {
@@ -1101,11 +1145,11 @@ impl Tv {
             v!(score,"setHidden:",bool=>!has);
             if let Some(rating) = rating {
                 v!(score,"setText:",Obj=>ui(&format!("Note {rating}")));
-                v!(score,"setFrame:",Rect=>rect(x,r.y,105.,34.));
+                v!(score,"setFrame:",Rect=>rect(x,r.y-1.,105.,32.));
                 x += 119.;
             }
             v!(star,"setHidden:",bool=>!fav);
-            v!(star,"setFrame:",Rect=>rect(x,r.y+4.,26.,26.));
+            v!(star,"setFrame:",Rect=>rect(x,r.y+3.,24.,24.));
         }
         if let Some(art) = self.layout.art.filter(|_| self.library.settings.artwork) {
             self.layout.ink.update(art, &self.layout.headline, true);
@@ -1144,15 +1188,16 @@ impl Tv {
             464 => {
                 self.library.settings.layout ^= 1;
                 self.persist();
+                self.sync_browse_window(false);
                 self.draw(464)
             }
             465 => {
                 self.library.settings.expanded = !self.library.settings.expanded;
                 self.persist();
-                self.open_results(true, 465)
+                self.sync_browse_window(false);
+                self.draw(465)
             }
-            466 if self.desk.screen == Panel::Browse => self.next_zone(true),
-            466 => self.focus_tag(800),
+            466 => self.next_zone(true),
             467 if !self.library.child => {
                 if let Some(source) = &self.source {
                     self.desk.source_edit = self
@@ -1181,44 +1226,195 @@ impl Tv {
     }
 }
 impl Tv {
-    pub fn move_across_edge(&self, tag: isize, heading: usize) -> Option<isize> {
-        let g = self.grid();
-        if (100..140).contains(&tag) {
-            let slots = self.slots();
-            let n = self
-                .matches
-                .len()
-                .saturating_sub(self.desk.page * slots)
-                .min(slots);
-            let page = if !self.control(42).is_null() {
-                Some(42)
-            } else if !self.control(41).is_null() {
-                Some(41)
-            } else {
-                None
+    pub(crate) fn dock_entry_tag(&self) -> Option<isize> {
+        self.layout
+            .dock
+            .iter()
+            .find(|&&(t, _, _, _)| t == self.desk.current)
+            .or_else(|| self.layout.dock.first())
+            .map(|&(t, _, _, _)| t)
+    }
+
+    fn dock_entry_deferred(&self) -> Option<desk::Deferred> {
+        self.layout
+            .dock
+            .iter()
+            .find(|&&(t, _, _, _)| t == self.desk.current)
+            .or_else(|| self.layout.dock.first())
+            .map(|&(_, b, _, _)| desk::Deferred::View(b))
+    }
+
+    fn nearest_in_zone(&self, zone: usize, from: Obj, horizontal: bool) -> Option<isize> {
+        let origin = send!(from,"center";Point);
+        self.buttons
+            .iter()
+            .filter(|&&(t, b)| b != from && self.zone_for(t, b) == zone)
+            .min_by_key(|&&(_, b)| {
+                let c = send!(b,"center";Point);
+                let d = if horizontal {
+                    (c.x - origin.x).abs()
+                } else {
+                    (c.y - origin.y).abs()
+                };
+                d.round() as i32
+            })
+            .map(|&(t, _)| t)
+    }
+
+    pub(crate) fn remembered_browse_tile(&self) -> isize {
+        if self.matches.is_empty() {
+            return 29;
+        }
+        let max_slot = self
+            .matches
+            .len()
+            .saturating_sub(self.desk.first)
+            .min(self.grid_slots())
+            .saturating_sub(1);
+        self.desk.remembered_tag.clamp(100, 100 + max_slot as isize)
+    }
+
+    pub(crate) fn browse_focus_redirect(
+        &self,
+        old: Obj,
+        tag: isize,
+        heading: usize,
+        next: Obj,
+    ) -> Option<desk::Deferred> {
+        if !matches!(heading, 1 | 2 | 4 | 8) {
+            return None;
+        }
+        let next_tag = self
+            .buttons
+            .iter()
+            .find(|&&(_, b)| b == next)
+            .map(|&(t, _)| t);
+        let next_zone = next_tag.map(|nt| self.zone_for(nt, next));
+        let edge = if self.desk.temp_dock {
+            0
+        } else {
+            self.library.settings.edge % 5
+        };
+        let old_zone = self.zone_for(tag, old);
+        if old_zone == 0 && (100..desk::BROWSE_TILE_END).contains(&tag) {
+            let slot = (tag - 100) as usize;
+            if let Some((new_first, new_slot)) = self.browse_window().step(slot, heading) {
+                if new_first != self.desk.first {
+                    return Some(desk::Deferred::Scroll(new_first, new_slot));
+                }
+                let want = 100 + new_slot as isize;
+                return (next_tag != Some(want)).then_some(desk::Deferred::Tag(want));
+            }
+            return match heading {
+                1 => {
+                    if next_zone == Some(3) {
+                        None
+                    } else {
+                        self.nearest_in_zone(3, old, true)
+                            .or(Some(29))
+                            .map(desk::Deferred::Tag)
+                    }
+                }
+                2 if edge == 0 => {
+                    if next_zone == Some(1) {
+                        None
+                    } else {
+                        self.dock_entry_deferred()
+                    }
+                }
+                4 => {
+                    if next_zone == Some(2) {
+                        None
+                    } else {
+                        self.nearest_in_zone(2, old, false)
+                            .or(Some(35))
+                            .map(desk::Deferred::Tag)
+                    }
+                }
+                8 if edge == 3 => {
+                    if next_zone == Some(1) {
+                        None
+                    } else {
+                        self.dock_entry_deferred()
+                    }
+                }
+                _ => None,
             };
-            return grid_edge(
-                tag,
-                heading,
-                g.columns,
-                g.rows,
-                n,
-                self.library.settings.layout % 2 == 1,
-                page,
-            );
         }
-        if heading == 2
-            && self.library.settings.edge.is_multiple_of(5)
-            && self.layout.dock.iter().any(|&(t, _, _, _)| t == tag)
-        {
-            return Some(29);
+        match old_zone {
+            3 => match heading {
+                2 => {
+                    if !self.matches.is_empty() {
+                        let want = self.remembered_browse_tile();
+                        (next_tag != Some(want)).then_some(desk::Deferred::Tag(want))
+                    } else if next_tag.is_none() {
+                        self.nearest_in_zone(2, old, false).map(desk::Deferred::Tag)
+                    } else {
+                        None
+                    }
+                }
+                1 if edge == 1 && next_zone != Some(1) => self.dock_entry_deferred(),
+                4 if next_tag.is_none() => self
+                    .nearest_in_zone(2, old, false)
+                    .or(Some(8))
+                    .map(desk::Deferred::Tag),
+                8 if edge == 3 && next_zone != Some(1) && next_tag.is_none() => {
+                    self.dock_entry_deferred()
+                }
+                _ => None,
+            },
+            2 => match heading {
+                8 if !self.desk.organizing && next_zone != Some(2) => {
+                    if !self.matches.is_empty() {
+                        let want = self.remembered_browse_tile();
+                        (next_tag != Some(want)).then_some(desk::Deferred::Tag(want))
+                    } else {
+                        (next_zone != Some(3)).then_some(desk::Deferred::Tag(29))
+                    }
+                }
+                4 if next_zone != Some(2) => {
+                    if edge == 2 {
+                        if next_zone == Some(1) {
+                            None
+                        } else {
+                            self.dock_entry_deferred()
+                        }
+                    } else if (400..420).contains(&tag) && next_tag != Some(8) {
+                        Some(desk::Deferred::Tag(8))
+                    } else {
+                        None
+                    }
+                }
+                1 if edge == 1 && next_tag.is_none() => self.dock_entry_deferred(),
+                2 if edge == 0 && next_tag.is_none() => self.dock_entry_deferred(),
+                _ => None,
+            },
+            1 => {
+                if self.desk.temp_dock && heading == 1 {
+                    return Some(desk::Deferred::CloseTempDock);
+                }
+                match (edge, heading) {
+                    (0, 1) => {
+                        let want = self.remembered_browse_tile();
+                        (next_tag != Some(want)).then_some(desk::Deferred::Tag(want))
+                    }
+                    (1, 2) if !matches!(next_zone, Some(2 | 3)) => Some(desk::Deferred::Tag(29)),
+                    (2, 8) if next_zone != Some(2) => self
+                        .nearest_in_zone(2, old, false)
+                        .or(Some(35))
+                        .map(desk::Deferred::Tag),
+                    (3, 4) => {
+                        let want = if self.matches.is_empty() {
+                            466
+                        } else {
+                            self.remembered_browse_tile()
+                        };
+                        (next_tag != Some(want)).then_some(desk::Deferred::Tag(want))
+                    }
+                    _ => None,
+                }
+            }
+            _ => None,
         }
-        if heading == 4 && (400..420).contains(&tag) {
-            return Some(8);
-        }
-        if heading == 8 && (400..420).contains(&tag) && !self.desk.organizing {
-            return Some(self.desk.remembered_tag.max(100));
-        }
-        None
     }
 }

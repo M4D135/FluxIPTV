@@ -35,8 +35,29 @@ pub enum Panel {
     ConfirmRestore,
     ChildPermissions,
     Hidden,
-    Reorder,
     Folders,
+}
+
+pub const BROWSE_TILE_END: isize = 190;
+
+#[derive(Clone, Copy)]
+pub enum Deferred {
+    View(Obj),
+    Tag(isize),
+    Scroll(usize, usize),
+    CloseTempDock,
+    DockStep(usize),
+}
+
+#[derive(Clone)]
+pub struct DockMove {
+    pub tag: isize,
+    pub original: Vec<isize>,
+    pub start_slot: usize,
+    pub slot: usize,
+    pub pan_slot: usize,
+    pub holding: bool,
+    pub dragged: bool,
 }
 #[derive(Default)]
 pub struct Desk {
@@ -56,7 +77,8 @@ pub struct Desk {
     pub current: isize,
     pub zone: usize,
     pub tab: usize,
-    pub page: usize,
+    pub first: usize,
+    pub browse_item: Option<usize>,
     pub extra_page: usize,
     pub search: String,
     pub group: Option<String>,
@@ -90,7 +112,10 @@ pub struct Desk {
     pub hidden_groups: Vec<String>,
     pub quick: Vec<usize>,
     pub shortcut: Option<String>,
-    pub reorder: usize,
+    pub temp_dock: bool,
+    pub dock_release: Option<(isize, Instant)>,
+    pub deferred: Option<Deferred>,
+    pub dock_move: Option<DockMove>,
     pub theme_space: usize,
     pub studio: studio::Studio,
     pub last_tag: isize,
@@ -110,10 +135,68 @@ impl Tv {
         }
         self.draw(focus)
     }
+    pub fn horizontal_grid(&self) -> bool {
+        self.library.settings.layout % 2 == 1
+    }
+    pub fn browse_window(&self) -> Window {
+        let g = self.grid();
+        Window {
+            cols: g.columns,
+            rows: g.rows,
+            horizontal: self.horizontal_grid(),
+            len: self.matches.len(),
+            first: self.desk.first,
+        }
+    }
+    pub fn browse_slot_index(&self, tag: isize) -> Option<usize> {
+        (self.desk.screen == Panel::Browse && (100..BROWSE_TILE_END).contains(&tag))
+            .then(|| self.desk.first + (tag - 100) as usize)
+            .filter(|&idx| idx < self.matches.len())
+    }
+    pub fn browse_item_for_tag(&self, tag: isize) -> Option<usize> {
+        self.browse_slot_index(tag).map(|idx| self.matches[idx])
+    }
+    pub fn browse_active_match(&self) -> Option<usize> {
+        if self.matches.is_empty() {
+            return None;
+        }
+        if let Some(idx) = self.browse_slot_index(self.focused_tag) {
+            return Some(idx);
+        }
+        if let Some(id) = self.desk.browse_item {
+            if let Some(idx) = self.matches.iter().position(|&m| m == id) {
+                return Some(idx);
+            }
+        }
+        let slot = self.desk.remembered_tag.saturating_sub(100).max(0) as usize;
+        Some((self.desk.first + slot).min(self.matches.len() - 1))
+    }
+    pub fn sync_browse_window(&mut self, focus_grid: bool) -> isize {
+        if self.matches.is_empty() {
+            self.desk.first = 0;
+            self.desk.browse_item = None;
+            self.desk.remembered_tag = 100;
+            return 29;
+        }
+        let idx = self.browse_active_match().unwrap_or(0);
+        let (first, slot) = self.browse_window().reveal(idx);
+        self.desk.first = first;
+        self.desk.browse_item = Some(self.matches[idx]);
+        let tile = 100 + slot as isize;
+        self.desk.remembered_tag = tile;
+        if focus_grid {
+            tile
+        } else {
+            self.focused_tag
+        }
+    }
     pub fn remember_place(&mut self) {
-        let d = &mut self.desk;
-        if d.current != 0 && d.screen == Panel::Browse {
-            let tag = if (100..140).contains(&self.focused_tag) {
+        if self.desk.current != 0 && self.desk.screen == Panel::Browse {
+            let item = self
+                .browse_active_match()
+                .and_then(|idx| self.matches.get(idx).copied());
+            let d = &mut self.desk;
+            let tag = if (100..BROWSE_TILE_END).contains(&self.focused_tag) {
                 self.focused_tag
             } else {
                 d.remembered_tag.max(100)
@@ -125,7 +208,8 @@ impl Tv {
                     group: d.group.clone(),
                     filter: d.facet.clone(),
                     list: d.list,
-                    page: d.page,
+                    first: d.first,
+                    item,
                     tag,
                 },
             );
@@ -137,6 +221,9 @@ impl Tv {
         self.replay = None;
         self.desk.trailer = None;
         self.desk.shortcut = None;
+        self.desk.temp_dock = false;
+        self.desk.dock_move = None;
+        self.desk.deferred = None;
         self.fetch_info = None;
         self.metadata = None;
         self.sleeve = Default::default();
@@ -179,7 +266,13 @@ impl Tv {
                         .cloned()
                 });
                 d.list = pos.list.filter(|i| *i < self.library.lists.len());
-                d.page = pos.page;
+                d.first = pos.first;
+                d.browse_item = pos.item;
+                if (100..BROWSE_TILE_END).contains(&pos.tag) {
+                    d.remembered_tag = pos.tag;
+                } else if pos.tag == 0 {
+                    d.remembered_tag = 100;
+                }
                 self.open_results(
                     false,
                     if tag == 10 && pos.tag == 0 {
@@ -195,6 +288,14 @@ impl Tv {
         self.switch(9)
     }
     pub fn back(&mut self) {
+        if self.desk.dock_move.is_some() {
+            self.finish_dock_move(false);
+            return;
+        }
+        if self.desk.temp_dock && self.desk.zone == 1 {
+            self.close_temp_dock();
+            return;
+        }
         if self.rotating() {
             return self.set_rotation(false);
         }
@@ -263,8 +364,18 @@ impl Tv {
         if let Some((screen, tag, page)) = d.stack.pop() {
             d.screen = screen;
             d.extra_page = page;
-            if screen == Panel::Browse && (d.tab >= 4 || d.list.is_some()) {
-                self.open_results(false, tag);
+            if screen == Panel::Browse {
+                let focus = if (100..BROWSE_TILE_END).contains(&tag) {
+                    self.sync_browse_window(true)
+                } else {
+                    self.sync_browse_window(false);
+                    tag
+                };
+                if self.desk.tab >= 4 || self.desk.list.is_some() {
+                    self.open_results(false, focus);
+                    return;
+                }
+                self.draw(focus);
                 return;
             }
             self.draw(tag);
@@ -291,7 +402,9 @@ impl Tv {
     pub fn open_results(&mut self, reset: bool, tag: isize) {
         let d = &mut self.desk;
         if reset {
-            d.page = 0
+            d.first = 0;
+            d.browse_item = None;
+            d.remembered_tag = 100;
         }
         d.extra_page = 0;
         d.stack.clear();
@@ -359,6 +472,9 @@ impl Tv {
         self.fetch_info = None;
         self.episodes.clear();
         self.selection = id;
+        if self.desk.screen == Panel::Browse {
+            self.desk.browse_item = Some(id);
+        }
         true
     }
     pub fn open_title(&mut self, id: usize, immediate: bool) {
@@ -427,20 +543,18 @@ impl Tv {
         }
     }
     pub fn page(&mut self, next: bool, tag: isize) {
+        if self.desk.screen == Panel::Browse {
+            return;
+        }
         let len = self.rows();
         let slots = self.slots();
-        let page = if self.desk.screen == Panel::Browse {
-            &mut self.desk.page
+        let old = self.desk.extra_page;
+        self.desk.extra_page = if next {
+            (old + 1).min(len.saturating_sub(1) / slots)
         } else {
-            &mut self.desk.extra_page
+            old.saturating_sub(1)
         };
-        let old = *page;
-        *page = if next {
-            (*page + 1).min(len.saturating_sub(1) / slots)
-        } else {
-            page.saturating_sub(1)
-        };
-        if *page != old {
+        if self.desk.extra_page != old {
             self.draw(tag)
         }
     }
@@ -497,8 +611,7 @@ impl Tv {
         })
     }
     pub fn setup_guide(&mut self) {
-        let selected = self.desk.page * self.slots()
-            + self.desk.remembered_tag.saturating_sub(100).max(0) as usize;
+        let selected = self.browse_active_match().unwrap_or(0);
         let first = self
             .matches
             .get(selected)

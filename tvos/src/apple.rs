@@ -678,3 +678,35 @@ pub fn reading_scrim(c: Obj) {
     );
     gradient(c, rect(0., 540., 1920., 540.), &[(0, 0.), (0, 0.48)], false);
 }
+
+pub fn set_jiggle(view: Obj, active: bool) {
+    if view.is_null() {
+        return;
+    }
+    let layer = o!(view, "layer");
+    let key = string("dock-jiggle");
+    if !active {
+        v!(layer,"removeAnimationForKey:",Obj=>key);
+        return;
+    }
+    if !o!(layer,"animationForKey:",Obj=>key).is_null() {
+        return;
+    }
+    let angle = if unsafe { UIAccessibilityIsReduceMotionEnabled() } {
+        0.025
+    } else {
+        0.065
+    };
+    let anim = o!(
+        class("CABasicAnimation"),
+        "animationWithKeyPath:",
+        Obj => string("transform.rotation.z")
+    );
+    let num = class("NSNumber");
+    v!(anim,"setFromValue:",Obj=>o!(num,"numberWithDouble:",f64=>-angle));
+    v!(anim,"setToValue:",Obj=>o!(num,"numberWithDouble:",f64=>angle));
+    v!(anim,"setDuration:",f64=>0.095);
+    v!(anim,"setAutoreverses:",bool=>true);
+    v!(anim,"setRepeatCount:",f32=>1.0e9_f32);
+    v!(layer,"addAnimation:forKey:",Obj=>anim,Obj=>key);
+}

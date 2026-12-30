@@ -3,7 +3,9 @@ pub mod backup;
 pub mod case_model;
 pub mod catalog_cache;
 pub mod catalog_cards;
-pub use catalog_cards::CatalogLook;
+pub use catalog_cards::{CatalogLook, CatalogPlan};
+pub mod window;
+pub use window::Window;
 pub mod cinema_info;
 pub mod dock_fan;
 pub mod editions;
@@ -82,7 +84,8 @@ pub struct Position {
     pub group: Option<String>,
     pub filter: Option<String>,
     pub list: Option<usize>,
-    pub page: usize,
+    pub first: usize,
+    pub item: Option<usize>,
     pub tag: isize,
 }
 impl Navigation {
@@ -192,6 +195,7 @@ pub struct Options {
     pub focus: usize,
     pub skin_scope: usize,
     pub order: Vec<isize>,
+    pub custom_order: bool,
     pub autoplay: bool,
     pub remember: bool,
     pub preview: usize,
@@ -250,6 +254,7 @@ impl Default for Options {
             focus: 1,
             skin_scope: 0,
             order: DESTINATIONS.to_vec(),
+            custom_order: false,
             autoplay: true,
             remember: true,
             preview: 0,
@@ -279,7 +284,7 @@ impl Default for Options {
             show_recent: true,
             hide_sidebar: false,
             layout: 0,
-            spacing: 1,
+            spacing: 0,
             look: CatalogLook::default(),
             sleeve_names: false,
             overscan: 0,
@@ -325,6 +330,49 @@ impl Options {
         } else {
             self.catalog_order
         }
+    }
+    pub fn effective_custom_order(&self) -> bool {
+        self.custom_order || normalized_order(&self.order) != DESTINATIONS
+    }
+    pub fn dock_destinations(&self, home: bool, has_live: bool) -> Vec<isize> {
+        let mut order = normalized_order(&self.order);
+        if home && !self.effective_custom_order() {
+            order = vec![12, 13, 11, 10, 14, 16];
+        }
+        if home && !has_live {
+            order.retain(|&t| t != 11);
+        }
+        order
+    }
+    pub fn apply_dock_order(&mut self, visible: &[isize], original: &[isize]) -> bool {
+        if visible == original {
+            return false;
+        }
+        let mut next: Vec<isize> = visible
+            .iter()
+            .copied()
+            .filter(|t| DESTINATIONS.contains(t))
+            .collect();
+        if next.len() < DESTINATIONS.len() {
+            let previous = normalized_order(&self.order);
+            for &missing in &previous {
+                if !next.contains(&missing) {
+                    let pos = previous
+                        .iter()
+                        .position(|&t| t == missing)
+                        .unwrap_or(next.len())
+                        .min(next.len());
+                    next.insert(pos, missing);
+                }
+            }
+        }
+        self.order = normalized_order(&next);
+        self.custom_order = true;
+        true
+    }
+    pub fn reset_dock_order(&mut self) {
+        self.order = DESTINATIONS.to_vec();
+        self.custom_order = false;
     }
     pub fn preset(&mut self, n: usize) {
         self.profile = n % 3;
@@ -590,6 +638,9 @@ impl Library {
                 return None;
             }
             p.settings.order = normalized_order(&p.settings.order);
+            if p.settings.order != DESTINATIONS {
+                p.settings.custom_order = true;
+            }
             p.engine %= 3;
         }
         Some(v)
@@ -1145,38 +1196,39 @@ impl Library {
     }
 }
 
-/// Resolve gaps UIKit cannot infer from physical button frames (the right
-/// edge of a shelf and the last row above the two page controls).
-pub fn grid_edge(
-    tag: isize,
-    heading: usize,
-    cols: usize,
-    rows: usize,
-    len: usize,
-    horizontal: bool,
-    page_target: Option<isize>,
-) -> Option<isize> {
-    if tag < 100 || cols == 0 || rows == 0 {
-        return None;
+/// Move a single Dock destination to `to` while preserving the relative order of others.
+pub fn move_dock_slot(order: &[isize], from: usize, to: usize) -> Vec<isize> {
+    if order.is_empty() || from >= order.len() {
+        return order.to_vec();
     }
-    let i = (tag - 100) as usize;
-    if i >= len {
-        return None;
-    }
-    let (col, row) = if horizontal {
-        (i / rows, i % rows)
-    } else {
-        (i % cols, i / cols)
-    };
-    if heading == 8 && col == cols - 1 {
-        let next = if horizontal { row + 1 } else { i + 1 };
-        if row + 1 < rows && next < len {
-            return Some(100 + next as isize);
+    let mut out = order.to_vec();
+    let item = out.remove(from);
+    let target = to.min(out.len());
+    out.insert(target, item);
+    out
+}
+
+/// Play/Pause zone order: Grid (0) -> Dock (1) -> Top bar (3) -> Sidebar (2) -> Grid (0).
+pub fn next_zone_index(current: usize, dock_first: bool, available: [bool; 4]) -> Option<usize> {
+    let order = [3, 2, 0, 1];
+    if dock_first {
+        if available[1] {
+            return Some(1);
+        }
+        if available[0] {
+            return Some(0);
         }
     }
-    let down = if horizontal { i + 1 } else { i + cols };
-    if heading == 2 && (row + 1 >= rows || down >= len) {
-        return page_target;
+    let start = if dock_first {
+        2
+    } else {
+        order.iter().position(|&z| z == current).unwrap_or(2)
+    };
+    for step in 1..4 {
+        let z = order[(start + step) % 4];
+        if available[z] {
+            return Some(z);
+        }
     }
     None
 }

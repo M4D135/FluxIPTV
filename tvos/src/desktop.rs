@@ -5,6 +5,8 @@ use presentation::{destination, space};
 pub struct Layout {
     // Owned by the root view while the TV picker is in front of the catalogue.
     pub picker_background: Obj,
+    pub grid_host: Obj,
+    pub dock_plate: Obj,
     pub library_panel: Obj,
     pub shelf_guide: Obj,
     pub zone_parts: [Obj; 4],
@@ -179,7 +181,7 @@ impl Tv {
             if detail { 0.06 } else { 0.10 },
             if detail {
                 14.
-            } else if matches!(tag, 34 | 60) {
+            } else if matches!(tag, 34 | 60 | 464 | 465) {
                 16.
             } else {
                 r.h * 0.46
@@ -730,7 +732,11 @@ impl Tv {
             self.home();
         }
         assert_eq!(self.theme().0, theme);
-        assert_eq!(self.layout.dock.len(), 6);
+        if arg("--compact") {
+            assert_eq!(self.dock_tags(), DESTINATIONS);
+        } else {
+            assert_eq!(self.dock_tags(), [9, 12, 13, 11, 10, 14, 16]);
+        }
         if theme == "Couleurs" {
             assert!(self.layout.vivid);
             for (tag, _, surface, _) in &self.layout.dock {
@@ -785,16 +791,18 @@ impl Tv {
     pub fn dock(&mut self, home: bool) {
         let s = &self.library.settings;
         let c = self.canvas;
-        let edge = if home { 0 } else { s.edge % 5 };
+        let edge = if home || self.desk.temp_dock {
+            0
+        } else {
+            s.edge % 5
+        };
         let vertical = edge == 2 || edge == 3;
-        let mut order = normalized_order(&s.order);
+        let mut order = if let Some(mv) = &self.desk.dock_move {
+            move_dock_slot(&mv.original, mv.start_slot, mv.slot)
+        } else {
+            s.dock_destinations(home, self.desk.counts[1] > 0)
+        };
         if home {
-            if order == DESTINATIONS {
-                order = vec![12, 13, 11, 10, 14, 16]
-            }
-            if self.desk.counts[1] == 0 {
-                order.retain(|&t| t != 11)
-            }
             order.insert(0, 9);
         }
         let mut quick = vec![];
@@ -883,6 +891,10 @@ impl Tv {
                 skin,
                 surface::Surface::Dock,
             );
+            self.layout.dock_plate = bar;
+            if self.desk.temp_dock {
+                v!(o!(bar,"layer"),"setZPosition:",f64=>12.);
+            }
             if home && is_hd() {
                 stroke(bar, INK, 0.075, 1.);
             }
@@ -934,6 +946,9 @@ impl Tv {
                 plate.y + (plate.h - h) / 2.
             };
             let b = self.hit(rect(x, y, w, h), tag, title);
+            if self.desk.temp_dock {
+                v!(o!(b,"layer"),"setZPosition:",f64=>13.);
+            }
             let floating = skin.0 == "Sans fond";
             if !floating {
                 dock_halo(b, side, palette(tag));
@@ -1086,8 +1101,18 @@ impl Tv {
                         },
                 );
             }
-            let unit = (r.w - if home { 27. } else { 18. }) / weights.iter().sum::<f64>();
-            let mut x = r.x + if home { 11. } else { 9. };
+            let vertical = !home && r.h > r.w;
+            let span = if vertical {
+                r.h - 20.
+            } else {
+                r.w - if home { 27. } else { 18. }
+            };
+            let unit = span / weights.iter().sum::<f64>();
+            let mut pos = if vertical {
+                r.y + 10.
+            } else {
+                r.x + if home { 11. } else { 9. }
+            };
             for (i, &(t, b, surface, l)) in self.layout.dock.iter().enumerate() {
                 let z = weights[i];
                 let (cell, side) = if home {
@@ -1095,14 +1120,25 @@ impl Tv {
                 } else {
                     (100., 68.)
                 };
-                if home || r.w > r.h {
-                    v!(b,"setCenter:",Point=>Point{x:x+unit*z*0.5,y:r.y+r.h/2.});
+                if vertical {
+                    v!(b,"setCenter:",Point=>Point{x:r.x+r.w/2.,y:pos+unit*z*0.5});
+                } else {
+                    v!(b,"setCenter:",Point=>Point{x:pos+unit*z*0.5,y:r.y+r.h/2.});
                 }
-                x += unit * z;
+                pos += unit * z;
+                let jiggling = self.desk.dock_move.as_ref().is_some_and(|m| m.tag == t);
+                set_jiggle(b, jiggling);
                 let layer = o!(b, "layer");
+                if self.desk.temp_dock {
+                    v!(layer,"setZPosition:",f64=>13.);
+                }
                 let selected = b == button;
                 let lifted = selected && s.focus % 3 == 2;
-                let edge = if home { 0 } else { s.edge % 5 };
+                let edge = if home || self.desk.temp_dock {
+                    0
+                } else {
+                    s.edge % 5
+                };
                 let rise = if lifted { side * 0.1 } else { 0. };
                 let mut surface_center = Point {
                     x: cell / 2.,
@@ -1177,7 +1213,7 @@ impl Tv {
                 v!(b,"setTransform:",Scale=>Scale{a:if focused{1.006}else{1.},b:0.,c:0.,d:if focused{1.09}else{1.},tx:0.,ty:if focused{-1.}else{0.}});
                 continue;
             }
-            let is_card = (100..140).contains(&t) || (700..712).contains(&t);
+            let is_card = (100..desk::BROWSE_TILE_END).contains(&t) || (700..712).contains(&t);
             let channel = is_card && !o!(b,"viewWithTag:",isize=>-120).is_null();
             let live = channel || home;
             if channel && !home {
@@ -1233,10 +1269,9 @@ impl Tv {
             }
         }
         self.preview_target = None;
-        let id = if (100..140).contains(&tag) && self.desk.screen == Panel::Browse {
-            self.matches
-                .get(self.desk.page * self.slots() + (tag - 100) as usize)
-                .copied()
+        let id = if (100..desk::BROWSE_TILE_END).contains(&tag) && self.desk.screen == Panel::Browse
+        {
+            self.browse_item_for_tag(tag)
         } else if (700..712).contains(&tag) && home {
             self.layout.list.get((tag - 700) as usize).copied()
         } else {
@@ -1277,5 +1312,232 @@ impl Tv {
         {
             self.settings_section((tag - 800) as usize);
         }
+    }
+
+    pub(crate) fn dock_button(&self, tag: isize) -> Obj {
+        self.layout
+            .dock
+            .iter()
+            .find(|&&(t, _, _, _)| t == tag)
+            .or_else(|| self.layout.dock.first())
+            .map_or(NIL, |&(_, b, _, _)| b)
+    }
+
+    pub(crate) fn show_temp_dock_in_place(&mut self) {
+        if self.desk.temp_dock && !self.layout.dock.is_empty() {
+            return;
+        }
+        self.desk.temp_dock = true;
+        if self.layout.dock.is_empty() {
+            self.dock(false);
+        }
+        if !self.layout.zone_parts[1].is_null() {
+            v!(self.layout.zone_parts[1],"setHidden:",bool=>false);
+        }
+        v!(self.menu,"setEnabled:",bool=>true);
+    }
+
+    pub(crate) fn hide_temp_dock_in_place(&mut self) {
+        if !self.desk.temp_dock {
+            return;
+        }
+        self.desk.temp_dock = false;
+        if !self.layout.dock_plate.is_null() {
+            v!(self.layout.dock_plate, "removeFromSuperview");
+            self.layout.dock_plate = NIL;
+        }
+        for (_, b, _, _) in self.layout.dock.drain(..) {
+            set_jiggle(b, false);
+            self.art.detach(b);
+            self.buttons.retain(|&(_, btn)| btn != b);
+            v!(b, "removeFromSuperview");
+        }
+        self.layout.plate = None;
+        if !self.layout.zone_parts[1].is_null() && self.library.settings.edge % 5 == 4 {
+            v!(self.layout.zone_parts[1],"setHidden:",bool=>true);
+        }
+        v!(self.menu,"setEnabled:",bool=>self.desk.screen != Panel::Home);
+    }
+
+    pub(crate) fn close_temp_dock(&mut self) {
+        if !self.desk.temp_dock {
+            return;
+        }
+        self.desk.dock_move = None;
+        let target = if self.desk.screen == Panel::Browse {
+            self.remembered_browse_tile()
+        } else if self.desk.screen == Panel::Settings {
+            800 + self.desk.section as isize
+        } else {
+            self.focused_tag
+        };
+        let btn = self.control(target);
+        if !btn.is_null() {
+            self.focus_view(btn);
+            self.hide_temp_dock_in_place();
+        } else {
+            self.desk.temp_dock = false;
+            self.draw(target);
+        }
+    }
+
+    pub(crate) fn begin_dock_move(&mut self, tag: isize, holding: bool) -> bool {
+        if !DESTINATIONS.contains(&tag) || self.layout.dock.is_empty() {
+            return false;
+        }
+        if let Some(mv) = self.desk.dock_move.as_mut() {
+            if mv.tag == tag {
+                mv.holding = holding;
+                mv.dragged = false;
+                mv.pan_slot = mv.slot;
+                self.highlight();
+                return true;
+            }
+            self.finish_dock_move(true);
+        }
+        let original: Vec<isize> = self
+            .layout
+            .dock
+            .iter()
+            .map(|e| e.0)
+            .filter(|t| DESTINATIONS.contains(t))
+            .collect();
+        let Some(slot) = original.iter().position(|&t| t == tag) else {
+            return false;
+        };
+        self.desk.dock_move = Some(desk::DockMove {
+            tag,
+            original,
+            start_slot: slot,
+            slot,
+            pan_slot: slot,
+            holding,
+            dragged: false,
+        });
+        v!(self.menu,"setEnabled:",bool=>true);
+        let btn = self.dock_button(tag);
+        self.focus_view(btn);
+        self.highlight();
+        true
+    }
+
+    pub(crate) fn move_dock_to_slot(&mut self, target_slot: usize) {
+        let Some((tag, len, cur_slot)) = self
+            .desk
+            .dock_move
+            .as_ref()
+            .map(|m| (m.tag, m.original.len(), m.slot))
+        else {
+            return;
+        };
+        if len == 0 {
+            return;
+        }
+        let next_slot = target_slot.min(len - 1);
+        if next_slot == cur_slot {
+            return;
+        }
+        let base = usize::from(self.layout.dock.first().is_some_and(|e| e.0 == 9));
+        let Some(pos) = self.layout.dock.iter().position(|e| e.0 == tag) else {
+            return;
+        };
+        let entry = self.layout.dock.remove(pos);
+        let insert_at = (base + next_slot).min(self.layout.dock.len());
+        self.layout.dock.insert(insert_at, entry);
+        if let Some(mv) = self.desk.dock_move.as_mut() {
+            mv.slot = next_slot;
+        }
+        self.highlight();
+    }
+
+    pub(crate) fn drag_dock_by(&mut self, state: isize, delta: Point) {
+        let home = self.desk.screen == Panel::Home;
+        let edge = if home || self.desk.temp_dock {
+            0
+        } else {
+            self.library.settings.edge % 5
+        };
+        let vertical = edge == 2 || edge == 3;
+        let Some(mv) = self.desk.dock_move.as_mut() else {
+            return;
+        };
+        if !mv.holding {
+            return;
+        }
+        if state == 1 {
+            mv.pan_slot = mv.slot;
+        }
+        if !matches!(state, 1..=3) {
+            return;
+        }
+        let axis = if vertical { delta.y } else { delta.x };
+        let pitch = if home { 135. } else { 105. };
+        let offset = (axis / pitch).round() as isize;
+        if offset != 0 || axis.abs() > 28. {
+            mv.dragged = true;
+        }
+        let max = mv.original.len().saturating_sub(1) as isize;
+        let next = (mv.pan_slot as isize + offset).clamp(0, max) as usize;
+        self.move_dock_to_slot(next);
+    }
+
+    pub(crate) fn finish_dock_move(&mut self, save: bool) {
+        let Some(mv) = self.desk.dock_move.take() else {
+            return;
+        };
+        if save {
+            let visible: Vec<isize> = self
+                .layout
+                .dock
+                .iter()
+                .map(|e| e.0)
+                .filter(|t| DESTINATIONS.contains(t))
+                .collect();
+            if self
+                .library
+                .settings
+                .apply_dock_order(&visible, &mv.original)
+            {
+                self.persist();
+            }
+        } else {
+            let base = usize::from(self.layout.dock.first().is_some_and(|e| e.0 == 9));
+            for (idx, &want) in mv.original.iter().enumerate() {
+                if let Some(pos) = self.layout.dock.iter().position(|e| e.0 == want) {
+                    let entry = self.layout.dock.remove(pos);
+                    let dest = (base + idx).min(self.layout.dock.len());
+                    self.layout.dock.insert(dest, entry);
+                }
+            }
+        }
+        for &(_, b, _, _) in &self.layout.dock {
+            set_jiggle(b, false);
+        }
+        let home = self.desk.screen == Panel::Home;
+        v!(self.menu,"setEnabled:",bool=>!home || self.desk.temp_dock);
+        let btn = self.dock_button(mv.tag);
+        self.focus_view(btn);
+        self.highlight();
+    }
+
+    pub(crate) fn start_dock_reorder_from_settings(&mut self) {
+        if self.desk.screen != Panel::Settings {
+            self.desk.stack.clear();
+            self.desk.screen = Panel::Settings;
+            self.desk.section = 3;
+            self.desk.current = 16;
+        }
+        if self.library.settings.edge % 5 == 4 {
+            self.desk.temp_dock = true;
+        }
+        if self.layout.dock.is_empty() || self.desk.section != 3 {
+            self.desk.section = 3;
+            self.draw(16);
+        }
+        let target = self
+            .dock_entry_tag()
+            .filter(|t| DESTINATIONS.contains(t))
+            .unwrap_or(16);
+        self.begin_dock_move(target, false);
     }
 }

@@ -264,25 +264,9 @@ impl Tv {
                 ),
                 (209, format!("Retour direct   ·   {}", state(s.back_direct))),
             ],
-            Panel::Reorder => {
-                let mut v = vec![];
-                for (i, tag) in s.order.iter().enumerate() {
-                    v.push((
-                        260 + i as isize,
-                        format!("{}    ·    {}", i + 1, presentation::destination(*tag).0),
-                    ))
-                }
-                v.extend([
-                    (266, "‹ Déplacer avant".into()),
-                    (267, "Déplacer après ›".into()),
-                    (268, "Ordre initial".into()),
-                ]);
-                v
-            }
             _ => return,
         };
         for (n, (tag, title)) in items.into_iter().enumerate() {
-            let active = self.desk.screen == Panel::Reorder && n == self.desk.reorder;
             self.card(
                 rect(
                     91. + (n % 2) as f64 * 873.,
@@ -292,7 +276,7 @@ impl Tv {
                 ),
                 &title,
                 tag,
-                active,
+                false,
             );
         }
         let foot=match self.desk.screen{
@@ -300,7 +284,6 @@ impl Tv {
             Panel::Remote=>"Maintenez OK sur une vignette pour la ranger. Sur une icône du dock, maintenez OK pour la déplacer.",
             Panel::Studio=>"Chaque écran conserve son décor. Les changements de thème sont appliqués immédiatement.",
             Panel::Playback=>"Les réglages du décodeur s’appliquent à l’ouverture suivante. L’Apple TV HD surveille la vidéo à la demande.",
-            Panel::Reorder=>"Choisissez une destination puis déplacez-la. Les six destinations restent toujours accessibles.",
             _=>"Dock Player pour Apple TV    ·    VLC par VideoLAN    ·    LGPL 2.1    ·    videolan.org",
         };
         lines(
@@ -399,7 +382,7 @@ impl Tv {
             238 => s.layout = (s.layout + 1) % 2,
             239 => s.spacing = (s.spacing + 1) % 3,
             240 => s.overscan = (s.overscan + 1) % 4,
-            241 => return self.go(Panel::Reorder, 260),
+            241 => return self.start_dock_reorder_from_settings(),
             242 => {
                 s.custom_themes.remove(&space);
                 s.custom_backdrops.remove(&space);
@@ -417,18 +400,7 @@ impl Tv {
             253 => s.pointer_circle = !s.pointer_circle,
             254 => s.toggle_mouse = !s.toggle_mouse,
             255 => s.play_key = (s.play_key + 1) % 6,
-            260..=265 => self.desk.reorder = (tag - 260) as usize,
-            266 | 267 => {
-                let from = self.desk.reorder;
-                let dest = if tag == 266 {
-                    from.saturating_sub(1)
-                } else {
-                    (from + 1).min(5)
-                };
-                s.order.swap(from, dest);
-                self.desk.reorder = dest;
-            }
-            268 => s.order = DESTINATIONS.to_vec(),
+            268 => s.reset_dock_order(),
             1800..=1801 => s.pointer = tag == 1801,
             1802..=1804 => s.pointer_speed = (tag - 1802) as usize,
             1805..=1807 => s.pointer_size = (tag - 1805) as usize,
@@ -1610,6 +1582,7 @@ impl Tv {
         } else if dock {
             vec![
                 (241, "Ordre des destinations".to_string()),
+                (268, "Ordre initial".to_string()),
                 (202, "Thème et fonds".to_string()),
                 (
                     208,
@@ -1622,9 +1595,10 @@ impl Tv {
                 (240, format!("Marges du téléviseur     ·     {overscan}")),
             ]
         };
+        let (row_h, step) = if dock { (50., 58.) } else { (56., 68.) };
         for (i, (tag, title)) in more.iter().enumerate() {
             self.line_choice(
-                rect(x, top + i as f64 * 68., w, 56.),
+                rect(x, top + i as f64 * step, w, row_h),
                 title,
                 *tag,
                 "chevron.right",

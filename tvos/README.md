@@ -1,8 +1,15 @@
 # Dock Player pour tvOS
 
-Version de travail 0.3.2, build 54, pour tvOS 17 ou supérieur.
+Version de travail 0.3.3, build 55, pour tvOS 17 ou supérieur.
 
 Le code applicatif et l’outil d’assemblage sont en Rust. UIKit, SceneKit, AVKit, AVFoundation, Security et le décodeur tiers VLCKit sont appelés avec leur ABI native arm64. La version d’essai utilise son propre identifiant `com.m4d135.FluxIPTV.RustTV`. Elle ne lit pas le trousseau de la version historique.
+
+## Changements de la 0.3.3
+
+- **Catalogue.** Les flèches font défiler les titres sans bouton de page dans Films, Séries, TV, Favoris et Recherche. La double flèche du bandeau bascule entre défilement vertical et horizontal en conservant le titre sélectionné.
+- **Jaquettes.** Dans **Réglages → Apparence**, choisissez **Jaquettes** ou **Grandes jaquettes**, puis **Compact** pour un écart horizontal de deux points. Les réglages existants restent en place.
+- **Zones.** Avec le réglage par défaut, Lecture/Pause passe de la grille au Dock, au bandeau, au volet et revient sur le titre. La miniature en haut à droite indique la zone active et ouvre le Dock. Si le Dock est masqué, il apparaît temporairement.
+- **Ordre du Dock.** Maintenez le centre de la télécommande sur une icône de rubrique jusqu’au tremblement. Glissez en maintenant le bouton, puis relâchez pour enregistrer. Vous pouvez aussi relâcher sans glisser, déplacer avec les flèches et valider avec OK. Retour annule. Le déplacement suit le bord du Dock. **Réglages → Dock → Ordre initial** rétablit l’ordre par défaut.
 
 ## Changements de la 0.3.2
 
@@ -46,13 +53,13 @@ Les dossiers des Docks latéraux s’ouvrent horizontalement vers le centre de l
 
 En cours de lecture, ouvrez **Épisodes**. Utilisez haut et bas pour changer de saison, gauche et droite pour parcourir les cinq vignettes visibles. Le bouton central lit l’épisode choisi. La vidéo continue pendant la navigation. Les vignettes utilisent l’image de l’épisode ou, à défaut, l’affiche de la série. La désactivation des illustrations est respectée.
 
-L’accueil reprend la sélection quotidienne des films et des séries. Dans le catalogue, les grandes affiches sont présentées par quatre et les cartes larges par rangées de trois. En mode compact, les cartes larges passent à quatre colonnes sur trois rangées et les listes à trois colonnes sur six rangées. Les choix de télécommande sont accessibles directement dans les réglages. Sur la vidéo, les grands volets translucides laissent l’image nette et suivent **Réduire la transparence**.
+L’accueil reprend la sélection quotidienne des films et des séries. Le nombre de jaquettes visibles dépend du format choisi, du volet, de la taille du résumé et de la position du Dock. Les choix de télécommande sont accessibles directement dans les réglages. Sur la vidéo, les grands volets translucides laissent l’image nette et suivent **Réduire la transparence**.
 
 ## Changements de la 0.2.32
 
 Les thèmes habillent aussi les fenêtres du catalogue, les réglages et le chargement. Pendant l’ouverture d’une liste, la barre indique que la requête est en cours. Les totaux proviennent du catalogue reçu. Le guide reste disponible à la demande. Le bouton central annule la demande.
 
-Dans **Réglages** puis **Dock**, sélectionnez directement le bord souhaité, la loupe et le mode de sélection. Dans **Graphismes**, choisissez les aperçus, l’espacement, le sens de défilement et la visibilité du volet. Le Studio présente dix thèmes par page. En mode liste, le catalogue présente jusqu’à dix titres par page. La distribution étendue laisse libre le bas du boîtier.
+Dans **Réglages** puis **Dock**, sélectionnez directement le bord souhaité, la loupe et le mode de sélection. Dans **Graphismes**, choisissez les aperçus, l’espacement, le sens de défilement et la visibilité du volet. Le Studio présente dix thèmes par page. La distribution étendue laisse libre le bas du boîtier.
 
 ## Changements de la 0.2.31
 
@@ -68,7 +75,7 @@ Dans **Favoris**, créez une liste via **Mes listes**. Dès la première liste, 
 
 Le sélecteur de pays et de langues s’ouvre par-dessus la colonne. La grille reste visible. Saisissez un nom ou un code, puis validez au clavier ou avec la loupe. Les flèches changent de page. Les coches restent en place pendant la recherche. Choisissez **Appliquer** pour enregistrer ou **Retour** pour annuler. **Tous les pays** ou **Toutes les langues** efface le filtre de cette rubrique.
 
-Sur un profil neuf, le Dock présente **Favoris** avant **Réglages** comme sur Mac. Les profils existants gardent leur ordre. Les commandes de réorganisation du Dock permettent de le modifier.
+Sur un profil neuf, le Dock présente **Favoris** avant **Réglages** comme sur Mac. Les profils existants gardent leur ordre. Le déplacement se fait directement sur le Dock.
 
 ## Changements de la 0.2.29
 

@@ -11,60 +11,155 @@ pub enum CatalogLook {
     List,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CatalogPlan {
+    pub cols: usize,
+    pub rows: usize,
+    pub width: f64,
+    pub height: f64,
+    pub caption: f64,
+    pub col_gap: f64,
+    pub row_gap: f64,
+    pub inset: f64,
+    pub banner: f64,
+}
+
 impl CatalogLook {
     pub const ALL: [Self; 4] = [Self::Sleeves, Self::Large, Self::Wide, Self::List];
 
-    pub fn grid(self, edge: usize, expanded: bool) -> (usize, usize) {
-        let (cols, rows) = match self {
-            Self::Sleeves => (if matches!(edge, 2 | 3) { 6 } else { 7 }, 2),
-            Self::Large => (4, 1),
-            Self::Wide => (3, 2),
-            Self::List => (2, 5),
-        };
-        (cols, if expanded { 1 } else { rows })
+    pub fn is_sleeve(self) -> bool {
+        matches!(self, Self::Sleeves | Self::Large)
     }
 
-    /// Compact layouts in the original add a column and an extra row.
-    /// Keep a single row when the full synopsis is open.
-    pub fn grid_with_spacing(self, edge: usize, expanded: bool, spacing: usize) -> (usize, usize) {
-        let (cols, rows) = self.grid(edge, expanded);
-        if spacing.is_multiple_of(3) && matches!(self, Self::List | Self::Wide) {
-            (cols + 1, rows + usize::from(!expanded))
-        } else {
-            (cols, rows)
+    pub fn least_rows(self) -> usize {
+        match self {
+            Self::Sleeves | Self::Wide => 2,
+            Self::Large => 1,
+            Self::List => 3,
         }
     }
 
-    pub fn gap(self, spacing: usize) -> f64 {
-        (match self {
-            Self::Sleeves | Self::Large => [2., 9., 21.],
-            Self::Wide | Self::List => [14., 24., 44.],
-        })[spacing % 3]
+    pub fn aim(self, compact: bool) -> f64 {
+        match self {
+            Self::Sleeves => {
+                if compact {
+                    210.
+                } else {
+                    240.
+                }
+            }
+            Self::Large => {
+                if compact {
+                    300.
+                } else {
+                    340.
+                }
+            }
+            Self::Wide => {
+                if compact {
+                    345.
+                } else {
+                    440.
+                }
+            }
+            Self::List => {
+                if compact {
+                    450.
+                } else {
+                    620.
+                }
+            }
+        }
+    }
+
+    pub fn gaps(self, spacing: usize) -> (f64, f64) {
+        match (self.is_sleeve(), spacing % 3) {
+            (true, 0) => (2., 8.),
+            (true, 1) => (18., 22.),
+            (true, _) => (42., 44.),
+            (false, 0) => (14., 14.),
+            (false, 1) => (24., 24.),
+            (false, _) => (44., 40.),
+        }
     }
 
     pub fn scale(self) -> f64 {
         match self {
-            Self::Sleeves => 1.18,
-            Self::Large => 1.08,
+            Self::Sleeves => 1.08,
+            Self::Large => 1.06,
             Self::Wide | Self::List => 1.04,
         }
     }
 
-    /// Available width and pitch already exclude the dock, paging and banner.
-    /// Keep a full caption inside the button and focus ring.
-    pub fn size(self, width: f64, pitch: f64, names: bool) -> (f64, f64, f64) {
-        let height = (pitch - 7.).max(1.);
-        match self {
-            Self::Sleeves | Self::Large => {
-                let caption = if names { 27. } else { 0. };
-                let h = (width * 1.5).min(height - caption);
-                (width.min(h / 1.5), h, caption)
+    /// Faithful port of `CatalogCells` + `underBanner` from `CatalogLook.swift`.
+    /// Every cell fills its column width edge-to-edge so tight spacing stands
+    /// 2 pt apart with no dead horizontal margin, and only whole rows stand.
+    pub fn plan(
+        self,
+        width: f64,
+        area_height: f64,
+        banner_floor: f64,
+        spacing: usize,
+        expanded: bool,
+        names: bool,
+    ) -> CatalogPlan {
+        let banner_gap = 8.;
+        let spread = spacing % 3;
+        let compact = spread == 0;
+        let (col_gap, row_gap) = self.gaps(spread);
+        let inset = 8.;
+        let outer = 6.;
+        let usable_w = (width - 2. * inset).max(1.);
+        let caption = if self.is_sleeve() && names { 28. } else { 0. };
+        let aim = self.aim(compact);
+        let room = (area_height - banner_floor - banner_gap).max(120.);
+        let estimated =
+            (((usable_w + col_gap) / (aim + col_gap) + 0.02).floor() as usize).clamp(2, 10);
+        let cols = if self == Self::List {
+            estimated
+        } else {
+            let least = if expanded { 1 } else { self.least_rows() };
+            let ratio = if self == Self::Wide { 9. / 16. } else { 1.5 };
+            let tallest = (room - 2. * outer - (least - 1) as f64 * row_gap) / least as f64;
+            let widest = (tallest - caption) / ratio;
+            let needed = if widest > 60. {
+                ((usable_w + col_gap) / (widest + col_gap)).ceil() as usize
+            } else {
+                10
+            };
+            estimated.max(needed).clamp(2, 12)
+        };
+        let cell_w = ((usable_w - col_gap * (cols - 1) as f64) / cols as f64).max(1.);
+        let cell_h = match self {
+            Self::Sleeves | Self::Large => cell_w * 1.5,
+            Self::Wide => cell_w * 9. / 16.,
+            Self::List => {
+                if compact {
+                    92.
+                } else {
+                    112.
+                }
             }
-            Self::Wide => {
-                let h = (width * 9. / 16.).min(height);
-                (width.min(h * 16. / 9.), h, 0.)
-            }
-            Self::List => (width, height.min(112.), 0.),
+        };
+        let tile_h = cell_h + caption;
+        let fit_rows = if room - 2. * outer >= tile_h - 0.01 {
+            (((room - 2. * outer + row_gap + 0.01) / (tile_h + row_gap)).floor() as usize).max(1)
+        } else {
+            1
+        };
+        let rows = if expanded { 1 } else { fit_rows };
+        let grid_h = rows as f64 * tile_h + rows.saturating_sub(1) as f64 * row_gap + 2. * outer;
+        let banner = (area_height - grid_h - banner_gap).max(banner_floor);
+        CatalogPlan {
+            cols,
+            rows,
+            width: cell_w,
+            height: cell_h,
+            caption,
+            col_gap,
+            row_gap,
+            inset,
+            banner,
         }
     }
 }
@@ -126,6 +221,7 @@ mod tests {
     fn migrate_and_reset_appearance_without_changing_playback() {
         let mut settings: Options = serde_json::from_str(r#"{"cache":427}"#).unwrap();
         assert_eq!(settings.look, CatalogLook::Sleeves);
+        assert_eq!(settings.spacing, 0);
         assert!(!settings.sleeve_names);
         for look in CatalogLook::ALL {
             settings.look = look;
@@ -137,46 +233,59 @@ mod tests {
         }
         settings.reset_appearance();
         assert_eq!(settings.look, CatalogLook::Sleeves);
+        assert_eq!(settings.spacing, 0);
         assert!(!settings.sleeve_names);
         assert_eq!(settings.cache, 427);
     }
 
     #[test]
-    fn large_and_wide_follow_the_original_catalogue_counts() {
-        for edge in 0..5 {
-            assert_eq!(CatalogLook::Large.grid(edge, false), (4, 1));
-            assert_eq!(CatalogLook::Wide.grid(edge, false), (3, 2));
-            assert_eq!(CatalogLook::Wide.grid(edge, true), (3, 1));
-            assert_eq!(CatalogLook::List.grid(edge, false), (2, 5));
-            assert_eq!(CatalogLook::List.grid_with_spacing(edge, false, 0), (3, 6));
-            assert_eq!(CatalogLook::Wide.grid_with_spacing(edge, false, 0), (4, 3));
-            assert_eq!(CatalogLook::Wide.grid_with_spacing(edge, true, 0), (4, 1));
-        }
-    }
-
-    #[test]
-    fn cards_fit_their_page_with_full_focus_targets() {
-        for (look, count) in CatalogLook::ALL.into_iter().zip([2, 1, 2, 5]) {
-            for edge in 0..5 {
-                for spacing in 0..3 {
-                    for expanded in [false, true] {
-                        let (cols, rows) = look.grid(edge, expanded);
-                        assert_eq!(rows, if expanded { 1 } else { count });
-                        assert!(cols * rows <= 40);
-                        let gap = look.gap(spacing);
-                        let slot = (1300. - (cols - 1) as f64 * gap) / cols as f64;
-                        let pitch = (if expanded { 260. } else { 380. }) / rows as f64;
-                        let (w, h, c) = look.size(slot, pitch, true);
-                        assert!(w > 0. && w <= slot && h + c < pitch);
-                        match look {
-                            CatalogLook::Sleeves | CatalogLook::Large => {
-                                assert_eq!(c, 27.);
-                                assert!((h / w - 1.5).abs() < 1e-8);
+    fn tight_sleeves_and_four_styles_fill_columns_with_whole_rows() {
+        for look in CatalogLook::ALL {
+            for area_h in [774., 790., 944.] {
+                for width in [1339., 1487., 1746.] {
+                    for spacing in 0..3 {
+                        for names in [false, true] {
+                            let folded = look.plan(width, area_h, 218., spacing, false, names);
+                            let unfolded = look.plan(width, area_h, 348., spacing, true, names);
+                            for plan in [folded, unfolded] {
+                                let bottom = plan.banner
+                                    + 8.
+                                    + 12.
+                                    + (plan.height + plan.caption) * plan.rows as f64
+                                    + (plan.rows - 1) as f64 * plan.row_gap;
+                                assert!(bottom <= area_h + 0.01, "{look:?} {plan:?} - {area_h}");
                             }
-                            CatalogLook::Wide => assert!((h / w - 9. / 16.).abs() < 1e-8),
-                            CatalogLook::List => {
-                                assert_eq!(h, if expanded { 112. } else { 69. });
-                                assert!(h >= 64., "title and facts must fit on separate lines");
+                            assert_eq!(unfolded.rows, 1);
+                            assert!(folded.cols * folded.rows <= 60);
+                            if spacing == 0 && look.is_sleeve() {
+                                assert_eq!(folded.col_gap, 2.);
+                                assert_eq!(folded.row_gap, 8.);
+                            }
+                            let span = 2. * folded.inset
+                                + folded.cols as f64 * folded.width
+                                + (folded.cols - 1) as f64 * folded.col_gap;
+                            assert!((span - width).abs() < 1e-6);
+                            match look {
+                                CatalogLook::Sleeves => {
+                                    assert!(folded.rows >= 2);
+                                    assert!((folded.height / folded.width - 1.5).abs() < 1e-8);
+                                }
+                                CatalogLook::Large => {
+                                    assert!(folded.rows >= 1);
+                                    assert!(folded.width > 240.);
+                                    assert!((folded.height / folded.width - 1.5).abs() < 1e-8);
+                                }
+                                CatalogLook::Wide => {
+                                    assert!(folded.rows >= 2);
+                                    assert!((folded.width / folded.height - 16. / 9.).abs() < 1e-8);
+                                }
+                                CatalogLook::List => {
+                                    assert_eq!(
+                                        folded.height,
+                                        if spacing == 0 { 92. } else { 112. }
+                                    );
+                                    assert!(folded.width > folded.height * 3.);
+                                }
                             }
                         }
                     }

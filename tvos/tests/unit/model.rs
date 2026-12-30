@@ -438,14 +438,123 @@ fn password_rotation_migrates_all_profiles_and_loaded_episodes_once() {
 }
 
 #[test]
-fn right_wraps_to_next_row_and_down_from_every_final_tile_hits_paging() {
-    assert_eq!(grid_edge(104, 8, 5, 3, 13, false, Some(42)), Some(105));
-    assert_eq!(grid_edge(112, 8, 5, 3, 15, true, Some(41)), Some(101));
-    for n in 110..113 {
-        assert_eq!(grid_edge(n, 2, 5, 3, 13, false, Some(42)), Some(42))
+fn window_scrolls_a_single_lane_at_partial_edges() {
+    let w = Window {
+        cols: 3,
+        rows: 2,
+        horizontal: true,
+        len: 13,
+        first: 6,
+    };
+
+    assert_eq!(w.step(5, 8), Some((8, 4)));
+
+    assert_eq!(w.step(0, 4), Some((4, 0)));
+
+    assert_eq!(w.step(4, 1), None);
+    assert_eq!(w.step(4, 2), Some((6, 5)));
+
+    let v = Window {
+        cols: 3,
+        rows: 2,
+        horizontal: false,
+        len: 13,
+        first: 6,
+    };
+    assert_eq!(v.step(5, 2), Some((9, 3)));
+    assert_eq!(v.step(0, 1), Some((3, 0)));
+
+    assert_eq!(
+        Window {
+            cols: 3,
+            rows: 2,
+            horizontal: true,
+            len: 13,
+            first: 0
+        }
+        .reveal(12),
+        (8, 4)
+    );
+    assert_eq!(
+        Window {
+            cols: 3,
+            rows: 2,
+            horizontal: false,
+            len: 13,
+            first: 0
+        }
+        .reveal(12),
+        (9, 3)
+    );
+}
+
+#[test]
+fn catalogue_58772_preserves_title_on_axis_change_and_reaches_last_without_paging() {
+    let len = 58_772;
+    for horizontal in [false, true] {
+        let mut w = Window {
+            cols: 6,
+            rows: 4,
+            horizontal,
+            len,
+            first: 0,
+        };
+        let (forward, back, stride) = if horizontal { (8, 4, 4) } else { (2, 1, 6) };
+        let mut slot = stride - 1;
+        while let Some((first, next)) = w.step(slot, forward) {
+            assert_eq!(first + next, (w.first + slot + stride).min(len - 1));
+            assert!(first == w.first || first == w.first + stride);
+            w.first = first;
+            slot = next;
+        }
+        assert_eq!(w.first + slot, len - 1);
+        let other = Window {
+            horizontal: !horizontal,
+            ..w
+        };
+        let (start, pos) = other.reveal(w.first + slot);
+        assert_eq!(start + pos, len - 1);
+        assert!(pos < other.cols * other.rows);
+        while let Some((first, next)) = w.step(slot, back) {
+            assert_eq!(first + next + stride, w.first + slot);
+            w.first = first;
+            slot = next;
+        }
+        assert_eq!(w.first, 0);
+        assert_eq!(w.reveal(0), (0, 0));
     }
-    assert_eq!(grid_edge(102, 2, 5, 3, 15, false, Some(41)), None);
-    assert_eq!(grid_edge(110, 2, 5, 3, 13, false, Some(41)), Some(41));
+}
+
+#[test]
+fn dock_persists_order_without_losing_hidden_tv_and_resets() {
+    let mut o = Options::default();
+
+    assert_eq!(o.dock_destinations(true, false), vec![12, 13, 10, 14, 16]);
+    assert_eq!(
+        o.dock_destinations(true, true),
+        vec![12, 13, 11, 10, 14, 16]
+    );
+
+    let original = o.dock_destinations(true, false);
+    assert!(!o.apply_dock_order(&original, &original));
+    assert!(!o.custom_order);
+    assert!(o.apply_dock_order(&[16, 14, 10, 13, 12], &[12, 13, 10, 14, 16]));
+    assert_eq!(o.dock_destinations(true, false), vec![16, 14, 10, 13, 12]);
+    assert!(o.dock_destinations(false, true).contains(&11));
+
+    let s = serde_json::to_string(&o).unwrap();
+    let r: Options = serde_json::from_str(&s).unwrap();
+    assert_eq!(
+        r.dock_destinations(true, false),
+        o.dock_destinations(true, false)
+    );
+
+    assert_eq!(move_dock_slot(&original, 0, 4), [13, 10, 14, 16, 12]);
+    assert_eq!(r.dock_destinations(true, true), [11, 16, 14, 10, 13, 12]);
+
+    o.reset_dock_order();
+    assert_eq!(o.order, DESTINATIONS.to_vec());
+    assert_eq!(o.dock_destinations(true, false), vec![12, 13, 10, 14, 16]);
 }
 #[test]
 fn season_strip_centres_kept_episode_and_clamps_at_edges() {
@@ -698,9 +807,10 @@ fn legacy_appearance_is_visible_and_reset_preserves_playback_and_dock() {
     s.edit_plan(1).toggle("tv-2");
     let mut s: Options = serde_json::from_slice(&serde_json::to_vec(&s).unwrap()).unwrap();
     assert!(!s.artwork && s.shade == 3);
+    assert_eq!((s.layout, s.spacing), (1, 2));
     s.reset_appearance();
     assert!(s.artwork && s.shade == 0 && s.theme == 0 && s.color == 0);
-    assert_eq!((s.layout, s.spacing), (0, 1));
+    assert_eq!((s.layout, s.spacing), (0, 0));
     assert!(s.custom_themes.is_empty() && s.custom_backdrops.is_empty() && s.slides.is_empty());
     assert_eq!((s.edge, s.skip, s.cache), (2, 30, 700));
 }

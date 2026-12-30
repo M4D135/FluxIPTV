@@ -19,6 +19,8 @@ mod facet_picker;
 mod fan;
 #[cfg(target_abi = "sim")]
 mod gallery_check;
+#[cfg(target_abi = "sim")]
+mod grid_check;
 mod guide_grid;
 #[cfg(target_abi = "sim")]
 mod guide_probe;
@@ -325,6 +327,9 @@ impl Tv {
                 }
             }
             Reply::Found(result, tag) => {
+                // The old focused tag is relative to the *previous* list.
+                // Restore from the saved item even on synchronous tab changes.
+                self.focused_tag = 0;
                 self.desk.result_counts = result.counts;
                 self.desk.sidebar_counts = result.sidebar;
                 self.matches = result.matches;
@@ -341,18 +346,27 @@ impl Tv {
                     self.desk.sidebar_start = list;
                 }
                 self.desk.facets = result.facets;
-                let slots = self.slots();
-                self.desk.page = self
-                    .desk
-                    .page
-                    .min(self.matches.len().saturating_sub(1) / slots);
-                self.draw(if self.matches.is_empty() {
+                let focus = if self.matches.is_empty() {
+                    self.desk.first = 0;
+                    self.desk.browse_item = None;
+                    self.desk.remembered_tag = 100;
                     29
-                } else if (100..140).contains(&tag) {
-                    tag.min(100 + (self.matches.len() - 1 - self.desk.page * slots) as isize)
+                } else if (100..desk::BROWSE_TILE_END).contains(&tag) {
+                    if self
+                        .desk
+                        .browse_item
+                        .is_none_or(|id| !self.matches.contains(&id))
+                    {
+                        let slot = (tag - 100) as usize;
+                        let idx = (self.desk.first + slot).min(self.matches.len() - 1);
+                        self.desk.browse_item = Some(self.matches[idx]);
+                    }
+                    self.sync_browse_window(true)
                 } else {
+                    self.sync_browse_window(false);
                     tag
-                });
+                };
+                self.draw(focus);
             }
             Reply::Guide(Ok(g)) => {
                 self.guide.install_xml(g, now());
@@ -467,6 +481,10 @@ impl Tv {
     }
     fn tick(&mut self) {
         player::drain_retired();
+        #[cfg(target_abi = "sim")]
+        if arg("--test-grille") || arg("--test-dock-order") {
+            return self.grid_check_tick();
+        }
         #[cfg(target_abi = "sim")]
         if arg("--test-gallery") {
             return self.gallery_check();
@@ -722,11 +740,11 @@ impl Tv {
                 self.library = Library::from_json(&legacy.to_string()).unwrap();
                 self.home();
                 assert!(self.layout.plate.is_some_and(|r| r.h == 218.));
-                assert_eq!(self.layout.dock.len(), 6);
+                assert_eq!(self.dock_tags(), [9, 12, 13, 11, 10, 14, 16]);
                 assert!(!serde_json::to_string(&self.library)
                     .unwrap()
                     .contains("liquid_glass"));
-                eprintln!("PASS ancienne préférence supprimée, dock d’origine avec six destinations et hauteur 218");
+                eprintln!("PASS ancienne préférence supprimée, bibliothèque, six destinations et hauteur 218");
                 if arg("--dock-settings") {
                     self.switch(16);
                     self.desk.section = 3;
@@ -812,14 +830,22 @@ impl Tv {
                 assert_eq!(self.library.settings.look, look);
                 assert!(self.library.settings.sleeve_names);
                 self.switch(12);
-                if self.matches.len() > self.slots() {
-                    assert!(!self.control(42).is_null());
-                    self.select(42);
-                    assert_eq!(self.desk.page, 1);
-                    assert!(!self.control(41).is_null());
-                    self.select(41);
-                    assert_eq!(self.desk.page, 0);
-                    eprintln!("PASS pages du catalogue {look:?}");
+                assert!(self.control(41).is_null() && self.control(42).is_null());
+                if self.matches.len() > self.grid_slots() {
+                    let g = self.grid();
+                    let last_slot = self.grid_slots() - 1;
+                    let (next_first, next_slot) = self
+                        .browse_window()
+                        .step(last_slot, 2)
+                        .expect("rang suivant");
+                    assert_eq!(next_first, g.columns);
+                    self.refresh_browse_tiles(next_first, next_slot);
+                    assert_eq!(self.desk.first, g.columns);
+                    assert!(self.control(41).is_null() && self.control(42).is_null());
+                    let (prev_first, _) = self.browse_window().step(0, 1).expect("rang précédent");
+                    self.refresh_browse_tiles(prev_first, 0);
+                    assert_eq!(self.desk.first, 0);
+                    eprintln!("PASS défilement continu du catalogue {look:?}");
                 }
                 self.focus_tag(101);
                 let cell = send!(self.control(101),"frame";Rect);
@@ -873,7 +899,7 @@ impl Tv {
                     let s = &self.library.settings;
                     assert_eq!(
                         (s.skin_scope, s.shade, s.artwork, s.layout, s.spacing),
-                        (0, 0, true, 0, 1)
+                        (0, 0, true, 0, 0)
                     );
                     self.select(856);
                     self.focus_tag(858);
@@ -1146,7 +1172,12 @@ fn with_tv(f: impl FnOnce(&mut Tv)) {
     });
 }
 extern "C" fn select(_: Obj, _: Obj, button: Obj) {
-    with_tv(|tv| tv.select(send!(button,"tag";isize)));
+    with_tv(|tv| {
+        let tag = send!(button,"tag";isize);
+        if !tv.dock_release_event(tag) {
+            tv.select(tag);
+        }
+    });
 }
 extern "C" fn back(_: Obj, _: Obj, _: Obj) {
     with_tv(|tv| tv.back());
@@ -1221,7 +1252,7 @@ fn main() {
         register(
             "UIViewController",
             "DockBrowser",
-            "",
+            "UIGestureRecognizerDelegate",
             &[
                 ("cinemaHold:", controls::hold as *const (), "v@:@"),
                 ("cinemaTap:", controls::tap as *const (), "v@:@"),
@@ -1238,6 +1269,7 @@ fn main() {
                     "B@:@",
                 ),
                 ("deferredFocus:", remote::deferred as *const (), "v@:@"),
+                ("runDeferred:", remote::run_deferred as *const (), "v@:@"),
                 (
                     "applyNativeFocus:",
                     remote::apply_native_focus as *const (),
@@ -1254,6 +1286,17 @@ fn main() {
                 ("playKey:", remote::play as *const (), "v@:@"),
                 ("holdPlay:", remote::hold_play as *const (), "v@:@"),
                 ("holdOK:", remote::hold_ok as *const (), "v@:@"),
+                ("dragDock:", remote::drag_dock as *const (), "v@:@"),
+                (
+                    "gestureRecognizerShouldBegin:",
+                    remote::should_begin as *const (),
+                    "B@:@",
+                ),
+                (
+                    "gestureRecognizer:shouldRecognizeSimultaneouslyWithGestureRecognizer:",
+                    remote::simultaneous as *const (),
+                    "B@:@@",
+                ),
                 ("wander:", remote::pan as *const (), "v@:@"),
                 ("tapPointer:", remote::tap_pointer as *const (), "v@:@"),
                 (

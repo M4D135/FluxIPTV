@@ -290,6 +290,8 @@ impl Tv {
             );
         }
         let will_back = self.pending.is_some()
+            || self.desk.dock_move.is_some()
+            || self.desk.temp_dock
             || !home && (!form || !self.catalog.items.is_empty() || !self.desk.stack.is_empty());
         v!(self.menu,"setEnabled:",bool=>will_back);
         self.status = lines(
@@ -338,12 +340,11 @@ impl Tv {
                 | Panel::Network
                 | Panel::Playback
                 | Panel::Studio
-                | Panel::Remote
-                | Panel::Reorder => self.settings(),
+                | Panel::Remote => self.settings(),
                 _ => self.collection_page(),
             }
             if matches!(self.desk.screen, Panel::Browse | Panel::Settings)
-                && self.library.settings.edge % 5 != 4
+                && (self.library.settings.edge % 5 != 4 || self.desk.temp_dock)
             {
                 self.dock(false)
             }
@@ -463,7 +464,6 @@ impl Tv {
             Panel::Lists => "Mes listes",
             Panel::Shortcuts => "Autres",
             Panel::Hidden => "Catégories masquées",
-            Panel::Reorder => "Ordre du dock",
             Panel::ChildPermissions => "Accès aux profils",
             Panel::Folders => "Dossiers du dock",
             Panel::ChangeParent => "Ranger dans",

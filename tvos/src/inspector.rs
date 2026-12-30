@@ -568,8 +568,8 @@ impl Tv {
                     let _ = tx.send(dock_core::movie_info(&source, &item).ok());
                 });
             }
-            let slots = self.grid_slots();
-            self.desk.page = pos / slots;
+            self.desk.browse_item = Some(id);
+            let tile = self.sync_browse_window(true);
             if let Some((_, tag, _)) = self
                 .desk
                 .stack
@@ -577,7 +577,7 @@ impl Tv {
                 .rev()
                 .find(|(screen, _, _)| *screen == Panel::Browse)
             {
-                *tag = 100 + (pos % slots) as isize;
+                *tag = tile;
             }
             self.desk.inspector = Default::default();
             self.draw(950);

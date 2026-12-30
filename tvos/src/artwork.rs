@@ -156,7 +156,7 @@ impl Artwork {
                 }
             }
             self.cache.push_back((url.clone(), im));
-            while self.cache.len() > 32 {
+            while self.cache.len() > 64 {
                 self.cache.pop_front();
             }
             false

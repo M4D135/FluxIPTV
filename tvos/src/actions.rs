@@ -481,6 +481,10 @@ impl Tv {
         if self.player.is_some() || self.cinema.waiting {
             return;
         }
+        if self.desk.dock_move.is_some() {
+            self.finish_dock_move(tag != 8 && tag != 40);
+            return;
+        }
         if self.pending.is_some() {
             if tag == 40 {
                 self.back()
@@ -519,7 +523,8 @@ impl Tv {
             2000..=2225 if self.desk.screen == Panel::Studio => self.studio_action(tag),
             14 if self.desk.screen == Panel::Browse && self.desk.list.is_some() => {
                 self.desk.list = None;
-                self.desk.page = 0;
+                self.desk.first = 0;
+                self.desk.browse_item = None;
                 self.switch(14)
             }
             9..=16 | 66..=68 => self.switch(tag),
@@ -629,6 +634,7 @@ impl Tv {
             35 => {
                 self.library.settings.hide_sidebar = !self.library.settings.hide_sidebar;
                 self.persist();
+                self.sync_browse_window(false);
                 self.draw(35)
             }
             36 => {
@@ -639,7 +645,7 @@ impl Tv {
                 self.open_results(true, 100);
                 self.persist()
             }
-            41 | 42 => self.page(tag == 42, 100),
+            41 | 42 if self.desk.screen != Panel::Browse => self.page(tag == 42, 100),
             50 | 52 => {
                 if self.item().kind == Kind::Series && self.item().url.is_empty() {
                     self.open_episodes()
@@ -739,14 +745,12 @@ impl Tv {
             100..=199 if self.desk.screen == Panel::Assign => {
                 self.choose((tag - 100) as usize, tag)
             }
+            100..=189 if self.desk.screen == Panel::Browse => {
+                self.choose(self.desk.first + (tag - 100) as usize, tag)
+            }
             100..=139 => {
                 let slots = self.slots();
-                let p = if self.desk.screen == Panel::Browse {
-                    self.desk.page
-                } else {
-                    self.desk.extra_page
-                };
-                self.choose(p * slots + (tag - 100) as usize, tag)
+                self.choose(self.desk.extra_page * slots + (tag - 100) as usize, tag)
             }
             200..=268 => self.setting(tag),
             270 | 271 => {

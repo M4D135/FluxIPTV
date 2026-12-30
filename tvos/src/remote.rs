@@ -1,12 +1,25 @@
 use super::*;
 
-thread_local! {static POINTER:Cell<[Obj;2]>=const{Cell::new([NIL;2])};}
+thread_local! {
+    static POINTER:Cell<[Obj;2]>=const{Cell::new([NIL;2])};
+    static DOCK_PAN:Cell<Obj>=const{Cell::new(NIL)};
+}
 pub fn pointer(active: bool) {
     POINTER.with(|g| {
         for item in g.get() {
             v!(item,"setEnabled:",bool=>active);
         }
     });
+}
+// A pan recognizer enabled after the long press misses the initial touch.
+// Observe from touch-down but yield to normal tvOS navigation outside a drag.
+pub extern "C" fn should_begin(_: Obj, _: Obj, recognizer: Obj) -> bool {
+    if DOCK_PAN.with(Cell::get) != recognizer {
+        return true;
+    }
+    let mut allow = false;
+    with_tv(|tv| allow = tv.desk.dock_move.as_ref().is_some_and(|m| m.holding));
+    allow
 }
 pub fn install(root: Obj) -> Obj {
     let host = o!(root, "view");
@@ -15,12 +28,26 @@ pub fn install(root: Obj) -> Obj {
     v!(short,"requireGestureRecognizerToFail:",Obj=>long);
     let hold = gesture(host, root, "holdOK:\0", "UILongPressGestureRecognizer", 4);
     v!(hold,"setMinimumPressDuration:",f64=>0.7);
+    let dock_pan = gesture(host, root, "dragDock:\0", "UIPanGestureRecognizer", -1);
+    v!(dock_pan,"setDelegate:",Obj=>root);
+    v!(dock_pan,"setCancelsTouchesInView:",bool=>false);
+    DOCK_PAN.with(|g| g.set(dock_pan));
     let pan = gesture(host, root, "wander:\0", "UIPanGestureRecognizer", -1);
     let tap = gesture(host, root, "tapPointer:\0", "UITapGestureRecognizer", 4);
     v!(tap,"requireGestureRecognizerToFail:",Obj=>hold);
     POINTER.with(|g| g.set([pan, tap]));
     pointer(false);
     gesture(host, root, "back:\0", "UITapGestureRecognizer", 5)
+}
+pub extern "C" fn simultaneous(_: Obj, _: Obj, a: Obj, b: Obj) -> bool {
+    DOCK_PAN.with(|g| !g.get().is_null() && (a == g.get() || b == g.get()))
+}
+pub extern "C" fn drag_dock(_: Obj, _: Obj, g: Obj) {
+    with_tv(|tv| {
+        let state = send!(g,"state";isize);
+        let delta = send!(g,"translationInView:",Obj=>tv.canvas;Point);
+        tv.drag_dock_by(state, delta);
+    })
 }
 pub extern "C" fn focus(root: Obj, _: Obj, ctx: Obj, _: Obj) {
     let view = o!(ctx, "nextFocusedView");
@@ -88,25 +115,58 @@ pub extern "C" fn hold_play(_: Obj, _: Obj, g: Obj) {
     })
 }
 pub extern "C" fn hold_ok(_: Obj, _: Obj, g: Obj) {
-    if send!(g,"state";isize) != 1 {
-        return;
-    }
+    let state = send!(g,"state";isize);
     with_tv(|tv| {
-        if !tv.can_navigate() || tv.layout.fan.is_some() {
-            return;
-        }
-        let tag = tv.focused_tag;
-        if tag == 8 {
-            tv.home();
-            return;
-        }
-        if let Some(i) = tv.library.settings.order.iter().position(|t| *t == tag) {
-            tv.desk.reorder = i;
-            tv.go(Panel::Reorder, 260 + i as isize);
-        } else {
-            tv.assign_focused(tag)
+        if state == 1 {
+            if !tv.can_navigate() || tv.layout.fan.is_some() {
+                return;
+            }
+            let tag = tv.focused_tag;
+            if tv
+                .layout
+                .dock
+                .iter()
+                .any(|&(t, b, _, _)| b == tv.focus && DESTINATIONS.contains(&t))
+            {
+                let pan = DOCK_PAN.with(Cell::get);
+                if !pan.is_null() {
+                    v!(pan,"setTranslation:inView:",Point=>Point::default(),Obj=>tv.canvas);
+                }
+                tv.begin_dock_move(tag, true);
+                return;
+            }
+            if tv.desk.dock_move.is_some() {
+                return;
+            }
+            if tag == 8 {
+                tv.home();
+                return;
+            }
+            tv.assign_focused(tag);
+        } else if matches!(state, 3 | 4) {
+            tv.release_dock_hold(state == 4);
         }
     })
+}
+impl Tv {
+    pub(crate) fn release_dock_hold(&mut self, cancelled: bool) {
+        let Some(mv) = self.desk.dock_move.as_mut().filter(|m| m.holding) else {
+            return;
+        };
+        mv.holding = false;
+        // A release may also generate a primary action on the same button.
+        // Bound suppression to that release, never to the next arbitrary OK.
+        self.desk.dock_release = Some((mv.tag, Instant::now()));
+        if mv.dragged || cancelled {
+            self.finish_dock_move(!cancelled);
+        }
+    }
+    pub(crate) fn dock_release_event(&mut self, tag: isize) -> bool {
+        self.desk.dock_move.as_ref().is_some_and(|m| m.holding)
+            || self.desk.dock_release.take().is_some_and(|(released, at)| {
+                tag == released && at.elapsed() < std::time::Duration::from_millis(100)
+            })
+    }
 }
 pub extern "C" fn pan(_: Obj, _: Obj, g: Obj) {
     with_tv(|tv| {
@@ -143,9 +203,9 @@ impl Tv {
         // Keep the grid underneath. Opening a detail first loses the user's
         // original focus and starts a metadata request behind the sheet.
         let target = match (self.desk.screen, tag) {
-            (Panel::Browse, 100..=139) => self
-                .matches
-                .get(self.desk.page * self.slots() + (tag - 100) as usize),
+            (Panel::Browse, 100..=189) => self
+                .browse_slot_index(tag)
+                .and_then(|i| self.matches.get(i)),
             (Panel::Home, 700..=711) => self.layout.list.get((tag - 700) as usize),
             (Panel::Home | Panel::Browse | Panel::Settings, 500..=509) => {
                 self.desk.quick.get((tag - 500) as usize)
@@ -186,13 +246,19 @@ impl Tv {
                 .then_some(tag)
         })
     }
-    fn zone_for(&self, tag: isize, button: Obj) -> usize {
+    pub(crate) fn zone_for(&self, tag: isize, button: Obj) -> usize {
         // Several sidebar entries share their action with a dock icon.
         if self.layout.dock.iter().any(|e| e.1 == button) {
             return 1;
         }
+        if matches!(tag, 8 | 9) && self.desk.screen == Panel::Browse {
+            return 2;
+        }
+        if tag == 33 && self.desk.screen == Panel::Browse && self.library.settings.hide_sidebar {
+            return 3;
+        }
         match tag {
-            8 | 9 | 29 | 30 | 34 | 41 | 42 | 60 | 361 | 460..=475 | 600..=610 => 3,
+            8 | 9 | 29 | 30 | 34 | 41 | 42 | 60 | 361 | 464..=468 | 600..=610 => 3,
             14
             | 15
             | 17
@@ -206,45 +272,52 @@ impl Tv {
             | 66..=68
             | 290
             | 378
-            | 400..=459
-            | 476..=479 => 2,
+            | 400..=463
+            | 470..=479 => 2,
             _ => 0,
         }
     }
     pub fn next_zone(&mut self, dock_first: bool) {
+        if self.desk.dock_move.is_some() {
+            return;
+        }
         let mut targets = [NIL; 4];
+        let want_tile = if self.desk.screen == Panel::Browse {
+            self.remembered_browse_tile()
+        } else {
+            self.desk.remembered_tag
+        };
         for &(tag, b) in &self.buttons {
             let z = self.zone_for(tag, b);
             let preferred = match z {
-                0 => {
-                    tag == self.desk.remembered_tag
-                        || (tag == 100 && self.control(self.desk.remembered_tag).is_null())
-                }
+                0 => tag == want_tile || (tag == 100 && self.control(want_tile).is_null()),
                 1 => tag == self.desk.current,
-                2 => tag == 31,
+                2 => matches!(tag, 31 | 460) || (tag == 35 && targets[2].is_null()),
                 _ => tag == 29,
             };
             if targets[z].is_null() || preferred {
                 targets[z] = b;
             }
         }
-        // Swift reading order is top, column, content, dock. Skip absent
-        // regions and use the exact UIKit view, even for duplicate actions.
-        let order = [3, 2, 0, 1];
-        let start = if dock_first {
-            2
-        } else {
-            order.iter().position(|&z| z == self.desk.zone).unwrap_or(0)
+        let can_reveal_dock = matches!(self.desk.screen, Panel::Browse | Panel::Settings);
+        let available = [
+            !targets[0].is_null(),
+            !targets[1].is_null() || can_reveal_dock,
+            !targets[2].is_null(),
+            !targets[3].is_null(),
+        ];
+        let Some(dest) = next_zone_index(self.desk.zone, dock_first, available) else {
+            return;
         };
-        if dock_first && targets[1].is_null() && !targets[0].is_null() {
-            return self.focus_view(targets[0]);
+        if dest == 1 && targets[1].is_null() && can_reveal_dock {
+            self.show_temp_dock_in_place();
+            let btn = self.dock_button(self.desk.current);
+            self.focus_view(btn);
+            return;
         }
-        for step in 1..4 {
-            let button = targets[order[(start + step) % 4]];
-            if !button.is_null() && button != self.focus {
-                self.focus_view(button);
-                break;
-            }
+        let button = targets[dest];
+        if !button.is_null() && button != self.focus {
+            self.focus_view(button);
         }
     }
     // Lowest row first, then nearest horizontal centre. A short shelf
@@ -282,7 +355,7 @@ impl Tv {
     pub fn focus_tag(&mut self, tag: isize) {
         self.focus_view(self.control(tag));
     }
-    fn focus_view(&mut self, button: Obj) {
+    pub(crate) fn focus_view(&mut self, button: Obj) {
         if button.is_null() {
             return;
         }
@@ -291,6 +364,38 @@ impl Tv {
         FOCUS.with(|f| f.set(self.focus));
         v!(self.root, "setNeedsFocusUpdate");
         v!(self.root, "updateFocusIfNeeded");
+    }
+    pub(crate) fn schedule_deferred(&mut self, action: desk::Deferred) {
+        let pending = self.desk.deferred.is_some();
+        self.desk.deferred = Some(action);
+        if !pending && !self.root.is_null() {
+            v!(
+                self.root,
+                "performSelector:withObject:afterDelay:",
+                Obj => sel("runDeferred:\0"),
+                Obj => NIL,
+                f64 => 0.
+            );
+        }
+    }
+    pub(crate) fn apply_deferred(&mut self) {
+        let Some(action) = self.desk.deferred.take() else {
+            return;
+        };
+        if !self.can_navigate() {
+            return;
+        }
+        match action {
+            desk::Deferred::View(view) => {
+                if self.buttons.iter().any(|e| e.1 == view) {
+                    self.focus_view(view);
+                }
+            }
+            desk::Deferred::Tag(tag) => self.focus_tag(tag),
+            desk::Deferred::Scroll(first, slot) => self.refresh_browse_tiles(first, slot),
+            desk::Deferred::CloseTempDock => self.close_temp_dock(),
+            desk::Deferred::DockStep(slot) => self.move_dock_to_slot(slot),
+        }
     }
     pub fn on_focus(&mut self, tag: isize) {
         let button = self.focus;
@@ -316,13 +421,17 @@ impl Tv {
             self.set_rotation(false);
         }
         self.desk.zone = self.zone_for(tag, button);
+        if self.desk.temp_dock && self.desk.zone != 1 && self.desk.dock_move.is_none() {
+            self.hide_temp_dock_in_place();
+        }
         for (zone, part) in self.layout.zone_parts.iter().enumerate() {
             if !part.is_null() {
                 v!(*part,"setAlpha:",f64=>if zone == self.desk.zone {0.98} else {0.24});
             }
         }
-        if (100..140).contains(&tag) && self.desk.screen == Panel::Browse {
-            self.desk.remembered_tag = tag
+        if (100..desk::BROWSE_TILE_END).contains(&tag) && self.desk.screen == Panel::Browse {
+            self.desk.remembered_tag = tag;
+            self.desk.browse_item = self.browse_item_for_tag(tag);
         }
         let zone = ["Contenu", "Navigation", "Volet", "Recherche"][self.desk.zone];
         v!(self.zone_label,"setText:",Obj=>ui(zone));
@@ -366,12 +475,10 @@ impl Tv {
             }
         }
         let target = if self.desk.screen == Panel::Browse
-            && (100..140).contains(&tag)
+            && (100..desk::BROWSE_TILE_END).contains(&tag)
             && s.preview_on(is_hd())
         {
-            self.matches
-                .get(self.desk.page * self.slots() + (tag - 100) as usize)
-                .copied()
+            self.browse_item_for_tag(tag)
                 .filter(|&id| self.catalog.items[id].kind == Kind::Live)
         } else {
             None
@@ -422,7 +529,34 @@ pub extern "C" fn should_focus(root: Obj, _: Obj, ctx: Obj) -> bool {
             }
             return;
         }
-        if !tv.can_navigate() || tv.desk.screen != Panel::Browse {
+        if let Some(mv) = &tv.desk.dock_move {
+            approve = false;
+            if !mv.holding {
+                let dir = send!(ctx,"focusHeading";usize);
+                let home = tv.desk.screen == Panel::Home;
+                let edge = if home || tv.desk.temp_dock {
+                    0
+                } else {
+                    tv.library.settings.edge % 5
+                };
+                let vertical = edge == 2 || edge == 3;
+                let max = mv.original.len().saturating_sub(1);
+                let step = match (vertical, dir) {
+                    (false, 4) | (true, 1) => Some(mv.slot.saturating_sub(1)),
+                    (false, 8) | (true, 2) => Some((mv.slot + 1).min(max)),
+                    _ => None,
+                };
+                if let Some(next_slot) = step.filter(|&s| s != mv.slot) {
+                    tv.schedule_deferred(desk::Deferred::DockStep(next_slot));
+                }
+            }
+            return;
+        }
+        let next = o!(ctx, "nextFocusedView");
+        if !next.is_null() && send!(next,"tag";isize) <= -900 {
+            approve = false;
+        }
+        if !tv.can_navigate() {
             return;
         }
         let old = o!(ctx, "previouslyFocusedView");
@@ -431,13 +565,20 @@ pub extern "C" fn should_focus(root: Obj, _: Obj, ctx: Obj) -> bool {
         }
         let tag = send!(old,"tag";isize);
         let direction = send!(ctx,"focusHeading";usize);
-        let next = o!(ctx, "nextFocusedView");
-        if let Some(target) = tv.move_across_edge(tag, direction) {
-            let view = tv.control(target);
-            if view.is_null() || view == next || view == old {
-                return;
-            }
-            v!(root,"performSelector:withObject:afterDelay:",Obj=>sel("deferredFocus:\0"),Obj=>view,f64=>0.);
+        if tv.desk.screen == Panel::Settings
+            && tv.desk.temp_dock
+            && tv.zone_for(tag, old) == 1
+            && direction == 1
+        {
+            tv.schedule_deferred(desk::Deferred::CloseTempDock);
+            approve = false;
+            return;
+        }
+        if tv.desk.screen != Panel::Browse {
+            return;
+        }
+        if let Some(action) = tv.browse_focus_redirect(old, tag, direction, next) {
+            tv.schedule_deferred(action);
             approve = false;
         }
     });
@@ -449,6 +590,9 @@ pub extern "C" fn deferred(_: Obj, _: Obj, view: Obj) {
             tv.focus_view(view)
         }
     })
+}
+pub extern "C" fn run_deferred(_: Obj, _: Obj, _: Obj) {
+    with_tv(|tv| tv.apply_deferred());
 }
 pub extern "C" fn search(_: Obj, _: Obj, f: Obj) {
     with_tv(|tv| {

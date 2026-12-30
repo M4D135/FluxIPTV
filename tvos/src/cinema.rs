@@ -920,9 +920,9 @@ impl Tv {
             self.selection = next;
             self.cinema.channels.locate(next);
             if self.desk.screen == Panel::Browse {
-                if let Some(idx) = self.matches.iter().position(|&id| id == next) {
-                    self.desk.page = idx / self.slots();
-                    self.focused_tag = 100 + (idx % self.slots()) as isize;
+                if self.matches.contains(&next) {
+                    self.desk.browse_item = Some(next);
+                    self.focused_tag = self.sync_browse_window(true);
                 }
             } else if matches!(self.desk.screen, Panel::Programme | Panel::Guide) {
                 self.switch(11);
