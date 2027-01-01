@@ -9,7 +9,7 @@ name = "dock_android"
 crate-type = ["cdylib"]
 
 [dependencies]
-vibe-lib = { git = "https://github.com/M4D135/vibe-lib", rev = "529407972b07bbf617cbd403a70543dd5d087ae0", features = ["tele"] }
+vibe-lib = { git = "https://github.com/M4D135/vibe-lib", rev = "0846d5957c8aa7e0c107df017340a739dbc4153f", features = ["tele"] }
 bytemuck = "1.25"
 dock-core = { path = "../core" }
 dock-playback = { path = "../playback" }

@@ -348,6 +348,25 @@ mod tests {
                 let rgb = frame.pixels[10 * 3840 + 10].to_le_bytes();
                 assert!(rgb[2] > rgb[0], "{rgb:?}");
             }
+            if Clip(raw).extension() == Some("mkv") {
+                for target in [1100, 2100] {
+                    p.pause(true);
+                    p.seek(target);
+                    p.pause(false);
+                    let since = Instant::now();
+                    loop {
+                        assert_ne!(p.state(), State::Failed, "{:?}", p.failure());
+                        if p.position() >= target + 40 && p.state() == State::Playing {
+                            break;
+                        }
+                        assert!(
+                            since.elapsed() < Duration::from_secs(20),
+                            "Saut à {target} ms"
+                        );
+                        sleep(Duration::from_millis(5));
+                    }
+                }
+            }
             p.pause(true);
             p.seek(500);
             p.pause(false);
