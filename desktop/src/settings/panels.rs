@@ -319,7 +319,7 @@ impl Dock {
                         engine::automatic()
                     ),
                 ),
-                (Engine::Sillage, "Sillage".into()),
+                (Engine::Sillage, "Vibe Lib".into()),
                 (Engine::Vlc, "VLC".into()),
             ] {
                 if choice(ui, u, &name, previous == engine, false) {
@@ -329,9 +329,9 @@ impl Dock {
         });
         ui.label(
             RichText::new(if en {
-                "Automatic uses Sillage on systems where it needs less processing power than VLC. VLC always takes over the videos Sillage cannot play. A change applies the next time a video opens."
+                "Automatic uses Vibe Lib on systems where it needs less processing power than VLC. VLC always takes over the videos Vibe Lib cannot play. A change applies the next time a video opens."
             } else {
-                "Automatique utilise Sillage sur les systèmes où il demande moins de calcul que VLC. VLC prend toujours le relais des vidéos que Sillage ne lit pas. Un changement s’applique à la prochaine ouverture."
+                "Automatique utilise Vibe Lib sur les systèmes où il demande moins de calcul que VLC. VLC prend toujours le relais des vidéos que Vibe Lib ne lit pas. Un changement s’applique à la prochaine ouverture."
             })
             .size((18. * u).max(12.))
             .color(SECONDARY),

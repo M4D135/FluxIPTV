@@ -401,7 +401,7 @@ impl Dock {
             &p,
             pos(x, y + 2. * u),
             Align2::LEFT_CENTER,
-            "DOCK PLAYER",
+            "VIBE PLAYER",
             Color::WHITE,
             235. * u,
         );
@@ -423,6 +423,11 @@ impl Dock {
             &self.source_label(),
             Color::from_white_alpha(212),
             clock_left - source_x - 14. * u,
+        );
+        crate::vibe::welcome(
+            ui, pos(36. * u, y), 19. * u,
+            Rect::from_min_max(pos(label.max.x + 22. * u, y - 16. * u), pos(clock_left - 24. * u, y + 16. * u)),
+            self.desk.preview_path.is_some(),
         );
         if ui
             .interact(

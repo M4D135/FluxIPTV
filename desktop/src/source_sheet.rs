@@ -314,7 +314,7 @@ impl Dock {
                     ui.add_space(28.*u);
                     ui.label(RichText::new(title).font(chrome::bold((52.*u).min(intro.width()/9.8))));
                     ui.label(RichText::new(t("Choisissez où se trouvent vos vidéos.","Choose where your videos are stored.")).size(27.*u));
-                    ui.label(RichText::new(t("Dock Player les classe dans votre bibliothèque sans déplacer les fichiers.","Dock Player organises your library without moving any files.")).size(24.*u).color(Color::from_gray(212)));
+                    ui.label(RichText::new(t("Vibe Player les classe dans votre bibliothèque sans déplacer les fichiers.","Vibe Player organises your library without moving any files.")).size(24.*u).color(Color::from_gray(212)));
                     ui.add_space(24.*u);
                     if ui.button(t("Profils et sauvegarde","Profiles and backup")).clicked(){self.back();self.desk.settings=6;self.go(6)}
                 });

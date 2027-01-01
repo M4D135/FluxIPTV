@@ -214,7 +214,7 @@ pub fn program(gl: &glow::Context, vertex: &str, fragment: &str) -> Option<glow:
             gl.shader_source(shader, &format!("{prefix}{src}"));
             gl.compile_shader(shader);
             if !gl.get_shader_compile_status(shader) {
-                eprintln!("Shader Dock Player {}", gl.get_shader_info_log(shader));
+                eprintln!("Shader Vibe Player {}", gl.get_shader_info_log(shader));
                 gl.delete_shader(shader);
                 gl.delete_program(program);
                 return None;

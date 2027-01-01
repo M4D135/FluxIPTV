@@ -262,7 +262,7 @@ impl Dock {
                 if self.desk.space != 6 { return }
             }
             let footer = Line {size: (18. * u).max(10.), weight: 0., tracking: 0.};
-            let version = format!("Dock Player {} · build {}", env!("CARGO_PKG_VERSION"), release::BUILD);
+            let version = format!("Vibe Player {} · build {}", env!("CARGO_PKG_VERSION"), release::BUILD);
             let footer_rect = footer.paint(side.painter(), nav.left_bottom() + vec2(10., -2.) * pt,
                 Align2::LEFT_BOTTOM, &version, Color::from_white_alpha(173), nav.width() - 20. * pt);
             let height = (footer_rect.top() - 12. * pt - side.next_widget_position().y).max(1.);

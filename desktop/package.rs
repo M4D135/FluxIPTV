@@ -21,7 +21,7 @@ fn main() -> io::Result<()> {
         .unwrap_or_else(|| {
             "/Applications/FluxIPTV.app/Contents/Frameworks/VLCKit.framework".into()
         });
-    let app = Path::new("build/macos/Dock Player.app");
+    let app = Path::new("build/macos/Vibe Player.app");
     let contents = app.join("Contents");
     let exe = contents.join("MacOS/dock-iptv");
     let framework = contents.join("Frameworks/VLCKit.framework");

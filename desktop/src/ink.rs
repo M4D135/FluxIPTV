@@ -401,7 +401,7 @@ pub(super) fn chart(ctx: &Context, spectrum: bool) {
     p.text(
         egui::pos2(screen.center().x, screen.height() * 0.86),
         egui::Align2::CENTER_CENTER,
-        "Dock Player",
+        "Vibe Player",
         chrome::bold(w * 1.3),
         Color::WHITE,
     );

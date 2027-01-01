@@ -5,7 +5,7 @@ use super::*;
 use std::io::Read;
 
 const MANIFEST: &str = "https://flux.estrasse.fr/version.json";
-pub(crate) const BUILD: u64 = 28;
+pub(crate) const BUILD: u64 = 29;
 fn current() -> [u64; 4] {
     number(env!("CARGO_PKG_VERSION"), BUILD).expect("numeric release version")
 }
@@ -159,7 +159,7 @@ impl Versions {
             return;
         };
         let t = |fr, en_text| if en { en_text } else { fr };
-        ui.strong(format!("Dock Player {a}.{b}.{c} · build {build}"));
+        ui.strong(format!("Vibe Player {a}.{b}.{c} · build {build}"));
         #[cfg(windows)]
         {
             if self.download.pending.is_some() {
@@ -221,7 +221,7 @@ impl Versions {
         ui.separator();
         ui.heading("Versions");
         ui.label(format!(
-            "Dock Player · {} · build {BUILD}",
+            "Vibe Player · {} · build {BUILD}",
             env!("CARGO_PKG_VERSION")
         ));
         let mut auto = !home.manual_updates;
@@ -256,8 +256,8 @@ impl Versions {
             )
         } else {
             t(
-                "Installation manuelle depuis le site de Dock Player.",
-                "Install manually from the Dock Player website.",
+                "Installation manuelle depuis le site de Vibe Player.",
+                "Install manually from the Vibe Player website.",
             )
         });
         if blocked {
@@ -291,7 +291,7 @@ impl Versions {
             }
             match &self.result {
                 Some(Ok(_)) => {
-                    ui.label(t("Dock Player est à jour", "Dock Player is up to date"));
+                    ui.label(t("Vibe Player est à jour", "Vibe Player is up to date"));
                 }
                 Some(Err(_)) => {
                     ui.label(t(

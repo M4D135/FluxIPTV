@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 
 static WEB: LazyLock<HashMap<String, String>> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../../../web/assets/icons.json"))
-        .expect("Icônes Dock Player")
+        .expect("Icônes Vibe Player")
 });
 
 fn drawing(name: &str) -> Option<String> {

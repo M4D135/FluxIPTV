@@ -1,4 +1,4 @@
-name: Dock Player avec Sillage et VLC
+name: Vibe Player avec Vibe Lib et VLC
 
 'on':
   push:
@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   bureau:
-    name: Dock Player sur ${{ matrix.os }}
+    name: Vibe Player sur ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:

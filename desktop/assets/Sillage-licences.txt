@@ -1,9 +1,9 @@
-Bibliothèques du moteur Sillage
+Bibliothèques du moteur Vibe Lib
 
 Les paquets Symphonia sont distribués sous MPL 2.0, sans modification. Leur source
 se télécharge sur https://crates.io aux versions indiquées et sur le dépôt cité.
 rust_h264 et rust_h265 sont modifiés, voir codecs/ORIGINES.md dans
-https://github.com/M4D135/sillage.
+https://github.com/M4D135/vibe-lib.
 
 anyhow 1.0.105 · MIT OR Apache-2.0 · https://github.com/dtolnay/anyhow
 bitflags 1.3.2 · MIT/Apache-2.0 · https://github.com/bitflags/bitflags

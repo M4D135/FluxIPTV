@@ -100,7 +100,7 @@ fn labels(
     );
     let choices = [
         (Engine::Auto, auto.as_str()),
-        (Engine::Sillage, "Sillage"),
+        (Engine::Sillage, "Vibe Lib"),
         (Engine::Vlc, "VLC"),
     ];
     assert_eq!(active.len(), 1);
@@ -140,7 +140,7 @@ fn engine_controls_switch_and_restore_in_both_languages() {
             );
             let paint = |d: &mut Dock, events| draw(d, &ctx, screen, width, scale, events);
             for (index, (name, next)) in [
-                ("Sillage", Engine::Sillage),
+                ("Vibe Lib", Engine::Sillage),
                 ("VLC", Engine::Vlc),
                 (auto.as_str(), Engine::Auto),
                 (auto.as_str(), Engine::Auto),
@@ -167,7 +167,7 @@ fn engine_controls_switch_and_restore_in_both_languages() {
                             match before {
                                 Engine::Auto => "Auto",
                                 Engine::Vlc => "VLC",
-                                Engine::Sillage => "Sillage",
+                                Engine::Sillage => "Vibe Lib",
                             }
                         };
                         let dir = std::path::PathBuf::from(dir);

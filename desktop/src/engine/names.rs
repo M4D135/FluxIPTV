@@ -1,6 +1,6 @@
 //! Track lists as libVLC 3 presents them. Saved choices and language
 //! preferences then keep working whichever engine plays the media.
-use sillage_lecteur::{Player, TrackInfo, TrackKind};
+use vibe_lib::{Player, TrackInfo, TrackKind};
 
 /// ISO 639-1, 639-2/B and 639-2/T codes with their English name.
 const LANGUAGES: &str = include_str!("languages.txt");

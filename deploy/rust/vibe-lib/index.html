@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Vibe Lib · Télécharger Vibe Player Lite et la bibliothèque Rust</title>
+  <link rel="icon" href="/vibe-lib/icon.png">
+  <link rel="stylesheet" href="/site.css">
+  <link rel="stylesheet" href="/vibe-lib/lite.css">
+</head>
+<body>
+  <main>
+    <nav aria-label="Téléchargements">
+      <a href="/">Vibe Player</a>
+      <a aria-current="page" href="/vibe-lib/">Vibe Lib et Lite</a>
+    </nav>
+    <header>
+      <div>
+        <p class="eyebrow">Vibe Lib &nbsp; / &nbsp; 0.17.0</p>
+        <h1>Vibe Player <span>Lite</span></h1>
+        <p>Ouvrez une vidéo ou une playlist locale. Lite utilise le moteur Vibe Lib, sans compte ni installation de VLC.</p>
+        <p>Pour un premier essai, lancez <strong>Lire la démo</strong>. La traversée dure 12 secondes et fonctionne hors ligne, sans son.</p>
+        <a class="action" href="#lecteur">Télécharger Lite</a>
+        <a class="lib" href="#bibliotheque">Bibliothèque Rust</a>
+      </div>
+      <img src="/vibe-lib/lecteur.png" width="1440" height="1074" alt="La démo de Vibe Player Lite en pause à six secondes, avec le voilier et les commandes de lecture.">
+    </header>
+    <section id="lecteur">
+      <h2>Lecteur pour ordinateur</h2>
+      <p>Extrayez le ZIP et ouvrez le lecteur. Déposez un MP4, un MKV ou une liste M3U ou M3U8 de fichiers locaux.</p>
+      <ul>
+        <li>
+          <div><h3>macOS · Apple Silicon</h3><p>Ouvrez Vibe Player Lite.app. Signature locale, application non notariée.</p></div>
+          <div class="actions"><a class="action" download href="/vibe-lib/0.17.0/vibe-player-lite-macOS-arm64.zip">ZIP pour Mac</a>
+          <a download href="/vibe-lib/0.17.0/vibe-player-lite-macOS-arm64.zip.sha256" aria-label="SHA-256 du lecteur Mac">SHA-256</a></div>
+        </li>
+        <li>
+          <div><h3>Windows · x64</h3><p>Lancez Vibe Player Lite.exe depuis le dossier extrait.</p></div>
+          <div class="actions"><a class="action" download href="/vibe-lib/0.17.0/vibe-player-lite-Windows-x64.zip">ZIP Windows</a>
+          <a download href="/vibe-lib/0.17.0/vibe-player-lite-Windows-x64.zip.sha256" aria-label="SHA-256 du lecteur Windows">SHA-256</a></div>
+        </li>
+        <li>
+          <div><h3>Linux · x64</h3><p>Pour processeurs Intel et AMD. Lancez <code>vibe-player-lite</code> sous X11 ou XWayland.</p></div>
+          <div class="actions"><a class="action" download href="/vibe-lib/0.17.0/vibe-player-lite-Linux-x64.zip">ZIP Linux x64</a>
+          <a download href="/vibe-lib/0.17.0/vibe-player-lite-Linux-x64.zip.sha256" aria-label="SHA-256 du lecteur Linux x64">SHA-256</a></div>
+        </li>
+        <li>
+          <div><h3>Linux · ARM64</h3><p>Pour processeurs ARM 64 bits. Même lecteur et mêmes commandes.</p></div>
+          <div class="actions"><a class="action" download href="/vibe-lib/0.17.0/vibe-player-lite-Linux-arm64.zip">ZIP Linux ARM64</a>
+          <a download href="/vibe-lib/0.17.0/vibe-player-lite-Linux-arm64.zip.sha256" aria-label="SHA-256 du lecteur Linux ARM64">SHA-256</a></div>
+        </li>
+      </ul>
+      <p class="note">Vidéo H.264 ou HEVC 8 bits 4:2:0 progressive. Les versions Linux sont construites sur Ubuntu 24.04. Zenity ou KDialog permet d’ouvrir le sélecteur de fichiers. Le glisser-déposer fonctionne aussi sans ces outils. <a href="https://github.com/M4D135/vibe-lib/blob/v0.17.0/player/README.md">Commandes et formats</a></p>
+    </section>
+    <section id="bibliotheque">
+      <h2>Vibe Lib pour les développeurs</h2>
+      <p>Intégrez le moteur à votre application Rust. La bibliothèque fournit les images et le son. Votre application garde la main sur les commandes et l’affichage.</p>
+      <ul><li>
+        <div><h3>vibe-lib · 0.1.2</h3><p>Sources Rust, codecs, espace Cargo et mires de contrôle, sans lecteur graphique. À compiler pour votre plateforme.</p></div>
+        <div class="actions"><a class="action" download href="/vibe-lib/0.17.0/vibe-lib-Rust.zip">Sources ZIP</a>
+        <a download href="/vibe-lib/0.17.0/vibe-lib-Rust.zip.sha256" aria-label="SHA-256 des sources Rust">SHA-256</a></div>
+      </li></ul>
+      <p><a href="https://github.com/M4D135/vibe-lib/blob/v0.17.0/lecteur/README.md">Guide d’intégration</a> · <a href="https://github.com/M4D135/vibe-lib#vibe-lib-dans-vibe-player">Mesures par machine</a></p>
+    </section>
+    <footer><a href="/vibe-lib/0.17.0/SHA256SUMS.txt">Toutes les empreintes</a> · <a href="https://github.com/M4D135/vibe-lib/releases">Versions et outils en terminal</a> · <a href="/">Vibe Player complet</a></footer>
+  </main>
+</body>
+</html>

@@ -94,7 +94,7 @@ fn same_pictures(url: &str, silent: bool) -> Result<(), String> {
         }
         closest = closest.min(differences(&pixels, &target));
     }
-    expect(&own, "Sillage")?;
+    expect(&own, "Vibe Lib")?;
     let (luma, mean) = closest;
     if luma > 3 || mean > 3 {
         return Err(format!("Images différentes, écart {luma} et {mean}"));
@@ -124,7 +124,7 @@ fn same_tracks(url: &str, silent: bool) -> Result<(), String> {
             if engine == Engine::Vlc {
                 "VLC"
             } else {
-                "Sillage"
+                "Vibe Lib"
             },
         )?;
         Ok::<_, String>(lists)
@@ -148,7 +148,7 @@ fn handover(
     change: impl FnOnce(&Player) -> bool,
 ) -> Result<Player, String> {
     picture(&player, 900)?;
-    expect(&player, "Sillage")?;
+    expect(&player, "Vibe Lib")?;
     let (at, before) = (player.position(), player.stats());
     let start = Instant::now();
     if !change(&player) {
@@ -258,7 +258,7 @@ fn cost(url: &str, engine: Engine) -> Result<(f64, String), String> {
         if engine == Engine::Vlc {
             "VLC"
         } else {
-            "Sillage"
+            "Vibe Lib"
         },
     )?;
     let lost = player.stats().2;
@@ -324,7 +324,7 @@ pub fn compare(film: &std::path::Path) -> Result<(), String> {
     let own = measure(Engine::Sillage)?;
     let vlc = measure(Engine::Vlc)? + measure(Engine::Vlc)?;
     let own = own + measure(Engine::Sillage)?;
-    println!("Sillage {:+.1} % face à VLC", (own / vlc - 1.) * 100.);
+    println!("Vibe Lib {:+.1} % face à VLC", (own / vlc - 1.) * 100.);
     // The same film without the chip, when there is one.
     if cfg!(target_os = "macos") {
         CHIP.store(false, Relaxed);
@@ -341,13 +341,13 @@ pub fn compare(film: &std::path::Path) -> Result<(), String> {
 pub fn verify(movie: &str, room: &str, silent: bool) -> Result<(), String> {
     require_switchable()?;
     if silent {
-        println!("Contrôle fonctionnel · horloge système Sillage · sortie audio non testée");
+        println!("Contrôle fonctionnel · horloge système Vibe Lib · sortie audio non testée");
     }
     // Check an actual automatic opening, independently of the forced A/B tests.
     {
         let player = open(movie, Engine::Auto, silent)?;
         picture(&player, 0)?;
-        expect(&player, "Sillage")?;
+        expect(&player, "Vibe Lib")?;
         println!("Automatique · première image avec {}", player.engine());
     }
     same_pictures(movie, silent)?;
@@ -371,7 +371,7 @@ pub fn verify(movie: &str, room: &str, silent: bool) -> Result<(), String> {
         return Err("Piste audio refusée".into());
     }
     selected(&own, false, 2)?;
-    expect(&own, "Sillage")?;
+    expect(&own, "Vibe Lib")?;
     let player = handover("sous-titres", own, |p| p.select(true, 5))?;
     selected(&player, true, 5)?;
     selected(&player, false, 2)?;

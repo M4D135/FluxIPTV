@@ -76,7 +76,7 @@ fn check(file: &Path) {
             );
         }
     }
-    println!("{} · Dock Player 32, 128, 256 px", file.display());
+    println!("{} · Vibe Player 32, 128, 256 px", file.display());
 }
 fn main() {
     let files = env::args_os().skip(1);

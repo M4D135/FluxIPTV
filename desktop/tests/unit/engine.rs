@@ -1,5 +1,5 @@
 use super::*;
-use sillage::Feed as _;
+use vibe::Feed as _;
 
 #[test]
 fn a_muted_track_survives_the_first_vlc_picture_and_volume_changes() {
@@ -16,7 +16,7 @@ fn failed_optional_handover_keeps_the_working_player() {
     // Silent local video. The NUL guarantees that VLC rejects the hand-over
     // before resolving a library, even on a machine without VLC.
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets/mire.mp4");
-    let player = sillage::Player::open(
+    let player = vibe::Player::open(
         Source::File(Arc::new(LocalFile(path))),
         Settings {
             silent: true,
@@ -54,7 +54,7 @@ fn failed_optional_handover_keeps_the_working_player() {
 
 #[test]
 fn automatic_tries_sillage_and_respects_explicit_vlc() {
-    assert_eq!(automatic(), "Sillage");
+    assert_eq!(automatic(), "Vibe Lib");
     assert_eq!(Engine::default(), Engine::Auto);
     for (choice, first) in [
         (Engine::Sillage, true),
@@ -144,7 +144,7 @@ fn a_channel_gives_the_same_bytes_to_every_reader_until_it_closes() {
 fn the_packages_carry_the_notices_of_the_engine_they_contain() {
     let shipped = include_str!("../../assets/Sillage-licences.txt");
     assert!(
-        shipped == sillage_lecteur::LICENCES,
+        shipped == vibe_lib::LICENCES,
         "copy lecteur/LICENCES.txt again"
     );
     for script in [

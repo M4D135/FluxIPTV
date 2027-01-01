@@ -106,7 +106,7 @@ impl Screen {
                 p.text(
                     center + vec2(0., 40. * k),
                     Align2::CENTER_CENTER,
-                    "Dock Player",
+                    "Vibe Player",
                     FontId::proportional(40. * k),
                     Color::WHITE,
                 );
@@ -296,7 +296,7 @@ mod tests {
         assert!(frame
             .shapes
             .iter()
-            .any(|s| matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()=="Dock Player")));
+            .any(|s| matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()=="Vibe Player")));
     }
 
     #[test]

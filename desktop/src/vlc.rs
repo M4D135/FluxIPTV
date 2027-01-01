@@ -209,7 +209,7 @@ impl Api {
             .into_iter()
             .find_map(|p| unsafe { Self::resolve(open_library(&p)?) })
             .ok_or_else(|| {
-                "Lecteur indisponible. Installez VLC 3 et relancez Dock Player.".to_string()
+                "Lecteur indisponible. Installez VLC 3 et relancez Vibe Player.".to_string()
             })
     }
 }

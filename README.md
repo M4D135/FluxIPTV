@@ -1,20 +1,22 @@
-# Dock Player
+# Vibe Player
 
-Lecteur multimédia en Rust pour vos vidéos, bibliothèques et listes personnelles. Dock Player utilise [Sillage](https://github.com/M4D135/sillage) ou VLC selon le support à lire. Aucun abonnement n’est fourni.
+Lecteur multimédia en Rust pour vos vidéos, bibliothèques et listes personnelles. Vibe Player utilise [Vibe Lib](https://github.com/M4D135/vibe-lib) ou VLC selon le support à lire. Aucun abonnement n’est fourni.
 
-[Toutes les versions](https://github.com/M4D135/Dock-Player/releases) · [Premiers pas](#ouvrir-ses-vidéos) · [Choix du moteur](#choisir-le-moteur-vidéo) · [Profils](#récupérer-ses-profils)
+[Toutes les versions](https://github.com/M4D135/vibe-player/releases) · [Premiers pas](#ouvrir-ses-vidéos) · [Choix du moteur](#choisir-le-moteur-vidéo) · [Profils](#récupérer-ses-profils)
 
-## Télécharger Dock Player
+[Vibe Player Lite et bibliothèque Rust](https://flux.estrasse.fr/vibe-lib/)
+
+## Télécharger Vibe Player
 
 | Système | Version | Téléchargement | Prérequis |
 | --- | --- | --- | --- |
-| Windows x64 | 0.3.2 (28) | [ZIP Windows](https://github.com/M4D135/Dock-Player/releases/latest/download/Dock-Player-Windows-x64.zip) | [VLC 3 en 64 bits](https://www.videolan.org/vlc/download-windows.html) et le redistribuable Microsoft Visual C++ x64 |
-| macOS sur puce Apple | 0.3.2 (28) | [ZIP macOS](https://github.com/M4D135/Dock-Player/releases/latest/download/Dock-Player-macOS-arm64.zip) | VLCKit inclus, signature locale sans notarisation |
-| Linux x64 | 0.3.2 (28) | [Paquet Debian](https://github.com/M4D135/Dock-Player/releases/latest/download/Dock-Player-Linux-amd64.deb) · [ZIP Linux](https://github.com/M4D135/Dock-Player/releases/latest/download/Dock-Player-Linux-x64.zip) | Ubuntu 24.04, libVLC 3 et ses modules |
+| Windows x64 | 0.3.3 (29) | [ZIP Windows](https://github.com/M4D135/vibe-player/releases/latest/download/vibe-player-Windows-x64.zip) | [VLC 3 en 64 bits](https://www.videolan.org/vlc/download-windows.html) et le redistribuable Microsoft Visual C++ x64 |
+| macOS sur puce Apple | 0.3.3 (29) | [ZIP macOS](https://github.com/M4D135/vibe-player/releases/latest/download/vibe-player-macOS-arm64.zip) | VLCKit inclus, signature locale sans notarisation |
+| Linux x64 | 0.3.3 (29) | [Paquet Debian](https://github.com/M4D135/vibe-player/releases/latest/download/vibe-player-Linux-amd64.deb) · [ZIP Linux](https://github.com/M4D135/vibe-player/releases/latest/download/vibe-player-Linux-x64.zip) | Ubuntu 24.04, libVLC 3 et ses modules |
 | Android TV | 0.3.0 (26) | [APK signé](https://flux.estrasse.fr/tv) | Sélecteur de fichiers du système |
-| Apple TV | 0.3.8 (60) | [Page des applications TV](https://flux.estrasse.fr/rust/) | Signature avec un profil compatible |
+| Apple TV | 0.3.11 (64) | [Page des applications TV](https://flux.estrasse.fr/rust/) | Signature avec un profil compatible |
 
-Vérifiez les [empreintes SHA-256 des paquets de bureau](https://github.com/M4D135/Dock-Player/releases/latest/download/SHA256SUMS.txt) avant de les ouvrir. Les téléchargements GitHub sont indépendants du service de mise à jour signé. Les profils et les identifiants des applications Rust restent les mêmes.
+Vérifiez les [empreintes SHA-256 des paquets de bureau](https://github.com/M4D135/vibe-player/releases/latest/download/SHA256SUMS.txt) avant de les ouvrir. Les téléchargements GitHub sont indépendants du service de mise à jour signé. Les profils et les identifiants des applications Rust restent les mêmes.
 
 ## Ouvrir ses vidéos
 
@@ -28,23 +30,23 @@ Les listes M3U et les comptes Xtream restent accessibles dans les sources.
 
 Sur ordinateur, Réglages › Vidéo propose trois choix. Le changement s’applique à la prochaine ouverture.
 
-- **Automatique** — essaie Sillage en premier sur tous les ordinateurs, y compris sous Linux x64. Une préférence VLC déjà enregistrée reste valable.
-- **Sillage** — utilise le [lecteur écrit en Rust](https://github.com/M4D135/sillage) sur tous les systèmes.
+- **Automatique** — essaie Vibe Lib en premier sur tous les ordinateurs, y compris sous Linux x64. Une préférence VLC déjà enregistrée reste valable.
+- **Vibe Lib** — utilise le [lecteur écrit en Rust](https://github.com/M4D135/vibe-lib) sur tous les systèmes.
 - **VLC** — utilise libVLC seul, comme avant.
 
-Sillage lit le H.264 et le HEVC en 8 bits, en fichier local ou en direct MPEG-TS. VLC prend le relais du son AC-3, E-AC-3 et MP2, des images entrelacées ou en 10 bits, des sous-titres et des films lus en HTTP, quel que soit le choix.
+Vibe Lib lit le H.264 et le HEVC en 8 bits, en fichier local ou en direct MPEG-TS. VLC prend le relais du son AC-3, E-AC-3 et MP2, des images entrelacées ou en 10 bits, des sous-titres et des films lus en HTTP, quel que soit le choix.
 
 Pour comparer sur sa machine, lancer `dock-iptv --verify-engines film.mp4`. La même commande accepte l’enregistrement `.ts` d’une chaîne et donne le délai de la première image.
 
-Pour vérifier les images, pistes et passages entre moteurs, lancer `dock-iptv --verify-engines` sans fichier. Sur un banc sans périphérique sonore, `dock-iptv --verify-engines-silent` utilise l’horloge système de Sillage et les seules mires intégrées. Ce contrôle ne mesure ni les performances ni la sortie sonore. Le mode silencieux est exclu des comparaisons de films et de la lecture dans l’interface.
+Pour vérifier les images, pistes et passages entre moteurs, lancer `dock-iptv --verify-engines` sans fichier. Sur un banc sans périphérique sonore, `dock-iptv --verify-engines-silent` utilise l’horloge système de Vibe Lib et les seules mires intégrées. Ce contrôle ne mesure ni les performances ni la sortie sonore. Le mode silencieux est exclu des comparaisons de films et de la lecture dans l’interface.
 
 ### Mesures par machine
 
-Les [résultats de Sillage dans Dock Player](https://github.com/M4D135/sillage#sillage-dans-dock-player) détaillent le temps CPU et les pertes d’images en H.264 et HEVC, en 1080p et en 4K. Les mesures de Linux x64 proviennent d’une machine virtuelle.
+Les [résultats de Vibe Lib dans Vibe Player](https://github.com/M4D135/vibe-lib#vibe-lib-dans-vibe-player) détaillent le temps CPU et les pertes d’images en H.264 et HEVC, en 1080p et en 4K. Les mesures de Linux x64 proviennent d’une machine virtuelle.
 
 ### Optimisations du lecteur de bureau
 
-Sur Windows x64 et Linux x64, Dock active la réserve de Sillage. L’allocateur Rust du programme peut conserver jusqu’à 256 Mio de blocs réutilisables pendant la lecture. La dernière session libère la réserve. Sous Linux x64, les fichiers HEVC 3 840 × 2 160 utilisent jusqu’à trois fils et une file de onze images, sans modifier le direct.
+Sur Windows x64 et Linux x64, Vibe Player active la réserve de Vibe Lib. L’allocateur Rust du programme peut conserver jusqu’à 256 Mio de blocs réutilisables pendant la lecture. La dernière session libère la réserve. Sous Linux x64, les fichiers HEVC 3 840 × 2 160 utilisent jusqu’à trois fils et une file de onze images, sans modifier le direct.
 
 La compilation habituelle (`cargo build --release --locked -p dock-iptv --bin dock-iptv`) est autonome vis-à-vis des profils de mesure. Pour une compilation expérimentale depuis macOS ou Linux avec un profil LLVM local adapté à la cible, voir [le guide de compilation](desktop/tools/README.md).
 
@@ -54,13 +56,13 @@ Les sauvegardes sont volontaires. Sur Android, sélectionnez Google Drive dans l
 
 ## Référence du port
 
-La branche `port/dock-iptv-parite` reprend le port initial `7c922f0` et les tests de comportement acceptés par Nanolize. La version historique reste accessible dans [l’historique Git](https://github.com/M4D135/Dock-Player/tree/da5a58024f442baa9f5942780ad6d7d7ccfe3261). Les paquets Rust ont leurs propres identifiants. Les profils et comptes de la version historique restent séparés.
+La branche `port/dock-iptv-parite` reprend le port initial `7c922f0` et les tests de comportement acceptés par Nanolize. La version historique reste accessible dans [l’historique Git](https://github.com/M4D135/vibe-player/tree/da5a58024f442baa9f5942780ad6d7d7ccfe3261). Les paquets Rust ont leurs propres identifiants. Les profils et comptes de la version historique restent séparés.
 
-Les identifiants des applications Apple et Android en Rust restent distincts de ceux de la version historique. Sur ordinateur, Dock Player prépare la bibliothèque vidéo pendant la consultation du catalogue local. Il attend votre choix pour ouvrir la vidéo et activer le son.
+Les identifiants des applications Apple et Android en Rust restent distincts de ceux de la version historique. Sur ordinateur, Vibe Player prépare la bibliothèque vidéo pendant la consultation du catalogue local. Il attend votre choix pour ouvrir la vidéo et activer le son.
 
 ## Essayer sur ordinateur
 
-Ouvrir « Découvrir Dock Player » pour naviguer dans le catalogue local du banc de tests Swift. Il contient 24 chaînes, 12 films et une série. Horizon 1 et La dernière séance proposent une séance silencieuse de deux minutes sur le décor de cinéma du projet. Les trois pistes audio sont muettes et les trois sous-titres contiennent une description courte. Les autres lectures proposent une mire de mouvement. L’option `--demo` isole les profils pendant l’essai. L’option `--verify-playback` contrôle la sortie du décodeur et le déplacement vers la 64e seconde.
+Ouvrir « Découvrir Vibe Player » pour naviguer dans le catalogue local du banc de tests Swift. Il contient 24 chaînes, 12 films et une série. Horizon 1 et La dernière séance proposent une séance silencieuse de deux minutes sur le décor de cinéma du projet. Les trois pistes audio sont muettes et les trois sous-titres contiennent une description courte. Les autres lectures proposent une mire de mouvement. L’option `--demo` isole les profils pendant l’essai. L’option `--verify-playback` contrôle la sortie du décodeur et le déplacement vers la 64e seconde.
 
 - Déposer une liste M3U sur la fenêtre ou ouvrir Réglages › Sources. Xtream accepte une URL de liste ou un serveur avec ses identifiants. Préférer HTTPS. Une actualisation manquée conserve le dernier catalogue valide.
 - La mémorisation est facultative. Le trousseau macOS, Credential Manager sous Windows ou le service de secrets Linux via `/usr/bin/secret-tool` conservent la source et la clé du catalogue local. Le catalogue est compressé puis chiffré avec AES-GCM. Un coffre indisponible empêche la mémorisation.
@@ -122,14 +124,14 @@ Dans **Filtres**, ouvrir **Langues** ou **Pays**. Cocher ou décocher plusieurs 
 
 ## Bureau 0.2.16
 
-- Au lancement, Dock Player affiche son icône puis indique l’ouverture du profil et de la liste de démarrage. Le bouton Annuler interrompt l’attente du catalogue. On peut alors ouvrir une autre source.
+- Au lancement, Vibe Player affiche son icône puis indique l’ouverture du profil et de la liste de démarrage. Le bouton Annuler interrompt l’attente du catalogue. On peut alors ouvrir une autre source.
 - Dans Films et Séries, la grille réserve au Dock permanent sa place et conserve au moins deux rangées sur les formats courants en affichage standard. Utiliser la molette, le pavé tactile ou les touches Page précédente et Page suivante. Le mode horizontal accepte aussi la molette verticale.
 - La distribution a sa propre rangée sous la fiche du film. Parcourir les autres acteurs avec les flèches. Le bouton de bande-annonce reste sur la fiche des séries après le chargement des saisons. Les liens directs passent par le lecteur. Un profil adulte peut aussi rechercher le titre sur YouTube si la recherche de bandes-annonces est autorisée.
-- **Réglages → Diagnostic → Versions** permet de désactiver la recherche automatique. Sur Windows x64, Dock Player télécharge la mise à jour en arrière-plan, vérifie la signature et attend **Installer et redémarrer**. Le dossier du programme doit être accessible en écriture. Sur Mac et Linux, le lecteur signale une nouvelle version et propose la page de téléchargement. Les installations Rust antérieures à la 0.2.16 nécessitent encore un [téléchargement manuel](https://flux.estrasse.fr/rust/).
+- **Réglages → Diagnostic → Versions** permet de désactiver la recherche automatique. Sur Windows x64, Vibe Player télécharge la mise à jour en arrière-plan, vérifie la signature et attend **Installer et redémarrer**. Le dossier du programme doit être accessible en écriture. Sur Mac et Linux, le lecteur signale une nouvelle version et propose la page de téléchargement. Les installations Rust antérieures à la 0.2.16 nécessitent encore un [téléchargement manuel](https://flux.estrasse.fr/rust/).
 
 ## Bureau 0.2.15
 
-- Les [instructions de migration Windows](deploy/README.md) décrivent la sauvegarde et le passage de la version 0.9.x à Dock Player. Installer VLC 3 en 64 bits. [Télécharger le ZIP Windows](https://flux.estrasse.fr/windows).
+- Les [instructions de migration Windows](deploy/README.md) décrivent la sauvegarde et le passage de la version 0.9.x à Vibe Player. Installer VLC 3 en 64 bits. [Télécharger le ZIP Windows](https://flux.estrasse.fr/windows).
 - Dans **Réglages → Sources**, la fiche de la liste active donne les compteurs du catalogue. On peut modifier la fréquence, actualiser la liste, la choisir au démarrage ou annuler une suppression. Le cache reste disponible quand une mise à jour automatique échoue. La saisie du serveur, de la liste et du nom d’utilisateur reste visible. Seul le mot de passe dispose d’un bouton de masquage.
 - Pendant la lecture d’une série, utiliser le bouton de liste, E ou la flèche vers le haut pour choisir une saison et un épisode. Échap ferme le bandeau. Sur Windows et Linux, une bande-annonce YouTube demandée par un adulte s’ouvre dans le navigateur par défaut.
 - Le verre et le contraste des lettres sont calculés sur la carte graphique. Pour vérifier le contraste sur seize gris et trois rendus typographiques, lancer `dock-iptv --preview contraste.png 0 contrast`. La variante `dock-iptv --preview couleurs.png 0 spectrum` ajoute 288 fonds colorés. Chaque lettre choisit du noir ou du blanc à partir de cinq échantillons. Ce test utilise la sortie réelle du moteur et exige un rapport minimal de 4,5 sur la partie pleine des lettres. La comparaison aux captures Swift se fait séparément, sans masquer les pixels différents.
@@ -215,7 +217,7 @@ Le workspace comprend le moteur, le SDK, le moniteur de lecture et le client de 
 - [Android TV](android/README.md)
 - [Apple TV](tvos/README.md)
 
-Sur macOS Apple Silicon, fournir VLCKit 3 via `VLCKIT_FRAMEWORK` ou l’application FluxIPTV déjà installée. Le ZIP contient le framework, sa licence LGPL et les notices de Sillage. Sa signature ad hoc est destinée aux essais locaux. Il n’est pas notarié.
+Sur macOS Apple Silicon, fournir VLCKit 3 via `VLCKIT_FRAMEWORK` ou l’application FluxIPTV déjà installée. Le ZIP contient le framework, sa licence LGPL et les notices de Vibe Lib. Sa signature ad hoc est destinée aux essais locaux. Il n’est pas notarié.
 
 ```sh
 rustc --edition 2021 desktop/package.rs -o build/package-mac

@@ -7,7 +7,7 @@ mod names;
 use crate::{live, vlc};
 pub use check::{compare, verify};
 use eframe::egui::{Color32, ColorImage, Context};
-use sillage_lecteur::{self as sillage, LocalFile, Settings, Source, State};
+use vibe_lib::{self as vibe, LocalFile, Settings, Source, State};
 use std::cell::RefCell;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::Read;
@@ -33,7 +33,7 @@ pub fn prefer(engine: Engine) {
 
 /// Engine the automatic choice stands for on this system.
 pub fn automatic() -> &'static str {
-    "Sillage"
+    "Vibe Lib"
 }
 
 /// Sillage may decode with the video chip, as VLC does. A measurement can ask
@@ -44,8 +44,8 @@ static CHIP: AtomicBool = AtomicBool::new(true);
 fn imposed() -> Option<bool> {
     static ENGINE: OnceLock<Option<bool>> = OnceLock::new();
     *ENGINE.get_or_init(|| match std::env::var("DOCK_ENGINE").ok()?.as_str() {
-        "sillage" => Some(true),
-        "sillage-logiciel" => {
+        "vibe-lib" | "sillage" => Some(true),
+        "vibe-lib-logiciel" | "sillage-logiciel" => {
             CHIP.store(false, Relaxed);
             Some(true)
         }
@@ -107,13 +107,13 @@ pub struct Picture {
     planes: Planes,
 }
 enum Planes {
-    Sillage(Arc<sillage::Picture>),
+    Sillage(Arc<vibe::Picture>),
     Vlc(Box<vlc::Picture>),
 }
 
 /// Allocators align such large blocks by themselves, the copy only covers one
 /// that would not.
-fn convert(picture: &sillage::Picture, pixels: &mut Vec<Color32>) {
+fn convert(picture: &vibe::Picture, pixels: &mut Vec<Color32>) {
     let size = picture.width() * picture.height();
     if pixels.len() != size {
         *pixels = bytemuck::zeroed_vec(size);
@@ -193,8 +193,8 @@ impl Read for Tap {
         Ok(self.0.read(out))
     }
 }
-impl sillage::Feed for Channel {
-    fn reader(&self) -> sillage::Result<Box<dyn Read + Send>> {
+impl vibe::Feed for Channel {
+    fn reader(&self) -> vibe::Result<Box<dyn Read + Send>> {
         let reader = self.first.again();
         let mut readers = self.readers.lock().unwrap_or_else(PoisonError::into_inner);
         if readers.0 {
@@ -227,7 +227,7 @@ impl Media {
 }
 
 enum Running {
-    Sillage(sillage::Player),
+    Sillage(vibe::Player),
     Vlc(vlc::Player),
     /// VLC could not take over.
     Broken,
@@ -344,7 +344,7 @@ impl Player {
                 ..Default::default()
             };
             let ctx = ctx.clone();
-            sillage::Player::open(source, settings, move || {
+            vibe::Player::open(source, settings, move || {
                 if let Some(ctx) = &ctx {
                     ctx.request_repaint();
                 }
@@ -555,9 +555,9 @@ impl Player {
         match (&inner.running, &inner.reason) {
             (Running::Broken, _) => "Relais VLC indisponible".into(),
             (Running::Sillage(player), _) if player.stats().hardware => {
-                "Sillage (puce vidéo)".into()
+                "Vibe Lib (puce vidéo)".into()
             }
-            (Running::Sillage(_), _) => "Sillage".into(),
+            (Running::Sillage(_), _) => "Vibe Lib".into(),
             (_, Some(reason)) => format!("VLC ({reason})"),
             _ => "VLC".into(),
         }
@@ -633,7 +633,7 @@ impl Player {
     }
 }
 
-fn counts(player: &sillage::Player) -> (u64, u64, u64) {
+fn counts(player: &vibe::Player) -> (u64, u64, u64) {
     let stats = player.stats();
     (stats.shown, stats.blocks, stats.skipped)
 }

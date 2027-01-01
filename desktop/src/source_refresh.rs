@@ -207,8 +207,8 @@ impl Dock {
         let t = |fr, english| if en { english } else { fr };
         let busy = self.import.is_some() || self.desk.store.is_some();
         let explanation = t(
-            "La liste enregistrée s’ouvre immédiatement, même hors ligne. Dock Player interroge ensuite le fournisseur selon la fréquence choisie.",
-            "Saved playlists open immediately, even offline. Dock Player then checks your provider at the selected interval.",
+            "La liste enregistrée s’ouvre immédiatement, même hors ligne. Vibe Player interroge ensuite le fournisseur selon la fréquence choisie.",
+            "Saved playlists open immediately, even offline. Vibe Player then checks your provider at the selected interval.",
         );
         let slot = ui.painter().add(egui::Shape::Noop);
         let surface = egui::Frame::NONE

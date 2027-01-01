@@ -6,7 +6,7 @@
 
 use std::io;
 
-const GUIDE: &str = "Vous utilisez maintenant Dock Player. Pour lire vos vidéos, installez VLC 3 en 64 bits.\r\n\r\nReconnectez votre source depuis un profil adulte. Dans « Sauvegarde et transfert », indiquez le fichier JSON exporté depuis Dock IPTV. Choisissez « Prévisualiser », associez les catalogues, puis « Importer dans de nouveaux profils ». L’ancien profil reste sur le PC.\r\n\r\nOuvrir la page officielle des mises à jour de Dock Player ?";
+const GUIDE: &str = "Vous utilisez maintenant Vibe Player. Pour lire vos vidéos, installez VLC 3 en 64 bits.\r\n\r\nReconnectez votre source depuis un profil adulte. Dans « Sauvegarde et transfert », indiquez le fichier JSON exporté depuis Dock IPTV. Choisissez « Prévisualiser », associez les catalogues, puis « Importer dans de nouveaux profils ». L’ancien profil reste sur le PC.\r\n\r\nOuvrir la page officielle des mises à jour de Vibe Player ?";
 const VERSION: &str = include_str!("../deploy/rust/windows-version.json");
 
 // ASAR uses two little-endian Chromium pickles, followed by the raw files.
@@ -59,7 +59,7 @@ fn show(text: &str) -> io::Result<()> {
         ) -> isize;
     }
     let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<_>>();
-    let title = wide("Dock Player · Migration et mises à jour");
+    let title = wide("Vibe Player · Migration et mises à jour");
     let prompt = wide(text);
     // Yes / No, information icon, No selected by default.
     match unsafe { MessageBoxW(0, prompt.as_ptr(), title.as_ptr(), 0x144) } {

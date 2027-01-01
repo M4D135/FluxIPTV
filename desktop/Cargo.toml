@@ -1,6 +1,6 @@
 [package]
 name = "dock-iptv"
-version = "0.3.2"
+version = "0.3.3"
 edition = "2021"
 publish = false
 
@@ -24,10 +24,10 @@ raw-window-handle="0.6.2"
 flate2="1"
 # Enable the reusable video buffers only on the two measured x64 targets.
 [target.'cfg(all(target_arch = "x86_64", any(windows, target_os = "linux")))'.dependencies]
-sillage-lecteur = {git="https://github.com/M4D135/sillage", rev="4a51de58ec63c5921054beadc5cfed5994f54674", features=["reserve"]}
+vibe-lib = {git="https://github.com/M4D135/vibe-lib", rev="67642146a1a9baf51c71e8f2d53e413daa7b0987", features=["reserve"]}
 
 [target.'cfg(not(all(target_arch = "x86_64", any(windows, target_os = "linux"))))'.dependencies]
-sillage-lecteur = {git="https://github.com/M4D135/sillage", rev="4a51de58ec63c5921054beadc5cfed5994f54674"}
+vibe-lib = {git="https://github.com/M4D135/vibe-lib", rev="67642146a1a9baf51c71e8f2d53e413daa7b0987"}
 
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework="3"

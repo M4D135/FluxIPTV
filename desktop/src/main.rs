@@ -45,6 +45,7 @@ mod skins;
 mod source_refresh;
 mod source_sheet;
 mod startup;
+mod vibe;
 mod storage;
 mod studio;
 mod trailer;
@@ -2445,7 +2446,7 @@ impl eframe::App for Dock {
         }
         if self.damaged {
             egui::CentralPanel::default().show(ctx, |ui| {
-                ui.heading(desk::translated(self.desk.home.english, "Dock Player"));
+                ui.heading(desk::translated(self.desk.home.english, "Vibe Player"));
                 ui.label(&self.notice);
             });
             return;
@@ -2544,7 +2545,7 @@ impl eframe::App for Dock {
                     }
                     if ui
                         .link(
-                            RichText::new("Dock Player")
+                            RichText::new("Vibe Player")
                                 .size(23.)
                                 .color(self.desk.accent())
                                 .strong(),
@@ -2722,7 +2723,7 @@ fn main() -> eframe::Result {
     let opts = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_icon(icon.clone())
-            .with_title("Dock Player")
+            .with_title("Vibe Player")
             .with_active(!matches!(
                 std::env::args().nth(1).as_deref(),
                 Some("--preview" | "--verify-embed" | "--verify-original-epg")
@@ -2738,7 +2739,7 @@ fn main() -> eframe::Result {
         ..Default::default()
     };
     eframe::run_native(
-        "Dock Player",
+        "Vibe Player",
         opts,
         Box::new(move |cc| {
             #[cfg(windows)]
