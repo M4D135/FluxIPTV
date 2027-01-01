@@ -1,8 +1,15 @@
 # Dock Player pour tvOS
 
-Version de travail 0.3.10, build 62, pour tvOS 17 ou supérieur.
+Version de travail 0.3.11, build 64, pour tvOS 17 ou supérieur.
 
 Le code applicatif et l’outil d’assemblage sont en Rust. UIKit, SceneKit, AVKit, AVFoundation, Security et le décodeur tiers VLCKit sont appelés avec leur ABI native arm64. La version d’essai utilise son propre identifiant `com.m4d135.FluxIPTV.RustTV`. Elle ne lit pas le trousseau de la version historique.
+
+## Changements de la 0.3.11
+
+- **Depuis une jaquette**, maintenez Bas pendant 0,6 seconde pour rejoindre le Dock en bas, même au milieu d’une longue liste. Haut retrouve la jaquette sur laquelle le maintien a commencé. Si le Dock est placé sur un autre bord, maintenez la flèche vers ce bord et revenez avec la flèche opposée.
+- **Dock masqué.** Depuis le champ de recherche, Haut fait apparaître le Dock. Depuis la dernière rangée de jaquettes ou la dernière ligne de la colonne, Bas l’affiche aussi. Haut retrouve le contrôle quitté. Bas depuis le Dock rejoint le champ de recherche. Le Dock se masque dès que vous le quittez et le réglage reste inchangé.
+- **Colonne gauche.** Depuis la première jaquette d’une rangée, Gauche rejoint la catégorie active. Depuis le champ, appuyez deux fois sur Gauche. Haut et Bas parcourent les catégories. Droite retrouve le titre mémorisé ou rejoint le champ si la liste est vide.
+- Une nouvelle pression sur une flèche peut enchaîner les déplacements sans pause imposée. Les répétitions automatiques d’un maintien vers le Dock s’arrêtent sur l’icône de la rubrique. En maintenant Gauche ou Droite, la sélection s’arrête à la dernière icône dans ce sens. Un nouvel appui passe à l’autre bout du Dock. Lecture/Pause et le bouton Changer de zone restent disponibles.
 
 ## Changements de la 0.3.10
 

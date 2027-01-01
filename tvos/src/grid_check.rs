@@ -361,6 +361,48 @@ impl Tv {
                     .browse_focus_redirect(self.control(100), 100, 4, NIL)
                     .is_some());
 
+                // A native repeat can recycle the pressed tile before the hold wins.
+                let origin = window::DockHold::begin(4, 1, self.desk.first, 0).unwrap();
+                self.refresh_browse_tiles(origin.first + g.columns, 0);
+                assert_ne!(self.browse_item_for_tag(100), Some(left_tracked));
+                self.open_held_dock(origin);
+                assert!(self.desk.temp_dock);
+                assert_eq!(self.focus, self.dock_button(12));
+                assert_eq!(self.layout.dock_return, self.control(100));
+                let dock = self.focus;
+                let poster = self.control(100);
+                let first = self.layout.dock.first().unwrap().1;
+                let last = self.layout.dock.last().unwrap().1;
+                for (icon, direction) in [(first, 4), (last, 8), (dock, 2)] {
+                    assert!(matches!(
+                        self.dock_redirect(icon, poster, 0, direction, false),
+                        Some(desk::Deferred::View(target)) if target == icon
+                    ));
+                }
+                assert!(
+                    matches!(self.browse_focus_redirect(dock,12,1,NIL),Some(desk::Deferred::View(b)) if b==self.control(100))
+                );
+                self.focus_tag(100);
+                assert_eq!(self.browse_item_for_tag(100), Some(left_tracked));
+                assert!(!self.desk.temp_dock && self.layout.dock.is_empty());
+
+                self.focus_tag(29);
+                self.layout.last_arrow = None;
+                assert!(matches!(
+                    self.browse_focus_redirect(self.focus, 29, 1, NIL),
+                    Some(desk::Deferred::RevealDock)
+                ));
+                self.schedule_deferred(desk::Deferred::RevealDock);
+                self.apply_deferred();
+                assert!(self.desk.temp_dock && self.layout.dock_return == self.control(29));
+                self.layout.last_arrow = None;
+                assert!(
+                    matches!(self.browse_focus_redirect(self.focus,12,2,NIL),Some(desk::Deferred::View(b)) if b==self.control(29))
+                );
+                self.focus_tag(29);
+                assert!(self.layout.dock.is_empty());
+                self.focus_tag(100);
+
                 // Cycle complet Lecture/Pause : Grille (0) -> Dock temporaire (1) -> Bandeau (3) -> Volet (2) -> même titre Grille (0).
                 self.next_zone(false);
                 assert!(self.desk.temp_dock && !self.layout.dock.is_empty());

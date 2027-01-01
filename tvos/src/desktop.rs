@@ -9,6 +9,7 @@ pub struct Layout {
     // These controls belong to this canvas. A redraw resets both references.
     pub dock_return: Obj,
     pub last_arrow: Option<Instant>,
+    pub dock_hold: Option<window::DockHold>,
     pub highlighted: Obj,
     pub dock_plate: Obj,
     pub library_panel: Obj,

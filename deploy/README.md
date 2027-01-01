@@ -5,8 +5,8 @@ La racine et `/rust/` servent la même page. Les numéros de version sont propre
 | Plateforme | Version (build) | Répertoire sous `/telechargements/` | Empreintes dans le dépôt |
 | --- | --- | --- | --- |
 | macOS, Windows, Linux | 0.3.0 (26) | `rust-0.3.0/` | [SHA256SUMS-desktop](rust/SHA256SUMS-desktop) |
-| Android TV | 0.3.0 (26) | `rust-tv-0.3.0-0.3.10/` | [SHA256SUMS-tv](rust/SHA256SUMS-tv) |
-| Apple TV | 0.3.10 (62) | `rust-tv-0.3.0-0.3.10/` | [SHA256SUMS-tv](rust/SHA256SUMS-tv) |
+| Android TV | 0.3.0 (26) | `rust-tv-0.3.0-0.3.11/` | [SHA256SUMS-tv](rust/SHA256SUMS-tv) |
+| Apple TV | 0.3.11 (64) | `rust-tv-0.3.0-0.3.11/` | [SHA256SUMS-tv](rust/SHA256SUMS-tv) |
 
 Les applications de bureau consultent `/version.json`. Sur Android TV, `/android-version.json` identifie l’APK signé et `/tv` mène directement à ce fichier.
 

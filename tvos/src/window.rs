@@ -162,6 +162,27 @@ impl Window {
     }
 }
 
+/// A held direction belongs to the item where the physical press began.
+/// Slots and button addresses can both be recycled while tvOS repeats a key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DockHold {
+    pub first: usize,
+    pub slot: usize,
+    pub heading: usize,
+}
+
+impl DockHold {
+    pub fn begin(edge: usize, key: usize, first: usize, slot: usize) -> Option<Self> {
+        // UIPressType (up, down, left, right) and UIFocusHeading use different values.
+        let outward = *[1, 0, 2, 3, 1].get(edge)?;
+        (key == outward).then(|| Self {
+            first,
+            slot,
+            heading: 1 << key,
+        })
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum DockStep {
     Icon(usize),
@@ -197,6 +218,20 @@ pub fn dock_step(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hold_tracks_the_original_window_only_toward_the_configured_edge() {
+        for (edge, outward) in [1, 0, 2, 3, 1].into_iter().enumerate() {
+            for key in 0..=6 {
+                let origin = DockHold::begin(edge, key, 7000, 9);
+                assert_eq!(origin.is_some(), key == outward);
+                if let Some(p) = origin {
+                    assert_eq!((p.first + p.slot, p.heading), (7009, 1 << outward));
+                }
+            }
+        }
+        assert_eq!(DockHold::begin(5, 1, 0, 0), None);
+    }
 
     #[test]
     fn dock_remembers_entry_and_crosses_to_search_on_a_separate_press() {

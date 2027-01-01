@@ -21,13 +21,24 @@ pub extern "C" fn should_begin(_: Obj, _: Obj, recognizer: Obj) -> bool {
     with_tv(|tv| allow = tv.desk.dock_move.as_ref().is_some_and(|m| m.holding));
     allow
 }
-pub fn install(root: Obj) -> Obj {
+pub fn install(root: Obj, window: Obj) -> Obj {
     let host = o!(root, "view");
     let short = gesture(host, root, "playKey:\0", "UITapGestureRecognizer", 6);
     let long = gesture(host, root, "holdPlay:\0", "UILongPressGestureRecognizer", 6);
     v!(short,"requireGestureRecognizerToFail:",Obj=>long);
     let hold = gesture(host, root, "holdOK:\0", "UILongPressGestureRecognizer", 4);
     v!(hold,"setMinimumPressDuration:",f64=>0.7);
+    let arrow = o!(class("DockArrowWatch"), "new");
+    let arrows = o!(class("NSMutableArray"), "array");
+    for key in 0..4 {
+        v!(arrows,"addObject:",Obj=>o!(class("NSNumber"),"numberWithInteger:",isize=>key));
+    }
+    v!(arrow,"setAllowedPressTypes:",Obj=>arrows);
+    v!(arrow,"setAllowedTouchTypes:",Obj=>o!(class("NSArray"),"array"));
+    v!(arrow,"setCancelsTouchesInView:",bool=>false);
+    v!(arrow,"setDelaysTouchesEnded:",bool=>false);
+    v!(window,"addGestureRecognizer:",Obj=>arrow);
+    v!(arrow, "release");
     let dock_pan = gesture(host, root, "dragDock:\0", "UIPanGestureRecognizer", -1);
     v!(dock_pan,"setDelegate:",Obj=>root);
     v!(dock_pan,"setCancelsTouchesInView:",bool=>false);
@@ -41,6 +52,80 @@ pub fn install(root: Obj) -> Obj {
 }
 pub extern "C" fn simultaneous(_: Obj, _: Obj, a: Obj, b: Obj) -> bool {
     DOCK_PAN.with(|g| !g.get().is_null() && (a == g.get() || b == g.get()))
+}
+
+// Watch the physical arrow on the window. A recognizer on a poster can be
+// cancelled when the grid recycles that poster during the native repeat.
+pub fn register_arrow_watch() {
+    register(
+        "UIGestureRecognizer",
+        "DockArrowWatch",
+        "",
+        &[
+            ("pressesBegan:withEvent:", arrow_down as *const (), "v@:@@"),
+            ("pressesEnded:withEvent:", arrow_up as *const (), "v@:@@"),
+            (
+                "pressesCancelled:withEvent:",
+                arrow_up as *const (),
+                "v@:@@",
+            ),
+            (
+                "canBePreventedByGestureRecognizer:",
+                never_prevented as *const (),
+                "B@:@",
+            ),
+            ("holdArrow:", hold_arrow as *const (), "v@:@"),
+        ],
+    );
+}
+extern "C" fn never_prevented(_: Obj, _: Obj, _: Obj) -> bool {
+    false
+}
+// End an observation without consuming the press (UIGestureRecognizerStateFailed).
+const FAILED: isize = 5;
+fn cancel_hold(watch: Obj) {
+    v!(class("NSObject"),"cancelPreviousPerformRequestsWithTarget:selector:object:",Obj=>watch,Obj=>sel("holdArrow:\0"),Obj=>NIL);
+}
+
+extern "C" fn arrow_down(watch: Obj, _: Obj, presses: Obj, _: Obj) {
+    // A second direction may arrive before the first one rises.
+    cancel_hold(watch);
+    let press = o!(presses, "anyObject");
+    let key = send!(press,"type";usize);
+    let mut observe = false;
+    with_tv(|tv| {
+        tv.layout.last_arrow = None;
+        tv.layout.dock_hold = None;
+        if !tv.can_navigate() || tv.layout.fan.is_some() || tv.desk.dock_move.is_some() {
+            return;
+        }
+        if let Some(idx) = tv.browse_slot_index(tv.focused_tag) {
+            tv.layout.dock_hold = window::DockHold::begin(
+                tv.library.settings.edge % 5,
+                key,
+                tv.desk.first,
+                idx - tv.desk.first,
+            );
+            observe = tv.layout.dock_hold.is_some();
+        }
+    });
+    if observe {
+        v!(watch,"performSelector:withObject:afterDelay:",Obj=>sel("holdArrow:\0"),Obj=>NIL,f64=>0.6);
+    } else {
+        v!(watch,"setState:",isize=>FAILED);
+    }
+}
+extern "C" fn arrow_up(watch: Obj, _: Obj, _: Obj, _: Obj) {
+    cancel_hold(watch);
+    with_tv(|tv| tv.layout.dock_hold = None);
+    v!(watch,"setState:",isize=>FAILED);
+}
+extern "C" fn hold_arrow(_: Obj, _: Obj, _: Obj) {
+    with_tv(|tv| {
+        if let Some(from) = tv.layout.dock_hold {
+            tv.open_held_dock(from);
+        }
+    });
 }
 pub extern "C" fn drag_dock(_: Obj, _: Obj, g: Obj) {
     with_tv(|tv| {
@@ -280,6 +365,35 @@ impl Tv {
             _ => 0,
         }
     }
+    pub(crate) fn open_held_dock(&mut self, from: window::DockHold) {
+        if !self.can_navigate()
+            || self.desk.screen != Panel::Browse
+            || self.layout.fan.is_some()
+            || self.desk.dock_move.is_some()
+            || from.first + from.slot >= self.matches.len()
+        {
+            return;
+        }
+        self.desk.deferred = None;
+        let tag = 100 + from.slot as isize;
+        if self.desk.first != from.first {
+            self.refresh_browse_tiles(from.first, from.slot);
+        }
+        let origin = self.control(tag);
+        if origin.is_null() {
+            return;
+        }
+        self.desk.remembered_tag = tag;
+        self.desk.browse_item = self.browse_item_for_tag(tag);
+        self.enter_dock(origin);
+    }
+    fn enter_dock(&mut self, origin: Obj) {
+        if self.layout.dock.is_empty() {
+            self.show_temp_dock_in_place();
+        }
+        self.layout.dock_return = origin;
+        self.focus_view(self.dock_button(self.desk.current));
+    }
     pub fn next_zone(&mut self, dock_first: bool) {
         if self.desk.dock_move.is_some() {
             return;
@@ -313,9 +427,7 @@ impl Tv {
             return;
         };
         if dest == 1 && targets[1].is_null() && can_reveal_dock {
-            self.show_temp_dock_in_place();
-            let btn = self.dock_button(self.desk.current);
-            self.focus_view(btn);
+            self.enter_dock(self.control(want_tile));
             return;
         }
         let button = targets[dest];
@@ -362,11 +474,20 @@ impl Tv {
         if button.is_null() {
             return;
         }
+        let tag = send!(button,"tag";isize);
+        // Detaching the currently focused temporary icon lets UIKit pick the
+        // poster underneath it. Transfer focus before on_focus removes it.
+        let leaving = self.desk.temp_dock && self.zone_for(tag, button) != 1;
         self.focus = button;
-        self.on_focus(send!(button,"tag";isize));
+        if !leaving {
+            self.on_focus(tag);
+        }
         FOCUS.with(|f| f.set(self.focus));
         v!(self.root, "setNeedsFocusUpdate");
         v!(self.root, "updateFocusIfNeeded");
+        if leaving {
+            self.on_focus(tag);
+        }
     }
     pub(crate) fn schedule_deferred(&mut self, action: desk::Deferred) {
         let pending = self.desk.deferred.is_some();
@@ -397,6 +518,7 @@ impl Tv {
             desk::Deferred::Tag(tag) => self.focus_tag(tag),
             desk::Deferred::Scroll(first, slot) => self.refresh_browse_tiles(first, slot),
             desk::Deferred::Sidebar(first, tag) => self.shift_sidebar(first, tag),
+            desk::Deferred::RevealDock => self.enter_dock(origin),
             desk::Deferred::CloseTempDock => self.close_temp_dock(),
             desk::Deferred::DockStep(slot) => self.move_dock_to_slot(slot),
         }
@@ -585,8 +707,25 @@ pub extern "C" fn should_focus(root: Obj, _: Obj, ctx: Obj) -> bool {
         if tv.desk.screen != Panel::Browse {
             return;
         }
+        // A veto can trigger a second focus query for the same key before
+        // runDeferred. Keep the first destination, even when the temporary
+        // dock overlaps a focusable row of posters.
+        if tv.desk.deferred.is_some_and(|(source, _)| source == old) {
+            approve = false;
+            return;
+        }
+        // A single key may repeat before the hold threshold. Let its first
+        // move through, then keep the origin mounted until release.
+        if tv.layout.dock_hold.is_some_and(|p| {
+            p.heading == direction && (tv.desk.first != p.first || tag != 100 + p.slot as isize)
+        }) {
+            approve = false;
+            return;
+        }
         if let Some(action) = tv.browse_focus_redirect(old, tag, direction, next) {
-            tv.schedule_deferred(action);
+            if !matches!(action, desk::Deferred::View(view) if view == old) {
+                tv.schedule_deferred(action);
+            }
             approve = false;
         }
     });

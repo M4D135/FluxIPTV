@@ -154,7 +154,7 @@ fn task(f: impl FnOnce() -> Reply + Send + 'static) -> Receiver<Reply> {
 }
 impl Tv {
     fn new(window: Obj, root: Obj) -> Self {
-        let menu = remote::install(root);
+        let menu = remote::install(root,window);
         let smoke = arg("--test-video");
         Self {
             launched: Instant::now(),
@@ -1246,6 +1246,7 @@ fn main() {
         let pool = objc_autoreleasePoolPush();
         register("NSObject", "DockApplication", "UIApplicationDelegate", &[]);
         register("UILabel", "DockInkLabel", "", &[]);
+        remote::register_arrow_watch();
         register(
             "NSObject",
             "DockScene",

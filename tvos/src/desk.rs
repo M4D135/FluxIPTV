@@ -46,6 +46,7 @@ pub enum Deferred {
     Tag(isize),
     Scroll(usize, usize),
     Sidebar(usize, isize),
+    RevealDock,
     CloseTempDock,
     DockStep(usize),
 }

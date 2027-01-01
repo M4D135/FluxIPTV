@@ -1366,11 +1366,14 @@ impl Tv {
     }
 
     fn dock_entry_deferred(&self, next: Obj) -> Option<desk::Deferred> {
+        if self.layout.dock.is_empty() && self.library.settings.edge % 5 == 4 {
+            return Some(desk::Deferred::RevealDock);
+        }
         let target = self.dock_button(self.desk.current);
         (!target.is_null() && target != next).then_some(desk::Deferred::View(target))
     }
 
-    fn dock_redirect(
+    pub(crate) fn dock_redirect(
         &self,
         old: Obj,
         next: Obj,
@@ -1378,12 +1381,13 @@ impl Tv {
         heading: usize,
         fresh: bool,
     ) -> Option<desk::Deferred> {
-        if self.desk.temp_dock && heading == 1 {
-            return Some(desk::Deferred::CloseTempDock);
-        }
         let dock = &self.layout.dock;
         let index = dock.iter().position(|entry| entry.1 == old)?;
-        let target = match window::dock_step(edge, heading, index, dock.len(), fresh)? {
+        // An automatic repeat at the end of the dock must stay on the
+        // current icon. UIKit may otherwise select a poster under the dock.
+        let step = window::dock_step(edge, heading, index, dock.len(), fresh)
+            .unwrap_or(window::DockStep::Icon(index));
+        let target = match step {
             window::DockStep::Icon(i) => dock[i].1,
             window::DockStep::Search => self.control(29),
             window::DockStep::Return => {
@@ -1465,10 +1469,10 @@ impl Tv {
             .find(|&&(_, b)| b == next)
             .map(|&(t, _)| t);
         let next_zone = next_tag.map(|nt| self.zone_for(nt, next));
-        let edge = if self.desk.temp_dock {
-            0
-        } else {
-            self.library.settings.edge % 5
+        // The temporary dock opens at the bottom, without resizing the grid.
+        let edge = match self.library.settings.edge % 5 {
+            4 => 0,
+            edge => edge,
         };
         let old_zone = self.zone_for(tag, old);
         let now = Instant::now();
