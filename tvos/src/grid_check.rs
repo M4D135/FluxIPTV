@@ -167,6 +167,49 @@ impl Tv {
                     self.browse_focus_redirect(tile, 100, 1, self.control(29)),
                     Some(desk::Deferred::Tag(464))
                 ));
+                // Reproduce the six edge failures seen on Apple TV HD.
+                // A geometrically closer icon must not change the active section.
+                let films = self.dock_button(12);
+                let tv = self.dock_button(11);
+                let last = self.layout.dock.last().unwrap().1;
+                let field = self.control(29);
+                let category = self.control(401);
+                assert!(!category.is_null() && tv != films && tv != last);
+                self.focus_view(category);
+                assert!(matches!(
+                    self.browse_focus_redirect(category, 401, 2, tv),
+                    Some(desk::Deferred::View(b)) if b == films
+                ));
+                self.focus_view(films);
+                assert!(matches!(
+                    self.browse_focus_redirect(films, 12, 1, tile),
+                    Some(desk::Deferred::View(b)) if b == category
+                ));
+                self.layout.last_arrow = None;
+                assert!(matches!(
+                    self.browse_focus_redirect(films, 12, 2, NIL),
+                    Some(desk::Deferred::View(b)) if b == field
+                ));
+                self.focus_view(field);
+                self.layout.last_arrow = None;
+                assert!(matches!(
+                    self.browse_focus_redirect(field, 29, 1, NIL),
+                    Some(desk::Deferred::View(b)) if b == films
+                ));
+                self.focus_view(tv);
+                self.layout.last_arrow = None;
+                assert!(matches!(
+                    self.browse_focus_redirect(tv, 11, 4, NIL),
+                    Some(desk::Deferred::View(b)) if b == last
+                ));
+                self.focus_view(last);
+                self.layout.last_arrow = None;
+                assert!(matches!(
+                    self.browse_focus_redirect(last, self.focused_tag, 8, NIL),
+                    Some(desk::Deferred::View(b)) if b == tv
+                ));
+                self.focus_view(tile);
+                eprintln!("PASS recherche, catégorie et tour du Dock par les deux extrémités");
                 self.schedule_deferred(desk::Deferred::Scroll(g.columns, 0));
                 self.focus_tag(101);
                 self.apply_deferred();

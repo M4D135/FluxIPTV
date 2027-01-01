@@ -6,6 +6,10 @@ pub struct Layout {
     // Owned by the root view while the TV picker is in front of the catalogue.
     pub picker_background: Obj,
     pub grid_host: Obj,
+    // These controls belong to this canvas. A redraw resets both references.
+    pub dock_return: Obj,
+    pub last_arrow: Option<Instant>,
+    pub highlighted: Obj,
     pub dock_plate: Obj,
     pub library_panel: Obj,
     pub shelf_guide: Obj,
@@ -1168,8 +1172,16 @@ impl Tv {
         let home = self.desk.screen == Panel::Home;
         let s = &self.library.settings;
         let selected = self.layout.dock.iter().position(|v| v.1 == button);
-        let floating = self.dock_skin().0 == "Sans fond";
-        if let Some(r) = self.layout.plate {
+        // The dock geometry only depends on the selected dock item. A move
+        // inside the catalogue changes two focus rings, not the whole scene.
+        let previous = self.layout.highlighted;
+        self.layout.highlighted = button;
+        let incremental = self.desk.screen == Panel::Browse && !previous.is_null();
+        let update_dock = !incremental
+            || selected.is_some()
+            || self.layout.dock.iter().any(|entry| entry.1 == previous);
+        if let Some(r) = self.layout.plate.filter(|_| update_dock) {
+            let floating = self.dock_skin().0 == "Sans fond";
             let mut weights = Vec::new();
             for i in 0..self.layout.dock.len() {
                 if let Some(mv) = &self.desk.dock_move {
@@ -1300,6 +1312,9 @@ impl Tv {
             }
         }
         for &(t, b) in &self.buttons {
+            if incremental && b != previous && b != button {
+                continue;
+            }
             if self.layout.dock.iter().any(|v| v.1 == b) {
                 continue;
             }
@@ -1402,7 +1417,8 @@ impl Tv {
                 if s.preview_on(is_hd()) {
                     self.preview_target = Some((Instant::now(), id, button))
                 }
-            } else if !home {
+            } else if !home && self.layout.focus_index != Some(id) {
+                // Preserve the enriched text and the artwork already displayed.
                 self.headline(id, None)
             }
         }

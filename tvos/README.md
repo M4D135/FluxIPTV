@@ -1,8 +1,15 @@
 # Dock Player pour tvOS
 
-Version de travail 0.3.9, build 61, pour tvOS 17 ou supérieur.
+Version de travail 0.3.10, build 62, pour tvOS 17 ou supérieur.
 
 Le code applicatif et l’outil d’assemblage sont en Rust. UIKit, SceneKit, AVKit, AVFoundation, Security et le décodeur tiers VLCKit sont appelés avec leur ABI native arm64. La version d’essai utilise son propre identifiant `com.m4d135.FluxIPTV.RustTV`. Elle ne lit pas le trousseau de la version historique.
+
+## Changements de la 0.3.10
+
+- Les flèches permettent de parcourir les quatre zones sans Lecture/Pause. Avec le Dock en bas, Haut depuis le champ de recherche rejoint l’icône de la rubrique ouverte. Bas depuis le Dock rejoint le champ de recherche.
+- Bas depuis la dernière rangée de jaquettes ou la dernière catégorie rejoint la rubrique ouverte, quelle que soit la position de la jaquette. Haut depuis le Dock retrouve le contrôle quitté, même après avoir parcouru d’autres icônes.
+- Après une pause de 0,4 seconde, une flèche au-delà de la première ou de la dernière icône rejoint l’autre extrémité du Dock. Cette pause vaut aussi pour les passages directs entre le champ de recherche et le Dock. Elle évite de changer de zone en maintenant la flèche.
+- Dans le catalogue, seuls les deux éléments qui changent de sélection sont remis en forme. En revenant sur le même titre, son résumé et ses informations enrichies sont conservés.
 
 ## Changements de la 0.3.9
 

@@ -425,6 +425,10 @@ impl Tv {
             self.set_rotation(false);
         }
         self.desk.zone = self.zone_for(tag, button);
+        if self.desk.screen == Panel::Browse && self.desk.zone != 1 {
+            // Use the actual view. A favourite can share a tag with a dock icon.
+            self.layout.dock_return = button;
+        }
         if self.desk.temp_dock && self.desk.zone != 1 && self.desk.dock_move.is_none() {
             self.hide_temp_dock_in_place();
         }

@@ -162,9 +162,73 @@ impl Window {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub enum DockStep {
+    Icon(usize),
+    Search,
+    Return,
+}
+
+/// Resolve a UIKit heading in the *displayed* order, including pinned items.
+/// A held direction stops at an end. Only a separate press can wrap around.
+pub fn dock_step(
+    edge: usize,
+    heading: usize,
+    index: usize,
+    count: usize,
+    fresh: bool,
+) -> Option<DockStep> {
+    let (inward, outward) = *[(1, 2), (2, 1), (8, 4), (4, 8)].get(edge)?;
+    if index >= count {
+        return None;
+    }
+    let (prev, next) = if edge < 2 { (4, 8) } else { (1, 2) };
+    match heading {
+        h if h == inward => Some(DockStep::Return),
+        h if h == outward && fresh => Some(DockStep::Search),
+        h if h == prev && index > 0 => Some(DockStep::Icon(index - 1)),
+        h if h == next && index + 1 < count => Some(DockStep::Icon(index + 1)),
+        h if h == prev && fresh && count > 1 => Some(DockStep::Icon(count - 1)),
+        h if h == next && fresh && count > 1 => Some(DockStep::Icon(0)),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dock_remembers_entry_and_crosses_to_search_on_a_separate_press() {
+        for (edge, inward, outward) in [(0, 1, 2), (1, 2, 1), (2, 8, 4), (3, 4, 8)] {
+            assert_eq!(dock_step(edge, inward, 0, 1, false), Some(DockStep::Return));
+            assert_eq!(dock_step(edge, outward, 0, 1, true), Some(DockStep::Search));
+            assert_eq!(dock_step(edge, outward, 0, 1, false), None);
+        }
+    }
+
+    #[test]
+    fn dock_wrap_uses_both_ends_of_the_current_order() {
+        for (edge, prev, next) in [(0, 4, 8), (1, 4, 8), (2, 1, 2), (3, 1, 2)] {
+            for n in 2..=12 {
+                assert_eq!(
+                    dock_step(edge, prev, 0, n, true),
+                    Some(DockStep::Icon(n - 1))
+                );
+                assert_eq!(
+                    dock_step(edge, next, n - 1, n, true),
+                    Some(DockStep::Icon(0))
+                );
+                assert_eq!(dock_step(edge, next, 0, n, false), Some(DockStep::Icon(1)));
+                assert_eq!(dock_step(edge, prev, 1, n, false), Some(DockStep::Icon(0)));
+                assert_eq!(dock_step(edge, next, n - 1, n, false), None);
+                assert_eq!(dock_step(edge, prev, 0, n, false), None);
+            }
+        }
+        assert_eq!(dock_step(0, 8, 0, 0, true), None);
+        assert_eq!(dock_step(0, 8, 0, 1, true), None);
+        assert_eq!(dock_step(4, 8, 0, 6, true), None);
+    }
 
     fn w(cols: usize, rows: usize, horizontal: bool, len: usize, first: usize) -> Window {
         Window {
