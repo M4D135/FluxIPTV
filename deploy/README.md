@@ -56,3 +56,9 @@ Dock Player Rust Windows x64
 ```
 
 Placer la signature Ed25519 en base64 et les quatre valeurs du paquet dans l’objet `windows` du manifeste Rust `version.json`. Le bureau vérifie le canal, la version, le build et la signature avant de télécharger le ZIP depuis le répertoire versionné. Seul le fichier `Dock-IPTV-Windows-x64.exe` est extrait, vérifié puis préparé dans le dossier du programme. La publication sur Windows se contrôle avec `--verify-update` dans une installation équipée de VLC. Le test utilise une copie jetable du lecteur, vérifie la mise à jour du fichier en cours d’exécution, lance les sondes vidéo et remet la copie précédente en place.
+
+## Espace Sillage
+
+Conserver le dossier `sillage/` lors de chaque publication de Dock. Copier les trois fichiers de `deploy/rust/sillage/` dans le dossier `sillage/` servi à la racine. Le lien figure à la fois sur la page principale et sous `/rust/`.
+
+La version 0.17.0 ajoute sous `/sillage/0.17.0/` les quatre ZIP Dock-Player-Lite et le ZIP Sillage-lib-Rust de la [publication officielle](https://github.com/M4D135/sillage/releases/tag/v0.17.0). Chaque ZIP est accompagné du fichier de même nom suivi de `.sha256`. Le fichier `SHA256SUMS.txt` réunit les cinq lignes extraites des empreintes de cette publication et se vérifie avec `sha256sum -c SHA256SUMS.txt`. Conserver les anciens dossiers versionnés. Les manifestes de mise à jour de Dock restent indépendants.

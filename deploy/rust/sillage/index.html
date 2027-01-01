@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Sillage · Télécharger Dock Player Lite et la bibliothèque Rust</title>
+  <link rel="icon" href="/assets/flux.png">
+  <link rel="stylesheet" href="/site.css">
+  <link rel="stylesheet" href="/sillage/lite.css">
+</head>
+<body>
+  <main>
+    <nav aria-label="Téléchargements">
+      <a href="/">Dock Player</a>
+      <a aria-current="page" href="/sillage/">Sillage</a>
+    </nav>
+    <header>
+      <div>
+        <p class="eyebrow">Sillage &nbsp; / &nbsp; 0.17.0</p>
+        <h1>Dock Player <span>Lite</span></h1>
+        <p>Ouvrez une vidéo ou une playlist locale. Lite utilise le moteur Sillage, sans compte ni installation de VLC.</p>
+        <p>Pour un premier essai, lancez <strong>Lire la démo</strong>. La traversée dure 12 secondes et fonctionne hors ligne, sans son.</p>
+        <a class="action" href="#lecteur">Télécharger Lite</a>
+        <a class="lib" href="#bibliotheque">Bibliothèque Rust</a>
+      </div>
+      <img src="/sillage/lecteur.png" width="1440" height="1074" alt="La démo de Dock Player Lite en pause à six secondes, avec le voilier et les commandes de lecture.">
+    </header>
+    <section id="lecteur">
+      <h2>Lecteur pour ordinateur</h2>
+      <p>Extrayez le ZIP et ouvrez le lecteur. Déposez un MP4, un MKV ou une liste M3U ou M3U8 de fichiers locaux.</p>
+      <ul>
+        <li>
+          <div><h3>macOS · Apple Silicon</h3><p>Ouvrez Dock Player Lite.app. Signature locale, application non notariée.</p></div>
+          <div class="actions"><a class="action" download href="/sillage/0.17.0/Dock-Player-Lite-macOS-arm64.zip">ZIP pour Mac</a>
+          <a download href="/sillage/0.17.0/Dock-Player-Lite-macOS-arm64.zip.sha256" aria-label="SHA-256 du lecteur Mac">SHA-256</a></div>
+        </li>
+        <li>
+          <div><h3>Windows · x64</h3><p>Lancez Dock Player Lite.exe depuis le dossier extrait.</p></div>
+          <div class="actions"><a class="action" download href="/sillage/0.17.0/Dock-Player-Lite-Windows-x64.zip">ZIP Windows</a>
+          <a download href="/sillage/0.17.0/Dock-Player-Lite-Windows-x64.zip.sha256" aria-label="SHA-256 du lecteur Windows">SHA-256</a></div>
+        </li>
+        <li>
+          <div><h3>Linux · x64</h3><p>Pour processeurs Intel et AMD. Lancez <code>dock-player-lite</code> sous X11 ou XWayland.</p></div>
+          <div class="actions"><a class="action" download href="/sillage/0.17.0/Dock-Player-Lite-Linux-x64.zip">ZIP Linux x64</a>
+          <a download href="/sillage/0.17.0/Dock-Player-Lite-Linux-x64.zip.sha256" aria-label="SHA-256 du lecteur Linux x64">SHA-256</a></div>
+        </li>
+        <li>
+          <div><h3>Linux · ARM64</h3><p>Pour processeurs ARM 64 bits. Même lecteur et mêmes commandes.</p></div>
+          <div class="actions"><a class="action" download href="/sillage/0.17.0/Dock-Player-Lite-Linux-arm64.zip">ZIP Linux ARM64</a>
+          <a download href="/sillage/0.17.0/Dock-Player-Lite-Linux-arm64.zip.sha256" aria-label="SHA-256 du lecteur Linux ARM64">SHA-256</a></div>
+        </li>
+      </ul>
+      <p class="note">Vidéo H.264 ou HEVC 8 bits 4:2:0 progressive. Les versions Linux sont construites sur Ubuntu 24.04. Zenity ou KDialog permet d’ouvrir le sélecteur de fichiers. Le glisser-déposer fonctionne aussi sans ces outils. <a href="https://github.com/M4D135/sillage/blob/v0.17.0/player/README.md">Commandes et formats</a></p>
+    </section>
+    <section id="bibliotheque">
+      <h2>Bibliothèque Sillage</h2>
+      <p>Intégrez le moteur à votre application Rust. La bibliothèque fournit les images et le son. Votre application garde la main sur les commandes et l’affichage.</p>
+      <ul><li>
+        <div><h3>sillage-lecteur · 0.1.2</h3><p>Sources Rust, codecs, espace Cargo et exemple d’intégration dans Lite. À compiler pour votre plateforme.</p></div>
+        <div class="actions"><a class="action" download href="/sillage/0.17.0/Sillage-lib-Rust.zip">Sources ZIP</a>
+        <a download href="/sillage/0.17.0/Sillage-lib-Rust.zip.sha256" aria-label="SHA-256 des sources Rust">SHA-256</a></div>
+      </li></ul>
+      <p><a href="https://github.com/M4D135/sillage/blob/v0.17.0/lecteur/README.md">Guide d’intégration</a> · <a href="https://github.com/M4D135/sillage#sillage-dans-dock-player">Mesures par machine</a></p>
+    </section>
+    <footer><a href="/sillage/0.17.0/SHA256SUMS.txt">Toutes les empreintes</a> · <a href="https://github.com/M4D135/sillage/releases">Versions et outils en terminal</a> · <a href="/">Dock Player complet</a></footer>
+  </main>
+</body>
+</html>
