@@ -20,6 +20,16 @@ class Profile(unittest.TestCase):
             self.assertIn("-Cprofile-use=p.profdata", result)
             self.assertIn("metadata=0123", original)
 
+    def test_generic_linux_preserves_the_cpu_target_and_rejects_host_tools(self):
+        opts = flags(args("rust_h265", LINUX), LINUX, "training.profdata")
+        self.assertIn("-Cprofile-use=training.profdata", opts)
+        self.assertIn("-Cllvm-args=-pgo-warn-missing-function", opts)
+        self.assertFalse(any("target-cpu" in opt for opt in opts))
+        for kind in ["bin", "proc-macro"]:
+            other = args("rust_h265", LINUX)
+            other[other.index("lib")] = kind
+            self.assertEqual(flags(other, LINUX, "training.profdata"), other)
+
     def test_passthrough(self):
         for argv in [[], ["-vV"], args("sillage", LINUX), args("rust_h264", LINUX),
                      args("rust_h265", WIN)]:

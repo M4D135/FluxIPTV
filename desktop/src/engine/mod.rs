@@ -24,16 +24,6 @@ pub enum Engine {
     Vlc,
 }
 
-/// Platforms where Sillage needs less processor time than VLC on every film
-/// measured with `--verify-engines`. Add one only with its measurements.
-const PROVEN: bool = cfg!(any(
-    all(
-        target_arch = "aarch64",
-        any(target_os = "macos", target_os = "linux")
-    ),
-    all(windows, target_arch = "x86_64"),
-));
-
 static CHOICE: AtomicU8 = AtomicU8::new(Engine::Auto as u8);
 
 /// Applies to the next opening. The current playback keeps its engine.
@@ -43,11 +33,7 @@ pub fn prefer(engine: Engine) {
 
 /// Engine the automatic choice stands for on this system.
 pub fn automatic() -> &'static str {
-    if PROVEN {
-        "Sillage"
-    } else {
-        "VLC"
-    }
+    "Sillage"
 }
 
 /// Sillage may decode with the video chip, as VLC does. A measurement can ask
@@ -69,11 +55,9 @@ fn imposed() -> Option<bool> {
 }
 
 fn sillage_first() -> bool {
-    imposed().unwrap_or(match CHOICE.load(Relaxed) {
-        c if c == Engine::Sillage as u8 => true,
-        c if c == Engine::Vlc as u8 => false,
-        _ => PROVEN,
-    })
+    // Auto tries the integrated player on every desktop. The format checks
+    // and fallback to VLC still apply to both Auto and Sillage.
+    imposed().unwrap_or_else(|| CHOICE.load(Relaxed) != Engine::Vlc as u8)
 }
 
 /// Media that already needed VLC. They skip the attempt until restart, which

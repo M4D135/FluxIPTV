@@ -1,5 +1,11 @@
 # Optimisation guidée par profil
 
+Sur Linux x64, la CI entraîne le décodeur HEVC sur deux mires animées produites avec FFmpeg et libx265. Le programme `train-hevc.rs` décode 100 images en 1080p et 75 en 4K. Les films de comparaison restent hors de l’apprentissage. Le profil LLVM est produit sur le même poste que le binaire, puis appliqué au seul décodeur HEVC pour la compilation et les tests. Les compteurs et les vidéos temporaires restent sur le poste de CI. Le paquet conserve la cible x64 générique.
+
+Une compilation locale ordinaire n’utilise aucun profil. Pour reproduire la compilation Linux de diffusion, suivre les étapes du [workflow de bureau](../../.github/workflows/sillage-bureau.yml), y compris l’installation de `llvm-tools-preview` et le chargement des variables écrites dans `GITHUB_ENV`.
+
+## Profils locaux facultatifs
+
 La compilation ordinaire et les tests GitHub n’utilisent aucune donnée privée. Le script optionnel fonctionne sur un hôte macOS ou Linux avec Python 3, Rust et l’éditeur de liens de la cible. Il compile Dock avec un profil LLVM préparé localement, issu d’autres passages que les extraits de mesure. Conserver les données de profilage hors du dépôt.
 
 | Cible | Décodeurs profilés | Processeur |

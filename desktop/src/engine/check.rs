@@ -343,6 +343,13 @@ pub fn verify(movie: &str, room: &str, silent: bool) -> Result<(), String> {
     if silent {
         println!("Contrôle fonctionnel · horloge système Sillage · sortie audio non testée");
     }
+    // Check an actual automatic opening, independently of the forced A/B tests.
+    {
+        let player = open(movie, Engine::Auto, silent)?;
+        picture(&player, 0)?;
+        expect(&player, "Sillage")?;
+        println!("Automatique · première image avec {}", player.engine());
+    }
     same_pictures(movie, silent)?;
     same_pictures(room, silent)?;
     same_tracks(movie, silent)?;

@@ -8,9 +8,9 @@ Lecteur multimédia en Rust pour vos vidéos, bibliothèques et listes personnel
 
 | Système | Version | Téléchargement | Prérequis |
 | --- | --- | --- | --- |
-| Windows x64 | 0.3.1 (27) | [ZIP Windows](https://github.com/M4D135/Dock-Player/releases/latest/download/Dock-Player-Windows-x64.zip) | [VLC 3 en 64 bits](https://www.videolan.org/vlc/download-windows.html) |
-| macOS sur puce Apple | 0.3.1 (27) | [ZIP macOS](https://github.com/M4D135/Dock-Player/releases/latest/download/Dock-Player-macOS-arm64.zip) | VLCKit inclus, signature locale sans notarisation |
-| Linux x64 | 0.3.1 (27) | [Paquet Debian](https://github.com/M4D135/Dock-Player/releases/latest/download/Dock-Player-Linux-amd64.deb) · [ZIP Linux](https://github.com/M4D135/Dock-Player/releases/latest/download/Dock-Player-Linux-x64.zip) | Ubuntu 24.04, libVLC 3 et ses modules |
+| Windows x64 | 0.3.2 (28) | [ZIP Windows](https://github.com/M4D135/Dock-Player/releases/latest/download/Dock-Player-Windows-x64.zip) | [VLC 3 en 64 bits](https://www.videolan.org/vlc/download-windows.html) et le redistribuable Microsoft Visual C++ x64 |
+| macOS sur puce Apple | 0.3.2 (28) | [ZIP macOS](https://github.com/M4D135/Dock-Player/releases/latest/download/Dock-Player-macOS-arm64.zip) | VLCKit inclus, signature locale sans notarisation |
+| Linux x64 | 0.3.2 (28) | [Paquet Debian](https://github.com/M4D135/Dock-Player/releases/latest/download/Dock-Player-Linux-amd64.deb) · [ZIP Linux](https://github.com/M4D135/Dock-Player/releases/latest/download/Dock-Player-Linux-x64.zip) | Ubuntu 24.04, libVLC 3 et ses modules |
 | Android TV | 0.3.0 (26) | [APK signé](https://flux.estrasse.fr/tv) | Sélecteur de fichiers du système |
 | Apple TV | 0.3.8 (60) | [Page des applications TV](https://flux.estrasse.fr/rust/) | Signature avec un profil compatible |
 
@@ -28,24 +28,19 @@ Les listes M3U et les comptes Xtream restent accessibles dans les sources.
 
 Sur ordinateur, Réglages › Vidéo propose trois choix. Le changement s’applique à la prochaine ouverture.
 
-- **Automatique** — utilise Sillage là où il a demandé moins de calcul que VLC dans Dock Player, sur Windows x64, Mac Apple Silicon et Linux ARM64. Linux x64 garde la priorité à VLC.
+- **Automatique** — essaie Sillage en premier sur tous les ordinateurs, y compris sous Linux x64. Une préférence VLC déjà enregistrée reste valable.
 - **Sillage** — utilise le [lecteur écrit en Rust](https://github.com/M4D135/sillage) sur tous les systèmes.
 - **VLC** — utilise libVLC seul, comme avant.
 
 Sillage lit le H.264 et le HEVC en 8 bits, en fichier local ou en direct MPEG-TS. VLC prend le relais du son AC-3, E-AC-3 et MP2, des images entrelacées ou en 10 bits, des sous-titres et des films lus en HTTP, quel que soit le choix.
 
-Sur 175 images en 1080p et en 4K, Sillage demande 72 à 77 % de calcul en moins que VLC sur un Mac M5 avec la puce vidéo, et 36 à 60 % en moins sur Linux ARM64 sans puce vidéo. Pour comparer sur sa machine, lancer `dock-iptv --verify-engines film.mp4`. La même commande accepte l’enregistrement `.ts` d’une chaîne et donne le délai de la première image.
+Pour comparer sur sa machine, lancer `dock-iptv --verify-engines film.mp4`. La même commande accepte l’enregistrement `.ts` d’une chaîne et donne le délai de la première image.
 
 Pour vérifier les images, pistes et passages entre moteurs, lancer `dock-iptv --verify-engines` sans fichier. Sur un banc sans périphérique sonore, `dock-iptv --verify-engines-silent` utilise l’horloge système de Sillage et les seules mires intégrées. Ce contrôle ne mesure ni les performances ni la sortie sonore. Le mode silencieux est exclu des comparaisons de films et de la lecture dans l’interface.
 
-### Mesures dans Dock Player sur Windows x64
+### Mesures par machine
 
-Le 1ᵉʳ janvier 2027, le candidat [87262d0](https://github.com/M4D135/Dock-Player/commit/87262d008f54bc331467bdc184baf30c7cc74f3e) compilé en mode release sans profil privé utilise moins de temps processeur que VLC 3.0.21 sur un PC Intel Core Ultra 5 325. Deux passages de chaque moteur, dans l’ordre Sillage, VLC, VLC, Sillage, couvrent 175 images par passage. Les vidéos sont sans audio et sans sous-titres. Les valeurs dépendent de la machine.
-
-| Codec | 1 920 × 1 080 | 3 840 × 2 160 | Images perdues |
-| --- | ---: | ---: | ---: |
-| H.264 | −27,4 % | −21,5 % | 0 |
-| HEVC | −29,9 % | −15,8 % | 0 |
+Les [résultats de Sillage dans Dock Player](https://github.com/M4D135/sillage#sillage-dans-dock-player) détaillent le temps CPU et les pertes d’images en H.264 et HEVC, en 1080p et en 4K. Les mesures de Linux x64 proviennent d’une machine virtuelle.
 
 ### Optimisations du lecteur de bureau
 

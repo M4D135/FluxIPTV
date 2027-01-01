@@ -19,6 +19,7 @@ jobs:
         os: [ubuntu-24.04, windows-2025, macos-latest]
     env:
       CARGO_TARGET_DIR: target
+      DOCK_RELEASE: target/release
       RUSTUP_TOOLCHAIN: stable
       CARGO_INCREMENTAL: 0
     defaults:
@@ -33,7 +34,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential pkg-config libssl-dev libx11-dev libxkbcommon-dev libwayland-dev libasound2-dev libvlc5 vlc-plugin-base fonts-liberation2 fonts-dejavu-core
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config libssl-dev libx11-dev libxkbcommon-dev libwayland-dev libasound2-dev libvlc5 vlc-plugin-base fonts-liberation2 fonts-dejavu-core ffmpeg
 
       - name: Charger les dépendances verrouillées
         run: |
@@ -45,8 +46,21 @@ jobs:
       - name: Vérifier la sélection des décodeurs à optimiser
         run: python -B desktop/tools/test_sillage_pgo.py
 
+      - name: Préparer le profil HEVC sur des mires synthétiques
+        if: runner.os == 'Linux'
+        run: |
+          rustup component add llvm-tools-preview
+          bash desktop/tools/train-hevc.sh
+
       - name: Compiler l’application native
-        run: cargo build --offline --release --locked -p dock-iptv --bin dock-iptv
+        run: |
+          cargo build --offline --release --locked -p dock-iptv --bin dock-iptv 2>&1 | tee build.log
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            grep -F 'Profil HEVC appliqué' build.log
+            if grep -Ei 'no profile data available|hash mismatch|profile data .*out of date|mismatched profile' build.log; then
+              exit 1
+            fi
+          fi
 
       - name: Vérifier le lecteur, les réglages, les licences et les bibliothèques
         run: |
@@ -69,7 +83,7 @@ jobs:
         shell: pwsh
         run: |
           $bin = if ($IsWindows) { 'dock-iptv.exe' } else { 'dock-iptv' }
-          $app = (Resolve-Path "target/release/$bin").Path
+          $app = (Resolve-Path "$env:DOCK_RELEASE/$bin").Path
           $folder = Join-Path $env:RUNNER_TEMP 'profil-dock'
           New-Item -ItemType Directory -Force -Path $folder | Out-Null
           $env:APPDATA = $folder
@@ -87,7 +101,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dock-${{ matrix.os }}
-          path: target/release/${{ runner.os == 'Windows' && 'dock-iptv.exe' || 'dock-iptv' }}
+          path: ${{ env.DOCK_RELEASE }}/${{ runner.os == 'Windows' && 'dock-iptv.exe' || 'dock-iptv' }}
           if-no-files-found: error
           retention-days: 7
           compression-level: 0

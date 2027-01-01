@@ -57,6 +57,8 @@ if __name__ == "__main__":
     if os.environ.get("RUSTC_WRAPPER") == str(Path(__file__).resolve()):
         rustc, *args = sys.argv[1:]
         opts = flags(args, os.environ["DOCK_PROFILE_TARGET"], os.environ["DOCK_PROFILE_FILE"])
+        if opts is not args and os.environ["DOCK_PROFILE_TARGET"] == "x86_64-unknown-linux-gnu":
+            print("Profil HEVC appliqué", file=sys.stderr, flush=True)
         os.execvp(rustc, [rustc, *opts])
     else:
         build()

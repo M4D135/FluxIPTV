@@ -53,22 +53,20 @@ fn failed_optional_handover_keeps_the_working_player() {
 }
 
 #[test]
-fn automatic_choice_follows_the_measured_platforms() {
-    // Other tests never change the choice, and nothing opens a player here.
-    assert_eq!(automatic() == "Sillage", PROVEN);
-    #[cfg(all(windows, target_arch = "x86_64"))]
+fn automatic_tries_sillage_and_respects_explicit_vlc() {
     assert_eq!(automatic(), "Sillage");
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    assert_eq!(automatic(), "VLC");
-    #[cfg(all(target_arch = "aarch64", any(target_os = "linux", target_os = "macos")))]
-    assert_eq!(automatic(), "Sillage");
+    assert_eq!(Engine::default(), Engine::Auto);
     for (choice, first) in [
         (Engine::Sillage, true),
         (Engine::Vlc, false),
-        (Engine::Auto, PROVEN),
+        (Engine::Auto, true),
     ] {
         prefer(choice);
         assert_eq!(sillage_first(), imposed().unwrap_or(first));
+    }
+    for engine in [Engine::Auto, Engine::Vlc, Engine::Sillage] {
+        let saved = serde_json::to_string(&engine).unwrap();
+        assert_eq!(serde_json::from_str::<Engine>(&saved).unwrap(), engine);
     }
     let saved = serde_json::to_string(&Engine::Sillage).unwrap();
     assert_eq!(saved, "\"Sillage\"");
