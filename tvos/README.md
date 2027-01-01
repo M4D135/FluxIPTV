@@ -1,14 +1,18 @@
 # Vibe Player pour Apple TV
 
-Version 0.3.12, build 65, pour tvOS 17 ou supérieur.
+Version 0.3.13, build 66, pour tvOS 17 ou supérieur.
 
 Le code applicatif et l’outil d’assemblage sont en Rust. UIKit, SceneKit, AVKit, AVFoundation, Security et le décodeur tiers VLCKit sont appelés avec leur ABI native arm64. La version d’essai utilise son propre identifiant `com.m4d135.FluxIPTV.RustTV`. Elle ne lit pas le trousseau de la version historique.
+
+## Changements de la 0.3.13
+
+Pour les films compatibles, Vibe Lib conserve les pixels de la vidéo jusqu’à 3840 × 2160 en H.264 ou HEVC progressif 8 bits. La sortie PCM 48 kHz accepte le 5.1 et le 7.1 quand la piste indique la position des enceintes. Si la sortie large échoue au démarrage, le lecteur regroupe le son en stéréo. L’indication PCM décrit les canaux envoyés au système. La cadence et le nombre d’enceintes actives dépendent du matériel et de la liaison HDMI.
 
 ## Changements de la 0.3.12
 
 L’accueil affiche le triangle orange et rose, accompagné d’une onde animée. Le réglage **Réduire les animations** immobilise les deux. Les icônes et les illustrations du menu Apple TV reprennent cette identité.
 
-En mode automatique, Vibe Lib lit en priorité les films compatibles, y compris la démo et les MP4, M4V ou MKV servis par plages HTTP. La sortie vidéo est limitée à 1920 × 1080. AudioToolbox assure le son stéréo. Utilisez OK ou Lecture pour mettre en pause, les flèches gauche et droite pour sauter dix secondes, la flèche bas pour changer de lecteur et Menu pour quitter.
+En mode automatique, Vibe Lib lit en priorité les films compatibles, y compris la démo et les MP4, M4V ou MKV servis par plages HTTP. Utilisez OK ou Lecture pour mettre en pause, les flèches gauche et droite pour sauter dix secondes, la flèche bas pour changer de lecteur et Menu pour quitter.
 
 Le direct, les séries, les bandes-annonces, les éditions complexes, les autres formats et les pistes qui nécessitent les commandes avancées restent confiés au parcours AVPlayer ou VLCKit. Un choix explicite de lecteur a priorité.
 

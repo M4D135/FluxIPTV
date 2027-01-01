@@ -120,6 +120,23 @@ pub fn local_file(url: &str) -> bool {
         .is_some_and(|path| !path.is_empty() && !path.starts_with('/'))
 }
 
+pub(crate) fn cpu_duel() -> bool {
+    std::env::args_os()
+        .nth(1)
+        .is_some_and(|s| s == "--verify-engines-cpu")
+}
+
+fn cpu_options() -> &'static [&'static CStr] {
+    &[
+        c"--quiet",
+        c"--no-video-title-show",
+        c"--no-snapshot-preview",
+        c"--no-drop-late-frames",
+        c"--codec=avcodec,none",
+        c"--avcodec-hw=none",
+    ]
+}
+
 // A short pause between the first two pictures can otherwise make VLC
 // discard the next one. Only local files may catch up by presenting it.
 // Network streams and live readers keep their existing low-latency policy.
@@ -448,6 +465,11 @@ impl Player {
             Arc::new(Api::open()?)
         };
         let (options, media_option) = playback_options(local);
+        let options = if local && cpu_duel() {
+            cpu_options()
+        } else {
+            options
+        };
         let args: Vec<_> = options.iter().map(|arg| arg.as_ptr()).collect();
         unsafe {
             let instance = (api.new)(args.len() as i32, args.as_ptr());
@@ -640,6 +662,18 @@ impl Drop for Player {
 #[cfg(test)]
 mod picture_tests {
     use super::*;
+    #[test]
+    fn cpu_duel_uses_software_without_changing_normal_playback() {
+        let options = cpu_options();
+        let normal = playback_options(true).0;
+        assert!(options.starts_with(normal));
+        assert_eq!(
+            &options[normal.len()..],
+            &[c"--codec=avcodec,none", c"--avcodec-hw=none"]
+        );
+        assert!(!cpu_duel());
+    }
+
     #[test]
     fn only_local_paths_prime_the_library() {
         for url in ["file:///tmp/Film%20%231.mp4", "file:///C:/Films/Film.mkv"] {

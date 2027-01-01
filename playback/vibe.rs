@@ -14,7 +14,11 @@ impl Origin for Clip {
         Ok(Box::new(Cursor::new(self.0)))
     }
     fn extension(&self) -> Option<&str> {
-        Some("mp4")
+        Some(if self.0.starts_with(&[0x1a, 0x45, 0xdf, 0xa3]) {
+            "mkv"
+        } else {
+            "mp4"
+        })
     }
 }
 
@@ -37,6 +41,15 @@ pub struct PictureBuffer {
     pub height: usize,
 }
 impl PictureBuffer {
+    pub fn format(&self, player: &Player) -> String {
+        let audio = match player.pcm_channels() {
+            8 => " · PCM 7.1",
+            6 => " · PCM 5.1",
+            2 => " · Stéréo",
+            _ => "",
+        };
+        format!("{} × {}{}", self.width, self.height, audio)
+    }
     pub fn next(&mut self, player: &Player) -> Result<bool, ()> {
         if player.state() == State::Failed || player.interrupted() || player.captions() {
             return Err(());
@@ -51,20 +64,17 @@ impl PictureBuffer {
             return Err(());
         }
         let (w, h) = (p.width(), p.height());
-        if w == 0 || h == 0 || w > 8192 || h > 8192 {
+        if w == 0 || h == 0 || w.max(h) > 3840 || w.min(h) > 2160 {
             return Err(());
         }
-        let ratio = (1920. / w as f64).min(1080. / h as f64).min(1.0);
-        let width = (w as f64 * ratio).round().max(1.) as usize;
-        let height = (h as f64 * ratio).round().max(1.) as usize;
-        self.pixels.resize(width * height, 0);
-        p.write_xrgb(&mut self.pixels, width, width, height)
+        let count = w * h;
+        self.pixels
+            .try_reserve_exact(count.saturating_sub(self.pixels.len()))
             .map_err(|_| ())?;
-        for px in &mut self.pixels {
-            *px |= 0xff000000;
-        }
-        self.width = width;
-        self.height = height;
+        self.pixels.resize(count, 0);
+        p.write_rgba(&mut self.pixels).map_err(|_| ())?;
+        self.width = w;
+        self.height = h;
         self.last = Some(p);
         Ok(true)
     }
@@ -292,12 +302,14 @@ mod tests {
     #[test]
     fn tv_clip_and_picture() {
         use std::{thread::sleep, time::Instant};
-        let clips: [&[u8]; 5] = [
+        let clips: [&[u8]; 7] = [
             include_bytes!("../tvos/mire.mp4"),
             include_bytes!("../android/res/raw/cinema.mp4"),
             include_bytes!("../android/res/raw/series.mp4"),
             include_bytes!("../tvos/tests/media/avc.mp4"),
             include_bytes!("../tvos/tests/media/hevc.mp4"),
+            include_bytes!("../tvos/tests/media/uhd264-6.mkv"),
+            include_bytes!("../tvos/tests/media/uhd265-8.mkv"),
         ];
         for raw in clips {
             let p = Player::open(
@@ -317,13 +329,25 @@ mod tests {
                 if result.unwrap() {
                     break;
                 }
-                assert!(start.elapsed() < Duration::from_secs(5));
+                assert!(
+                    start.elapsed() < Duration::from_secs(25),
+                    "{:?}",
+                    p.failure()
+                );
                 sleep(Duration::from_millis(5));
             }
             assert!(
                 frame.width > 0 && frame.height > 0 && frame.pixels.iter().all(|v| v >> 24 == 255)
             );
             assert_eq!(frame.width * frame.height, frame.pixels.len());
+            assert!(!frame.format(&p).is_empty());
+            if Clip(raw).extension() == Some("mkv") {
+                assert_eq!((frame.width, frame.height), (3840, 2160));
+                let edge = frame.pixels.last().unwrap().to_le_bytes();
+                assert!(edge[..3].iter().all(|v| *v > 200), "{edge:?}");
+                let rgb = frame.pixels[10 * 3840 + 10].to_le_bytes();
+                assert!(rgb[2] > rgb[0], "{rgb:?}");
+            }
             p.pause(true);
             p.seek(500);
             p.pause(false);

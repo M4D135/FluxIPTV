@@ -568,10 +568,11 @@ impl App {
                     format!("\nVLC   •   {} images   ·   {} perdues   ·   {} blocs audio   ·   {} perdus   ·   {} ruptures   ·   {} recalages", s.frames, s.lost, s.audio, lost, breaks, self.watch.resyncs)
                 }
                 _ if self.vibe.is_some() => {
-                    let stats = self.vibe.as_ref().unwrap().engine.stats();
+                    let screen = self.vibe.as_ref().unwrap();
+                    let stats = screen.engine.stats();
                     format!(
-                        "\nVibe Lib   •   {} images   ·   {} perdues   ·   {} blocs audio",
-                        stats.shown, stats.skipped, stats.blocks
+                        "\nVibe Lib   •   {}   •   {} images   ·   {} perdues   ·   {} blocs audio",
+                        screen.format(), stats.shown, stats.skipped, stats.blocks
                     )
                 }
                 _ if self.player.is_some() => "\nVLC   •   Compteurs indisponibles".into(),

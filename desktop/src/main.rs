@@ -2670,13 +2670,14 @@ fn main() -> eframe::Result {
         }
         return Ok(());
     }
-    if let Some(flag @ ("--verify-engines" | "--verify-engines-silent")) =
+    if let Some(flag @ ("--verify-engines" | "--verify-engines-silent" | "--verify-engines-cpu")) =
         std::env::args().nth(1).as_deref()
     {
         let silent = flag == "--verify-engines-silent";
         let check = match std::env::args_os().nth(2) {
             Some(_) if silent => Err("Mode sans sortie audio réservé aux mires internes.".into()),
             Some(film) => engine::compare(film.as_ref()),
+            None if flag == "--verify-engines-cpu" => Err("Indiquez un fichier vidéo local.".into()),
             None => fixture().and_then(|movie| engine::verify(&movie, &multitrack::fixture()?, silent)),
         };
         if let Err(message) = check {

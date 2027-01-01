@@ -7,7 +7,7 @@ use vibe_lib::State;
 
 #[link(name = "CoreImage", kind = "framework")]
 extern "C" {
-    static kCIFormatBGRA8: i32;
+    static kCIFormatRGBA8: i32;
 }
 
 pub(super) fn welcome(parent: Obj) {
@@ -89,9 +89,9 @@ fn present(frame: &PictureBuffer, view: Obj) -> bool {
     let bytes = bytemuck::cast_slice::<u32, u8>(&frame.pixels);
     let data =
         o!(class("NSData"),"dataWithBytes:length:",*const u8=>bytes.as_ptr(),usize=>bytes.len());
-    // SAFETY: constante BGRA8 du framework CoreImage lié. Le tampon xRGB
-    // opaque est en mémoire dans l'ordre B, G, R, A sur arm64 little endian.
-    let format = unsafe { kCIFormatBGRA8 };
+    // SAFETY: constante RGBA8 du framework CoreImage lié. Le tampon RGBA
+    // opaque est en mémoire dans l'ordre R, G, B, A sur arm64 little endian.
+    let format = unsafe { kCIFormatRGBA8 };
     let size = Point {
         x: frame.width as f64,
         y: frame.height as f64,
@@ -125,7 +125,11 @@ impl Tv {
         let source = if url == "demo" {
             let raw: &'static [u8] = include_bytes!("../mire.mp4");
             #[cfg(target_abi = "sim")]
-            let raw: &'static [u8] = if arg("--test-vibe-hevc") {
+            let raw: &'static [u8] = if arg("--test-vibe-uhd6") {
+                include_bytes!("../tests/media/uhd264-6.mkv")
+            } else if arg("--test-vibe-uhd8") {
+                include_bytes!("../tests/media/uhd265-8.mkv")
+            } else if arg("--test-vibe-hevc") {
                 include_bytes!("../tests/media/hevc.mp4")
             } else if arg("--test-vibe-avc") {
                 include_bytes!("../tests/media/avc.mp4")
@@ -159,6 +163,8 @@ impl Tv {
             },
             ..Default::default()
         };
+        // Catégorie vidéo avant la négociation du format par AudioQueue.
+        let _ = player::prime_audio_at_start();
         let Ok(engine) = vibe_lib::Player::open(source, settings, || {}) else {
             return false;
         };
@@ -310,7 +316,7 @@ impl Tv {
             v!(v.hud,"setHidden:",bool=>hidden);
             if !hidden {
                 let status = if v.hold { "Lecture" } else { "Pause" };
-                let text=format!("Vibe Lib    {} / {}      ◀  10 s  ▶      OK   {}      ↓  Autre lecteur      Menu  Retour",duration(v.engine.position()/1000),duration(v.engine.duration()/1000),status);
+                let text=format!("Vibe Lib   {}   {} / {}      ◀  10 s  ▶      OK   {}      ↓  Autre lecteur      Menu  Retour",v.frame.format(&v.engine),duration(v.engine.position()/1000),duration(v.engine.duration()/1000),status);
                 v!(v.hud,"setText:",Obj=>string(&text));
             }
         }
@@ -327,6 +333,13 @@ impl Tv {
                 );
                 if arg("--test-vibe-hevc") || arg("--test-vibe-avc") {
                     assert!(v.engine.stats().blocks > 0, "Aucun bloc audio")
+                }
+                if arg("--test-vibe-uhd6") || arg("--test-vibe-uhd8") {
+                    assert_eq!((v.frame.width, v.frame.height), (3840, 2160));
+                    assert!(v.engine.stats().blocks > 0);
+                    let width = if arg("--test-vibe-uhd6") { 6 } else { 8 };
+                    assert_eq!(v.engine.pcm_channels(), width);
+                    eprintln!("PASS Vibe Lib UHD {} canaux PCM", width);
                 }
                 v.step = 1;
                 v.engine.pause(true);

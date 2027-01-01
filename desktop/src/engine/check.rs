@@ -274,6 +274,9 @@ fn cost(url: &str, engine: Engine) -> Result<(f64, String), String> {
             "Vibe Lib"
         },
     )?;
+    if crate::vlc::cpu_duel() && player.engine().contains("puce vidéo") {
+        return Err("Décodage matériel inattendu pendant le duel logiciel".into());
+    }
     let lost = player.stats().2;
     Ok((
         spent,
@@ -325,6 +328,11 @@ pub fn compare(film: &std::path::Path) -> Result<(), String> {
     {
         return zap(&std::fs::read(film).map_err(|e| e.to_string())?);
     }
+    let cpu_only = crate::vlc::cpu_duel();
+    if cpu_only {
+        CHIP.store(false, Relaxed);
+        println!("Décodage logiciel · Vibe Lib et VLC (avcodec, sans accélération)");
+    }
     let film = film.canonicalize().map_err(|e| e.to_string())?;
     let url = url::Url::from_file_path(film).map_err(|_| "Chemin invalide")?;
     same_pictures(url.as_str(), false)?;
@@ -339,7 +347,7 @@ pub fn compare(film: &std::path::Path) -> Result<(), String> {
     let own = own + measure(Engine::Sillage)?;
     println!("Vibe Lib {:+.1} % face à VLC", (own / vlc - 1.) * 100.);
     // The same film without the chip, when there is one.
-    if cfg!(target_os = "macos") {
+    if !cpu_only && cfg!(target_os = "macos") {
         CHIP.store(false, Relaxed);
         let own = measure(Engine::Sillage);
         CHIP.store(true, Relaxed);

@@ -1,14 +1,18 @@
 # Vibe Player pour Android TV
 
-La version 0.3.1 (27) pour Android 8 ou plus récent utilise l’identifiant distinct `fr.estrasse.flux.rust`. Les sources de l’application et de son assembleur sont en Rust. Elles dépendent du système Android, du décodeur VideoLAN et des ressources graphiques originales. Le paquet n’écrase pas l’application historique et n’a pas accès à son coffre.
+La version 0.3.2 (28) pour Android 8 ou plus récent utilise l’identifiant distinct `fr.estrasse.flux.rust`. Les sources de l’application et de son assembleur sont en Rust. Elles dépendent du système Android, du décodeur VideoLAN et des ressources graphiques originales. Le paquet n’écrase pas l’application historique et n’a pas accès à son coffre.
 
 Le sélecteur de documents ouvre une vidéo du stockage interne ou USB accessible au système. Le lecteur reçoit un descripteur de fichier, libéré avec la session de lecture. La sélection est temporaire. Une adresse HTTP(S) vers un fichier vidéo peut aussi être saisie dans les sources.
+
+## Version 0.3.2
+
+Pour les films compatibles, Vibe Lib conserve les pixels de la vidéo jusqu’à 3840 × 2160 en H.264 ou HEVC progressif 8 bits. La sortie PCM 48 kHz accepte le 5.1 et le 7.1 quand la piste indique la position des enceintes. Si la sortie large échoue au démarrage, le lecteur regroupe le son en stéréo. L’indication PCM décrit les canaux envoyés au système. La cadence et le nombre d’enceintes actives dépendent du matériel et de la liaison HDMI.
 
 ## Lecture automatique et accueil animé
 
 Le logo orange et rose et l’onde apparaissent à l’accueil. Les animations respectent les réglages de mouvement et le mode fluide. La bibliothèque, les reprises et les sources sont conservées.
 
-Avec **Lecteur → Automatique**, Vibe Lib essaie en premier les films et épisodes compatibles, y compris les démos, les fichiers autorisés par Android et les MP4, M4V ou MKV accessibles par plages HTTP. Les images restent au plus en 1920 × 1080. AudioTrack assure le son stéréo. Les touches de lecture, la pause, les sauts, le volume, le mode muet et le décalage audio sont disponibles.
+Avec **Lecteur → Automatique**, Vibe Lib essaie en premier les films et épisodes compatibles, y compris les démos, les fichiers autorisés par Android et les MP4, M4V ou MKV accessibles par plages HTTP. Les touches de lecture, la pause, les sauts, le volume, le mode muet et le décalage audio sont disponibles.
 
 Les sources en direct, les options avancées comme le relais réseau et la sortie SPDIF, les contenus à plusieurs pistes audio ou sous-titrés et les formats incompatibles gardent le parcours VLC ou Android. Un choix explicite de lecteur a priorité.
 

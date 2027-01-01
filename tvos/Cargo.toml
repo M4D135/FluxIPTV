@@ -1,11 +1,11 @@
 [package]
 name = "dock-tv"
-version = "0.3.12"
+version = "0.3.13"
 edition = "2021"
 publish = false
 
 [dependencies]
-vibe-lib = { git = "https://github.com/M4D135/vibe-lib", rev = "391b69b242d00517fa1c45533f0a978cdfbd981c" }
+vibe-lib = { git = "https://github.com/M4D135/vibe-lib", rev = "529407972b07bbf617cbd403a70543dd5d087ae0", features = ["tele"] }
 bytemuck = "1.25"
 block2 = "0.6.2"
 objc2 = "0.6.5"
@@ -40,3 +40,9 @@ rust_h264 = {opt-level=3, codegen-units=1}
 rust_h265 = {opt-level=3, codegen-units=1}
 vibe-lib-core = {opt-level=3, codegen-units=1}
 vibe-lib = {opt-level=3, codegen-units=1}
+
+# Les tests de lecture et le simulateur gardent les délais du lecteur.
+[profile.dev.package]
+rust_h264 = {opt-level=3}
+rust_h265 = {opt-level=3}
+vibe-lib-core = {opt-level=3}

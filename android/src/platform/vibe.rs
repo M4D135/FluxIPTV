@@ -2,7 +2,7 @@
 //! Deux bitmaps alternés et une seule fenêtre JNI locale par rafraîchissement.
 use super::*;
 use crate::video_vibe::{self, PictureBuffer};
-use jni::objects::{JIntArray, JValue};
+
 use vibe_lib::{MediaSource, Origin, Source};
 
 struct Grant {
@@ -47,7 +47,6 @@ struct Surface {
     width: i32,
     height: i32,
     bitmap: [GlobalRef; 2],
-    colors: GlobalRef,
 }
 impl Surface {
     fn new(env: &mut JNIEnv, width: i32, height: i32) -> Result<Self> {
@@ -67,36 +66,39 @@ impl Surface {
                     &[width.into(), height.into(), (&config).into()],
                 )?
                 .l()?;
+            if env.call_method(&obj, "getRowBytes", "()I", &[])?.i()? != width * 4
+                || env.call_method(&obj, "getByteCount", "()I", &[])?.i()? != width * height * 4
+            {
+                return Err(jni::errors::Error::NullPtr("stride ARGB_8888"));
+            }
             env.new_global_ref(obj)
         };
-        let images = [bitmap()?, bitmap()?];
-        let colors = env.new_int_array(width * height)?;
         Ok(Self {
             width,
             height,
-            bitmap: images,
-            colors: env.new_global_ref(colors)?,
+            bitmap: [bitmap()?, bitmap()?],
         })
     }
-    fn show(&mut self, env: &mut JNIEnv, view: &JObject, buffer: &PictureBuffer) -> Result<()> {
-        let pixels: &JIntArray = self.colors.as_obj().into();
-        env.set_int_array_region(pixels, 0, bytemuck::cast_slice(&buffer.pixels))?;
+    fn show(&mut self, env: &mut JNIEnv, view: &JObject, buffer: &mut PictureBuffer) -> Result<()> {
         let image = &self.bitmap[0];
-        let (w, h) = (self.width, self.height);
-        env.call_method(
-            image,
-            "setPixels",
-            "([IIIIIII)V",
-            &[
-                JValue::Object(pixels),
-                0.into(),
-                w.into(),
-                0.into(),
-                0.into(),
-                w.into(),
-                h.into(),
-            ],
-        )?;
+        let bytes: &mut [u8] = bytemuck::cast_slice_mut(&mut buffer.pixels);
+        if bytes.is_empty() || bytes.len() != (self.width * self.height * 4) as usize {
+            return Err(jni::errors::Error::NullPtr("tampon RGBA"));
+        }
+        {
+            // SAFETY: mémoire RGBA de taille vérifiée, exclusivement empruntée
+            // ici. Bitmap.copyPixelsFromBuffer copie immédiatement sans retenir
+            // la vue. AutoLocal détruit la référence JNI avant toute réutilisation
+            // du Vec, y compris si la copie lève une exception Java.
+            let local = unsafe { env.new_direct_byte_buffer(bytes.as_mut_ptr(), bytes.len())? };
+            let src = env.auto_local(local);
+            env.call_method(
+                image,
+                "copyPixelsFromBuffer",
+                "(Ljava/nio/Buffer;)V",
+                &[jni::objects::JValue::Object(src.as_ref())],
+            )?;
+        }
         env.call_method(
             view,
             "setImageBitmap",
@@ -123,6 +125,9 @@ fn volume(member: &crate::house::Member) -> f32 {
     }
 }
 impl Screen {
+    pub fn format(&self) -> String {
+        self.frame.format(&self.engine)
+    }
     pub fn settings(&self, member: &crate::house::Member) {
         self.engine.sound(volume(member), member.library.delay_ms);
     }
@@ -173,7 +178,10 @@ impl Screen {
                 self.surface = Some(Surface::new(env, width, height)?);
                 int(env, view, "setVisibility", 0)?;
             }
-            self.surface.as_mut().unwrap().show(env, view, &self.frame)
+            self.surface
+                .as_mut()
+                .unwrap()
+                .show(env, view, &mut self.frame)
         })
     }
     pub fn close(self, env: &mut JNIEnv, view: &JObject) {

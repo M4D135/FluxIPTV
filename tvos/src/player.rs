@@ -1631,7 +1631,7 @@ impl Player {
     }
 }
 
-fn prime_audio_at_start() -> bool {
+pub(super) fn prime_audio_at_start() -> bool {
     // Let VLC do its normal setup if tvOS refuses the session.
     let session = o!(class("AVAudioSession"), "sharedInstance");
     if session.is_null() {
