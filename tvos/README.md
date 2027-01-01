@@ -1,8 +1,14 @@
 # Dock Player pour tvOS
 
-Version de travail 0.3.8, build 60, pour tvOS 17 ou supérieur.
+Version de travail 0.3.9, build 61, pour tvOS 17 ou supérieur.
 
 Le code applicatif et l’outil d’assemblage sont en Rust. UIKit, SceneKit, AVKit, AVFoundation, Security et le décodeur tiers VLCKit sont appelés avec leur ABI native arm64. La version d’essai utilise son propre identifiant `com.m4d135.FluxIPTV.RustTV`. Elle ne lit pas le trousseau de la version historique.
+
+## Changements de la 0.3.9
+
+- Depuis la première jaquette d’une rangée, la flèche Gauche rejoint la catégorie ou la liste active. Sans filtre, elle rejoint « Tous les films », « Toutes les séries » ou « Toutes les chaînes ». Droite ramène au titre quitté, même après avoir parcouru d’autres catégories sans les valider.
+- Au-dessus de la première rangée, Haut rejoint « Sens du défilement ». Bas revient au même titre. En fin de grille, Bas rejoint le Dock placé en bas. Lecture/Pause reste disponible comme raccourci.
+- Quand la grille défile, seules les jaquettes qui entrent à l’écran sont recréées. Une action en attente est abandonnée si la sélection ou l’écran a changé entre-temps.
 
 ## Changements de la 0.3.8
 

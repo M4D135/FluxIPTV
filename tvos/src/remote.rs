@@ -370,7 +370,7 @@ impl Tv {
     }
     pub(crate) fn schedule_deferred(&mut self, action: desk::Deferred) {
         let pending = self.desk.deferred.is_some();
-        self.desk.deferred = Some(action);
+        self.desk.deferred = Some((self.focus, action));
         if !pending && !self.root.is_null() {
             v!(
                 self.root,
@@ -382,10 +382,10 @@ impl Tv {
         }
     }
     pub(crate) fn apply_deferred(&mut self) {
-        let Some(action) = self.desk.deferred.take() else {
+        let Some((origin, action)) = self.desk.deferred.take() else {
             return;
         };
-        if !self.can_navigate() {
+        if self.focus != origin || !self.can_navigate() || self.layout.fan.is_some() {
             return;
         }
         match action {

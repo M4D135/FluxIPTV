@@ -115,7 +115,7 @@ pub struct Desk {
     pub shortcut: Option<String>,
     pub temp_dock: bool,
     pub dock_release: Option<(isize, Instant)>,
-    pub deferred: Option<Deferred>,
+    pub deferred: Option<(Obj, Deferred)>,
     pub dock_move: Option<DockMove>,
     pub theme_space: usize,
     pub studio: studio::Studio,

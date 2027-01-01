@@ -147,6 +147,31 @@ impl Tv {
                 self.desk.browse_item = Some(self.matches[0]);
                 self.draw(100);
                 let g = self.grid();
+                // A forced focus update succeeds even behind a transparent
+                // overlay. Also test what UIKit can actually reach on screen.
+                for tag in [31, 36, 400, 464] {
+                    let button = self.control(tag);
+                    let center = send!(button,"center";Point);
+                    let hit = o!(self.canvas,"hitTest:withEvent:",Point=>center,Obj=>NIL);
+                    assert!(
+                        send!(hit,"isDescendantOfView:",Obj=>button;bool),
+                        "commande masquée {tag}"
+                    );
+                }
+                let tile = self.control(100);
+                assert!(matches!(
+                    self.browse_focus_redirect(tile, 100, 4, self.control(31)),
+                    Some(desk::Deferred::View(b)) if b == self.control(36)
+                ));
+                assert!(matches!(
+                    self.browse_focus_redirect(tile, 100, 1, self.control(29)),
+                    Some(desk::Deferred::Tag(464))
+                ));
+                self.schedule_deferred(desk::Deferred::Scroll(g.columns, 0));
+                self.focus_tag(101);
+                self.apply_deferred();
+                assert_eq!((self.desk.first, self.focused_tag), (0, 101));
+                eprintln!("PASS accès direct au volet et au bandeau, déplacement obsolète ignoré");
                 let bottom_slot = (g.rows - 1) * g.columns + 2;
                 let bottom_tag = 100 + bottom_slot as isize;
                 self.focus_tag(bottom_tag);
@@ -251,7 +276,10 @@ impl Tv {
                     .browse_window()
                     .step(last_tv_slot, 2)
                     .expect("Second rang TV");
+                let kept = self.control(100 + tv_g.columns as isize);
                 self.refresh_browse_tiles(tv_first, tv_slot);
+                assert_eq!(self.control(100), kept);
+                assert_eq!(send!(kept,"tag";isize), 100);
                 let scrolled_channel = self.browse_item_for_tag(self.focused_tag).unwrap();
                 self.select(19);
                 assert_eq!(self.desk.screen, Panel::Guide);

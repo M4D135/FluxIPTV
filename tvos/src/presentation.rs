@@ -172,6 +172,8 @@ impl Tv {
         Some(scenes[n])
     }
     pub fn draw(&mut self, tag: isize) {
+        // A queued arrow belongs to the old canvas, even when tags are reused.
+        self.desk.deferred = None;
         let host = o!(self.root, "view");
         let bounds = send!(host,"bounds";Rect);
         let picker =

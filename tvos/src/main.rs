@@ -1183,7 +1183,8 @@ fn with_tv(f: impl FnOnce(&mut Tv)) {
 extern "C" fn select(_: Obj, _: Obj, button: Obj) {
     with_tv(|tv| {
         let tag = send!(button,"tag";isize);
-        if !tv.dock_release_event(tag) {
+        // An OK released after scrolling may still name the removed button.
+        if tv.buttons.iter().any(|entry| entry.1 == button) && !tv.dock_release_event(tag) {
             tv.select(tag);
         }
     });
