@@ -1,15 +1,15 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="fr.estrasse.flux.rust" android:versionCode="26" android:versionName="0.3.0">
+    package="fr.estrasse.flux.rust" android:versionCode="27" android:versionName="0.3.1">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-feature android:name="android.software.leanback" android:required="false"/>
     <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
     <application android:hasCode="true" android:enableOnBackInvokedCallback="false" android:extractNativeLibs="true"
         android:banner="@drawable/flux_tv_banner" android:icon="@mipmap/flux_launcher"
-        android:label="Dock Player" android:allowBackup="false"
+        android:label="Vibe Player" android:allowBackup="false"
         android:usesCleartextTraffic="true" android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
         <activity android:name=".DockActivity" android:exported="true" android:launchMode="singleTop"
-            android:banner="@drawable/flux_tv_banner" android:label="Dock Player" android:icon="@mipmap/flux_launcher"
+            android:banner="@drawable/flux_tv_banner" android:label="Vibe Player" android:icon="@mipmap/flux_launcher"
             android:configChanges="orientation|screenLayout|screenSize|smallestScreenSize|density|uiMode|keyboard|keyboardHidden|navigation">
             <meta-data android:name="android.app.lib_name" android:value="dock_android"/>
             <intent-filter>

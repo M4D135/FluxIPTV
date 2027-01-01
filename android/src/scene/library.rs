@@ -183,7 +183,9 @@ impl UI<'_> {
         );
         let len = s.rows.len();
         if matches!(s.layout, Library | Sources) {
-            text(&mut out, Rect(72, 34, 224, 45), "brand", "DOCK PLAYER");
+            out.push_str(VIBE);
+            if s.layout == Library { out.push_str(WAVE); }
+            text(&mut out, Rect(72, 34, 224, 45), "brand", "VIBE PLAYER");
             if s.layout == Sources {
                 text(&mut out, Rect(320, 35, 800, 48), "name", &self.member.name)
             }

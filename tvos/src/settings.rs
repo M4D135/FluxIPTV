@@ -17,7 +17,7 @@ pub fn version_label() -> String {
     let bundle = o!(class("NSBundle"), "mainBundle");
     let build =
         rust_string(o!(bundle,"objectForInfoDictionaryKey:",Obj=>string("CFBundleVersion")));
-    format!("Dock Player {} · build {build}", env!("CARGO_PKG_VERSION"))
+    format!("Vibe Player {} · build {build}", env!("CARGO_PKG_VERSION"))
 }
 
 fn state(on: bool) -> &'static str {
@@ -284,7 +284,7 @@ impl Tv {
             Panel::Remote=>"Maintenez OK sur une vignette pour la ranger. Sur une icône du dock, maintenez OK pour la déplacer.",
             Panel::Studio=>"Chaque écran conserve son décor. Les changements de thème sont appliqués immédiatement.",
             Panel::Playback=>"Les réglages du décodeur s’appliquent à l’ouverture suivante. L’Apple TV HD surveille la vidéo à la demande.",
-            _=>"Dock Player pour Apple TV    ·    VLC par VideoLAN    ·    LGPL 2.1    ·    videolan.org",
+            _=>"Vibe Player pour Apple TV    ·    VLC par VideoLAN    ·    LGPL 2.1    ·    videolan.org",
         };
         lines(
             self.canvas,

@@ -147,6 +147,74 @@ impl Tv {
                 self.desk.browse_item = Some(self.matches[0]);
                 self.draw(100);
                 let g = self.grid();
+                // A forced focus update succeeds even behind a transparent
+                // overlay. Also test what UIKit can actually reach on screen.
+                for tag in [31, 36, 400, 464] {
+                    let button = self.control(tag);
+                    let center = send!(button,"center";Point);
+                    let hit = o!(self.canvas,"hitTest:withEvent:",Point=>center,Obj=>NIL);
+                    assert!(
+                        send!(hit,"isDescendantOfView:",Obj=>button;bool),
+                        "commande masquée {tag}"
+                    );
+                }
+                let tile = self.control(100);
+                assert!(matches!(
+                    self.browse_focus_redirect(tile, 100, 4, self.control(31)),
+                    Some(desk::Deferred::View(b)) if b == self.control(36)
+                ));
+                assert!(matches!(
+                    self.browse_focus_redirect(tile, 100, 1, self.control(29)),
+                    Some(desk::Deferred::Tag(464))
+                ));
+                // Reproduce the six edge failures seen on Apple TV HD.
+                // A geometrically closer icon must not change the active section.
+                let films = self.dock_button(12);
+                let tv = self.dock_button(11);
+                let last = self.layout.dock.last().unwrap().1;
+                let field = self.control(29);
+                let category = self.control(401);
+                assert!(!category.is_null() && tv != films && tv != last);
+                self.focus_view(category);
+                assert!(matches!(
+                    self.browse_focus_redirect(category, 401, 2, tv),
+                    Some(desk::Deferred::View(b)) if b == films
+                ));
+                self.focus_view(films);
+                assert!(matches!(
+                    self.browse_focus_redirect(films, 12, 1, tile),
+                    Some(desk::Deferred::View(b)) if b == category
+                ));
+                self.layout.last_arrow = None;
+                assert!(matches!(
+                    self.browse_focus_redirect(films, 12, 2, NIL),
+                    Some(desk::Deferred::View(b)) if b == field
+                ));
+                self.focus_view(field);
+                self.layout.last_arrow = None;
+                assert!(matches!(
+                    self.browse_focus_redirect(field, 29, 1, NIL),
+                    Some(desk::Deferred::View(b)) if b == films
+                ));
+                self.focus_view(tv);
+                self.layout.last_arrow = None;
+                assert!(matches!(
+                    self.browse_focus_redirect(tv, 11, 4, NIL),
+                    Some(desk::Deferred::View(b)) if b == last
+                ));
+                self.focus_view(last);
+                self.layout.last_arrow = None;
+                assert!(matches!(
+                    self.browse_focus_redirect(last, self.focused_tag, 8, NIL),
+                    Some(desk::Deferred::View(b)) if b == tv
+                ));
+                self.focus_view(tile);
+                eprintln!("PASS recherche, catégorie et tour du Dock par les deux extrémités");
+                self.schedule_deferred(desk::Deferred::Scroll(g.columns, 0));
+                self.focus_tag(101);
+                self.apply_deferred();
+                assert_eq!((self.desk.first, self.focused_tag), (0, 101));
+                eprintln!("PASS accès direct au volet et au bandeau, déplacement obsolète ignoré");
                 let bottom_slot = (g.rows - 1) * g.columns + 2;
                 let bottom_tag = 100 + bottom_slot as isize;
                 self.focus_tag(bottom_tag);
@@ -251,7 +319,10 @@ impl Tv {
                     .browse_window()
                     .step(last_tv_slot, 2)
                     .expect("Second rang TV");
+                let kept = self.control(100 + tv_g.columns as isize);
                 self.refresh_browse_tiles(tv_first, tv_slot);
+                assert_eq!(self.control(100), kept);
+                assert_eq!(send!(kept,"tag";isize), 100);
                 let scrolled_channel = self.browse_item_for_tag(self.focused_tag).unwrap();
                 self.select(19);
                 assert_eq!(self.desk.screen, Panel::Guide);
@@ -289,6 +360,48 @@ impl Tv {
                 assert!(self
                     .browse_focus_redirect(self.control(100), 100, 4, NIL)
                     .is_some());
+
+                // A native repeat can recycle the pressed tile before the hold wins.
+                let origin = window::DockHold::begin(4, 1, self.desk.first, 0).unwrap();
+                self.refresh_browse_tiles(origin.first + g.columns, 0);
+                assert_ne!(self.browse_item_for_tag(100), Some(left_tracked));
+                self.open_held_dock(origin);
+                assert!(self.desk.temp_dock);
+                assert_eq!(self.focus, self.dock_button(12));
+                assert_eq!(self.layout.dock_return, self.control(100));
+                let dock = self.focus;
+                let poster = self.control(100);
+                let first = self.layout.dock.first().unwrap().1;
+                let last = self.layout.dock.last().unwrap().1;
+                for (icon, direction) in [(first, 4), (last, 8), (dock, 2)] {
+                    assert!(matches!(
+                        self.dock_redirect(icon, poster, 0, direction, false),
+                        Some(desk::Deferred::View(target)) if target == icon
+                    ));
+                }
+                assert!(
+                    matches!(self.browse_focus_redirect(dock,12,1,NIL),Some(desk::Deferred::View(b)) if b==self.control(100))
+                );
+                self.focus_tag(100);
+                assert_eq!(self.browse_item_for_tag(100), Some(left_tracked));
+                assert!(!self.desk.temp_dock && self.layout.dock.is_empty());
+
+                self.focus_tag(29);
+                self.layout.last_arrow = None;
+                assert!(matches!(
+                    self.browse_focus_redirect(self.focus, 29, 1, NIL),
+                    Some(desk::Deferred::RevealDock)
+                ));
+                self.schedule_deferred(desk::Deferred::RevealDock);
+                self.apply_deferred();
+                assert!(self.desk.temp_dock && self.layout.dock_return == self.control(29));
+                self.layout.last_arrow = None;
+                assert!(
+                    matches!(self.browse_focus_redirect(self.focus,12,2,NIL),Some(desk::Deferred::View(b)) if b==self.control(29))
+                );
+                self.focus_tag(29);
+                assert!(self.layout.dock.is_empty());
+                self.focus_tag(100);
 
                 // Cycle complet Lecture/Pause : Grille (0) -> Dock temporaire (1) -> Bandeau (3) -> Volet (2) -> même titre Grille (0).
                 self.next_zone(false);

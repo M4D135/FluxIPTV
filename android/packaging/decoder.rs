@@ -51,7 +51,9 @@ pub fn install(package: &Path, tools: &Path, platform: &Path) -> io::Result<Vec<
     let dex = package.join("dex");
     fs::create_dir_all(&dex)?;
     fs::create_dir_all(package.join("assets/licences"))?;
-    let mut files = Vec::new();
+    let notice="assets/licences/Vibe-Lib-licences.txt";
+    fs::copy("../desktop/assets/Sillage-licences.txt",package.join(notice))?;
+    let mut files = vec![notice.to_string()];
     for row in include_str!("../decoder.lock")
         .lines()
         .filter(|s| !s.starts_with('#') && !s.is_empty())

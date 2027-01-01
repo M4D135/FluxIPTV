@@ -949,3 +949,22 @@ body.android-tv #main .dp-demo,body.android-tv #dock .dp-demo{
  background-size:400% 200%;background-repeat:no-repeat;border-radius:inherit
 }
 body.android-tv #dp-stage .poster .dp-demo:has(+.fade){top:50%;height:auto;aspect-ratio:2/3;transform:translateY(-42%)}
+
+/* Accueil Vibe. Les calques restent fixes quand les animations sont désactivées. */
+.vibe-mark,.vibe-wave{display:block;flex:none;pointer-events:none;overflow:visible}
+.welcome>.vibe-mark{width:7vw;height:7vw;margin:0 auto}
+.welcome>.vibe-wave{width:18vw;height:2.4vw;margin:.65vw auto}
+#home-bar .vibe-mark{width:2.5vw;height:2.5vw;margin-right:.5vw}
+#home-bar .vibe-wave{width:17vw;height:2.6vw;flex-shrink:1;min-width:0;margin-inline:1vw}
+#dp-stage>.vibe-mark,#dp-stage>.vibe-wave{position:absolute;height:calc(40 * var(--u));top:calc(36 * var(--u));left:calc(22 * var(--u));width:calc(40 * var(--u))}
+#dp-stage>.vibe-wave{width:calc(310 * var(--u));left:calc(945 * var(--u))}
+@keyframes vibe-swell{from{transform:scaleY(.5)}to{transform:scaleY(1.13)}}
+@keyframes vibe-breathe{from{transform:scale(.96)}to{transform:scale(1.04)}}
+@media (prefers-reduced-motion:no-preference){
+  body[data-motion=on]:not([data-quality=fluid]) .vibe-mark{animation:vibe-breathe 1.4s ease-in-out infinite alternate}
+  body[data-motion=on]:not([data-quality=fluid]) .vibe-wave path{transform-origin:50% 50%;animation:vibe-swell 1.35s ease-in-out infinite alternate}
+  body .vibe-wave path:nth-child(2){animation-delay:-.65s!important}
+  body .vibe-wave path:nth-child(3){animation-delay:-1.25s!important}
+}
+
+body.android-tv.is-welcome .welcome .welcome-load.tv-focus[aria-label]::before{content:none}

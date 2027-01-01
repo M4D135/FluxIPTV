@@ -165,6 +165,9 @@ impl Document {
         Ok(())
     }
 
+    pub(crate) fn raw_number(&self, env: &mut JNIEnv) -> Result<i32> {
+        env.call_method(&self.parcel, "getFd", "()I", &[])?.i()
+    }
     pub(super) fn file<'a>(&self, env: &mut JNIEnv<'a>) -> Result<JObject<'a>> {
         env.call_method(
             &self.parcel,

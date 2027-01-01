@@ -162,9 +162,108 @@ impl Window {
     }
 }
 
+/// A held direction belongs to the item where the physical press began.
+/// Slots and button addresses can both be recycled while tvOS repeats a key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DockHold {
+    pub first: usize,
+    pub slot: usize,
+    pub heading: usize,
+}
+
+impl DockHold {
+    pub fn begin(edge: usize, key: usize, first: usize, slot: usize) -> Option<Self> {
+        // UIPressType (up, down, left, right) and UIFocusHeading use different values.
+        let outward = *[1, 0, 2, 3, 1].get(edge)?;
+        (key == outward).then(|| Self {
+            first,
+            slot,
+            heading: 1 << key,
+        })
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum DockStep {
+    Icon(usize),
+    Search,
+    Return,
+}
+
+/// Resolve a UIKit heading in the *displayed* order, including pinned items.
+/// A held direction stops at an end. Only a separate press can wrap around.
+pub fn dock_step(
+    edge: usize,
+    heading: usize,
+    index: usize,
+    count: usize,
+    fresh: bool,
+) -> Option<DockStep> {
+    let (inward, outward) = *[(1, 2), (2, 1), (8, 4), (4, 8)].get(edge)?;
+    if index >= count {
+        return None;
+    }
+    let (prev, next) = if edge < 2 { (4, 8) } else { (1, 2) };
+    match heading {
+        h if h == inward => Some(DockStep::Return),
+        h if h == outward && fresh => Some(DockStep::Search),
+        h if h == prev && index > 0 => Some(DockStep::Icon(index - 1)),
+        h if h == next && index + 1 < count => Some(DockStep::Icon(index + 1)),
+        h if h == prev && fresh && count > 1 => Some(DockStep::Icon(count - 1)),
+        h if h == next && fresh && count > 1 => Some(DockStep::Icon(0)),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hold_tracks_the_original_window_only_toward_the_configured_edge() {
+        for (edge, outward) in [1, 0, 2, 3, 1].into_iter().enumerate() {
+            for key in 0..=6 {
+                let origin = DockHold::begin(edge, key, 7000, 9);
+                assert_eq!(origin.is_some(), key == outward);
+                if let Some(p) = origin {
+                    assert_eq!((p.first + p.slot, p.heading), (7009, 1 << outward));
+                }
+            }
+        }
+        assert_eq!(DockHold::begin(5, 1, 0, 0), None);
+    }
+
+    #[test]
+    fn dock_remembers_entry_and_crosses_to_search_on_a_separate_press() {
+        for (edge, inward, outward) in [(0, 1, 2), (1, 2, 1), (2, 8, 4), (3, 4, 8)] {
+            assert_eq!(dock_step(edge, inward, 0, 1, false), Some(DockStep::Return));
+            assert_eq!(dock_step(edge, outward, 0, 1, true), Some(DockStep::Search));
+            assert_eq!(dock_step(edge, outward, 0, 1, false), None);
+        }
+    }
+
+    #[test]
+    fn dock_wrap_uses_both_ends_of_the_current_order() {
+        for (edge, prev, next) in [(0, 4, 8), (1, 4, 8), (2, 1, 2), (3, 1, 2)] {
+            for n in 2..=12 {
+                assert_eq!(
+                    dock_step(edge, prev, 0, n, true),
+                    Some(DockStep::Icon(n - 1))
+                );
+                assert_eq!(
+                    dock_step(edge, next, n - 1, n, true),
+                    Some(DockStep::Icon(0))
+                );
+                assert_eq!(dock_step(edge, next, 0, n, false), Some(DockStep::Icon(1)));
+                assert_eq!(dock_step(edge, prev, 1, n, false), Some(DockStep::Icon(0)));
+                assert_eq!(dock_step(edge, next, n - 1, n, false), None);
+                assert_eq!(dock_step(edge, prev, 0, n, false), None);
+            }
+        }
+        assert_eq!(dock_step(0, 8, 0, 0, true), None);
+        assert_eq!(dock_step(0, 8, 0, 1, true), None);
+        assert_eq!(dock_step(4, 8, 0, 6, true), None);
+    }
 
     fn w(cols: usize, rows: usize, horizontal: bool, len: usize, first: usize) -> Window {
         Window {

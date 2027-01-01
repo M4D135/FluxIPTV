@@ -1359,3 +1359,7 @@ pub fn glass_positions(
         .collect();
     (span, cells)
 }
+
+#[cfg(test)]
+#[path = "../../playback/vibe.rs"]
+mod vibe_test;

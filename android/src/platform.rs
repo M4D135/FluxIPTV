@@ -16,6 +16,7 @@ mod art;
 mod menu;
 mod native;
 mod player;
+mod vibe;
 use super::{network, remote};
 mod preview;
 use super::preview::{Preview, Take};
@@ -84,6 +85,7 @@ struct View {
     rows: Vec<GlobalRef>,
     list: GlobalRef,
     video: GlobalRef,
+    picture: GlobalRef,
     hud: GlobalRef,
     surfaces: vlc::Surfaces,
     floating: vlc::Surfaces,
@@ -111,6 +113,10 @@ impl View {
         int(env, &video, "setVisibility", 8)?;
         let params = frame(env, MATCH, MATCH, 17)?;
         add(env, &root, &video, &params)?;
+        let picture=component(env,ctx,"android/widget/ImageView")?;
+        int(env,&picture,"setVisibility",8)?;
+        int(env,&picture,"setBackgroundColor",0xff000000u32 as i32)?;
+        add(env,&root,&picture,&params)?;
         let surface = component(env, ctx, "android/view/SurfaceView")?;
         let sub = component(env, ctx, "android/view/SurfaceView")?;
         env.call_method(&sub, "setZOrderMediaOverlay", "(Z)V", &[true.into()])?;
@@ -241,6 +247,7 @@ impl View {
             rows,
             list,
             video,
+            picture,
             hud,
             density,
             web,
@@ -375,7 +382,7 @@ impl View {
                 &[(&service).into()],
             )?
             .l()?;
-        let label = env.new_string("Bibliothèque Dock Player")?;
+        let label = env.new_string("Bibliothèque Vibe Player")?;
         let txt = env.new_string(value)?;
         let clip = env
             .call_static_method(
@@ -491,6 +498,8 @@ struct App {
     lookup: Option<std::sync::Arc<()>>,
     core: Option<vlc::Core>,
     player: Option<vlc::Player>,
+    vibe: Option<vibe::Screen>,
+    vibe_tried: bool,
     preview: Preview,
     closing: Pending<()>,
     permit: Pending<bool>,
@@ -571,6 +580,8 @@ impl App {
             lookup: None,
             core: None,
             player: None,
+            vibe: None,
+            vibe_tried: false,
             preview: Preview::Idle,
             closing: None,
             permit: None,
@@ -650,6 +661,10 @@ impl App {
             && self.play.as_ref().is_some_and(|p| !p.paused && !p.ready)
     }
     fn set_timer(&self, active: bool) {
+        if active && self.vibe.is_some() && self.play.as_ref().is_some_and(|p| !p.paused) {
+            let frame = Duration::from_micros(16_667);
+            return self.program_timer(frame,frame);
+        }
         // Pick up Playing and the first track's cadence promptly. Return to
         // the usual low-frequency sampling as soon as setup is done.
         if active && self.document_pending.is_some() {
@@ -758,7 +773,7 @@ impl App {
         int(env, &v.list, "setVisibility", 0)?;
         let mut lines: [String; WIDTH] = Default::default();
         let mut selected = None;
-        lines[0] = format!("Dock Player    /    {}", member.name);
+        lines[0] = format!("Vibe Player    /    {}", member.name);
         if let Some(grid) = self.grid.as_ref() {
             if self.web_draw(env, &lines, None)? {
                 return Ok(());

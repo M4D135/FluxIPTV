@@ -208,7 +208,7 @@ impl Menu {
         Self {
             page,
             title: String::new(),
-            subtitle: "Dock Player".into(),
+            subtitle: "Vibe Player".into(),
             rows: vec![],
             selected: 0,
             preview_page: 0,
@@ -316,7 +316,7 @@ impl App {
             | Page::Backup
             | Page::Pair => self.library_menu(&mut m),
             Page::Dock | Page::Quick => {
-                m.head("Dock Player", "Menu   Accueil et profils");
+                m.head("Vibe Player", "Menu   Accueil et profils");
                 m.row(
                     if catalog {
                         "Accueil"

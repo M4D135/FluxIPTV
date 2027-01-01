@@ -530,7 +530,7 @@ impl Tv {
             0.55,
             INK,
         );
-        lines(c,rect(128.,478.,652.,165.),"Choisissez où se trouvent vos vidéos. Dock Player les classe dans votre bibliothèque sans déplacer les fichiers.",28.,0.11,0xe2e8ef,4);
+        lines(c,rect(128.,478.,652.,165.),"Choisissez où se trouvent vos vidéos. Vibe Player les classe dans votre bibliothèque sans déplacer les fichiers.",28.,0.11,0xe2e8ef,4);
         surface(c, rect(824., 177., 954., 720.));
         label(
             c,

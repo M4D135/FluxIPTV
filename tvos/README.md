@@ -1,8 +1,38 @@
-# Dock Player pour tvOS
+# Vibe Player pour Apple TV
 
-Version de travail 0.3.8, build 60, pour tvOS 17 ou supérieur.
+Version 0.3.12, build 65, pour tvOS 17 ou supérieur.
 
 Le code applicatif et l’outil d’assemblage sont en Rust. UIKit, SceneKit, AVKit, AVFoundation, Security et le décodeur tiers VLCKit sont appelés avec leur ABI native arm64. La version d’essai utilise son propre identifiant `com.m4d135.FluxIPTV.RustTV`. Elle ne lit pas le trousseau de la version historique.
+
+## Changements de la 0.3.12
+
+L’accueil affiche le triangle orange et rose, accompagné d’une onde animée. Le réglage **Réduire les animations** immobilise les deux. Les icônes et les illustrations du menu Apple TV reprennent cette identité.
+
+En mode automatique, Vibe Lib lit en priorité les films compatibles, y compris la démo et les MP4, M4V ou MKV servis par plages HTTP. La sortie vidéo est limitée à 1920 × 1080. AudioToolbox assure le son stéréo. Utilisez OK ou Lecture pour mettre en pause, les flèches gauche et droite pour sauter dix secondes, la flèche bas pour changer de lecteur et Menu pour quitter.
+
+Le direct, les séries, les bandes-annonces, les éditions complexes, les autres formats et les pistes qui nécessitent les commandes avancées restent confiés au parcours AVPlayer ou VLCKit. Un choix explicite de lecteur a priorité.
+
+Le simulateur isolé accepte `--test-vibe --test-vibe-avc` et `--test-vibe --test-vibe-hevc` pour contrôler les images, les blocs sonores à volume nul, la pause et la reprise après saut. Avec `--test-vibe --test-vibe-relay`, vérifier la continuité de la position lors du changement de lecteur. Ces extraits de test sont exclus de l’IPA.
+
+## Changements de la 0.3.11
+
+- **Depuis une jaquette**, maintenez Bas pendant 0,6 seconde pour rejoindre le Dock en bas, même au milieu d’une longue liste. Haut retrouve la jaquette sur laquelle le maintien a commencé. Si le Dock est placé sur un autre bord, maintenez la flèche vers ce bord et revenez avec la flèche opposée.
+- **Dock masqué.** Depuis le champ de recherche, Haut fait apparaître le Dock. Depuis la dernière rangée de jaquettes ou la dernière ligne de la colonne, Bas l’affiche aussi. Haut retrouve le contrôle quitté. Bas depuis le Dock rejoint le champ de recherche. Le Dock se masque dès que vous le quittez et le réglage reste inchangé.
+- **Colonne gauche.** Depuis la première jaquette d’une rangée, Gauche rejoint la catégorie active. Depuis le champ, appuyez deux fois sur Gauche. Haut et Bas parcourent les catégories. Droite retrouve le titre mémorisé ou rejoint le champ si la liste est vide.
+- Une nouvelle pression sur une flèche peut enchaîner les déplacements sans pause imposée. Les répétitions automatiques d’un maintien vers le Dock s’arrêtent sur l’icône de la rubrique. En maintenant Gauche ou Droite, la sélection s’arrête à la dernière icône dans ce sens. Un nouvel appui passe à l’autre bout du Dock. Lecture/Pause et le bouton Changer de zone restent disponibles.
+
+## Changements de la 0.3.10
+
+- Les flèches permettent de parcourir les quatre zones sans Lecture/Pause. Avec le Dock en bas, Haut depuis le champ de recherche rejoint l’icône de la rubrique ouverte. Bas depuis le Dock rejoint le champ de recherche.
+- Bas depuis la dernière rangée de jaquettes ou la dernière catégorie rejoint la rubrique ouverte, quelle que soit la position de la jaquette. Haut depuis le Dock retrouve le contrôle quitté, même après avoir parcouru d’autres icônes.
+- Après une pause de 0,4 seconde, une flèche au-delà de la première ou de la dernière icône rejoint l’autre extrémité du Dock. Cette pause vaut aussi pour les passages directs entre le champ de recherche et le Dock. Elle évite de changer de zone en maintenant la flèche.
+- Dans le catalogue, seuls les deux éléments qui changent de sélection sont remis en forme. En revenant sur le même titre, son résumé et ses informations enrichies sont conservés.
+
+## Changements de la 0.3.9
+
+- Depuis la première jaquette d’une rangée, la flèche Gauche rejoint la catégorie ou la liste active. Sans filtre, elle rejoint « Tous les films », « Toutes les séries » ou « Toutes les chaînes ». Droite ramène au titre quitté, même après avoir parcouru d’autres catégories sans les valider.
+- Au-dessus de la première rangée, Haut rejoint « Sens du défilement ». Bas revient au même titre. En fin de grille, Bas rejoint le Dock placé en bas. Lecture/Pause reste disponible comme raccourci.
+- Quand la grille défile, seules les jaquettes qui entrent à l’écran sont recréées. Une action en attente est abandonnée si la sélection ou l’écran a changé entre-temps.
 
 ## Changements de la 0.3.8
 

@@ -706,6 +706,8 @@ impl App {
         }
         if let Some(v) = self.player.as_mut() {
             v.settings(env, &self.house.current)?;
+        } else if let Some(v) = self.vibe.as_ref() {
+            v.settings(&self.house.current);
         }
         self.save();
         self.rebuild();

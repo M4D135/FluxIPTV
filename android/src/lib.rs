@@ -1,6 +1,6 @@
 #[cfg(any(test, target_os = "android"))]
 const PRODUCT_VERSION: &str = concat!(
-    "Dock Player ",
+    "Vibe Player ",
     env!("CARGO_PKG_VERSION"),
     " · build ",
     env!("ANDROID_VERSION_CODE")
@@ -56,3 +56,7 @@ mod tracks;
 mod versions;
 #[cfg(target_os = "android")]
 mod vlc;
+
+#[cfg(any(test,target_os="android"))]
+#[path = "../../playback/vibe.rs"]
+mod video_vibe;

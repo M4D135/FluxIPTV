@@ -172,6 +172,8 @@ impl Tv {
         Some(scenes[n])
     }
     pub fn draw(&mut self, tag: isize) {
+        // A queued arrow belongs to the old canvas, even when tags are reused.
+        self.desk.deferred = None;
         let host = o!(self.root, "view");
         let bounds = send!(host,"bounds";Rect);
         let picker =
@@ -467,7 +469,7 @@ impl Tv {
             Panel::ChildPermissions => "Accès aux profils",
             Panel::Folders => "Dossiers du dock",
             Panel::ChangeParent => "Ranger dans",
-            _ => "Dock Player",
+            _ => "Vibe Player",
         };
         label(c, rect(455., 44., 905., 92.), title, 49., 0.58, INK);
         self.zone_label = lines(c, rect(1352., 66., 459., 48.), "", 25., 0.32, accent, 1);

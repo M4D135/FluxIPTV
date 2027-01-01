@@ -183,7 +183,11 @@ impl Tv {
             self.cinema.list = false;
             self.cinema.visible_until = 0;
         }
+        let use_vibe = !self.cinema.switching;
         self.cinema.switching = false;
+        if use_vibe && self.try_vibe(&item, urls.first().unwrap_or(&item.url)) {
+            return;
+        }
         self.open_route()
     }
     pub fn open_route(&mut self) {
@@ -426,6 +430,11 @@ impl Tv {
             && !self.smoke
             && self.cinema.routes.more();
         let mut state = p.tick(self.root, self.launched.elapsed(), can_switch_live);
+        #[cfg(target_abi="sim")]
+        if arg("--test-vibe-relay") && self.cinema.test_step==0 && p.ready && p.position>=1. {
+            self.cinema.test_step=1;
+            eprintln!("PASS Vibe Lib relais à {:.2} s",p.position);
+        }
         #[cfg(target_abi = "sim")]
         if arg("--test-epg")
             && self.replay.is_some()

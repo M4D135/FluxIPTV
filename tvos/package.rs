@@ -128,6 +128,7 @@ fn main() -> io::Result<()> {
         "../core/assets/bibliotheque.png",
         bundle.join("bibliotheque.png"),
     )?;
+    fs::copy("../desktop/assets/Sillage-licences.txt",bundle.join("Vibe-Lib-licences.txt"))?;
     for folder in ["Backdrops", "DockPacks"] {
         run(Command::new("ditto").arg(folder).arg(bundle.join(folder)))?;
     }

@@ -54,6 +54,12 @@ fn same_historical_assets_and_markup_without_a_script_or_stream_url() {
             None,
         ),
     );
+    for scene in [&welcome, &home] {
+        assert!(scene.contains("class='vibe-mark'"));
+        assert!(scene.contains("class='vibe-wave'"));
+        assert!(scene.contains("prefers-reduced-motion"));
+        assert!(!scene.contains("<script"));
+    }
     assert!(home.contains("24 chaînes en direct"));
     assert!(home.contains("assets/demo/tv-0.png"));
     capture("Accueil", &home);

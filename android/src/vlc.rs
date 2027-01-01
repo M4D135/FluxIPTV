@@ -136,7 +136,7 @@ pub fn cancel_document(dir: &Path) {
 pub fn safe(dir: &Path) {
     let _ = fs::remove_file(dir.join("vlc-start.2"));
 }
-fn audio(env: &mut JNIEnv, ctx: &JObject) -> Result<GlobalRef> {
+pub(crate) fn audio(env: &mut JNIEnv, ctx: &JObject) -> Result<GlobalRef> {
     let service = env.new_string("audio")?;
     let manager = env
         .call_method(
@@ -176,7 +176,7 @@ fn digital(env: &mut JNIEnv, a: &JObject) -> Result<bool> {
     }
     Ok(false)
 }
-fn request_focus(env: &mut JNIEnv, manager: &JObject) -> Result<GlobalRef> {
+pub(crate) fn request_focus(env: &mut JNIEnv, manager: &JObject) -> Result<GlobalRef> {
     let builder = env.new_object(
         "android/media/AudioFocusRequest$Builder",
         "(I)V",
@@ -246,7 +246,7 @@ impl Core {
             "(Landroid/content/Context;Ljava/util/List;)V",
             &[ctx.into(), (&opts).into()],
         )?;
-        let name = env.new_string("Dock Player")?;
+        let name = env.new_string("Vibe Player")?;
         let agent = env.new_string("http.agent")?;
         let agent = env
             .call_static_method(

@@ -1,6 +1,9 @@
 #![allow(unused_unsafe)]
 #[macro_use]
 mod apple;
+#[path = "../../playback/vibe.rs"]
+mod video_vibe;
+mod vibe;
 mod actions;
 mod artwork;
 mod assignment;
@@ -137,6 +140,7 @@ struct Tv {
     grid: guide_grid::Grid,
     replay: Option<Item>,
     player: Option<Player>,
+    vibe: Option<vibe::Screen>,
     preview: Option<player::Preview>,
     preview_target: Option<(Instant, usize, Obj)>,
     cinema: cinema::Cinema,
@@ -154,7 +158,7 @@ fn task(f: impl FnOnce() -> Reply + Send + 'static) -> Receiver<Reply> {
 }
 impl Tv {
     fn new(window: Obj, root: Obj) -> Self {
-        let menu = remote::install(root);
+        let menu = remote::install(root,window);
         let smoke = arg("--test-video");
         Self {
             launched: Instant::now(),
@@ -203,6 +207,7 @@ impl Tv {
             grid: Default::default(),
             replay: None,
             player: None,
+            vibe: None,
             preview: None,
             preview_target: None,
             cinema: Default::default(),
@@ -481,6 +486,17 @@ impl Tv {
     }
     fn tick(&mut self) {
         player::drain_retired();
+        if self.vibe.is_some(){return}
+        #[cfg(target_abi="sim")]
+        if arg("--test-vibe") && !self.recorded {
+            self.recorded=true;
+            self.selection=0;
+            self.library.engine=0;
+            self.library.data.enhance=false;
+            self.start_video(true);
+            assert!(self.vibe.is_some(),"Démarrage Vibe Lib attendu");
+            return
+        }
         #[cfg(target_abi = "sim")]
         if arg("--test-grille") || arg("--test-dock-order") {
             return self.grid_check_tick();
@@ -1183,7 +1199,8 @@ fn with_tv(f: impl FnOnce(&mut Tv)) {
 extern "C" fn select(_: Obj, _: Obj, button: Obj) {
     with_tv(|tv| {
         let tag = send!(button,"tag";isize);
-        if !tv.dock_release_event(tag) {
+        // An OK released after scrolling may still name the removed button.
+        if tv.buttons.iter().any(|entry| entry.1 == button) && !tv.dock_release_event(tag) {
             tv.select(tag);
         }
     });
@@ -1205,13 +1222,15 @@ extern "C" fn preferred_focus(_: Obj, _: Obj) -> Obj {
 extern "C" fn press(_: Obj, _: Obj, set: Obj, _: Obj) {
     let press = send!(o!(set,"anyObject"),"type";isize);
     with_tv(|tv| {
-        if tv.player.is_some() {
+        if tv.vibe.is_some(){
+            tv.vibe_press(press);
+        }else if tv.player.is_some() {
             tv.video_key(press);
         }
     });
 }
 extern "C" fn resign(_: Obj, _: Obj, _: Obj) {
-    with_tv(|tv| tv.reveal_password(false));
+    with_tv(|tv| {tv.suspend_vibe();tv.reveal_password(false)});
 }
 extern "C" fn connect(_: Obj, _: Obj, scene: Obj, _: Obj, _: Obj) {
     let window = o!(o!(class("UIWindow"),"alloc"),"initWithWindowScene:",Obj=>scene);
@@ -1245,6 +1264,7 @@ fn main() {
         let pool = objc_autoreleasePoolPush();
         register("NSObject", "DockApplication", "UIApplicationDelegate", &[]);
         register("UILabel", "DockInkLabel", "", &[]);
+        remote::register_arrow_watch();
         register(
             "NSObject",
             "DockScene",
@@ -1269,6 +1289,7 @@ fn main() {
                 ("selectItem:", select as *const (), "v@:@"),
                 ("back:", back as *const (), "v@:@"),
                 ("timer:", timer as *const (), "v@:@"),
+                ("vibeTick:", vibe::tick as *const (), "v@:@"),
                 #[cfg(target_abi = "sim")]
                 ("sampleMedia:", media_probe::sample as *const (), "v@:@"),
                 ("resumeTick:", cinema::resume_tick as *const (), "v@:@"),

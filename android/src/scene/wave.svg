@@ -1,0 +1,7 @@
+<svg class='vibe-wave' viewBox='0 0 310 40' aria-hidden='true' fill='none' stroke-width='2' stroke-linecap='round' xmlns='http://www.w3.org/2000/svg'>
+<defs><linearGradient id='vibe-glow'><stop stop-color='#ff9037'/><stop offset='1' stop-color='#ff1494'/></linearGradient></defs>
+<g stroke='url(#vibe-glow)'>
+<path d='M1 20 C22 20 24 11 43 14 S76 38 100 19 S135 -4 156 20 S192 42 211 20 S244 10 265 19 S292 19 309 20'/>
+<path opacity='.7' d='M1 20 C25 20 31 26 49 23 S78 4 100 21 S136 38 155 18 S189 -2 212 21 S242 28 267 20 S292 20 309 20'/>
+<path opacity='.5' d='M1 20 C22 20 33 14 53 24 S91 29 114 15 S151 9 170 21 S196 33 219 16 S255 23 276 21 L309 20'/>
+</g></svg>

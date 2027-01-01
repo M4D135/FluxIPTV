@@ -300,6 +300,9 @@ impl Tv {
             // Keep the focused UIButton and every thumbnail alive during the scroll.
             let area = send!(row,"frame";Rect);
             self.paint_sidebar_rows(area.x, area.y, true);
+            if self.focused_tag != tag {
+                self.focus_tag(tag);
+            }
         }
     }
 

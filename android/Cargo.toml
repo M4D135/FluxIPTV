@@ -1,6 +1,6 @@
 [package]
 name = "dock-android"
-version = "0.3.0"
+version = "0.3.1"
 edition = "2021"
 publish = false
 
@@ -9,6 +9,8 @@ name = "dock_android"
 crate-type = ["cdylib"]
 
 [dependencies]
+vibe-lib = { git = "https://github.com/M4D135/vibe-lib", rev = "391b69b242d00517fa1c45533f0a978cdfbd981c" }
+bytemuck = "1.25"
 dock-core = { path = "../core" }
 dock-playback = { path = "../playback" }
 serde_json = "1"
@@ -49,3 +51,9 @@ version="0.22"
 version="0.12"
 default-features=false
 features=["blocking","rustls-tls","gzip"]
+
+[profile.release.package]
+rust_h264 = {opt-level=3, codegen-units=1}
+rust_h265 = {opt-level=3, codegen-units=1}
+vibe-lib-core = {opt-level=3, codegen-units=1}
+vibe-lib = {opt-level=3, codegen-units=1}

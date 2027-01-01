@@ -1,0 +1,68 @@
+name: Vibe Player avec Vibe Lib sur TV
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [travail/tele-vibe]
+    paths:
+      - '.github/workflows/verification-tv.yml'
+      - 'android/**'
+      - 'tvos/**'
+      - 'core/**'
+      - 'playback/**'
+      - 'desktop/assets/**'
+
+permissions:
+  contents: read
+
+jobs:
+  television:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Android TV
+            os: ubuntu-24.04
+            project: android
+          - name: Apple TV
+            os: macos-latest
+            project: tvos
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+      RUSTUP_TOOLCHAIN: stable
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ matrix.project }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Tester les fonctions TV, les vidéos témoins et les relais
+        run: cargo test --locked
+      - name: Vérifier les cibles Android TV avec le NDK du runner
+        if: runner.os == 'Linux'
+        run: |
+          ndk="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          for target in aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+          do
+            rustup target add "$target"
+            prefix="$target"
+            if [[ "$target" == armv7-linux-androideabi ]]; then prefix=armv7a-linux-androideabi; fi
+            export "CC_${target//-/_}=$ndk/${prefix}26-clang"
+            export "AR_${target//-/_}=$ndk/llvm-ar"
+            cargo check --lib --locked --target "$target"
+          done
+      - name: Vérifier la cible tvOS arm64 et le simulateur
+        if: runner.os == 'macOS'
+        run: |
+          for target in aarch64-apple-tvos aarch64-apple-tvos-sim
+          do
+            rustup target add "$target"
+            TVOS_DEPLOYMENT_TARGET=17.0 cargo check --bin dock-tv --locked --target "$target"
+          done

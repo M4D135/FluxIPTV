@@ -90,6 +90,7 @@ impl App {
         // provider slot. The ordinary resume path performs authorization.
         self.suspended = !self.house.current.settings.start_playing;
         play.paused = self.suspended;
+        self.vibe_tried = false;
         self.play = Some(play);
         if self.suspended {
             self.timer_mode();
@@ -120,7 +121,7 @@ impl App {
             return Ok(());
         }
         let local_document = self.document_uri.as_ref() == Some(&p.item.url);
-        let prepared = if self.document_pending.is_some() {
+        let mut prepared = if self.document_pending.is_some() {
             if p.opening_expired(Instant::now()) {
                 self.note = "Ouverture de la vidéo trop longue.".into();
                 return self.stop(env);
@@ -209,6 +210,54 @@ impl App {
                 "(Z)V",
                 &[true.into()],
             )?;
+        }
+        // Même validation du fournisseur et même autorisation SAF que pour le relais.
+        // Un seul essai par titre. Le moteur explicitement choisi garde la priorité.
+        let s = &self.house.current.settings;
+        if !self.vibe_tried
+            && self.engine == Engine::Auto
+            && p.item.kind != Kind::Live
+            && !s.spdif
+            && !self.house.current.library.enhance
+            && s.zoom == 0
+            && self.house.current.library.volume <= 100
+            && !routed
+            && s.speed == 100
+            && s.audio == "auto"
+            && s.sub_mode == "auto"
+            && s.subtitle_delay == 0
+            && p.retries == 0
+        {
+            if local_document && prepared.is_none() {
+                self.document_pending = Some(vlc::Document::request(env, ctx, p)?);
+                self.opening = true;
+                self.timer_mode();
+                return Ok(());
+            }
+            self.vibe_tried = true;
+            let source = if local_document {
+                prepared
+                    .take()
+                    .and_then(|d| d.ok())
+                    .and_then(|d| vibe::document(env, d).ok())
+            } else {
+                vibe::source(&p.item.url)
+            };
+            if let Some(source) = source {
+                if let Ok(screen) =
+                    vibe::Screen::open(env, &self.view, source, p.position, &self.house.current)
+                {
+                    self.vibe = Some(screen);
+                    self.timer_mode();
+                    return Ok(());
+                }
+            }
+            if env.exception_check()? {
+                env.exception_clear()?;
+            }
+            if local_document {
+                return self.open(env);
+            }
         }
         if can_vlc {
             let surfaces = &self.view.surfaces;
@@ -308,7 +357,9 @@ impl App {
         self.sample = None;
         self.recent_zap = None;
         self.digits = Digits::default();
-        if let Some(mut player) = self.player.take() {
+        if let Some(screen) = self.vibe.take() {
+            screen.close(env, &self.view.picture);
+        } else if let Some(mut player) = self.player.take() {
             player.display_rate(env, &self.view.surfaces, 0, false);
             self.closing = player.close(env);
             vlc::safe(&self.dir);
@@ -317,6 +368,7 @@ impl App {
         }
         for view in [
             &self.view.video,
+            &self.view.picture,
             &self.view.surfaces.video,
             &self.view.surfaces.sub,
             &self.view.floating.video,
@@ -335,6 +387,7 @@ impl App {
     pub(super) fn restart(&mut self, env: &mut JNIEnv) -> Result<()> {
         self.release(env)?;
         self.suspended = false;
+        self.vibe_tried = false;
         self.engine = self.house.current.settings.engine;
         self.menu.clear();
         self.open(env)
@@ -514,6 +567,13 @@ impl App {
                 (Some((lost, breaks)), Some(s)) => {
                     format!("\nVLC   •   {} images   ·   {} perdues   ·   {} blocs audio   ·   {} perdus   ·   {} ruptures   ·   {} recalages", s.frames, s.lost, s.audio, lost, breaks, self.watch.resyncs)
                 }
+                _ if self.vibe.is_some() => {
+                    let stats = self.vibe.as_ref().unwrap().engine.stats();
+                    format!(
+                        "\nVibe Lib   •   {} images   ·   {} perdues   ·   {} blocs audio",
+                        stats.shown, stats.skipped, stats.blocks
+                    )
+                }
                 _ if self.player.is_some() => "\nVLC   •   Compteurs indisponibles".into(),
                 _ => "\nLecteur Android   •   Compteurs vidéo indisponibles".into(),
             }
@@ -554,7 +614,10 @@ impl App {
         Ok(())
     }
     fn seek_to(&mut self, env: &mut JNIEnv, at: i32) -> Result<()> {
-        if let Some(player) = self.player.as_ref() {
+        if let Some(v) = self.vibe.as_ref() {
+            v.engine.seek(at.max(0) as u64);
+            Ok(())
+        } else if let Some(player) = self.player.as_ref() {
             player.seek(env, at)
         } else {
             int(env, &self.view.video, "seekTo", at)
@@ -630,7 +693,10 @@ impl App {
                     }
                     self.watch
                         .interrupt(self.clock.elapsed().as_millis() as u64);
-                    if let Some(v) = self.player.as_ref() {
+                    if let Some(v) = self.vibe.as_ref() {
+                        v.engine.pause(paused);
+                        self.timer_mode();
+                    } else if let Some(v) = self.player.as_ref() {
                         v.pause(env, paused)?;
                     } else {
                         env.call_method(
@@ -651,8 +717,8 @@ impl App {
                     }
                 }
             }
-            41 | 69 | 70 | 81 if self.player.is_some() => {
-                // App-local VLC volume only. Physical volume keys stay with Android.
+            41 | 69 | 70 | 81 if self.player.is_some() || self.vibe.is_some() => {
+                // App-local volume only. Physical volume keys stay with Android.
                 use super::menu::Preference;
                 self.preference(
                     env,
@@ -781,7 +847,30 @@ impl App {
         let mut ended = false;
         let mut error = false;
         let live = p.item.kind == Kind::Live;
-        let (playing, pos, duration) = if let Some(player) = self.player.as_mut() {
+        let (playing, pos, duration) = if let Some(v) = self.vibe.as_mut() {
+            use vibe_lib::State;
+            if v.draw(env, &self.view.picture).is_err() || (!p.ready && p.opening_expired(now)) {
+                if env.exception_check()? {
+                    env.exception_clear()?;
+                }
+                // Le descripteur est rouvert par le relais avec le même droit.
+                if p.ready {
+                    p.position = v.engine.position().min(i32::MAX as u64) as i32;
+                }
+                self.release(env)?;
+                self.note = "Lecture avec le moteur de secours".into();
+                self.open(env)?;
+                self.timer_mode();
+                return self.draw(env);
+            }
+            let state = v.engine.state();
+            ended = state == State::Ended;
+            (
+                state == State::Playing,
+                v.engine.position().min(i32::MAX as u64) as i32,
+                v.engine.duration().min(i32::MAX as u64) as i32,
+            )
+        } else if let Some(player) = self.player.as_mut() {
             player.resize(
                 env,
                 if player.texture {
@@ -908,6 +997,12 @@ impl App {
             self.save();
         }
         if self.menu.is_empty() && self.grid.is_none() && !self.starting_vlc() {
+            if let Some(screen) = self.vibe.as_mut() {
+                if now < screen.next_hud {
+                    return Ok(());
+                }
+                screen.next_hud = now + Duration::from_millis(160);
+            }
             self.hud(env)?;
         }
         Ok(())

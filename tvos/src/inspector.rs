@@ -333,7 +333,7 @@ impl Tv {
                 card,
                 rect(23., 655., 460., 33.),
                 &format!(
-                    "DOCK PLAYER        {}         {}",
+                    "VIBE PLAYER        {}         {}",
                     format.label(),
                     info.release_date
                 ),

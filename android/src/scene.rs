@@ -151,8 +151,11 @@ pub fn lanes(b: &Browser) -> usize {
         7
     }
 }
+const VIBE: &str = include_str!("scene/mark.svg");
+const WAVE: &str = include_str!("scene/wave.svg");
+
 fn intro(yes: bool) -> String {
-    format!("<section class='welcome'>{}<h1>Bienvenue dans Dock Player</h1><p>Ouvrez vos vidéos, vos playlists et vos chaînes.</p><div class='welcome-types'>{}<span>Xtream Codes</span>{}<span>Lien vidéo ou M3U</span>{}<span>Vidéo ou M3U</span></div><span class='captioned-key'><button class='sign-key accent welcome-load {}' aria-label='Ouvrir une source'>{}</button><span class='key-caption'>Ouvrir une source</span></span></section>",icon("flux"),icon("server"),icon("link"),icon("file"),if yes{"tv-focus"}else{""},icon("plusbox"))
+    format!("<section class='welcome'>{VIBE}{WAVE}<h1>Bienvenue dans Vibe Player</h1><p>Ouvrez vos vidéos, vos playlists et vos chaînes.</p><div class='welcome-types'>{}<span>Xtream Codes</span>{}<span>Lien vidéo ou M3U</span>{}<span>Vidéo ou M3U</span></div><span class='captioned-key'><button class='sign-key accent welcome-load {}' aria-label='Ouvrir une source'>{}</button><span class='key-caption'>Ouvrir une source</span></span></section>",icon("server"),icon("link"),icon("file"),if yes{"tv-focus"}else{""},icon("plusbox"))
 }
 #[derive(Clone, Copy)]
 pub struct Fan<'a> {
@@ -478,7 +481,7 @@ impl UI<'_> {
         out
     }
     fn home_header(source: &str, clock: &str) -> String {
-        format!("<header id='home-bar'><span class='pill'>{}<strong>DOCK PLAYER</strong><span id='home-source'>{}</span></span><time class='pill' id='clock'>{}</time></header>",icon("flux"),escape(source),escape(clock))
+        format!("<header id='home-bar'><span class='pill'>{VIBE}<strong>VIBE PLAYER</strong><span id='home-source'>{}</span></span>{WAVE}<time class='pill' id='clock'>{}</time></header>",escape(source),escape(clock))
     }
     fn home(&self, index: usize, source: &str, clock: &str, shelf: Option<usize>) -> String {
         let Some(tile) = self.bar.tiles.get(index) else {

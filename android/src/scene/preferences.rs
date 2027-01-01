@@ -368,7 +368,7 @@ pub(super) fn cards(
                 s.spdif,
                 4,
             ));
-            out.push_str("<p class='secondary-text'>Pour un ampli ou une barre de son en HDMI qui décode le Dolby et le DTS. S’applique au prochain démarrage de Dock Player. À couper si le son disparaît.</p>");
+            out.push_str("<p class='secondary-text'>Pour un ampli ou une barre de son en HDMI qui décode le Dolby et le DTS. S’applique au prochain démarrage de Vibe Player. À couper si le son disparaît.</p>");
         }
         "Réseau" if selected.is_some_and(|n| n > 0) => {
             out.push_str("<section class='prefs-card'><h2>Profils réseau</h2><hr>");
@@ -410,7 +410,7 @@ pub(super) fn cards(
                     .unwrap_or(4),
                 0,
             ));
-            out.push_str("<p class='secondary-text'>Les connexions IPTV vont directement du navigateur au fournisseur. Les adresses HTTP et HTTPS sont acceptées. Le fournisseur doit autoriser les requêtes depuis Dock Player.</p></section>");
+            out.push_str("<p class='secondary-text'>Les connexions IPTV vont directement du navigateur au fournisseur. Les adresses HTTP et HTTPS sont acceptées. Le fournisseur doit autoriser les requêtes depuis Vibe Player.</p></section>");
             let _=write!(out,"<span class='captioned-key'><button class='sign-key'>{}</button><span class='key-caption'>Actualiser la source</span></span>",icon("refresh"));
         }
         "Diagnostic" => {

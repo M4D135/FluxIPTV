@@ -848,7 +848,7 @@ impl Tv {
         }
     }
 
-    fn render_browse_tiles(&mut self, g: &Grid) {
+    fn render_browse_tiles(&mut self, g: &Grid, retained: &[Obj]) {
         let host = self.layout.grid_host;
         if host.is_null() {
             return;
@@ -887,17 +887,21 @@ impl Tv {
             } else {
                 (n / g.rows, n % g.rows)
             };
-            let item = self.catalog.items[id].clone();
-            let b = self.hit(
-                rect(
-                    x + col as f64 * col_stride,
-                    top + row as f64 * row_stride,
-                    w,
-                    h + caption,
-                ),
-                100 + n as isize,
-                &item.title,
+            let frame = rect(
+                x + col as f64 * col_stride,
+                top + row as f64 * row_stride,
+                w,
+                h + caption,
             );
+            let tag = 100 + n as isize;
+            if let Some(&button) = retained.get(n).filter(|b| !b.is_null()) {
+                // A focused cover is scaled, so move its centre, not its frame.
+                v!(button,"setCenter:",Point=>Point{x:frame.x + w/2.,y:frame.y + frame.h/2.});
+                self.add_control(button, tag);
+                continue;
+            }
+            let item = self.catalog.items[id].clone();
+            let b = self.hit(frame, tag, &item.title);
             v!(host,"addSubview:",Obj=>b);
             let area = rect(0., 0., w, h);
             if g.live {
@@ -1023,31 +1027,41 @@ impl Tv {
     }
 
     pub(crate) fn refresh_browse_tiles(&mut self, first: usize, slot: usize) {
-        self.desk.first = first;
-        let tag = 100 + slot as isize;
-        self.desk.remembered_tag = tag;
-        self.desk.browse_item = self.browse_item_for_tag(tag);
+        let g = self.grid();
         let host = self.layout.grid_host;
-        if self.desk.screen != Panel::Browse || host.is_null() {
-            self.draw(tag);
+        let slots = (g.columns * g.rows).min(self.matches.len().saturating_sub(first));
+        if self.desk.screen != Panel::Browse || host.is_null() || slot >= slots {
             return;
         }
-        if (100..desk::BROWSE_TILE_END).contains(&self.focused_tag) {
-            self.focus = NIL;
-            FOCUS.with(|f| f.set(NIL));
-        }
-        self.art.detach(host);
-        self.buttons
-            .retain(|&(t, _)| !(100..desk::BROWSE_TILE_END).contains(&t));
-        let children = o!(host, "subviews");
-        for i in (0..send!(children,"count";usize)).rev() {
-            v!(
-                o!(children,"objectAtIndex:",usize=>i),
-                "removeFromSuperview"
-            );
-        }
-        let g = self.grid();
-        self.render_browse_tiles(&g);
+        let previous = self.desk.first;
+        self.desk.first = first;
+        let tag = 100 + slot as isize;
+        self.preview_target = None;
+        self.preview = None;
+        self.focus = NIL;
+        FOCUS.with(|f| f.set(NIL));
+
+        // Scrolling only changes the window on the same results. Keep the
+        // overlapping rows (or columns), including their pending artwork.
+        let mut retained = vec![NIL; slots];
+        self.buttons.retain(|&(t, button)| {
+            if !(100..desk::BROWSE_TILE_END).contains(&t) {
+                return true;
+            }
+            let index = previous + (t - 100) as usize;
+            if (first..first + slots).contains(&index) {
+                retained[index - first] = button;
+            } else {
+                self.art.detach(button);
+                v!(button, "removeFromSuperview");
+            }
+            false
+        });
+        // A newly mounted strip needs its initial styling, including
+        // the tiles that were previously outside the visible window.
+        self.layout.highlighted = NIL;
+        self.layout.dock_return = NIL;
+        self.render_browse_tiles(&g, &retained);
         self.focus_tag(tag);
     }
 
@@ -1200,8 +1214,13 @@ impl Tv {
         self.sidebar(&g);
         self.top_bar(&g);
         self.install_edge_sentinels();
-        self.layout.grid_host = view(c, "UIView", rect(0., 0., 1920., 1080.));
-        self.render_browse_tiles(&g);
+        // A full-screen interactive view in front of the sidebar and toolbar
+        // hides their buttons from the tvOS focus engine. Keep tile coordinates
+        // in canvas space, but limit hit-testing to the actual grid.
+        let area = rect(g.x, g.grid_top, g.right - g.x, g.bottom - g.grid_top);
+        self.layout.grid_host = view(c, "UIView", area);
+        v!(self.layout.grid_host,"setBounds:",Rect=>area);
+        self.render_browse_tiles(&g, &[]);
     }
     pub fn headline(&mut self, id: usize, m: Option<&MovieInfo>) {
         if self.layout.headline.len() != 5 {
@@ -1346,30 +1365,79 @@ impl Tv {
             .map(|&(t, _, _, _)| t)
     }
 
-    fn dock_entry_deferred(&self) -> Option<desk::Deferred> {
-        self.layout
-            .dock
-            .iter()
-            .find(|&&(t, _, _, _)| t == self.desk.current)
-            .or_else(|| self.layout.dock.first())
-            .map(|&(_, b, _, _)| desk::Deferred::View(b))
+    fn dock_entry_deferred(&self, next: Obj) -> Option<desk::Deferred> {
+        if self.layout.dock.is_empty() && self.library.settings.edge % 5 == 4 {
+            return Some(desk::Deferred::RevealDock);
+        }
+        let target = self.dock_button(self.desk.current);
+        (!target.is_null() && target != next).then_some(desk::Deferred::View(target))
     }
 
-    fn nearest_in_zone(&self, zone: usize, from: Obj, horizontal: bool) -> Option<isize> {
-        let origin = send!(from,"center";Point);
-        self.buttons
-            .iter()
-            .filter(|&&(t, b)| b != from && self.zone_for(t, b) == zone)
-            .min_by_key(|&&(_, b)| {
-                let c = send!(b,"center";Point);
-                let d = if horizontal {
-                    (c.x - origin.x).abs()
+    pub(crate) fn dock_redirect(
+        &self,
+        old: Obj,
+        next: Obj,
+        edge: usize,
+        heading: usize,
+        fresh: bool,
+    ) -> Option<desk::Deferred> {
+        let dock = &self.layout.dock;
+        let index = dock.iter().position(|entry| entry.1 == old)?;
+        // An automatic repeat at the end of the dock must stay on the
+        // current icon. UIKit may otherwise select a poster under the dock.
+        let step = window::dock_step(edge, heading, index, dock.len(), fresh)
+            .unwrap_or(window::DockStep::Icon(index));
+        let target = match step {
+            window::DockStep::Icon(i) => dock[i].1,
+            window::DockStep::Search => self.control(29),
+            window::DockStep::Return => {
+                let origin = self.layout.dock_return;
+                if self.buttons.iter().any(|v| v.1 == origin) {
+                    origin
                 } else {
-                    (c.y - origin.y).abs()
-                };
-                d.round() as i32
-            })
-            .map(|&(t, _)| t)
+                    self.control(self.remembered_browse_tile())
+                }
+            }
+        };
+        (!target.is_null() && target != next).then_some(desk::Deferred::View(target))
+    }
+
+    // The row beside a poster depends on the artwork size. Enter the applied
+    // filter, even if the user browsed other rows without selecting one.
+    fn sidebar_entry(&self, next: Obj) -> Option<desk::Deferred> {
+        let d = &self.desk;
+        let mut target = if self.library.settings.hide_sidebar {
+            35
+        } else if d.tab == 0 {
+            459 + self.search_scope().max(1) as isize
+        } else if d.tab >= 4 {
+            match d.current {
+                14 | 15 | 66..=68 => d.current,
+                _ => 14,
+            }
+        } else {
+            36
+        };
+        if !self.library.settings.hide_sidebar && d.tab != 0 && d.sidebar_fit > 0 {
+            let selected = if d.tab >= 4 {
+                d.list.filter(|&i| i < self.library.lists.len())
+            } else {
+                d.group
+                    .as_ref()
+                    .and_then(|name| d.group_keys.iter().position(|&i| &d.groups[i].0 == name))
+            };
+            if let Some(at) = selected {
+                let first = d
+                    .sidebar_start
+                    .clamp((at + 1).saturating_sub(d.sidebar_fit), at);
+                target = 400 + (at - first) as isize;
+                if first != d.sidebar_start {
+                    return Some(desk::Deferred::Sidebar(first, target));
+                }
+            }
+        }
+        let button = self.control(target);
+        (!button.is_null() && button != next).then_some(desk::Deferred::View(button))
     }
 
     pub(crate) fn remembered_browse_tile(&self) -> isize {
@@ -1386,7 +1454,7 @@ impl Tv {
     }
 
     pub(crate) fn browse_focus_redirect(
-        &self,
+        &mut self,
         old: Obj,
         tag: isize,
         heading: usize,
@@ -1401,12 +1469,21 @@ impl Tv {
             .find(|&&(_, b)| b == next)
             .map(|&(t, _)| t);
         let next_zone = next_tag.map(|nt| self.zone_for(nt, next));
-        let edge = if self.desk.temp_dock {
-            0
-        } else {
-            self.library.settings.edge % 5
+        // The temporary dock opens at the bottom, without resizing the grid.
+        let edge = match self.library.settings.edge % 5 {
+            4 => 0,
+            edge => edge,
         };
         let old_zone = self.zone_for(tag, old);
+        let now = Instant::now();
+        let fresh = self
+            .layout
+            .last_arrow
+            .replace(now)
+            .is_none_or(|last| now.duration_since(last).as_millis() >= 400);
+        if old_zone == 1 {
+            return self.dock_redirect(old, next, edge, heading, fresh);
+        }
         if old_zone == 2 {
             if let Some(action) = self.sidebar_step(tag, heading) {
                 return Some(action);
@@ -1422,38 +1499,10 @@ impl Tv {
                 return (next_tag != Some(want)).then_some(desk::Deferred::Tag(want));
             }
             return match heading {
-                1 => {
-                    if next_zone == Some(3) {
-                        None
-                    } else {
-                        self.nearest_in_zone(3, old, true)
-                            .or(Some(29))
-                            .map(desk::Deferred::Tag)
-                    }
-                }
-                2 if edge == 0 => {
-                    if next_zone == Some(1) {
-                        None
-                    } else {
-                        self.dock_entry_deferred()
-                    }
-                }
-                4 => {
-                    if next_zone == Some(2) {
-                        None
-                    } else {
-                        self.nearest_in_zone(2, old, false)
-                            .or(Some(35))
-                            .map(desk::Deferred::Tag)
-                    }
-                }
-                8 if edge == 3 => {
-                    if next_zone == Some(1) {
-                        None
-                    } else {
-                        self.dock_entry_deferred()
-                    }
-                }
+                1 => (next_tag != Some(464)).then_some(desk::Deferred::Tag(464)),
+                2 if edge == 0 => self.dock_entry_deferred(next),
+                4 => self.sidebar_entry(next),
+                8 if edge == 3 => self.dock_entry_deferred(next),
                 _ => None,
             };
         }
@@ -1463,24 +1512,19 @@ impl Tv {
                     if !self.matches.is_empty() {
                         let want = self.remembered_browse_tile();
                         (next_tag != Some(want)).then_some(desk::Deferred::Tag(want))
-                    } else if next_tag.is_none() {
-                        self.nearest_in_zone(2, old, false).map(desk::Deferred::Tag)
                     } else {
-                        None
+                        self.sidebar_entry(next)
                     }
                 }
-                1 if edge == 1 && next_zone != Some(1) => self.dock_entry_deferred(),
-                4 if next_tag.is_none() => self
-                    .nearest_in_zone(2, old, false)
-                    .or(Some(8))
-                    .map(desk::Deferred::Tag),
+                1 if edge == 1 || (edge == 0 && fresh) => self.dock_entry_deferred(next),
+                4 if next_zone != Some(3) => self.sidebar_entry(next),
                 8 if edge == 3 && next_zone != Some(1) && next_tag.is_none() => {
-                    self.dock_entry_deferred()
+                    self.dock_entry_deferred(next)
                 }
                 _ => None,
             },
             2 => match heading {
-                8 if !self.desk.organizing && next_zone != Some(2) => {
+                8 if !self.desk.organizing && (!matches!(tag, 8 | 9) || next_zone != Some(2)) => {
                     if !self.matches.is_empty() {
                         let want = self.remembered_browse_tile();
                         (next_tag != Some(want)).then_some(desk::Deferred::Tag(want))
@@ -1490,46 +1534,18 @@ impl Tv {
                 }
                 4 if next_zone != Some(2) => {
                     if edge == 2 {
-                        if next_zone == Some(1) {
-                            None
-                        } else {
-                            self.dock_entry_deferred()
-                        }
-                    } else if (400..420).contains(&tag) && next_tag != Some(8) {
+                        self.dock_entry_deferred(next)
+                    } else if !matches!(tag, 8 | 9 | 35) && !self.desk.organizing {
                         Some(desk::Deferred::Tag(8))
                     } else {
                         None
                     }
                 }
-                1 if edge == 1 && next_tag.is_none() => self.dock_entry_deferred(),
-                2 if edge == 0 && next_tag.is_none() => self.dock_entry_deferred(),
+                1 if edge == 1 && next_zone != Some(2) => self.dock_entry_deferred(next),
+                2 if edge == 0 && next_zone != Some(2) => self.dock_entry_deferred(next),
                 _ => None,
             },
-            1 => {
-                if self.desk.temp_dock && heading == 1 {
-                    return Some(desk::Deferred::CloseTempDock);
-                }
-                match (edge, heading) {
-                    (0, 1) => {
-                        let want = self.remembered_browse_tile();
-                        (next_tag != Some(want)).then_some(desk::Deferred::Tag(want))
-                    }
-                    (1, 2) if !matches!(next_zone, Some(2 | 3)) => Some(desk::Deferred::Tag(29)),
-                    (2, 8) if next_zone != Some(2) => self
-                        .nearest_in_zone(2, old, false)
-                        .or(Some(35))
-                        .map(desk::Deferred::Tag),
-                    (3, 4) => {
-                        let want = if self.matches.is_empty() {
-                            466
-                        } else {
-                            self.remembered_browse_tile()
-                        };
-                        (next_tag != Some(want)).then_some(desk::Deferred::Tag(want))
-                    }
-                    _ => None,
-                }
-            }
+
             _ => None,
         }
     }
