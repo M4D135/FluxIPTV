@@ -45,9 +45,22 @@ fn picture(player: &Player, at: u64) -> Result<(usize, usize, Vec<u8>), String> 
     })
 }
 
+fn engine_name(label: &str) -> &str {
+    label.split_once(" (").map_or(label, |(name, _)| name)
+}
+
+#[test]
+fn engine_names_keep_spaces_but_ignore_details() {
+    assert_eq!(engine_name("Vibe Lib"), "Vibe Lib");
+    assert_eq!(engine_name("Vibe Lib (puce vidéo)"), "Vibe Lib");
+    assert_eq!(engine_name("VLC (format)"), "VLC");
+    assert_ne!(engine_name("Relais VLC indisponible"), "VLC");
+    assert_ne!(engine_name("Vibe Lib Lite"), "Vibe Lib");
+}
+
 fn expect(player: &Player, engine: &str) -> Result<(), String> {
     let name = player.engine();
-    if name.split(' ').next() == Some(engine) {
+    if engine_name(&name) == engine {
         Ok(())
     } else {
         Err(format!("Moteur {engine} attendu, {name} obtenu"))
