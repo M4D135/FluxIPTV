@@ -581,7 +581,10 @@ impl Player {
         match &inner.running {
             Running::Sillage(player) => names::tracks(player, inner.live(), sub),
             Running::Vlc(player) => {
-                let tracks = player.tracks(sub);
+                let mut tracks = player.tracks(sub);
+                for (_, name, _) in &mut tracks {
+                    names::normalize_vlc(name);
+                }
                 // Retry a deselection if VLC announced its tracks late.
                 // Always report the real selection, including in checks.
                 if !sub

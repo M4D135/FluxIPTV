@@ -7,23 +7,45 @@ use std::collections::{BTreeMap, BTreeSet};
 
 type Track = (i32, String, bool);
 
+// LibVLC's localized language names. Do not treat file naming conventions
+// such as VFQ or TrueFrench as translations of a language.
+pub(crate) fn language_name(word: &str) -> Option<&'static str> {
+    Some(match word {
+        "francais" | "french" => "fr",
+        "english" | "anglais" | "ingles" => "en",
+        "espanol" | "spanish" | "espagnol" | "castellano" => "es",
+        "deutsch" | "german" | "allemand" => "de",
+        "italiano" | "italian" | "italien" => "it",
+        "portugues" | "portuguese" | "portugais" => "pt",
+        "russian" | "russe" | "русский" => "ru",
+        "japanese" | "japonais" | "日本語" => "ja",
+        "chinese" | "chinois" | "中文" => "zh",
+        "arabic" | "arabe" | "العربية" => "ar",
+        "dutch" | "nederlands" | "neerlandais" => "nl",
+        "polish" | "polski" | "polonais" => "pl",
+        "turkish" | "turkce" | "turc" => "tr",
+        "korean" | "coreen" | "한국어" | "한국어" => "ko",
+        _ => return None,
+    })
+}
+
 fn code(word: &str) -> Option<&'static str> {
     Some(match word {
-        "francais" | "french" | "fre" | "fra" | "fr" | "vf" | "vff" | "vfq" | "truefrench" => "fr",
-        "english" | "anglais" | "ingles" | "eng" | "en" => "en",
-        "espanol" | "spanish" | "espagnol" | "castellano" | "spa" | "es" => "es",
-        "deutsch" | "german" | "allemand" | "ger" | "deu" | "de" => "de",
-        "italiano" | "italian" | "italien" | "ita" => "it",
-        "portugues" | "portuguese" | "portugais" | "por" | "pt" => "pt",
-        "russian" | "russe" | "rus" | "ru" | "русский" => "ru",
-        "japanese" | "japonais" | "jpn" | "ja" | "日本語" => "ja",
-        "chinese" | "chinois" | "chi" | "zho" | "zh" | "中文" => "zh",
-        "arabic" | "arabe" | "ara" | "ar" | "العربية" => "ar",
-        "dutch" | "nederlands" | "neerlandais" | "nld" | "dut" | "nl" => "nl",
-        "polish" | "polski" | "polonais" | "pol" | "pl" => "pl",
-        "turkish" | "turkce" | "turc" | "tur" | "tr" => "tr",
-        "korean" | "coreen" | "kor" | "ko" | "한국어" | "한국어" => "ko",
-        _ => return None,
+        "fre" | "fra" | "fr" | "vf" | "vff" | "vfq" | "truefrench" => "fr",
+        "eng" | "en" => "en",
+        "spa" | "es" => "es",
+        "ger" | "deu" | "de" => "de",
+        "ita" => "it",
+        "por" | "pt" => "pt",
+        "rus" | "ru" => "ru",
+        "jpn" | "ja" => "ja",
+        "chi" | "zho" | "zh" => "zh",
+        "ara" | "ar" => "ar",
+        "nld" | "dut" | "nl" => "nl",
+        "pol" | "pl" => "pl",
+        "tur" | "tr" => "tr",
+        "kor" | "ko" => "ko",
+        _ => return language_name(word),
     })
 }
 

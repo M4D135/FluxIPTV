@@ -22,6 +22,24 @@ fn language(code: &str) -> &str {
     .unwrap_or(code)
 }
 
+/// VLC can translate the language it appends, depending on the host locale.
+/// Keep the title verbatim, including earlier brackets and accessibility tags.
+pub fn normalize_vlc(name: &mut String) {
+    let Some((title, suffix)) = name.strip_suffix(']').and_then(|s| s.rsplit_once(" - [")) else {
+        return;
+    };
+    if title.is_empty() {
+        return;
+    }
+    let folded = dock_core::discovery::fold(suffix);
+    if let Some(code) = crate::session::tracks::language_name(&folded) {
+        let canonical = language(code);
+        if canonical != suffix {
+            name.replace_range(name.len() - suffix.len() - 1..name.len() - 1, canonical);
+        }
+    }
+}
+
 /// `rank` starts at one within the audio or subtitle list.
 fn label(track: &TrackInfo, rank: usize) -> String {
     let name = match &track.name {
@@ -89,6 +107,37 @@ mod tests {
             priority: Some(0),
             designated: false,
             refusal: None,
+        }
+    }
+
+    #[test]
+    fn localized_vlc_languages_match_without_losing_the_title() {
+        for (title, localized, code) in [
+            ("Français (malentendants)", "Français", "fre"),
+            ("Anglais (version originale)", "Anglais", "eng"),
+            ("Espagnol - [SDH]", "Espagnol", "spa"),
+        ] {
+            let mut vlc = format!("{title} - [{localized}]");
+            let own = track(2, TrackKind::Audio, Some(title), Some(code));
+            normalize_vlc(&mut vlc);
+            assert_eq!(vlc, label(&own, 1));
+            normalize_vlc(&mut vlc);
+            assert_eq!(vlc, label(&own, 1));
+        }
+        for raw in [
+            "Désactiver",
+            "Anglais",
+            "VO - [VFQ]",
+            "Voix - [TrueFrench]",
+            "Piste - [Français forcé]",
+            "Piste - [Français] SDH",
+            "Piste - [Original audio]",
+            "Piste - [Anglais",
+            "Piste - [Greek]",
+        ] {
+            let mut name = raw.to_owned();
+            normalize_vlc(&mut name);
+            assert_eq!(name, raw);
         }
     }
 
