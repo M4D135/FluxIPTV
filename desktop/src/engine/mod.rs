@@ -7,7 +7,6 @@ mod names;
 use crate::{live, vlc};
 pub use check::{compare, verify};
 use eframe::egui::{ColorImage, Context};
-use vibe_lib::{self as vibe, LocalFile, Settings, Source, State};
 use std::cell::RefCell;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::Read;
@@ -15,6 +14,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
+use vibe_lib::{self as vibe, LocalFile, Settings, Source, State};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Engine {
@@ -155,13 +155,20 @@ fn pixel_output_writes_directly_or_handles_unaligned_storage() {
 pub struct Canvas(Vec<Arc<ColorImage>>);
 
 impl Canvas {
-    /// Convert into egui's final texture storage in a single pass.
-    pub fn paint(&mut self, picture: &Picture) -> Arc<ColorImage> {
+    fn take(&mut self, size: [usize; 2]) -> Arc<ColorImage> {
+        // Drop our references to obsolete textures on a resolution change.
+        // The renderer still owns every image it has not uploaded yet.
+        self.0.retain(|image| image.size == size);
         let free = self
             .0
             .iter()
             .position(|image| Arc::strong_count(image) == 1);
-        let mut image = free.map_or_else(Default::default, |i| self.0.swap_remove(i));
+        free.map_or_else(Default::default, |i| self.0.swap_remove(i))
+    }
+
+    /// Convert into egui's final texture storage in a single pass.
+    pub fn paint(&mut self, picture: &Picture) -> Arc<ColorImage> {
+        let mut image = self.take([picture.w, picture.h]);
         let ColorImage { size, pixels } = Arc::make_mut(&mut image);
         *size = [picture.w, picture.h];
         match &picture.planes {
@@ -178,6 +185,22 @@ impl Canvas {
         self.0.push(image.clone());
         image
     }
+}
+
+#[test]
+fn canvas_recycles_matching_textures_and_releases_old_sizes() {
+    let pending = Arc::new(ColorImage::new([8, 8], Default::default()));
+    let old = Arc::new(ColorImage::new([8, 8], Default::default()));
+    let expired = Arc::downgrade(&old);
+    let hd = Arc::new(ColorImage::new([4, 4], Default::default()));
+    let reused = Arc::as_ptr(&hd);
+    let mut canvas = Canvas(vec![pending.clone(), old, hd]);
+    let frame = canvas.take([4, 4]);
+    assert_eq!(Arc::as_ptr(&frame), reused);
+    assert!(expired.upgrade().is_none());
+    assert_eq!(Arc::strong_count(&pending), 1);
+    assert_eq!(pending.pixels.len(), 64);
+    assert!(canvas.0.is_empty());
 }
 
 impl Picture {

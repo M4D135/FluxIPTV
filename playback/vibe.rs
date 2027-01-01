@@ -6,7 +6,7 @@ use std::sync::{
     Arc, Mutex, OnceLock,
 };
 use std::time::Duration;
-use vibe_lib::{MediaSource, Origin, Picture, Player, Source, State};
+use vibe_lib::{MediaSource, Origin, Player, Source, State};
 
 pub struct Clip(pub &'static [u8]);
 impl Origin for Clip {
@@ -35,12 +35,28 @@ fn simple_tracks(tracks: &[vibe_lib::TrackInfo]) -> bool {
 
 #[derive(Default)]
 pub struct PictureBuffer {
-    last: Option<Arc<Picture>>,
     pub pixels: Vec<u32>,
     pub width: usize,
     pub height: usize,
 }
 impl PictureBuffer {
+    fn storage(&mut self, count: usize) -> Result<(), ()> {
+        if self.pixels.len() == count {
+            return Ok(());
+        }
+        // Un changement de définition peut laisser un tampon UHD de 32 Mio
+        // pour une chaîne HD. Ne le renouveler que si le gain est important.
+        let cap = self.pixels.capacity();
+        if cap / 2 >= count && cap - count >= 2 * 1024 * 1024 {
+            self.pixels = Vec::new();
+        }
+        self.pixels
+            .try_reserve_exact(count.saturating_sub(self.pixels.len()))
+            .map_err(|_| ())?;
+        self.pixels.resize(count, 0);
+        Ok(())
+    }
+
     pub fn format(&self, player: &Player) -> String {
         let audio = match player.pcm_channels() {
             8 => " · PCM 7.1",
@@ -57,25 +73,19 @@ impl PictureBuffer {
         let Some(p) = player.picture() else {
             return Ok(false);
         };
-        if self.last.as_ref().is_some_and(|x| Arc::ptr_eq(x, &p)) {
-            return Ok(false);
-        }
-        if self.last.is_none() && !simple_tracks(&player.tracks()) {
+        // Player::picture() retire la nouvelle image du lecteur. Une fois
+        // les pixels écrits, rien ne doit retenir les trois plans source.
+        if self.width == 0 && !simple_tracks(&player.tracks()) {
             return Err(());
         }
         let (w, h) = (p.width(), p.height());
         if w == 0 || h == 0 || w.max(h) > 3840 || w.min(h) > 2160 {
             return Err(());
         }
-        let count = w * h;
-        self.pixels
-            .try_reserve_exact(count.saturating_sub(self.pixels.len()))
-            .map_err(|_| ())?;
-        self.pixels.resize(count, 0);
+        self.storage(w * h)?;
         p.write_rgba(&mut self.pixels).map_err(|_| ())?;
         self.width = w;
         self.height = h;
-        self.last = Some(p);
         Ok(true)
     }
 }
@@ -299,6 +309,22 @@ mod tests {
             assert!(movie(v).is_none())
         }
     }
+    #[test]
+    fn tv_storage_reuses_equal_frames_and_releases_excess_on_downshift() {
+        let mut frame = PictureBuffer::default();
+        frame.storage(3840 * 2160).unwrap();
+        let base = frame.pixels.as_ptr();
+        frame.pixels[0] = 123;
+        frame.storage(3840 * 2160).unwrap();
+        assert_eq!(frame.pixels.as_ptr(), base);
+        assert_eq!(frame.pixels[0], 123);
+        frame.storage(1920 * 1080).unwrap();
+        assert_eq!(frame.pixels.len(), 1920 * 1080);
+        assert!(frame.pixels.capacity() < 3840 * 2160 / 2);
+        frame.storage(3840 * 2160).unwrap();
+        assert_eq!(frame.pixels.len(), 3840 * 2160);
+    }
+
     #[test]
     fn tv_clip_and_picture() {
         use std::{thread::sleep, time::Instant};
