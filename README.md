@@ -38,7 +38,9 @@ Sur ordinateur, Réglages › Vidéo propose trois choix. Le changement s’appl
 
 Vibe Lib lit le H.264 et le HEVC en 8 bits, en fichier local ou en direct MPEG-TS. VLC prend le relais du son AC-3, E-AC-3 et MP2, des images entrelacées ou en 10 bits, des sous-titres et des films lus en HTTP, quel que soit le choix.
 
-Pour comparer sur sa machine, lancer `dock-iptv --verify-engines film.mp4`. La même commande accepte l’enregistrement `.ts` d’une chaîne et donne le délai de la première image.
+Pour comparer Vibe Lib et VLC sur sa machine, lancer `dock-iptv --verify-engines film.mp4` en mode automatique ou `dock-iptv --verify-engines-cpu film.mp4` pour désactiver l’accélération vidéo des deux côtés. Chaque commande vérifie l’image et les pistes, puis mesure 175 images par passage dans l’ordre Vibe, VLC, VLC, Vibe. Une perte d’image invalide le résultat. Un écart négatif indique que Vibe Lib a utilisé moins de temps processeur.
+
+La commande `dock-iptv --verify-engines-mixed film.mp4` mesure séparément le coût du repli logiciel de Vibe Lib face à VLC en mode automatique. Les réglages diffèrent. Ce diagnostic reste hors du score des duels. Pour un enregistrement de chaîne `.ts`, utiliser `--verify-engines` afin de mesurer le délai de la première image.
 
 Pour vérifier les images, pistes et passages entre moteurs, lancer `dock-iptv --verify-engines` sans fichier. Sur un banc sans périphérique sonore, `dock-iptv --verify-engines-silent` utilise l’horloge système de Vibe Lib et les seules mires intégrées. Ce contrôle ne mesure ni les performances ni la sortie sonore. Le mode silencieux est exclu des comparaisons de films et de la lecture dans l’interface.
 

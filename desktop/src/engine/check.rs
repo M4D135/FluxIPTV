@@ -245,7 +245,7 @@ fn cpu_elapsed(from: f64, to: f64) -> Result<f64, String> {
 
 /// Processor time from the 10th to the 185th picture, conversion for the
 /// interface included, and what the engine reports at the end.
-fn cost(url: &str, engine: Engine) -> Result<(f64, String), String> {
+fn cost(url: &str, engine: Engine) -> Result<(f64, u64), String> {
     let player = open(url, engine, false)?;
     let (mut shown, mut from) = (0, 0.);
     let mut canvas = Canvas::default();
@@ -274,14 +274,15 @@ fn cost(url: &str, engine: Engine) -> Result<(f64, String), String> {
             "Vibe Lib"
         },
     )?;
-    if crate::vlc::cpu_duel() && player.engine().contains("puce vidéo") {
+    if !CHIP.load(Relaxed) && player.engine().contains("puce vidéo") {
         return Err("Décodage matériel inattendu pendant le duel logiciel".into());
     }
     let lost = player.stats().2;
-    Ok((
-        spent,
-        format!("{} · {lost} images perdues", player.engine()),
-    ))
+    println!(
+        "{spent:.6} s de processeur pour 175 images · {} · {lost} images perdues",
+        player.engine()
+    );
+    Ok((spent, lost))
 }
 
 /// Time to the first picture of a recorded channel, as received live.
@@ -318,44 +319,91 @@ fn zap(channel: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
+/// Each comparison uses its own four measurements, including a fresh pair of VLC runs.
+fn duel(mut measure: impl FnMut(Engine) -> Result<(f64, u64), String>) -> Result<f64, String> {
+    let (a, la) = measure(Engine::Sillage)?;
+    let (b, lb) = measure(Engine::Vlc)?;
+    let (c, lc) = measure(Engine::Vlc)?;
+    let (d, ld) = measure(Engine::Sillage)?;
+    if [la, lb, lc, ld].iter().any(|&lost| lost > 0) {
+        return Err("Comparaison invalide · images perdues".into());
+    }
+    Ok(((a + d) / (b + c) - 1.) * 100.)
+}
+
+#[test]
+fn each_duel_measures_both_engines_twice_in_reverse_order() {
+    use Engine::{Sillage, Vlc};
+    let mut samples = [(Sillage, 1.), (Vlc, 2.), (Vlc, 6.), (Sillage, 3.)].into_iter();
+    let delta = duel(|engine| {
+        let (expected, seconds) = samples.next().unwrap();
+        assert_eq!(engine, expected);
+        Ok((seconds, 0))
+    });
+    assert_eq!(delta.unwrap(), -50.);
+    assert!(samples.next().is_none());
+    assert_eq!(
+        duel(|e| Ok((if e == Vlc { 1. } else { 2. }, 0))).unwrap(),
+        100.
+    );
+}
+
+#[test]
+fn any_loss_or_incomplete_run_invalidates_the_comparison() {
+    for index in 0..4 {
+        let mut i = 0;
+        assert!(duel(|_| {
+            let lost = u64::from(i == index);
+            i += 1;
+            Ok((1., lost))
+        })
+        .is_err());
+    }
+    assert!(duel(|_| Err("interrompu".into())).is_err());
+}
+
 /// Same checks on a film of the user, then what each engine costs here.
 /// A transport stream is played as a live channel instead.
-pub fn compare(film: &std::path::Path) -> Result<(), String> {
+pub fn compare(film: &std::path::Path, mixed: bool) -> Result<(), String> {
     require_switchable()?;
+    let cpu_only = crate::vlc::cpu_duel();
     if film
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("ts"))
     {
+        if cpu_only || mixed {
+            return Err("Pour une chaîne .ts, utilisez --verify-engines.".into());
+        }
         return zap(&std::fs::read(film).map_err(|e| e.to_string())?);
-    }
-    let cpu_only = crate::vlc::cpu_duel();
-    if cpu_only {
-        CHIP.store(false, Relaxed);
-        println!("Décodage logiciel · Vibe Lib et VLC (avcodec, sans accélération)");
     }
     let film = film.canonicalize().map_err(|e| e.to_string())?;
     let url = url::Url::from_file_path(film).map_err(|_| "Chemin invalide")?;
-    same_pictures(url.as_str(), false)?;
-    same_tracks(url.as_str(), false)?;
-    let measure = |engine| {
-        let (spent, report) = cost(url.as_str(), engine)?;
-        println!("{spent:.2} s de processeur pour 175 images · {report}");
-        Ok::<_, String>(spent)
+    let (title, label) = if cpu_only {
+        (
+            "Décodage logiciel · Vibe Lib et VLC (avcodec, sans accélération)",
+            "Vibe Lib",
+        )
+    } else if mixed {
+        (
+            "Diagnostic mixte · Vibe Lib en logiciel et VLC en automatique",
+            "Vibe Lib logiciel",
+        )
+    } else {
+        ("Décodage automatique · Vibe Lib et VLC", "Vibe Lib")
     };
-    let own = measure(Engine::Sillage)?;
-    let vlc = measure(Engine::Vlc)? + measure(Engine::Vlc)?;
-    let own = own + measure(Engine::Sillage)?;
-    println!("Vibe Lib {:+.1} % face à VLC", (own / vlc - 1.) * 100.);
-    // The same film without the chip, when there is one.
-    if !cpu_only && cfg!(target_os = "macos") {
-        CHIP.store(false, Relaxed);
-        let own = measure(Engine::Sillage);
-        CHIP.store(true, Relaxed);
-        println!(
-            "Sans la puce {:+.1} % face à VLC",
-            (own? / vlc * 2. - 1.) * 100.
-        );
-    }
+    println!("{title}");
+    let previous = CHIP.swap(!(cpu_only || mixed), Relaxed);
+    let result = same_pictures(url.as_str(), false)
+        .and_then(|_| same_tracks(url.as_str(), false))
+        .and_then(|_| duel(|engine| cost(url.as_str(), engine)));
+    CHIP.store(previous, Relaxed);
+    let delta = result?;
+    let reference = if mixed {
+        "VLC automatique (modes différents)"
+    } else {
+        "VLC"
+    };
+    println!("{label} {delta:+.1} % face à {reference}");
     Ok(())
 }
 

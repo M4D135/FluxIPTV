@@ -6,7 +6,7 @@ mod check;
 mod names;
 use crate::{live, vlc};
 pub use check::{compare, verify};
-use eframe::egui::{Color32, ColorImage, Context};
+use eframe::egui::{ColorImage, Context};
 use vibe_lib::{self as vibe, LocalFile, Settings, Source, State};
 use std::cell::RefCell;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -111,20 +111,42 @@ enum Planes {
     Vlc(Box<vlc::Picture>),
 }
 
-/// Allocators align such large blocks by themselves, the copy only covers one
-/// that would not.
-fn convert(picture: &vibe::Picture, pixels: &mut Vec<Color32>) {
-    let size = picture.width() * picture.height();
-    if pixels.len() != size {
-        *pixels = bytemuck::zeroed_vec(size);
-    }
-    if let Ok(out) = bytemuck::try_cast_slice_mut(pixels) {
-        let _ = picture.write_rgba(out);
+/// Write into either the texture or the caller's RGBA storage. Large
+/// allocations are normally aligned. Keep a safe fallback for other slices.
+fn write_pixels(bytes: &mut [u8], write: impl FnOnce(&mut [u32])) {
+    if let Ok(out) = bytemuck::try_cast_slice_mut(bytes) {
+        write(out);
     } else {
-        let mut out = vec![0; size];
-        let _ = picture.write_rgba(&mut out);
-        pixels.copy_from_slice(bytemuck::cast_slice(&out));
+        let mut aligned = vec![0u32; bytes.len() / 4];
+        write(&mut aligned);
+        bytes.copy_from_slice(bytemuck::cast_slice(&aligned));
     }
+}
+
+fn convert(picture: &vibe::Picture, bytes: &mut [u8]) {
+    write_pixels(bytes, |out| {
+        if picture.write_rgba(out).is_err() {
+            out.fill(0);
+        }
+    });
+}
+
+#[test]
+fn pixel_output_writes_directly_or_handles_unaligned_storage() {
+    let mut storage = [0u32; 3];
+    let bytes = bytemuck::cast_slice_mut::<_, u8>(&mut storage);
+    let at = bytes.as_ptr();
+    let fill = [0x12345678, 0xabcdef00];
+    write_pixels(&mut bytes[..8], |out| {
+        assert_eq!(out.as_ptr().cast::<u8>(), at);
+        out.copy_from_slice(&fill);
+    });
+    assert_eq!(&bytes[..8], bytemuck::cast_slice::<u32, u8>(&fill));
+    let before = bytes[0];
+    write_pixels(&mut bytes[1..9], |out| out.copy_from_slice(&fill));
+    assert_eq!(&bytes[1..9], bytemuck::cast_slice::<u32, u8>(&fill));
+    assert_eq!(bytes[0], before);
+    assert_eq!(bytes[9..], [0; 3]);
 }
 
 /// Images lent to egui, taken back once uploaded. The system would clear the
@@ -144,7 +166,13 @@ impl Canvas {
         *size = [picture.w, picture.h];
         match &picture.planes {
             Planes::Vlc(picture) => picture.write(pixels),
-            Planes::Sillage(picture) => convert(picture, pixels),
+            Planes::Sillage(picture) => {
+                let count = picture.width() * picture.height();
+                if pixels.len() != count {
+                    *pixels = bytemuck::zeroed_vec(count);
+                }
+                convert(picture, bytemuck::cast_slice_mut(pixels));
+            }
         }
         self.0.truncate(2);
         self.0.push(image.clone());
@@ -157,10 +185,11 @@ impl Picture {
         match &self.planes {
             Planes::Vlc(picture) => picture.rgba(out, enhance),
             Planes::Sillage(picture) => {
-                let mut pixels = Vec::new();
-                convert(picture, &mut pixels);
-                out.clear();
-                out.extend_from_slice(bytemuck::cast_slice(&pixels));
+                let len = picture.width() * picture.height() * 4;
+                if out.len() != len {
+                    out.resize(len, 0);
+                }
+                convert(picture, out);
                 if enhance {
                     for p in out.chunks_exact_mut(4) {
                         for v in &mut p[..3] {
