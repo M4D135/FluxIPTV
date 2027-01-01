@@ -13,10 +13,12 @@ Lecteur multimédia en Rust pour vos vidéos, bibliothèques et listes personnel
 | Windows x64 | 0.3.3 (29) | [ZIP Windows](https://github.com/M4D135/vibe-player/releases/latest/download/vibe-player-Windows-x64.zip) | [VLC 3 en 64 bits](https://www.videolan.org/vlc/download-windows.html) et le redistribuable Microsoft Visual C++ x64 |
 | macOS sur puce Apple | 0.3.3 (29) | [ZIP macOS](https://github.com/M4D135/vibe-player/releases/latest/download/vibe-player-macOS-arm64.zip) | VLCKit inclus, signature locale sans notarisation |
 | Linux x64 | 0.3.3 (29) | [Paquet Debian](https://github.com/M4D135/vibe-player/releases/latest/download/vibe-player-Linux-amd64.deb) · [ZIP Linux](https://github.com/M4D135/vibe-player/releases/latest/download/vibe-player-Linux-x64.zip) | Ubuntu 24.04, libVLC 3 et ses modules |
-| Android TV | 0.3.0 (26) | [APK signé](https://flux.estrasse.fr/tv) | Sélecteur de fichiers du système |
-| Apple TV | 0.3.11 (64) | [Page des applications TV](https://flux.estrasse.fr/rust/) | Signature avec un profil compatible |
+| Android TV | 0.3.1 (27) | [APK signé](https://github.com/M4D135/vibe-player/releases/download/tv-0.3.1-0.3.12/Vibe-Player-Android-TV-0.3.1.apk) · [Lien court](https://flux.estrasse.fr/tv) | Android 8 ou plus récent, ARM, ARM64 et x86-64 |
+| Apple TV | 0.3.12 (65) | [IPA non signée](https://github.com/M4D135/vibe-player/releases/download/tv-0.3.1-0.3.12/Vibe-Player-tvOS-0.3.12-non-signe.ipa) | tvOS 17 ou plus récent, signature avec un profil compatible |
 
 Vérifiez les [empreintes SHA-256 des paquets de bureau](https://github.com/M4D135/vibe-player/releases/latest/download/SHA256SUMS.txt) avant de les ouvrir. Les téléchargements GitHub sont indépendants du service de mise à jour signé. Les profils et les identifiants des applications Rust restent les mêmes.
+
+Les [empreintes TV](https://github.com/M4D135/vibe-player/releases/download/tv-0.3.1-0.3.12/SHA256SUMS) couvrent les deux paquets. Le [site de téléchargement](https://flux.estrasse.fr/) conserve les mêmes liens courts.
 
 ## Ouvrir ses vidéos
 
@@ -39,6 +41,12 @@ Vibe Lib lit le H.264 et le HEVC en 8 bits, en fichier local ou en direct MPEG-T
 Pour comparer sur sa machine, lancer `dock-iptv --verify-engines film.mp4`. La même commande accepte l’enregistrement `.ts` d’une chaîne et donne le délai de la première image.
 
 Pour vérifier les images, pistes et passages entre moteurs, lancer `dock-iptv --verify-engines` sans fichier. Sur un banc sans périphérique sonore, `dock-iptv --verify-engines-silent` utilise l’horloge système de Vibe Lib et les seules mires intégrées. Ce contrôle ne mesure ni les performances ni la sortie sonore. Le mode silencieux est exclu des comparaisons de films et de la lecture dans l’interface.
+
+### Vibe Lib sur TV
+
+Sur [Apple TV](tvos/README.md) et [Android TV](android/README.md), le mode automatique essaie Vibe Lib sur les films compatibles avant de passer au lecteur de secours. La sortie vidéo est limitée à 1080p et le son à la stéréo. Les liens MP4, M4V et MKV doivent accepter la lecture par plages HTTP. Android TV accepte aussi les épisodes et les documents vidéo auxquels vous donnez accès.
+
+Le direct, les sous-titres et les pistes audio multiples conservent les commandes du lecteur habituel. Sur Apple TV, la flèche bas permet aussi de passer au lecteur de secours pendant un film. Un choix de moteur enregistré reste prioritaire.
 
 ### Mesures par machine
 

@@ -1,12 +1,13 @@
-# Distribution Rust de Dock Player
+# Distribution Rust de Vibe Player
 
 La racine et `/rust/` servent la même page. Les numéros de version sont propres à chaque plateforme. Les manifestes conservent le champ `channel` à `rust`.
 
 | Plateforme | Version (build) | Répertoire sous `/telechargements/` | Empreintes dans le dépôt |
 | --- | --- | --- | --- |
-| macOS, Windows, Linux | 0.3.0 (26) | `rust-0.3.0/` | [SHA256SUMS-desktop](rust/SHA256SUMS-desktop) |
-| Android TV | 0.3.0 (26) | `rust-tv-0.3.0-0.3.8/` | [SHA256SUMS-tv](rust/SHA256SUMS-tv) |
-| Apple TV | 0.3.8 (60) | `rust-tv-0.3.0-0.3.8/` | [SHA256SUMS-tv](rust/SHA256SUMS-tv) |
+| macOS, Windows, Linux · téléchargements | 0.3.3 (29) | [GitHub](https://github.com/M4D135/vibe-player/releases/tag/v0.3.3) | [SHA256SUMS.txt](https://github.com/M4D135/vibe-player/releases/download/v0.3.3/SHA256SUMS.txt) |
+| macOS, Windows, Linux · canal historique | 0.3.0 (26) | `rust-0.3.0/` | [SHA256SUMS-desktop](rust/SHA256SUMS-desktop) |
+| Android TV | 0.3.1 (27) | `rust-tv-0.3.1-0.3.12/` | [SHA256SUMS-tv](rust/SHA256SUMS-tv) |
+| Apple TV | 0.3.12 (65) | `rust-tv-0.3.1-0.3.12/` | [SHA256SUMS-tv](rust/SHA256SUMS-tv) |
 
 Les applications de bureau consultent `/version.json`. Sur Android TV, `/android-version.json` identifie l’APK signé et `/tv` mène directement à ce fichier.
 
@@ -59,9 +60,9 @@ Placer la signature Ed25519 en base64 et les quatre valeurs du paquet dans l’o
 
 ## Espace Vibe Lib
 
-La page principale et sa copie sous /rust/ proposent Vibe Player 0.3.3 depuis GitHub. Les archives de bureau signées de transition et le canal Rust existant gardent leurs versions et leurs chemins. Les applications TV restent sur leur canal initial.
+La page principale et sa copie sous /rust/ proposent Vibe Player 0.3.3 depuis GitHub. Les archives de bureau signées de transition et le canal Rust existant gardent leurs versions et leurs chemins. Le dossier `vibe-lib/tv-0.17.0/` contient la révision Rust utilisée par les deux applications TV. Les téléchargements TV de GitHub ont une étiquette séparée pour conserver les liens de bureau.
 
 
-Conserver le dossier `vibe-lib/` lors de chaque publication de Dock. Copier les trois fichiers de `deploy/rust/vibe-lib/` dans le dossier `vibe-lib/` servi à la racine. Le lien figure à la fois sur la page principale et sous `/rust/`.
+Conserver le dossier `vibe-lib/` lors de chaque publication de Vibe Player. Copier les trois fichiers de `deploy/rust/vibe-lib/` dans le dossier `vibe-lib/` servi à la racine. Le lien figure à la fois sur la page principale et sous `/rust/`.
 
 La version 0.17.0 ajoute sous `/vibe-lib/0.17.0/` les quatre ZIP vibe-player-lite et le ZIP vibe-lib-Rust de la [publication officielle](https://github.com/M4D135/vibe-lib/releases/tag/v0.17.0). Chaque ZIP est accompagné du fichier de même nom suivi de `.sha256`. Le fichier `SHA256SUMS.txt` réunit les cinq lignes extraites des empreintes de cette publication et se vérifie avec `sha256sum -c SHA256SUMS.txt`. Conserver les anciens dossiers versionnés. Les manifestes de mise à jour de Dock restent indépendants.
