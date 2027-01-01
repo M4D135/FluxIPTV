@@ -96,7 +96,7 @@ fn main() -> io::Result<()> {
         .find_map(|s| s.strip_prefix("version = "))
         .unwrap()
         .trim_matches('"');
-    fs::write(control.join("control"),format!("Package: dock-iptv-rust\nVersion: {version}\nArchitecture: amd64\nSection: video\nPriority: optional\nMaintainer: Dock Player <local@localhost>\nDepends: libc6, libgl1, libx11-6, libxkbcommon0, libxkbcommon-x11-0, libx11-xcb1, libxi6, libxcursor1, libxrandr2, libvlc5, vlc-plugin-base, libsecret-tools\nRecommends: vlc, libegl1, libwayland-client0\nDescription: Lecteur Dock Player pour essais locaux\n Client avec catalogue, guide TV, profils et lecture de sources personnelles.\n"))?;
+    fs::write(control.join("control"),format!("Package: dock-iptv-rust\nVersion: {version}\nArchitecture: amd64\nSection: video\nPriority: optional\nMaintainer: Dock Player <local@localhost>\nDepends: libc6, libgl1, libx11-6, libxkbcommon0, libxkbcommon-x11-0, libx11-xcb1, libxi6, libxcursor1, libxrandr2, libvlc5, vlc-plugin-base, libsecret-tools\nRecommends: vlc, libegl1, libwayland-client0\nDescription: Dock Player, lecteur multimédia de bureau\n Client avec catalogue, guide TV, profils et lecture de sources personnelles.\n"))?;
     tar(&control, &build.join("control.tar.gz"), &["./control"])?;
     tar(
         &build.join("data"),

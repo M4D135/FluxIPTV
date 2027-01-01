@@ -64,7 +64,7 @@ impl Offer {
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, test))]
 pub(super) fn authentic(bytes: &[u8], id: [u64; 4]) -> bool {
     serde_json::from_slice::<Offer>(bytes).is_ok_and(|offer| offer.verify(KEY, id).is_ok())
 }

@@ -61,8 +61,13 @@ fn profile_change_discards_pending_query() {
 
 #[test]
 fn rust_manifest_matches_the_installed_app_and_rejects_other_channels() {
-    let manifest = include_bytes!("../../../deploy/rust/version.json");
+    let manifest = include_bytes!("../../github-release.json");
     assert_eq!(read(&manifest[..]), Some(current()));
+    // A GitHub package can precede the signed update on the distribution site.
+    let site = include_bytes!("../../../deploy/rust/version.json");
+    let published = read(&site[..]).expect("Rust distribution manifest");
+    assert!(windows::authentic(site, published));
+    assert!(published <= current());
     for raw in [
         r#"{"version":"0.9.92","build":136}"#,
         r#"{"channel":"legacy","version":"9","build":999}"#,

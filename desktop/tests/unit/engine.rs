@@ -56,6 +56,12 @@ fn failed_optional_handover_keeps_the_working_player() {
 fn automatic_choice_follows_the_measured_platforms() {
     // Other tests never change the choice, and nothing opens a player here.
     assert_eq!(automatic() == "Sillage", PROVEN);
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    assert_eq!(automatic(), "Sillage");
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    assert_eq!(automatic(), "VLC");
+    #[cfg(all(target_arch = "aarch64", any(target_os = "linux", target_os = "macos")))]
+    assert_eq!(automatic(), "Sillage");
     for (choice, first) in [
         (Engine::Sillage, true),
         (Engine::Vlc, false),

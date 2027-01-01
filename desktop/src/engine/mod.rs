@@ -26,9 +26,12 @@ pub enum Engine {
 
 /// Platforms where Sillage needs less processor time than VLC on every film
 /// measured with `--verify-engines`. Add one only with its measurements.
-const PROVEN: bool = cfg!(all(
-    target_arch = "aarch64",
-    any(target_os = "macos", target_os = "linux")
+const PROVEN: bool = cfg!(any(
+    all(
+        target_arch = "aarch64",
+        any(target_os = "macos", target_os = "linux")
+    ),
+    all(windows, target_arch = "x86_64"),
 ));
 
 static CHOICE: AtomicU8 = AtomicU8::new(Engine::Auto as u8);
