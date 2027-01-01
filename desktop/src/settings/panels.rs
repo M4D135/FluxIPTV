@@ -290,17 +290,9 @@ impl Dock {
                         "Réglez les déplacements dans la vidéo et la reprise de la lecture."
                     },
                 );
-                line(
-                    ui,
-                    u,
-                    if en {
-                        "Player · VLC"
-                    } else {
-                        "Moteur de lecture · VLC"
-                    },
-                );
+                let changed = self.engine_controls(ui);
                 ui.add_space(12. * u);
-                self.video_controls(ui)
+                self.video_controls(ui) || changed
             })
             .inner;
         frame(u).show(ui, |ui| {
@@ -308,6 +300,43 @@ impl Dock {
             self.preferences(ui);
         });
         changed
+    }
+
+    fn engine_controls(&mut self, ui: &mut Ui) -> bool {
+        use crate::engine::{self, Engine};
+        let u = chrome::unit(ui.ctx().screen_rect().size());
+        let h = &mut self.desk.home;
+        let en = h.english;
+        let previous = h.engine;
+        line(ui, u, if en { "Video player" } else { "Moteur vidéo" });
+        ui.horizontal_wrapped(|ui| {
+            for (engine, name) in [
+                (
+                    Engine::Auto,
+                    format!(
+                        "{} · {}",
+                        if en { "Automatic" } else { "Automatique" },
+                        engine::automatic()
+                    ),
+                ),
+                (Engine::Sillage, "Sillage".into()),
+                (Engine::Vlc, "VLC".into()),
+            ] {
+                if choice(ui, u, &name, previous == engine, false) {
+                    h.engine = engine;
+                }
+            }
+        });
+        ui.label(
+            RichText::new(if en {
+                "Automatic uses Sillage on systems where it needs less processing power than VLC. VLC always takes over the videos Sillage cannot play. A change applies the next time a video opens."
+            } else {
+                "Automatique utilise Sillage sur les systèmes où il demande moins de calcul que VLC. VLC prend toujours le relais des vidéos que Sillage ne lit pas. Un changement s’applique à la prochaine ouverture."
+            })
+            .size((18. * u).max(12.))
+            .color(SECONDARY),
+        );
+        h.engine != previous
     }
 
     fn video_controls(&mut self, ui: &mut Ui) -> bool {
@@ -976,3 +1005,7 @@ mod tests {
         assert_eq!(columns(620., 12., 142.), 4);
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/engine_controls.rs"]
+mod engine_controls_tests;

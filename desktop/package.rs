@@ -29,7 +29,11 @@ fn main() -> io::Result<()> {
         fs::create_dir_all(contents.join(folder))?;
     }
     fs::copy("desktop/Info.plist", contents.join("Info.plist"))?;
-    for name in ["AppIcon.icns", "VLCKit-LGPL-2.1.txt"] {
+    for name in [
+        "AppIcon.icns",
+        "VLCKit-LGPL-2.1.txt",
+        "Sillage-licences.txt",
+    ] {
         fs::copy(
             Path::new("desktop/assets").join(name),
             contents.join("Resources").join(name),

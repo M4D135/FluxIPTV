@@ -85,6 +85,10 @@ fn main() -> io::Result<()> {
             fs::remove_file(legacy)?;
         }
         fs::copy("README.md", dest.join("README.md"))?;
+        fs::copy(
+            "desktop/assets/Sillage-licences.txt",
+            dest.join("Sillage-licences.txt"),
+        )?;
     }
     fs::write(entry.join("dock-iptv-rust.desktop"),"[Desktop Entry]\nType=Application\nName=Dock Player\nComment=Lire vos listes et vidéos\nExec=/opt/dock-iptv-rust/dock-iptv\nIcon=/opt/dock-iptv-rust/icon.png\nTerminal=false\nCategories=AudioVideo;Player;Video;\n")?;
     let version = include_str!("Cargo.toml")
@@ -106,8 +110,16 @@ fn main() -> io::Result<()> {
         member(&mut deb, path, &fs::read(build.join(path))?)?
     }
     for (name, dir, entries) in [
-        ("Windows", &win, vec![windows, "README.md"]),
-        ("Linux", &app, vec!["dock-iptv", "icon.png", "README.md"]),
+        (
+            "Windows",
+            &win,
+            vec![windows, "README.md", "Sillage-licences.txt"],
+        ),
+        (
+            "Linux",
+            &app,
+            vec!["dock-iptv", "icon.png", "README.md", "Sillage-licences.txt"],
+        ),
     ] {
         let archive = out.join(format!("Dock-IPTV-{name}-x64.zip"));
         let temp = build.join(format!("{name}.zip"));

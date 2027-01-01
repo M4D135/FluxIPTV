@@ -1,5 +1,5 @@
 pub(crate) mod tracks;
-use crate::vlc::Player;
+use crate::engine::{Canvas, Player};
 use dock_core::{Item, Kind};
 use dock_playback::{Action, Library, Sample, Watch};
 use eframe::egui::{ColorImage, Context, TextureHandle, TextureOptions};
@@ -23,6 +23,7 @@ pub struct Session {
     pub item: Item,
     pub player: Player,
     pub texture: Option<TextureHandle>,
+    canvas: Canvas,
     pub pixels: Vec<u8>,
     pub watch: Watch,
     pub first: Option<u64>,
@@ -93,6 +94,7 @@ impl Session {
             item,
             player,
             texture: None,
+            canvas: Canvas::default(),
             pixels: vec![],
             watch: Watch::default(),
             first: None,
@@ -278,9 +280,10 @@ impl Session {
                         self.message = "Netteté suspendue pour préserver la fluidité".into();
                     }
                 }
-                ColorImage::from_rgba_premultiplied([frame.w, frame.h], &self.pixels)
+                let size = [frame.w, frame.h];
+                ColorImage::from_rgba_premultiplied(size, &self.pixels).into()
             } else {
-                frame.image()
+                self.canvas.paint(&frame)
             };
             if let Some(tex) = self.texture.as_mut() {
                 tex.set(image, TextureOptions::LINEAR)
@@ -403,7 +406,10 @@ pub fn verify(url: &str) -> Result<(), String> {
             if sought && (64000..70000).contains(&p.position()) {
                 after += 1;
                 if after >= 5 && differences > 3 {
-                    println!("Première image VLC en {startup} ms, ouverture comprise");
+                    println!(
+                        "Première image {} en {startup} ms, ouverture comprise",
+                        p.engine()
+                    );
                     println!(
                         "PASS vidéo {} × {}, {} images, {} changements, reprise à {} ms",
                         pic.w,

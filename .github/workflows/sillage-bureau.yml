@@ -1,0 +1,81 @@
+name: Dock Player avec Sillage et VLC
+
+'on':
+  push:
+    branches: [travail/validation-dock]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bureau:
+    name: Dock Player sur ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-latest]
+    env:
+      CARGO_TARGET_DIR: target
+      RUSTUP_TOOLCHAIN: stable
+      CARGO_INCREMENTAL: 0
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+
+      - name: Préparer les bibliothèques du banc Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config libssl-dev libx11-dev libxkbcommon-dev libwayland-dev libasound2-dev libvlc5 vlc-plugin-base fonts-liberation2 fonts-dejavu-core
+
+      - name: Charger les dépendances verrouillées
+        run: |
+          rustc -vV
+          host=$(rustc -vV | sed -n 's/^host: //p' | tr -d '\r')
+          test -n "$host"
+          cargo fetch --locked --target "$host"
+
+      - name: Compiler l’application native
+        run: cargo build --offline --release --locked -p dock-iptv --bin dock-iptv
+
+      - name: Vérifier le lecteur, les réglages, les licences et les bibliothèques
+        run: |
+          cargo test --offline --release --locked --workspace --no-fail-fast
+          cargo test --offline --release --locked -p dock-core --no-default-features
+
+      - name: Préparer VLC sur le banc Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (!(Test-Path "$env:ProgramFiles\VideoLAN\VLC\libvlc.dll")) {
+            choco install vlc --yes --no-progress --limit-output
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+      # Le paquet VLCKit du Mac est vérifié sur le Mac de référence.
+      # Ces contrôles utilisent uniquement les mires embarquées, sans abonnement.
+      - name: Lire les mires et vérifier les relais sur les deux moteurs
+        if: runner.os != 'macOS'
+        shell: pwsh
+        run: |
+          $bin = if ($IsWindows) { 'dock-iptv.exe' } else { 'dock-iptv' }
+          $app = (Resolve-Path "target/release/$bin").Path
+          $folder = Join-Path $env:RUNNER_TEMP 'profil-dock'
+          New-Item -ItemType Directory -Force -Path $folder | Out-Null
+          $env:APPDATA = $folder
+          $env:XDG_DATA_HOME = $folder
+          foreach ($check in 'playback','tracks','timeshift','engines-silent') {
+            $out = Join-Path $folder "$check.stdout"
+            $err = Join-Path $folder "$check.stderr"
+            $p = Start-Process -FilePath $app -ArgumentList "--verify-$check" -Wait -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
+            Get-Content $out
+            Get-Content $err
+            if ($p.ExitCode -ne 0) { throw "Échec de $check ($($p.ExitCode))" }
+          }

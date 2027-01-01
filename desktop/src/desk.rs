@@ -1304,8 +1304,7 @@ impl Dock {
                 );
             }
             let mut swap = None;
-            for i in 0..total {
-                let scale = layout.scales[i];
+            for (i, &scale) in layout.scales.iter().take(total).enumerate() {
                 let along = m.center(i) + layout.offsets[i];
                 let mid = at(along, cross_at(scale))
                     - if vertical {

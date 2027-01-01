@@ -1,0 +1,167 @@
+aa aar aar Afar
+ab abk abk Abkhazian
+af afr afr Afrikaans
+sq alb sqi Albanian
+am amh amh Amharic
+ar ara ara Arabic
+hy arm hye Armenian
+as asm asm Assamese
+ae ave ave Avestan
+ay aym aym Aymara
+az aze aze Azerbaijani
+ba bak bak Bashkir
+eu baq eus Basque
+be bel bel Belarusian
+bn ben ben Bengali
+bh bih bih Bihari
+bi bis bis Bislama
+bs bos bos Bosnian
+br bre bre Breton
+bg bul bul Bulgarian
+my bur mya Burmese
+ca cat cat Catalan
+ch cha cha Chamorro
+ce che che Chechen
+zh chi zho Chinese
+cu chu chu Church Slavic
+cv chv chv Chuvash
+kw cor cor Cornish
+co cos cos Corsican
+cs cze ces Czech
+da dan dan Danish
+nl dut nld Dutch
+dz dzo dzo Dzongkha
+en eng eng English
+eo epo epo Esperanto
+et est est Estonian
+fo fao fao Faroese
+fj fij fij Fijian
+fi fin fin Finnish
+fr fre fra French
+fy fry fry Frisian
+ka geo kat Georgian
+de ger deu German
+gd gla gla Gaelic (Scots)
+ga gle gle Irish
+gl glg glg Gallegan
+gv glv glv Manx
+el ell gre Greek, Modern
+gn grn grn Guarani
+gu guj guj Gujarati
+he heb heb Hebrew
+hz her her Herero
+hi hin hin Hindi
+ho hmo hmo Hiri Motu
+hu hun hun Hungarian
+is ice isl Icelandic
+iu iku iku Inuktitut
+ie ile ile Interlingue
+ia ina ina Interlingua
+id ind ind Indonesian
+ik ipk ipk Inupiaq
+it ita ita Italian
+iw heb heb Hebrew
+jv jav jaw Javanese
+ja jpn jpn Japanese
+kl kal kal Greenlandic, Kalaallisut
+kn kan kan Kannada
+ks kas kas Kashmiri
+kk kaz kaz Kazakh
+km khm khm Khmer
+ki kik kik Kikuyu
+rw kin kin Kinyarwanda
+ky kir kir Kirghiz
+kv kom kom Komi
+ko kor kor Korean
+kj kua kua Kuanyama
+ku kur kur Kurdish
+lo lao lao Lao
+la lat lat Latin
+lv lav lav Latvian
+ln lin lin Lingala
+lt lit lit Lithuanian
+lb ltz ltz Letzeburgesch
+mk mac mkd Macedonian
+mh mah mah Marshall
+ml mal mal Malayalam
+mi mao mri Maori
+mr mar mar Marathi
+ms may msa Malay
+mg mlg mlg Malagasy
+mt mlt mlt Maltese
+mo mol mol Moldavian
+mn mon mon Mongolian
+na nau nau Nauru
+nv nav nav Navajo
+nr nbl nbl Ndebele, South
+nd nde nde Ndebele, North
+ng ndo ndo Ndonga
+ne nep nep Nepali
+no nor nor Norwegian
+nn nno nno Norwegian Nynorsk
+nb nob nob Norwegian Bokmaal
+ny nya nya Chichewa; Nyanja
+oc oci oci Occitan; Provençal
+or ori ori Oriya
+om orm orm Oromo
+od osd osd On Screen Display
+os oss oss Ossetian; Ossetic
+pa pan pan Panjabi
+fa per fas Persian
+pi pli pli Pali
+pl pol pol Polish
+pt por por Portuguese
+ps pus pus Pushto
+qu que que Quechua
+- qaa qaa Original audio
+rm roh roh Raeto-Romance
+ro rum ron Romanian
+rn run run Rundi
+ru rus rus Russian
+sg sag sag Sango
+sa san san Sanskrit
+sr scc srp Serbian
+hr scr hrv Croatian
+si sin sin Sinhalese
+sk slo slk Slovak
+sl slv slv Slovenian
+se sme sme Northern Sami
+sm smo smo Samoan
+sn sna sna Shona
+sd snd snd Sindhi
+so som som Somali
+st sot sot Sotho, Southern
+es spa spa Spanish
+sc srd srd Sardinian
+ss ssw ssw Swati
+su sun sun Sundanese
+sw swa swa Swahili
+sv swe swe Swedish
+ty tah tah Tahitian
+ta tam tam Tamil
+tt tat tat Tatar
+te tel tel Telugu
+tg tgk tgk Tajik
+tl tgl tgl Tagalog
+th tha tha Thai
+bo tib bod Tibetan
+ti tir tir Tigrinya
+to ton ton Tonga (Tonga Islands)
+tn tsn tsn Tswana
+ts tso tso Tsonga
+tr tur tur Turkish
+tk tuk tuk Turkmen
+tw twi twi Twi
+ug uig uig Uighur
+uk ukr ukr Ukrainian
+ur urd urd Urdu
+uz uzb uzb Uzbek
+vi vie vie Vietnamese
+vo vol vol Volapuk
+cy wel cym Welsh
+wo wol wol Wolof
+xh xho xho Xhosa
+yi yid yid Yiddish
+yo yor yor Yoruba
+za zha zha Zhuang
+zu zul zul Zulu

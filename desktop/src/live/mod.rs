@@ -1,4 +1,4 @@
-//! One upstream HTTP response per channel, independent VLC readers over the
+//! One upstream HTTP response per channel, independent readers over the
 //! rolling window. Stop wakes the blocked reader before libVLC joins it.
 mod transport;
 use std::ffi::c_void;
@@ -38,6 +38,8 @@ struct Queue {
 struct Shared {
     queue: Mutex<Queue>,
     ready: Condvar,
+    /// Names the channel without keeping its address.
+    key: u64,
 }
 impl Shared {
     fn new(mode: Mode) -> Self {
@@ -54,6 +56,7 @@ impl Shared {
                 joins: 0,
             }),
             ready: Condvar::new(),
+            key: 0,
         }
     }
     fn finish(&self) {
@@ -73,7 +76,10 @@ impl Feed {
         if !mode.accepts(url) {
             return None;
         }
-        let shared = Arc::new(Shared::new(mode));
+        let shared = Arc::new(Shared {
+            key: crate::engine::key(url),
+            ..Shared::new(mode)
+        });
         let queue = shared.clone();
         let addr = url.to_owned();
         let (tx, rx) = oneshot::channel();
@@ -114,46 +120,70 @@ impl Feed {
         Some((a, b, queue.joins))
     }
     pub fn reader(&self, at: Option<u64>) -> Arc<Reader> {
-        let q = self.shared.queue.lock().unwrap();
+        self.shared.reader(at, self.cushion)
+    }
+}
+impl Shared {
+    fn reader(self: &Arc<Self>, at: Option<u64>, cushion: Duration) -> Arc<Reader> {
+        let q = self.queue.lock().unwrap();
         let point = at.and_then(|ms| q.history.start(ms));
         let start = point.as_ref().map_or(0, |p| p.ms);
-        let cursor = Cursor {
+        let first = Cursor {
             offset: point.as_ref().map_or(q.history.first(), |p| p.packet) * N as u64,
-            prefix: point.map_or_else(Vec::new, |p| p.tables.to_vec()),
+            prefix: point.map_or_else(|| Arc::from([]), |p| p.tables),
             delivered: 0,
             cushion: if at.is_some() {
                 Duration::ZERO
             } else {
-                self.cushion
+                cushion
             },
         };
-        Arc::new(Reader {
-            shared: self.shared.clone(),
-            cursor: Mutex::new(cursor),
-            stop: AtomicBool::new(false),
-            start,
-        })
+        drop(q);
+        Reader::new(self, first, start)
     }
 }
+#[derive(Clone)]
 struct Cursor {
     offset: u64,
-    prefix: Vec<u8>,
+    prefix: Arc<[u8]>,
     delivered: usize,
     cushion: Duration,
 }
 pub struct Reader {
     shared: Arc<Shared>,
+    first: Cursor,
     cursor: Mutex<Cursor>,
     stop: AtomicBool,
     pub start: u64,
 }
 impl Reader {
+    fn new(shared: &Arc<Shared>, first: Cursor, start: u64) -> Arc<Self> {
+        Arc::new(Self {
+            shared: shared.clone(),
+            cursor: Mutex::new(first.clone()),
+            first,
+            stop: AtomicBool::new(false),
+            start,
+        })
+    }
+    /// Channel identity, shared by all its readers.
+    pub fn key(&self) -> u64 {
+        self.shared.key
+    }
+    /// Independent reader starting over from the same byte.
+    pub fn again(&self) -> Arc<Self> {
+        Self::new(&self.shared, self.first.clone(), self.start)
+    }
+    /// Independent reader at the last access point before `ms`.
+    pub fn at(&self, ms: u64) -> Arc<Self> {
+        self.shared.reader(Some(ms), Duration::ZERO)
+    }
     pub fn cancel(&self) {
         let _guard = self.shared.queue.lock().unwrap_or_else(|e| e.into_inner());
         self.stop.store(true, Ordering::Release);
         self.shared.ready.notify_all();
     }
-    fn read(&self, out: &mut [u8]) -> usize {
+    pub fn read(&self, out: &mut [u8]) -> usize {
         let mut c = self.cursor.lock().unwrap();
         let mut q = self.shared.queue.lock().unwrap();
         loop {
@@ -364,6 +394,38 @@ pub fn demonstration() -> Feed {
     }
 }
 
+/// Recorded channel, received at its own pace. Servers often send the last
+/// seconds at once, here the first `ahead` milliseconds.
+pub fn replay(recording: Vec<u8>, ahead: u64, cache: u32) -> Feed {
+    let shared = Arc::new(Shared::new(Mode::QuarterHour));
+    let queue = shared.clone();
+    std::thread::spawn(move || {
+        let start = Instant::now();
+        let mut split = Splitter::default();
+        for chunk in recording.chunks(7 * N) {
+            let mut q = queue.queue.lock().unwrap();
+            while q.history.ms() > start.elapsed().as_millis() as u64 + ahead {
+                drop(q);
+                // Nobody listens any more.
+                if Arc::strong_count(&queue) == 1 {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+                q = queue.queue.lock().unwrap();
+            }
+            split.append(chunk, |p| q.history.push(p));
+            q.arrival.get_or_insert_with(Instant::now);
+            queue.ready.notify_all();
+        }
+        queue.finish();
+    });
+    Feed {
+        shared,
+        _cancel: None,
+        cushion: Duration::from_millis(cache.into()),
+    }
+}
+
 pub fn verify() -> Result<(), String> {
     let ctx = eframe::egui::Context::default();
     let feed = demonstration();
@@ -371,7 +433,7 @@ pub fn verify() -> Result<(), String> {
     for at in [0, 4000, 2000, 0, u64::MAX] {
         let reader = feed.reader(Some(at));
         let start = reader.start;
-        let p = crate::vlc::Player::buffered(&ctx, 0, reader)?;
+        let p = crate::engine::Player::buffered(&ctx, 0, reader)?;
         let time = Instant::now();
         let mut frame = vec![];
         while time.elapsed() < Duration::from_secs(8) {
@@ -381,10 +443,11 @@ pub fn verify() -> Result<(), String> {
                     return Err("Image vide".into());
                 }
                 println!(
-                    "Lecture locale à {start} ms · {} × {} · première image en {} ms",
+                    "Lecture locale à {start} ms · {} × {} · première image en {} ms · {}",
                     pic.w,
                     pic.h,
-                    time.elapsed().as_millis()
+                    time.elapsed().as_millis(),
+                    p.engine()
                 );
                 break;
             }

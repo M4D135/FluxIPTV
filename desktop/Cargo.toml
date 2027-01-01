@@ -5,13 +5,14 @@ edition = "2021"
 publish = false
 
 [dependencies]
-bytemuck = "1"
+bytemuck = {version="1", features=["extern_crate_alloc"]}
 dock-core = {path="../core"}
 dock-playback = {path="../playback"}
 eframe = {version="0.31.1", default-features=false, features=["glow","default_fonts","x11","wayland"]}
 image = {version="0.25", default-features=false, features=["jpeg","png","webp"]}
 resvg = {version = "0.45.1", default-features = false}
 libloading = "0.8"
+sillage-lecteur = {git="https://github.com/M4D135/sillage", rev="832e748cd82406e3fed83bfe46c5071f8fa8a800"}
 serde = {version="1",features=["derive"]}
 serde_json="1"
 url="2"
@@ -32,7 +33,7 @@ objc2="0.5.3"
 base64 = "0.22.1"
 tempfile = "3.27"
 zip = { version = "4.6.1", default-features = false, features = ["deflate-flate2"] }
-windows-sys = {version = "0.61.2", features = ["Win32_Security_Credentials", "Win32_Foundation","Win32_UI_WindowsAndMessaging","Win32_Graphics_Gdi","Win32_UI_Shell"]}
+windows-sys = {version = "0.61.2", features = ["Win32_Security_Credentials", "Win32_Foundation","Win32_UI_WindowsAndMessaging","Win32_Graphics_Gdi","Win32_UI_Shell","Win32_System_Threading"]}
 
 [dev-dependencies]
 base64 = "0.22.1"

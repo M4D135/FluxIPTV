@@ -9,6 +9,7 @@ mod catalog_ui;
 mod chrome;
 mod clarity;
 mod desk;
+mod engine;
 mod epg;
 #[cfg(target_os = "macos")]
 mod external;
@@ -725,7 +726,7 @@ impl Dock {
                     }
                     self.desk.person.active_source = source.id();
                     self.desk.transfer = Default::default();
-                    vlc::prepare_local(&cat.items[0].url);
+                    engine::prepare_local(&cat.items[0].url);
                     self.desk.index(&cat);
                     self.desk.library(&self.lib);
                     self.source = Some(source);
@@ -2143,8 +2144,8 @@ impl Dock {
                 });
             }
             if s.show_stats {
-                ui.label(format!("VLC  ·  {} images  ·  {} perdues  ·  {} blocs audio  ·  {} recalages auto  ·  {} reconnexions",
-                    s.stats.0,s.stats.2,s.stats.1,s.watch.resyncs,s.attempts));
+                ui.label(format!("{}  ·  {} images  ·  {} perdues  ·  {} blocs audio  ·  {} recalages auto  ·  {} reconnexions",
+                    s.player.engine(),s.stats.0,s.stats.2,s.stats.1,s.watch.resyncs,s.attempts));
             }
             if !s.message.is_empty(){ui.label(&s.message);}
             if let Some(t)=self.timer{ui.label(format!("{} {}",if en {"Stop in"}else{"Arrêt dans"},time(t.saturating_duration_since(Instant::now()).as_millis() as u64)));}
@@ -2340,6 +2341,7 @@ impl eframe::App for Dock {
         if self.startup.is_some() && self.loading_profile(ctx, _frame.gl().map(AsRef::as_ref)) {
             return;
         }
+        engine::prefer(self.desk.home.engine);
         self.poll(ctx);
         if self.confirm_provider(ctx) {
             return;
@@ -2662,6 +2664,21 @@ fn main() -> eframe::Result {
     }
     if std::env::args().nth(1).as_deref() == Some("--verify-tracks") {
         if let Err(message) = multitrack::fixture().and_then(|u| multitrack::verify(&u)) {
+            eprintln!("{message}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+    if let Some(flag @ ("--verify-engines" | "--verify-engines-silent")) =
+        std::env::args().nth(1).as_deref()
+    {
+        let silent = flag == "--verify-engines-silent";
+        let check = match std::env::args_os().nth(2) {
+            Some(_) if silent => Err("Mode sans sortie audio réservé aux mires internes.".into()),
+            Some(film) => engine::compare(film.as_ref()),
+            None => fixture().and_then(|movie| engine::verify(&movie, &multitrack::fixture()?, silent)),
+        };
+        if let Err(message) = check {
             eprintln!("{message}");
             std::process::exit(1);
         }

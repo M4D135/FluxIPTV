@@ -12,6 +12,7 @@ type Read = unsafe extern "C" fn(Ptr, *mut u8, usize) -> isize;
 type Seek = unsafe extern "C" fn(Ptr, u64) -> i32;
 type Close = unsafe extern "C" fn(Ptr);
 type Display = unsafe extern "C" fn(Ptr, Ptr);
+type Measure = unsafe extern "C" fn(Ptr, u32, *mut u32, *mut u32) -> i32;
 type Setup =
     unsafe extern "C" fn(*mut Ptr, *mut c_char, *mut u32, *mut u32, *mut u32, *mut u32) -> u32;
 
@@ -114,7 +115,7 @@ unsafe fn open_library(p: &std::path::Path) -> Option<Library> {
 // settings belong to a single player, and a failed lookup remains retryable.
 static FILE_API: Mutex<Option<Arc<Api>>> = Mutex::new(None);
 
-fn local_file(url: &str) -> bool {
+pub fn local_file(url: &str) -> bool {
     url.strip_prefix("file:///")
         .is_some_and(|path| !path.is_empty() && !path.starts_with('/'))
 }
@@ -164,6 +165,11 @@ pub fn prepare_local(url: &str) {
     }
 }
 
+/// Whether VLC can take over a playback, without starting anything.
+pub fn installed() -> bool {
+    cached(&FILE_API, Api::open).is_ok()
+}
+
 impl Api {
     fn open() -> Result<Self, String> {
         let mut paths: Vec<PathBuf> = Vec::new();
@@ -207,6 +213,39 @@ impl Api {
             })
     }
 }
+/// Slight contrast of the improved picture mode.
+pub fn contrast(v: u8) -> u8 {
+    ((v as i32 - 128) * 106 / 100 + 128).clamp(0, 255) as u8
+}
+
+/// Where to continue a media another engine was playing. Track numbers are
+/// the ones libVLC gives in its own lists.
+#[derive(Clone, Copy, Default)]
+pub struct Start {
+    pub ms: u64,
+    pub audio: Option<i32>,
+    pub sub: Option<i32>,
+}
+impl Start {
+    fn options(&self) -> Vec<CString> {
+        let mut options = Vec::new();
+        if self.ms > 0 {
+            options.push(format!(
+                ":start-time={}.{:03}",
+                self.ms / 1000,
+                self.ms % 1000
+            ));
+        }
+        for (name, id) in [("audio", self.audio), ("sub", self.sub)] {
+            options.extend(id.map(|id| format!(":{name}-track-id={id}")));
+        }
+        options
+            .into_iter()
+            .filter_map(|option| CString::new(option).ok())
+            .collect()
+    }
+}
+
 #[derive(Clone, Copy)]
 #[repr(C, align(32))]
 struct Block([u8; 32]);
@@ -229,18 +268,15 @@ impl Picture {
     }
 
     /// Convert into egui's final texture storage in a single pass.
-    pub fn image(&self) -> eframe::egui::ColorImage {
-        use eframe::egui::{Color32, ColorImage};
-        let mut pixels = Vec::with_capacity(self.w * self.h);
+    pub fn write(&self, pixels: &mut Vec<eframe::egui::Color32>) {
+        use eframe::egui::Color32;
+        pixels.clear();
+        pixels.reserve_exact(self.w * self.h);
         for row in self.rows() {
             pixels.extend(
                 row.chunks_exact(4)
                     .map(|p| Color32::from_rgb(p[2], p[1], p[0])),
             );
-        }
-        ColorImage {
-            size: [self.w, self.h],
-            pixels,
         }
     }
 
@@ -249,20 +285,36 @@ impl Picture {
         out.reserve(self.w * self.h * 4);
         for row in self.rows() {
             for p in row.chunks_exact(4) {
-                let adjust = |v: u8| {
-                    if enhance {
-                        ((v as i32 - 128) * 106 / 100 + 128).clamp(0, 255) as u8
-                    } else {
-                        v
-                    }
-                };
+                let adjust = |v: u8| if enhance { contrast(v) } else { v };
                 out.extend_from_slice(&[adjust(p[2]), adjust(p[1]), adjust(p[0]), 255])
             }
         }
     }
 }
+/// Size to request. libVLC proposes the padded one of the decoder, and scales
+/// the visible picture to the answer. Asking for the padded size would stretch
+/// every 1080p movie to 1088 lines.
+fn visible((w, h): (u32, u32), (across, down): (u32, u32)) -> (u32, u32) {
+    let padded = |size: u32, inner: u32| inner > 0 && inner <= size && size - inner < 64;
+    // Rotated pictures swap the announced sides.
+    for size in [(across, down), (down, across)] {
+        if padded(w, size.0) && padded(h, size.1) {
+            return size;
+        }
+    }
+    // A live programme announces nothing that early.
+    (w, if h == 1088 { 1080 } else { h })
+}
+
+struct Source(Measure, Ptr);
+// SAFETY: libVLC accepts calls from any thread, and the player outlives every
+// callback that reads its size.
+unsafe impl Send for Source {}
+
 #[derive(Default)]
 struct Frames {
+    /// Reads the visible size announced for the video track of a player.
+    source: Option<Source>,
     width: usize,
     height: usize,
     pitch: usize,
@@ -286,6 +338,11 @@ unsafe extern "C" fn setup(
     let mut f = (&*((*opaque).cast::<Shared>()))
         .lock()
         .unwrap_or_else(|e| e.into_inner());
+    let mut announced = (0, 0);
+    if let Some(Source(measure, player)) = f.source {
+        measure(player, 0, &mut announced.0, &mut announced.1);
+    }
+    (*w, *h) = visible((*w, *h), announced);
     std::ptr::copy_nonoverlapping(b"RV32".as_ptr(), chroma.cast::<u8>(), 4);
     *pitch = (*w * 4).next_multiple_of(32);
     *lines = (*h).next_multiple_of(32);
@@ -347,14 +404,33 @@ impl Player {
         ctx: Option<eframe::egui::Context>,
         volume: u32,
     ) -> Result<Self, String> {
-        Self::create(url, cache, ctx, volume, None)
+        Self::resume(url, cache, ctx, volume, &Start::default())
+    }
+    pub fn resume(
+        url: &str,
+        cache: u32,
+        ctx: Option<eframe::egui::Context>,
+        volume: u32,
+        start: &Start,
+    ) -> Result<Self, String> {
+        Self::create(url, cache, ctx, volume, None, start)
     }
     pub fn buffered(
         ctx: &eframe::egui::Context,
         volume: u32,
         reader: Arc<crate::live::Reader>,
     ) -> Result<Self, String> {
-        Self::create("", 500, Some(ctx.clone()), volume, Some(reader))
+        Self::rejoin(Some(ctx.clone()), volume, reader, &Start::default())
+    }
+    /// The reader already starts at the right place.
+    pub fn rejoin(
+        ctx: Option<eframe::egui::Context>,
+        volume: u32,
+        reader: Arc<crate::live::Reader>,
+        start: &Start,
+    ) -> Result<Self, String> {
+        let start = Start { ms: 0, ..*start };
+        Self::create("", 500, ctx, volume, Some(reader), &start)
     }
     fn create(
         url: &str,
@@ -362,6 +438,7 @@ impl Player {
         ctx: Option<eframe::egui::Context>,
         volume: u32,
         reader: Option<Arc<crate::live::Reader>>,
+        start: &Start,
     ) -> Result<Self, String> {
         let local = local_file(url);
         let url = CString::new(url).map_err(|_| "Adresse incorrecte")?;
@@ -403,6 +480,9 @@ impl Player {
                 (api.media_add_option)(media, c":demux=ts".as_ptr());
                 (api.media_add_option)(media, c":file-caching=300".as_ptr());
             }
+            for option in start.options() {
+                (api.media_add_option)(media, option.as_ptr());
+            }
             let player = (api.media_player_new_from_media)(media);
             if player.is_null() {
                 (api.media_release)(media);
@@ -410,6 +490,7 @@ impl Player {
                 return Err("Décodage indisponible.".into());
             }
             let frames = Arc::new(Mutex::new(Frames {
+                source: Some(Source(api.video_get_size, player)),
                 ctx,
                 ..Default::default()
             }));
@@ -439,7 +520,7 @@ impl Player {
     pub fn picture(&self) -> Option<Box<Picture>> {
         let mut frame = self.frames.lock().ok()?.ready.take()?;
         let (mut width, mut height) = (0, 0);
-        // Decoder frame sizes can include padding (e.g. 160 × 96 for a 160 × 90 movie).
+        // The size of a live programme can still include padding.
         if unsafe { (self.api.video_get_size)(self.player, 0, &mut width, &mut height) } == 0
             && width > 0
             && height > 0
@@ -601,6 +682,36 @@ mod picture_tests {
     }
 
     #[test]
+    fn requested_size_is_the_visible_one() {
+        assert_eq!(visible((160, 96), (160, 90)), (160, 90));
+        assert_eq!(visible((1920, 1088), (1920, 1080)), (1920, 1080));
+        assert_eq!(visible((1088, 1920), (1920, 1080)), (1080, 1920));
+        assert_eq!(visible((1920, 1088), (0, 0)), (1920, 1080));
+        assert_eq!(visible((720, 576), (0, 0)), (720, 576));
+        // The announcement of another picture is not a padding.
+        assert_eq!(visible((1280, 720), (640, 360)), (1280, 720));
+        assert_eq!(visible((640, 368), (1920, 1080)), (640, 368));
+    }
+
+    #[test]
+    fn a_resumed_media_names_its_place_and_tracks() {
+        assert!(Start::default().options().is_empty());
+        let start = Start {
+            ms: 3_600_042,
+            audio: Some(2),
+            sub: Some(4),
+        };
+        assert_eq!(
+            start.options(),
+            [
+                c":start-time=3600.042".to_owned(),
+                c":audio-track-id=2".to_owned(),
+                c":sub-track-id=4".to_owned()
+            ]
+        );
+    }
+
+    #[test]
     fn library_lookup_retries_failures_and_reuses_one_success() {
         let slot = Mutex::new(None);
         assert!(cached(&slot, || Err("missing".into())).is_err());
@@ -622,9 +733,12 @@ mod picture_tests {
         };
         let mut old = Vec::new();
         frame.rgba(&mut old, false);
-        let image = frame.image();
-        assert_eq!(image.size, [2, 2]);
-        assert_eq!(image.pixels[0].to_array(), [0xfa, 0x24, 1, 255]);
-        assert!(image == eframe::egui::ColorImage::from_rgba_premultiplied([2, 2], &old));
+        let mut pixels = Vec::new();
+        for _ in 0..2 {
+            frame.write(&mut pixels);
+            assert_eq!(pixels[0].to_array(), [0xfa, 0x24, 1, 255]);
+            let expected = eframe::egui::ColorImage::from_rgba_premultiplied([2, 2], &old);
+            assert!(pixels == expected.pixels);
+        }
     }
 }

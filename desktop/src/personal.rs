@@ -284,6 +284,7 @@ pub struct Home {
     pub cache: u32,
     pub detail: bool,
     pub live_history: crate::live::Mode,
+    pub engine: crate::engine::Engine,
     pub selection: usize,
     pub shade: crate::backdrop::Shade,
     pub back_mode: usize,

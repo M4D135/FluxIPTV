@@ -10,6 +10,20 @@ La version 0.3.0 ouvre la bibliothèque. Les profils, le trousseau, les dossiers
 
 Les listes M3U et les comptes Xtream restent accessibles dans les sources. Le lecteur ne fournit aucun abonnement.
 
+## Choisir le moteur vidéo
+
+Sur ordinateur, Réglages › Vidéo propose trois choix. Le changement s’applique à la prochaine ouverture.
+
+- **Automatique** — utilise Sillage là où il a demandé moins de calcul que VLC dans Dock Player, sur Mac Apple Silicon et Linux ARM64. Windows x64 et Linux x64 gardent VLC tant que la comparaison n’y a pas été faite.
+- **Sillage** — utilise le [lecteur écrit en Rust](https://github.com/M4D135/sillage) sur tous les systèmes.
+- **VLC** — utilise libVLC seul, comme avant.
+
+Sillage lit le H.264 et le HEVC en 8 bits, en fichier local ou en direct MPEG-TS. VLC prend le relais du son AC-3, E-AC-3 et MP2, des images entrelacées ou en 10 bits, des sous-titres et des films lus en HTTP, quel que soit le choix.
+
+Sur 175 images en 1080p et en 4K, Sillage demande 72 à 77 % de calcul en moins que VLC sur un Mac M5 avec la puce vidéo, et 36 à 60 % en moins sur Linux ARM64 sans puce vidéo. Pour comparer sur sa machine, lancer `dock-iptv --verify-engines film.mp4`. La même commande accepte l’enregistrement `.ts` d’une chaîne et donne le délai de la première image.
+
+Pour vérifier les images, pistes et passages entre moteurs, lancer `dock-iptv --verify-engines` sans fichier. Sur un banc sans périphérique sonore, `dock-iptv --verify-engines-silent` utilise l’horloge système de Sillage et les seules mires intégrées. Ce contrôle ne mesure ni les performances ni la sortie sonore. Le mode silencieux est exclu des comparaisons de films et de la lecture dans l’interface.
+
 ## Récupérer ses profils
 
 Les sauvegardes sont volontaires. Sur Android, sélectionnez Google Drive dans le sélecteur système lorsque le fournisseur est disponible. La restauration passe par le même sélecteur. Sur Mac et Apple TV, la sauvegarde iCloud nécessite une signature autorisant le même conteneur de stockage clé-valeur sur les deux appareils. Les paquets de test actuels ne disposent pas de ce droit. La sauvegarde locale reste disponible.
@@ -189,7 +203,7 @@ Le workspace comprend le moteur, le SDK, le moniteur de lecture et le client de 
 - [Android TV](android/README.md)
 - [Apple TV](tvos/README.md)
 
-Sur macOS Apple Silicon, fournir VLCKit 3 via `VLCKIT_FRAMEWORK` ou l’application FluxIPTV déjà installée. Le ZIP contient le framework et sa licence LGPL. Sa signature ad hoc est destinée aux essais locaux. Il n’est pas notarié.
+Sur macOS Apple Silicon, fournir VLCKit 3 via `VLCKIT_FRAMEWORK` ou l’application FluxIPTV déjà installée. Le ZIP contient le framework, sa licence LGPL et les notices de Sillage. Sa signature ad hoc est destinée aux essais locaux. Il n’est pas notarié.
 
 ```sh
 rustc --edition 2021 desktop/package.rs -o build/package-mac

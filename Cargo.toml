@@ -7,9 +7,23 @@ resolver = "2"
 debug = 0
 incremental = false
 
+# Unoptimised decoders are too slow to play anything, even while debugging.
+[profile.dev.package]
+rust_h264 = {opt-level=2}
+rust_h265 = {opt-level=2}
+sillage = {opt-level=2}
+
 [profile.release]
 opt-level = 2
 strip = "symbols"
+
+# Same settings as the measured Sillage builds. A dependency's own profile is
+# ignored here.
+[profile.release.package]
+rust_h264 = {opt-level=3, codegen-units=1}
+rust_h265 = {opt-level=3, codegen-units=1}
+sillage = {opt-level=3, codegen-units=1}
+sillage-lecteur = {opt-level=3, codegen-units=1}
 
 [package]
 name = "dock-iptv-sdk"

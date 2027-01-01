@@ -1,5 +1,5 @@
 //! Local silent programme for testing VLC track discovery and switching.
-use super::vlc::Player;
+use super::engine::Player;
 use std::time::{Duration, Instant};
 pub fn fixture() -> Result<String, String> {
     super::local_media("salle.mkv", include_bytes!("../assets/salle.mkv"))
