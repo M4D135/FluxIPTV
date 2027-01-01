@@ -1,5 +1,7 @@
 # Dock Player · Lecteur multimédia en Rust
 
+[Versions et téléchargements](https://github.com/M4D135/FluxIPTV/releases) · [Moteur Sillage](https://github.com/M4D135/sillage) · [Choix du moteur](#choisir-le-moteur-vidéo)
+
 La version 0.3.0 ouvre la bibliothèque. Les profils, le trousseau, les dossiers de données et les identifiants des applications Rust restent les mêmes.
 
 ## Ouvrir ses vidéos
@@ -14,7 +16,7 @@ Les listes M3U et les comptes Xtream restent accessibles dans les sources. Le le
 
 Sur ordinateur, Réglages › Vidéo propose trois choix. Le changement s’applique à la prochaine ouverture.
 
-- **Automatique** — utilise Sillage là où il a demandé moins de calcul que VLC dans Dock Player, sur Mac Apple Silicon et Linux ARM64. Windows x64 et Linux x64 gardent VLC tant que la comparaison n’y a pas été faite.
+- **Automatique** — utilise Sillage là où il a demandé moins de calcul que VLC dans Dock Player, sur Mac Apple Silicon et Linux ARM64. Windows x64 et Linux x64 gardent la priorité à VLC pendant la validation.
 - **Sillage** — utilise le [lecteur écrit en Rust](https://github.com/M4D135/sillage) sur tous les systèmes.
 - **VLC** — utilise libVLC seul, comme avant.
 
@@ -23,6 +25,12 @@ Sillage lit le H.264 et le HEVC en 8 bits, en fichier local ou en direct MPEG-TS
 Sur 175 images en 1080p et en 4K, Sillage demande 72 à 77 % de calcul en moins que VLC sur un Mac M5 avec la puce vidéo, et 36 à 60 % en moins sur Linux ARM64 sans puce vidéo. Pour comparer sur sa machine, lancer `dock-iptv --verify-engines film.mp4`. La même commande accepte l’enregistrement `.ts` d’une chaîne et donne le délai de la première image.
 
 Pour vérifier les images, pistes et passages entre moteurs, lancer `dock-iptv --verify-engines` sans fichier. Sur un banc sans périphérique sonore, `dock-iptv --verify-engines-silent` utilise l’horloge système de Sillage et les seules mires intégrées. Ce contrôle ne mesure ni les performances ni la sortie sonore. Le mode silencieux est exclu des comparaisons de films et de la lecture dans l’interface.
+
+### Optimisations du lecteur de bureau
+
+Sur Windows x64 et Linux x64, Dock active la réserve de Sillage. L’allocateur Rust du programme peut conserver jusqu’à 256 Mio de blocs réutilisables pendant la lecture. La dernière session libère la réserve. Sous Linux x64, les fichiers HEVC 3 840 × 2 160 utilisent jusqu’à trois fils et une file de onze images, sans modifier le direct.
+
+La compilation habituelle (`cargo build --release --locked -p dock-iptv --bin dock-iptv`) est autonome vis-à-vis des profils de mesure. Pour une compilation expérimentale depuis macOS ou Linux avec un profil LLVM local adapté à la cible, voir [le guide de compilation](desktop/tools/README.md).
 
 ## Récupérer ses profils
 

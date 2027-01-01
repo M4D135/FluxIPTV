@@ -42,6 +42,9 @@ jobs:
           test -n "$host"
           cargo fetch --locked --target "$host"
 
+      - name: Vérifier la sélection des décodeurs à optimiser
+        run: python -B desktop/tools/test_sillage_pgo.py
+
       - name: Compiler l’application native
         run: cargo build --offline --release --locked -p dock-iptv --bin dock-iptv
 
