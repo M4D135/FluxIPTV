@@ -5,7 +5,7 @@ edition = "2021"
 publish = false
 
 [dependencies]
-vibe-lib = { git = "https://github.com/M4D135/vibe-lib", rev = "9687a9b46bfdc373b772341d0f111c7a0b5a1d90", features = ["tele"] }
+vibe-lib = { git = "https://github.com/M4D135/vibe-lib", rev = "030a5d6eb951a59a94c25c26f08d69a0d74dd2cd", features = ["tele"] }
 bytemuck = "1.25"
 block2 = "0.6.2"
 objc2 = "0.6.5"

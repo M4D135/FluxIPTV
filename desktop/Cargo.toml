@@ -24,10 +24,10 @@ raw-window-handle="0.6.2"
 flate2="1"
 # Enable the reusable video buffers only on the two measured x64 targets.
 [target.'cfg(all(target_arch = "x86_64", any(windows, target_os = "linux")))'.dependencies]
-vibe-lib = {git="https://github.com/M4D135/vibe-lib", rev="5d3841f475cd5c03eb8f3a0eafbbc0d8cf53b403", features=["reserve"]}
+vibe-lib = {git="https://github.com/M4D135/vibe-lib", rev="030a5d6eb951a59a94c25c26f08d69a0d74dd2cd", features=["reserve"]}
 
 [target.'cfg(not(all(target_arch = "x86_64", any(windows, target_os = "linux"))))'.dependencies]
-vibe-lib = {git="https://github.com/M4D135/vibe-lib", rev="5d3841f475cd5c03eb8f3a0eafbbc0d8cf53b403"}
+vibe-lib = {git="https://github.com/M4D135/vibe-lib", rev="030a5d6eb951a59a94c25c26f08d69a0d74dd2cd"}
 
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework="3"
