@@ -4,6 +4,12 @@ Version 0.3.13, build 66, pour tvOS 17 ou supérieur.
 
 Le code applicatif et l’outil d’assemblage sont en Rust. UIKit, SceneKit, AVKit, AVFoundation, Security et le décodeur tiers VLCKit sont appelés avec leur ABI native arm64. La version d’essai utilise son propre identifiant `com.m4d135.FluxIPTV.RustTV`. Elle ne lit pas le trousseau de la version historique.
 
+## Accélération de Vibe Lib en cours de validation
+
+La branche de travail utilise [Vibe Lib 9687a9b](https://github.com/M4D135/vibe-lib/commit/9687a9b46bfdc373b772341d0f111c7a0b5a1d90) pour les films compatibles. VideoToolbox doit accepter le codec, le profil et les dimensions. Core Image reçoit directement la surface décodée si elle peut en conserver la référence. Cela évite de produire puis de recopier 33 177 600 octets RGBA par image UHD dans l’application. Si la surface est refusée, le lecteur convertit la même image en RGBA. Si le décodeur matériel refuse le flux, Vibe Lib utilise son décodeur logiciel.
+
+Les essais sur appareils ont confirmé la remise des surfaces 3 840 × 2 160 en H.264 sur Apple TV HD et Apple TV 4K, et en HEVC sur Apple TV 4K. L’Apple TV HD testée ne propose pas de décodage matériel HEVC. La lecture HEVC 4K en logiciel y est trop lente. Ces contrôles hors écran ne valident ni la cadence au premier plan, ni la sortie HDMI, ni les couleurs affichées.
+
 ## Changements de la 0.3.13
 
 Pour les films compatibles, Vibe Lib conserve les pixels de la vidéo jusqu’à 3840 × 2160 en H.264 ou HEVC progressif 8 bits. La sortie PCM 48 kHz accepte le 5.1 et le 7.1 quand la piste indique la position des enceintes. Si la sortie large échoue au démarrage, le lecteur regroupe le son en stéréo. L’indication PCM décrit les canaux envoyés au système. La cadence et le nombre d’enceintes actives dépendent du matériel et de la liaison HDMI.

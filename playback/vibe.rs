@@ -66,7 +66,18 @@ impl PictureBuffer {
         };
         format!("{} × {}{}", self.width, self.height, audio)
     }
+    #[cfg(any(not(target_os = "tvos"), test))]
     pub fn next(&mut self, player: &Player) -> Result<bool, ()> {
+        self.next_with(player, |_| false)
+    }
+
+    /// Essayer la sortie native après les contrôles communs. Si elle
+    /// accepte l’image, pixels reste vide. Sinon convertir la même image.
+    pub fn next_with(
+        &mut self,
+        player: &Player,
+        present: impl FnOnce(&vibe_lib::Picture) -> bool,
+    ) -> Result<bool, ()> {
         if player.state() == State::Failed || player.interrupted() || player.captions() {
             return Err(());
         }
@@ -82,8 +93,12 @@ impl PictureBuffer {
         if w == 0 || h == 0 || w.max(h) > 3840 || w.min(h) > 2160 {
             return Err(());
         }
-        self.storage(w * h)?;
-        p.write_rgba(&mut self.pixels).map_err(|_| ())?;
+        if present(&p) {
+            self.pixels = Vec::new();
+        } else {
+            self.storage(w * h)?;
+            p.write_rgba(&mut self.pixels).map_err(|_| ())?;
+        }
         self.width = w;
         self.height = h;
         Ok(true)
@@ -323,6 +338,40 @@ mod tests {
         assert!(frame.pixels.capacity() < 3840 * 2160 / 2);
         frame.storage(3840 * 2160).unwrap();
         assert_eq!(frame.pixels.len(), 3840 * 2160);
+    }
+
+    #[test]
+    fn native_display_can_return_to_rgba_without_losing_a_frame() {
+        let p = Player::open(
+            clip(include_bytes!("../tvos/mire.mp4")),
+            vibe_lib::Settings {
+                silent: true,
+                ..Default::default()
+            },
+            || {},
+        )
+        .unwrap();
+        let mut frame = PictureBuffer::default();
+        let start = std::time::Instant::now();
+        for accept in [false, true, false] {
+            let mut size = None;
+            while !frame
+                .next_with(&p, |pic| {
+                    size = Some((pic.width(), pic.height()));
+                    accept
+                })
+                .unwrap()
+            {
+                assert!(start.elapsed() < Duration::from_secs(10));
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            assert_eq!(size, Some((frame.width, frame.height)));
+            if accept {
+                assert_eq!(frame.pixels.capacity(), 0);
+            } else {
+                assert_eq!(frame.pixels.len(), frame.width * frame.height);
+            }
+        }
     }
 
     #[test]

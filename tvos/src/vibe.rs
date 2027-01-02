@@ -1,5 +1,5 @@
 //! UIKit sur le fil principal. Le minuteur n'existe que pendant la lecture.
-//! La copie NSData possède les pixels au-delà de la fin de chaque dessin.
+//! Core Image retient la surface vidéo, ou la copie NSData pour le rendu RGBA.
 use super::*;
 use crate::video_vibe::{self, PictureBuffer};
 use std::time::Duration;
@@ -85,6 +85,20 @@ pub(super) struct Screen {
 fn app() -> Obj {
     o!(class("UIApplication"), "sharedApplication")
 }
+// Seule une surface validée par Vibe Lib est empruntée. Le sélecteur
+// reçoit un CVPixelBufferRef et Core Image le retient pour le rendu différé.
+// En cas de refus, la même image reste disponible pour la conversion RGBA.
+fn native_image(picture: &vibe_lib::Picture) -> Obj {
+    let Some(buffer) = picture.apple_pixel_buffer() else {
+        return NIL;
+    };
+    let ci = o!(class("CIImage"),"imageWithCVPixelBuffer:",*const std::ffi::c_void=>buffer);
+    if ci.is_null() || o!(ci, "pixelBuffer").cast_const() != buffer {
+        return NIL;
+    }
+    ci
+}
+
 fn present(frame: &PictureBuffer, view: Obj) -> bool {
     let bytes = bytemuck::cast_slice::<u32, u8>(&frame.pixels);
     let data =
@@ -97,6 +111,10 @@ fn present(frame: &PictureBuffer, view: Obj) -> bool {
         y: frame.height as f64,
     };
     let ci = o!(class("CIImage"),"imageWithBitmapData:bytesPerRow:size:format:colorSpace:",Obj=>data,usize=>frame.width*4,Point=>size,i32=>format,Obj=>NIL);
+    present_image(ci, view)
+}
+
+fn present_image(ci: Obj, view: Obj) -> bool {
     if ci.is_null() {
         return false;
     }
@@ -296,10 +314,14 @@ impl Tv {
         if state == State::Ended {
             return self.finish_vibe(false);
         }
-        match v.frame.next(&v.engine) {
+        let view = v.picture;
+        match v
+            .frame
+            .next_with(&v.engine, |p| present_image(native_image(p), view))
+        {
             Err(()) => return self.finish_vibe(true),
             Ok(true) => {
-                if !present(&v.frame, v.picture) {
+                if !v.frame.pixels.is_empty() && !present(&v.frame, view) {
                     return self.finish_vibe(true);
                 }
                 v.ready = true;
