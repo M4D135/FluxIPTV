@@ -1327,12 +1327,12 @@ checksum = "342e1478a6e1c839e7405033eabfdc954d4d5dabd39f34e83420a43a95acfb04"
 [[package]]
 name = "rust_h264"
 version = "0.6.1"
-source = "git+https://github.com/M4D135/vibe-lib?rev=030a5d6eb951a59a94c25c26f08d69a0d74dd2cd#030a5d6eb951a59a94c25c26f08d69a0d74dd2cd"
+source = "git+https://github.com/M4D135/vibe-lib?rev=03710e234c9a88d3078eb113df77c3b5a3c43090#03710e234c9a88d3078eb113df77c3b5a3c43090"
 
 [[package]]
 name = "rust_h265"
 version = "0.5.0"
-source = "git+https://github.com/M4D135/vibe-lib?rev=030a5d6eb951a59a94c25c26f08d69a0d74dd2cd#030a5d6eb951a59a94c25c26f08d69a0d74dd2cd"
+source = "git+https://github.com/M4D135/vibe-lib?rev=03710e234c9a88d3078eb113df77c3b5a3c43090#03710e234c9a88d3078eb113df77c3b5a3c43090"
 
 [[package]]
 name = "rustc-hash"
@@ -2068,7 +2068,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 [[package]]
 name = "vibe-lib"
 version = "0.1.2"
-source = "git+https://github.com/M4D135/vibe-lib?rev=030a5d6eb951a59a94c25c26f08d69a0d74dd2cd#030a5d6eb951a59a94c25c26f08d69a0d74dd2cd"
+source = "git+https://github.com/M4D135/vibe-lib?rev=03710e234c9a88d3078eb113df77c3b5a3c43090#03710e234c9a88d3078eb113df77c3b5a3c43090"
 dependencies = [
  "anyhow",
  "cpal",
@@ -2081,7 +2081,7 @@ dependencies = [
 [[package]]
 name = "vibe-lib-core"
 version = "0.17.0"
-source = "git+https://github.com/M4D135/vibe-lib?rev=030a5d6eb951a59a94c25c26f08d69a0d74dd2cd#030a5d6eb951a59a94c25c26f08d69a0d74dd2cd"
+source = "git+https://github.com/M4D135/vibe-lib?rev=03710e234c9a88d3078eb113df77c3b5a3c43090#03710e234c9a88d3078eb113df77c3b5a3c43090"
 dependencies = [
  "anyhow",
  "bytemuck",
